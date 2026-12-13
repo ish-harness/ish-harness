@@ -17,8 +17,8 @@ import java.util.Objects;
  * under a cancellation token of its own, which Rust cancels when it abandons the request (the client left, its deadline, the
  * hard timeout or stop: Rust's timers are the only clocks), and a stream's
  * iterator is served to Rust's pull contract (one item per stream_next), with no buffer of its own. */
-public final class AgentHttpServer {
-  private final Ops ops;
+public final class AgentHttpServer implements AutoCloseable {
+  private final IshClient ops;
   private final String handle;
   private final HttpServerOpenResponse settings;
   private final Object lock = new Object();
@@ -34,13 +34,13 @@ public final class AgentHttpServer {
     Object apply(IshClient.CancellationToken cancellation) throws Exception;
   }
 
-  /** Opens a Rust agent HTTP server serving adapter. The options are Rust's (every unset field takes Rust's default: 127.0.0.1,
-   * port 8000, ...; null sets none); the handlers Rust may call are the adapter's. Nothing listens until {@link #start()}. */
-  public AgentHttpServer(IshClient client, HttpAgentAdapter adapter, HttpServerOptions options) {
+  /** Opens a Rust agent HTTP server serving agent. The options are Rust's (every unset field takes Rust's default: 127.0.0.1,
+   * port 8000, ...; null sets none); the handlers Rust may call are the agent's. Nothing listens until {@link #start()}. */
+  public AgentHttpServer(IshClient client, HttpAgentAdapter agent, HttpServerOptions options) {
     Objects.requireNonNull(client, "client");
-    Objects.requireNonNull(adapter, "adapter");
-    this.ops = client.ops();
-    Map<String, Handler> handlers = handlers(adapter);
+    Objects.requireNonNull(agent, "agent");
+    this.ops = client;
+    Map<String, Handler> handlers = handlers(agent);
     ObjectNode request = IshJson.MAPPER.createObjectNode();
     if (options != null) request.set("options", IshJson.MAPPER.valueToTree(options));
     List<String> registered = new ArrayList<>();
@@ -84,6 +84,17 @@ public final class AgentHttpServer {
     return ops.httpServerStop(HttpServerStopRequest.builder().handle(handle).build());
   }
 
+  /** stop on another thread: the future of its answer. */
+  public java.util.concurrent.CompletableFuture<HttpServerStopResponse> stopAsync() {
+    return java.util.concurrent.CompletableFuture.supplyAsync(this::stop);
+  }
+
+  /** Stops the server (see stop) and releases it. */
+  @Override
+  public void close() {
+    stop();
+  }
+
   /** One opened stream or events producer, pulled with stream_next until done; its token is cancelled on stream_close or when Rust
    * abandons a request serving it. */
   private static final class Producer {
@@ -103,10 +114,24 @@ public final class AgentHttpServer {
     }
   }
 
+  private static <T> T either(T blocking, T async) {
+    return blocking != null ? blocking : async;
+  }
+
   /** Runs body under the token of its request, which Rust cancels (at its deadline too). */
   private static Object call(Cancellation request, Body body) throws Exception { return IshClient.settle(body.apply(new IshClient.CancellationToken(request, null)), null); }
 
-  private Map<String, Handler> handlers(HttpAgentAdapter adapter) {
+  private Map<String, Handler> handlers(HttpAgentAdapter agent) {
+    // Each callback in the form set (the blocking one when both are); call and open settle a CompletionStage answer.
+    var a = agent;
+    HttpAgentAdapter adapter = new HttpAgentAdapter(
+        either(a.run(), a.runAsync() == null ? null : a.runAsync()::run),
+        either(a.stream(), a.streamAsync() == null ? null : a.streamAsync()::stream),
+        either(a.events(), a.eventsAsync() == null ? null : a.eventsAsync()::events),
+        either(a.lookupApproval(), a.lookupApprovalAsync() == null ? null : a.lookupApprovalAsync()::lookupApproval),
+        either(a.resume(), a.resumeAsync() == null ? null : a.resumeAsync()::resume),
+        either(a.onApprovalRequired(), a.onApprovalRequiredAsync() == null ? null : a.onApprovalRequiredAsync()::onApprovalRequired),
+        null, null, null, null, null, null);
     Map<String, Handler> h = new HashMap<>();
     h.put("stream_next", (id, args, request) -> next(id, request));
     h.put("stream_close", (id, args, request) -> close(id));

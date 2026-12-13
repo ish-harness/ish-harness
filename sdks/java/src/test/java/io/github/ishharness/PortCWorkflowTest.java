@@ -25,7 +25,7 @@ class PortCWorkflowTest {
   }
 
   private static WorkflowCallbackStepRunResponse run(IshClient ish, WorkflowCallbackStepRunRequest request, IshClient.HostStepExecutor executor) {
-    return ish.runWorkflowStepAsync(request, executor, new WorkflowStepCancellationToken()).toCompletableFuture().join();
+    return HostSteps.run(ish, request, executor, new IshClient.CancellationToken()).toCompletableFuture().join();
   }
 
   private static IshClient.HostStepExecutor sync(java.util.function.Function<JsonNode, JsonNode> function) {
@@ -33,15 +33,15 @@ class PortCWorkflowTest {
   }
 
   private static PersistenceWorkflowStepsResponse steps(IshClient ish, String handle, String workflowId) {
-    return ish.ops().persistenceWorkflowSteps(PersistenceWorkflowStepsRequest.builder().handle(handle).workflowId(workflowId).build());
+    return ish.persistenceWorkflowSteps(PersistenceWorkflowStepsRequest.builder().handle(handle).workflowId(workflowId).build());
   }
 
   @Test
   void hostStepExceptionIsTheCauseOfTheRustFailure() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       var thrown = new IllegalArgumentException("host step exploded");
       var request = step(store.handle(), "java-host-step-cause", "explode", Map.of("value", 1)).stepKey("explode-key").retries(0L).build();
-      var direct = assertThrows(IshException.class, () -> ish.ops().workflowCallbackStepRunHandler(request, input -> {
+      var direct = assertThrows(IshException.class, () -> ish.workflowCallbackStepRunHandler(request, (Callbacks.JsonHandler) input -> {
         throw thrown;
       }));
       assertSame(thrown, direct.getCause(), "typed handler");
@@ -51,7 +51,7 @@ class PortCWorkflowTest {
       assertSame(thrown, failure.getCause().getCause(), "runWorkflowStepAsync");
       var graph = new WorkflowGraphBuilder().entry("a").addStep("a", "explode").addEdge("a", "END").build();
       var graphRequest = WorkflowGraphRunRequest.builder().handle(store.handle()).workflowId("java-graph-cause").graph(graph).initialState(Map.of()).build();
-      var graphFailure = assertThrows(IshException.class, () -> ish.ops().workflowGraphRunHandlers(graphRequest, Map.of("explode", (name, input) -> {
+      var graphFailure = assertThrows(IshException.class, () -> ish.workflowGraphRunHandlers(graphRequest, Map.of("explode", (name, input) -> {
         throw thrown;
       })));
       assertSame(thrown, graphFailure.getCause(), "graph step");
@@ -60,7 +60,7 @@ class PortCWorkflowTest {
 
   @Test
   void durableHostStepWithOmittedKeyUsesRustError() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       var invoked = new AtomicBoolean();
       var request = step(store.handle(), "java-callback-defaults", "defaults", Map.of("value", 1)).stepKey(null).build();
       var failure = assertThrows(Exception.class, () -> run(ish, request, sync(input -> {
@@ -76,7 +76,7 @@ class PortCWorkflowTest {
 
   @Test
   void durableHostStepPositionDoesNotGenerateKeyInJava() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       var invoked = new AtomicBoolean();
       var request = step(store.handle(), "java-callback-position-only", "position-only", Map.of("value", 1)).position(0L).stepKey(null).build();
       var failure = assertThrows(Exception.class, () -> run(ish, request, sync(input -> {
@@ -92,17 +92,17 @@ class PortCWorkflowTest {
 
   @Test
   void durableWorkflowUsesRustDefaultPositionAndExplicitHostStepKey() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       Map<String, Object> input = Map.of("text", "same input");
       var calls = new AtomicInteger();
       String workflowId = "explicit-step-identity";
-      var operation = ish.ops().workflowRunStep(WorkflowRunStepRequest.builder().handle(store.handle()).workflowId(workflowId)
+      var operation = ish.workflowRunStep(WorkflowRunStepRequest.builder().handle(store.handle()).workflowId(workflowId)
           .stepName("hash").operation("crypto.sha256").input(input).build());
-      var replay = ish.ops().workflowRunStep(WorkflowRunStepRequest.builder().handle(store.handle()).workflowId(workflowId)
+      var replay = ish.workflowRunStep(WorkflowRunStepRequest.builder().handle(store.handle()).workflowId(workflowId)
           .stepName("hash").operation("crypto.sha256").input(input).build());
       assertEquals(String.valueOf(((Map<?, ?>) operation.output()).get("sha256")), String.valueOf(((Map<?, ?>) replay.output()).get("sha256")));
       assertFalse(String.valueOf(((Map<?, ?>) operation.output()).get("sha256")).isBlank());
-      String expectedKey = ish.ops().workflowStepKey(WorkflowStepKeyRequest.builder().stepName("hash").position(0L).input(input).build()).stepKey();
+      String expectedKey = ish.workflowStepKey(WorkflowStepKeyRequest.builder().stepName("hash").position(0L).input(input).build()).stepKey();
       assertEquals(expectedKey, steps(ish, store.handle(), workflowId).steps().get(0).stepKey());
 
       var request = step(store.handle(), workflowId, "host", input).stepKey("host-step-1").requiresApproval(false).retries(0L)
@@ -118,7 +118,7 @@ class PortCWorkflowTest {
 
   @Test
   void durableWorkflowRunsHostCallbackAndReplaysFromRust() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       var executions = new AtomicInteger();
       var input = MAPPER.createObjectNode().put("value", 41);
       var request = step(store.handle(), "java-host-callback-check", "host-callback", input).stepKey("host-callback-key")
@@ -140,7 +140,7 @@ class PortCWorkflowTest {
 
   @Test
   void durableWorkflowHostCallbackSharesApprovalAndRetryWithRust() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       var attempts = new AtomicInteger();
       String workflowId = "java-host-callback-approval-check";
       var input = MAPPER.createObjectNode().put("value", 8);
@@ -149,7 +149,7 @@ class PortCWorkflowTest {
       var paused = run(ish, request, sync(value -> value));
       assertEquals("pending_approval", paused.status());
       assertEquals("pending_approval", steps(ish, store.handle(), workflowId).steps().get(0).status());
-      ish.ops().workflowApprove(WorkflowApproveRequest.builder().handle(store.handle()).snapshotId(paused.snapshotId()).build());
+      ish.workflowApprove(WorkflowApproveRequest.builder().handle(store.handle()).snapshotId(paused.snapshotId()).build());
       var output = run(ish, request, sync(value -> {
         if (attempts.incrementAndGet() == 1) throw new IllegalStateException("retry this callback");
         return MAPPER.createObjectNode().put("value", value.path("value").asInt() + 1);
@@ -163,7 +163,7 @@ class PortCWorkflowTest {
 
   @Test
   void durableWorkflowTerminalHostCallbackFailureRequiresExplicitReconciliation() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       var executions = new AtomicInteger();
       String workflowId = "java-host-callback-terminal-failure-check";
       var input = MAPPER.createObjectNode().put("value", 8);
@@ -194,17 +194,17 @@ class PortCWorkflowTest {
     var executions = new AtomicInteger();
     var callbackStarted = new CompletableFuture<Void>();
     var releaseCallback = new CompletableFuture<JsonNode>();
-    try (var ish = IshClient.load();
-        var storeA = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(database.toString()).build());
-        var storeB = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(database.toString()).build())) {
+    try (var ish = new IshClient();
+        var storeA = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(database.toString()).build());
+        var storeB = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(database.toString()).build())) {
       var input = MAPPER.createObjectNode().put("amount", 5);
       WorkflowCallbackStepRunRequest.Builder template = step(storeA.handle(), "shared-claim-race", "charge", input).stepKey("race-key")
           .requiresApproval(false).retries(0L).backoffSeconds(0.0).backoffFactor(1.0);
-      var first = ish.runWorkflowStepAsync(template.build(), (value, token) -> {
+      var first = HostSteps.run(ish, template.build(), (value, token) -> {
         executions.incrementAndGet();
         callbackStarted.complete(null);
         return releaseCallback;
-      }, new WorkflowStepCancellationToken());
+      }, new IshClient.CancellationToken());
       callbackStarted.get(10, TimeUnit.SECONDS);
       var conflict = assertThrows(CompletionException.class, () -> run(ish, template.handle(storeB.handle()).build(), (value, token) -> {
         executions.incrementAndGet();
@@ -223,26 +223,26 @@ class PortCWorkflowTest {
 
   @Test
   void durableWorkflowDelegatesMissingWorkflowIdValidationToRust() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       WorkflowGraph graph = new WorkflowGraphBuilder().entry("step").addStep("step", "noop").addEdge("step", "END").build();
       var request = WorkflowGraphRunRequest.builder().graph(graph).handle(store.handle()).initialState(Map.of()).workflowId(null).build();
       var error = assertThrows(IshException.class,
-          () -> ish.ops().workflowGraphRunHandlers(request, Map.of(), (name, state) -> Map.of()));
+          () -> ish.workflowGraphRunHandlers(request, Map.of(), (name, state) -> Map.of()));
       assertTrue(error.getMessage().contains("workflow_id is required"), error.getMessage());
     }
   }
 
   @Test
   void durableWorkflowCancellationStopsRetriesAndPersistsFailedClaim() throws Exception {
-    var cancellation = new WorkflowStepCancellationToken();
+    var cancellation = new IshClient.CancellationToken();
     var attempts = new AtomicInteger();
     var callbackStarted = new CountDownLatch(1);
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       String workflowId = "java-host-callback-cancel-check";
       var pending = new CompletableFuture<JsonNode>();
       var request = step(store.handle(), workflowId, "cancel-work", MAPPER.createObjectNode().put("value", 1)).stepKey("cancelled-host-callback")
           .requiresApproval(false).retries(2L).backoffSeconds(0.0).backoffFactor(1.0).build();
-      var running = ish.runWorkflowStepAsync(request, (value, token) -> {
+      var running = HostSteps.run(ish, request, (value, token) -> {
         attempts.incrementAndGet();
         callbackStarted.countDown();
         return pending;

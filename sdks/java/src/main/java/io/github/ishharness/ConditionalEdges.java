@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param branches the branches member
+ * @param default_ the default member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ConditionalEdges(
     @JsonProperty("branches") @JsonInclude(JsonInclude.Include.ALWAYS) List<ConditionalBranch> branches,
     @JsonProperty("default") @JsonInclude(JsonInclude.Include.ALWAYS) String default_
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.branches = branches;
@@ -29,16 +42,35 @@ public record ConditionalEdges(
     private List<ConditionalBranch> branches = List.of();
     private String default_ = "";
 
+    private Builder() {}
+
+    /**
+     * Sets branches.
+     *
+     * @param value the branches member
+     * @return this builder
+     */
     public Builder branches(List<ConditionalBranch> value) {
       this.branches = value;
       return this;
     }
 
+    /**
+     * Sets default_.
+     *
+     * @param value the default member
+     * @return this builder
+     */
     public Builder default_(String value) {
       this.default_ = value;
       return this;
     }
 
+    /**
+     * Builds the ConditionalEdges.
+     *
+     * @return the value
+     */
     public ConditionalEdges build() {
       return new ConditionalEdges(branches, default_);
     }

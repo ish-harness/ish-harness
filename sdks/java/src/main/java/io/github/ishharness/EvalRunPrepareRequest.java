@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param captureArtifact the capture_artifact member (optional)
+ * @param captureInputs the capture_inputs member (optional)
+ * @param cases the cases member
+ * @param claimedAt the claimed_at member (optional)
+ * @param concurrency the concurrency member (optional)
+ * @param handle the handle member (optional)
+ * @param runId the run_id member (optional)
+ * @param scheduler the scheduler member (optional)
+ * @param extra members the schema does not name
+ */
 public record EvalRunPrepareRequest(
     @JsonProperty("capture_artifact") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean captureArtifact,
     @JsonProperty("capture_inputs") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean captureInputs,
@@ -17,18 +29,30 @@ public record EvalRunPrepareRequest(
     @JsonProperty("scheduler") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean scheduler,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.captureArtifact = captureArtifact;
@@ -55,51 +79,112 @@ public record EvalRunPrepareRequest(
     private Boolean scheduler;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets captureArtifact.
+     *
+     * @param value the capture_artifact member (optional)
+     * @return this builder
+     */
     public Builder captureArtifact(Boolean value) {
       this.captureArtifact = value;
       return this;
     }
 
+    /**
+     * Sets captureInputs.
+     *
+     * @param value the capture_inputs member (optional)
+     * @return this builder
+     */
     public Builder captureInputs(Boolean value) {
       this.captureInputs = value;
       return this;
     }
 
+    /**
+     * Sets cases.
+     *
+     * @param value the cases member
+     * @return this builder
+     */
     public Builder cases(List<Map<String, Object>> value) {
       this.cases = value;
       return this;
     }
 
+    /**
+     * Sets claimedAt.
+     *
+     * @param value the claimed_at member (optional)
+     * @return this builder
+     */
     public Builder claimedAt(Double value) {
       this.claimedAt = value;
       return this;
     }
 
+    /**
+     * Sets concurrency.
+     *
+     * @param value the concurrency member (optional)
+     * @return this builder
+     */
     public Builder concurrency(Long value) {
       this.concurrency = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member (optional)
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets runId.
+     *
+     * @param value the run_id member (optional)
+     * @return this builder
+     */
     public Builder runId(String value) {
       this.runId = value;
       return this;
     }
 
+    /**
+     * Sets scheduler.
+     *
+     * @param value the scheduler member (optional)
+     * @return this builder
+     */
     public Builder scheduler(Boolean value) {
       this.scheduler = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the EvalRunPrepareRequest.
+     *
+     * @return the value
+     */
     public EvalRunPrepareRequest build() {
       return new EvalRunPrepareRequest(captureArtifact, captureInputs, cases, claimedAt, concurrency, handle, runId, scheduler, extra);
     }

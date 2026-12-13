@@ -14,8 +14,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
+	"reflect"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
@@ -23,18 +24,261 @@ import (
 // hostSubagentCallback is the reserved tool-callback name Rust uses to invoke a host subagent.
 const hostSubagentCallback = "__ish_host_subagent"
 
+// absent reports whether handler serves nothing: nil, or a nil func held in a handler interface (ToolFunc(nil),
+// PolicyDecisionFunc(nil) and every other Func wrapper). Such a wrapper is no handler: a call that requires a handler
+// rejects it as it rejects nil, and one that takes an optional handler rejects it (wrappedNil) rather than serve it.
+func absent(handler any) bool {
+	if handler == nil {
+		return true
+	}
+	v := reflect.ValueOf(handler)
+	return v.Kind() == reflect.Func && v.IsNil()
+}
+
+// wrappedNil reports whether handler is a nil func held in a handler interface (not nil itself).
+func wrappedNil(handler any) bool { return handler != nil && absent(handler) }
+
+// nilHandler is the invalid-argument error of a handler argument that is a nil func held in a handler interface: it is
+// no handler, rejected where it is given as every SDK rejects a missing handler.
+func nilHandler(what string) error {
+	return NewInvalidArgumentError(what+" is a nil function, not a handler", nil, nil)
+}
+
+// requiredHandler is the invalid-argument error of a required handler that is absent (nil or a nil func).
+func requiredHandler(message string) error { return NewInvalidArgumentError(message, nil, nil) }
+
 // hostPersistenceCallback is the reserved tool-callback name Rust uses to call a host persistence hook.
 const hostPersistenceCallback = "__ish_host_persistence"
 
-// ToolFunc serves a tool or host-subagent callback. A string result is returned to the model as is;
-// any other value is JSON-encoded. A returned error is reported to the model as a tool failure.
+// ToolHandler serves a tool or host-subagent callback. A string result is returned to the model as is; any other value is JSON-encoded. A returned error is reported to the model as a tool failure.
+// It is implemented by ToolFunc (blocking) and AsyncToolFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type ToolHandler interface {
+	HandleTool(ctx context.Context, arguments map[string]any) *Future[any]
+}
+
+// ToolFunc is the blocking Tool handler; pass a func literal as ToolFunc(func...).
 type ToolFunc func(ctx context.Context, arguments map[string]any) (any, error)
 
-// AsyncToolFunc is the asynchronous form of ToolFunc: it returns at once with a Future of the tool's result. An
-// asynchronous call (RunAsync, StreamAsync, ...) awaits the future; a blocking call (Run, Stream, ...) serves its
-// handlers synchronously, so there a future that is not done when the handler returns is rejected and Rust ends the
-// call with code async_handler_in_sync_call (*AsyncHandlerInSyncCallError), the rule of every SDK.
+// HandleTool runs the handler and returns its resolved future.
+func (f ToolFunc) HandleTool(ctx context.Context, arguments map[string]any) *Future[any] {
+	v, err := f(ctx, arguments)
+	return resolved[any](v, err)
+}
+
+// AsyncToolFunc is the asynchronous Tool handler: it returns at once with the future of its result.
 type AsyncToolFunc func(ctx context.Context, arguments map[string]any) *Future[any]
+
+// HandleTool returns the handler's future.
+func (f AsyncToolFunc) HandleTool(ctx context.Context, arguments map[string]any) *Future[any] {
+	return f(ctx, arguments)
+}
+
+// HostSubagentHandler serves one host subagent call: the task and its optional context. A string result is returned to the model as is; any other value is JSON-encoded. A returned error is reported to the model as a tool failure.
+// It is implemented by HostSubagentFunc (blocking) and AsyncHostSubagentFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type HostSubagentHandler interface {
+	HandleHostSubagent(ctx context.Context, task string, context *string) *Future[any]
+}
+
+// HostSubagentFunc is the blocking HostSubagent handler; pass a func literal as HostSubagentFunc(func...).
+type HostSubagentFunc func(ctx context.Context, task string, context *string) (any, error)
+
+// HandleHostSubagent runs the handler and returns its resolved future.
+func (f HostSubagentFunc) HandleHostSubagent(ctx context.Context, task string, context *string) *Future[any] {
+	v, err := f(ctx, task, context)
+	return resolved[any](v, err)
+}
+
+// AsyncHostSubagentFunc is the asynchronous HostSubagent handler: it returns at once with the future of its result.
+type AsyncHostSubagentFunc func(ctx context.Context, task string, context *string) *Future[any]
+
+// HandleHostSubagent returns the handler's future.
+func (f AsyncHostSubagentFunc) HandleHostSubagent(ctx context.Context, task string, context *string) *Future[any] {
+	return f(ctx, task, context)
+}
+
+// HostHandler serves one named host handler of an operation that dispatches to the host (see crates/ish-core/schemas/host-callbacks.json). args is the JSON object Rust passes; any JSON value may be returned. A returned error is the handler's failure: Rust decides how it is reported.
+// It is implemented by HostFunc (blocking) and AsyncHostFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type HostHandler interface {
+	HandleHost(ctx context.Context, args map[string]any) *Future[any]
+}
+
+// HostFunc is the blocking Host handler; pass a func literal as HostFunc(func...).
+type HostFunc func(ctx context.Context, args map[string]any) (any, error)
+
+// HandleHost runs the handler and returns its resolved future.
+func (f HostFunc) HandleHost(ctx context.Context, args map[string]any) *Future[any] {
+	v, err := f(ctx, args)
+	return resolved[any](v, err)
+}
+
+// AsyncHostFunc is the asynchronous Host handler: it returns at once with the future of its result.
+type AsyncHostFunc func(ctx context.Context, args map[string]any) *Future[any]
+
+// HandleHost returns the handler's future.
+func (f AsyncHostFunc) HandleHost(ctx context.Context, args map[string]any) *Future[any] {
+	return f(ctx, args)
+}
+
+// StepHandler runs one workflow step: its name and input, its result.
+// It is implemented by StepFunc (blocking) and AsyncStepFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type StepHandler interface {
+	HandleStep(ctx context.Context, name string, input any) *Future[any]
+}
+
+// StepFunc is the blocking Step handler; pass a func literal as StepFunc(func...).
+type StepFunc func(ctx context.Context, name string, input any) (any, error)
+
+// HandleStep runs the handler and returns its resolved future.
+func (f StepFunc) HandleStep(ctx context.Context, name string, input any) *Future[any] {
+	v, err := f(ctx, name, input)
+	return resolved[any](v, err)
+}
+
+// AsyncStepFunc is the asynchronous Step handler: it returns at once with the future of its result.
+type AsyncStepFunc func(ctx context.Context, name string, input any) *Future[any]
+
+// HandleStep returns the handler's future.
+func (f AsyncStepFunc) HandleStep(ctx context.Context, name string, input any) *Future[any] {
+	return f(ctx, name, input)
+}
+
+// ExecutorHandler executes one durable host step or side effect (RunHostStep, WorkflowCallbackStepRunHandler, TransactionalSideEffect.Execute's execute and statusLookup).
+// It is implemented by ExecutorFunc (blocking) and AsyncExecutorFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type ExecutorHandler interface {
+	HandleExecutor(ctx context.Context, input any) *Future[any]
+}
+
+// ExecutorFunc is the blocking Executor handler; pass a func literal as ExecutorFunc(func...).
+type ExecutorFunc func(ctx context.Context, input any) (any, error)
+
+// HandleExecutor runs the handler and returns its resolved future.
+func (f ExecutorFunc) HandleExecutor(ctx context.Context, input any) *Future[any] {
+	v, err := f(ctx, input)
+	return resolved[any](v, err)
+}
+
+// AsyncExecutorFunc is the asynchronous Executor handler: it returns at once with the future of its result.
+type AsyncExecutorFunc func(ctx context.Context, input any) *Future[any]
+
+// HandleExecutor returns the handler's future.
+func (f AsyncExecutorFunc) HandleExecutor(ctx context.Context, input any) *Future[any] {
+	return f(ctx, input)
+}
+
+// PolicyDecisionHandler evaluates, and may sanitize, a data-plane payload. The result is JSON-encoded: a bool allows or denies, an object {"allowed", "reason", "sanitized_payload"} also sanitizes.
+// It is implemented by PolicyDecisionFunc (blocking) and AsyncPolicyDecisionFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type PolicyDecisionHandler interface {
+	HandlePolicyDecision(request map[string]any) *Future[any]
+}
+
+// PolicyDecisionFunc is the blocking PolicyDecision handler; pass a func literal as PolicyDecisionFunc(func...).
+type PolicyDecisionFunc func(request map[string]any) (any, error)
+
+// HandlePolicyDecision runs the handler and returns its resolved future.
+func (f PolicyDecisionFunc) HandlePolicyDecision(request map[string]any) *Future[any] {
+	v, err := f(request)
+	return resolved[any](v, err)
+}
+
+// AsyncPolicyDecisionFunc is the asynchronous PolicyDecision handler: it returns at once with the future of its result.
+type AsyncPolicyDecisionFunc func(request map[string]any) *Future[any]
+
+// HandlePolicyDecision returns the handler's future.
+func (f AsyncPolicyDecisionFunc) HandlePolicyDecision(request map[string]any) *Future[any] {
+	return f(request)
+}
+
+// HostModelHandler serves one model request of a run: Rust's complete request (messages, tools, output schema, options) in, the model's response out.
+// It is implemented by HostModelFunc (blocking) and AsyncHostModelFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type HostModelHandler interface {
+	HandleHostModel(ctx context.Context, request HostModelRequest) *Future[any]
+}
+
+// HostModelFunc is the blocking HostModel handler; pass a func literal as HostModelFunc(func...).
+type HostModelFunc func(ctx context.Context, request HostModelRequest) (ModelResponse, error)
+
+// HandleHostModel runs the handler and returns its resolved future.
+func (f HostModelFunc) HandleHostModel(ctx context.Context, request HostModelRequest) *Future[any] {
+	v, err := f(ctx, request)
+	return resolved[any](v, err)
+}
+
+// AsyncHostModelFunc is the asynchronous HostModel handler: it returns at once with the future of its result.
+type AsyncHostModelFunc func(ctx context.Context, request HostModelRequest) *Future[any]
+
+// HandleHostModel returns the handler's future.
+func (f AsyncHostModelFunc) HandleHostModel(ctx context.Context, request HostModelRequest) *Future[any] {
+	return f(ctx, request)
+}
+
+// EventHandler handles one streamed agent event.
+// It is implemented by EventFunc (blocking) and AsyncEventFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type EventHandler interface {
+	HandleEvent(event StreamEvent) *Future[any]
+}
+
+// EventFunc is the blocking Event handler; pass a func literal as EventFunc(func...).
+type EventFunc func(event StreamEvent) error
+
+// HandleEvent runs the handler and returns its resolved future.
+func (f EventFunc) HandleEvent(event StreamEvent) *Future[any] {
+	return resolved[any](nil, f(event))
+}
+
+// AsyncEventFunc is the asynchronous Event handler: it returns at once with the future of its result.
+type AsyncEventFunc func(event StreamEvent) *Future[any]
+
+// HandleEvent returns the handler's future.
+func (f AsyncEventFunc) HandleEvent(event StreamEvent) *Future[any] {
+	return f(event)
+}
+
+// FrameHandler handles one streamed SSE frame.
+// It is implemented by FrameFunc (blocking) and AsyncFrameFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a
+// blocking call rejects it while still pending (see settle).
+type FrameHandler interface {
+	HandleFrame(frame string) *Future[any]
+}
+
+// FrameFunc is the blocking Frame handler; pass a func literal as FrameFunc(func...).
+type FrameFunc func(frame string) error
+
+// HandleFrame runs the handler and returns its resolved future.
+func (f FrameFunc) HandleFrame(frame string) *Future[any] {
+	return resolved[any](nil, f(frame))
+}
+
+// AsyncFrameFunc is the asynchronous Frame handler: it returns at once with the future of its result.
+type AsyncFrameFunc func(frame string) *Future[any]
+
+// HandleFrame returns the handler's future.
+func (f AsyncFrameFunc) HandleFrame(frame string) *Future[any] {
+	return f(frame)
+}
+
+// resolved is the future of a handler that has already finished.
+func resolved[T any](value T, err error) *Future[T] {
+	f, resolve := NewFuture[T]()
+	resolve(value, err)
+	return f
+}
 
 // Future is the pending result of an asynchronous call or handler. Wait blocks until it is resolved; Done is closed
 // then. It is safe for concurrent use.
@@ -109,7 +353,10 @@ func settle(ctx context.Context, v any, err error) (any, error) {
 	if err != nil || !ok {
 		return v, err
 	}
-	if ctx.Value(asyncCallKey{}) == nil && !f.IsDone() {
+	if f.IsDone() {
+		return f.anyResult()
+	}
+	if ctx.Value(asyncCallKey{}) == nil {
 		return nil, native.ErrRejectAsync
 	}
 	select {
@@ -125,227 +372,306 @@ func settled(ctx context.Context) func(any, error) (any, error) {
 	return func(v any, err error) (any, error) { return settle(ctx, v, err) }
 }
 
-// AsyncHandler adapts an asynchronous handler (it returns at once with a *Future of its result) to HostHandler, ToolFunc
-// and every other handler kind of that signature: an asynchronous call awaits the future, a blocking call rejects it
-// while still pending (see settle).
-func AsyncHandler[T any](fn func(ctx context.Context, args map[string]any) *Future[T]) HostHandler {
-	return func(ctx context.Context, args map[string]any) (any, error) { return fn(ctx, args), nil }
-}
-
-// AsyncStepHandler is the asynchronous form of StepHandler (see AsyncHandler).
-type AsyncStepHandler func(ctx context.Context, name string, input any) *Future[any]
-
-// Step adapts h to StepHandler (AddStep, AddMapStep, AddJoinStep, Run's fallback, WorkflowGraphRunHandlers).
-func (h AsyncStepHandler) Step() StepHandler {
-	return func(ctx context.Context, name string, input any) (any, error) { return h(ctx, name, input), nil }
-}
-
-// AsyncExecutor is the asynchronous form of a step executor (RunHostStep, WorkflowCallbackStepRunHandler,
-// TransactionalSideEffect.Execute's execute and statusLookup).
-type AsyncExecutor func(ctx context.Context, input any) *Future[any]
-
-// Executor adapts e to the executor signature those calls take.
-func (e AsyncExecutor) Executor() func(ctx context.Context, input any) (any, error) {
-	return func(ctx context.Context, input any) (any, error) { return e(ctx, input), nil }
-}
-
-// PolicyDecisionFunc evaluates, and may sanitize, a data-plane payload. The result is JSON-encoded: a bool allows or
-// denies, an object {"allowed", "reason", "sanitized_payload"} also sanitizes. The result may also be a *Future of
-// either (an asynchronous policy): see settle for how calls treat it.
-type PolicyDecisionFunc func(request map[string]any) (any, error)
-
 // AsyncLifecycleFunc is the asynchronous form of LifecycleFunc: its future resolves with the rewritten payload, or nil
 // to keep the original.
 type AsyncLifecycleFunc func(ctx context.Context, request map[string]any) *Future[any]
 
-// AsyncModelFunc is the asynchronous form of ModelFunc.
-type AsyncModelFunc func(ctx context.Context, request map[string]any) *Future[map[string]any]
-
 // LifecycleFunc observes or rewrites a runner lifecycle payload. mutated=false keeps the original.
 type LifecycleFunc func(ctx context.Context, request map[string]any) (updated any, mutated bool, err error)
 
-// ModelFunc implements model inference in Go while Rust keeps orchestrating the run.
-type ModelFunc func(ctx context.Context, request map[string]any) (map[string]any, error)
+// ModelChunks: The partial output of a streaming model request: send passes each chunk of the answer to Rust as it is produced. A model receives one for a streaming request and none otherwise.
+type ModelChunks struct{ send func(string) }
 
-// AgentTool is a tool descriptor sent to Rust plus an optional Go executor. With an Execute function the
-// tool is served by the host (Rust ignores its `operation`, if any); without one Rust runs Descriptor.Operation.
-// ExecuteAsync is the asynchronous executor form (see AsyncToolFunc); set Execute or ExecuteAsync, not both.
-type AgentTool struct {
-	Descriptor   AgentRunRequestToolsItem
-	Execute      ToolFunc
-	ExecuteAsync AsyncToolFunc
+// Send passes the next chunk of the answer to Rust.
+func (c *ModelChunks) Send(text string) {
+	c.send(text)
 }
 
-// executor is the tool's Go executor, its asynchronous form adapted (see settle), or nil.
-func (t AgentTool) executor() ToolFunc {
-	return executorOf(t.Execute, t.ExecuteAsync)
+// ModelProvider is a message-based model of the host (blocking): the conversation and the run's tools in, the model's
+// response out; chunks takes the partial output of a streaming request (nil otherwise).
+type ModelProvider interface {
+	Generate(ctx context.Context, messages []ChatMessage, tools []map[string]any, chunks *ModelChunks) (ModelResponse, error)
 }
 
-func executorOf(sync ToolFunc, async AsyncToolFunc) ToolFunc {
-	if async != nil {
-		return ToolFunc(AsyncHandler(async))
+// AsyncModelProvider is the asynchronous form of ModelProvider: GenerateAsync returns at once with the future of the
+// response.
+type AsyncModelProvider interface {
+	GenerateAsync(ctx context.Context, messages []ChatMessage, tools []map[string]any, chunks *ModelChunks) *Future[ModelResponse]
+}
+
+// HostModelProvider is a model the host serves for a run (AgentRequest.ModelProvider and DraftModelProvider,
+// RunnerOptions.ModelProvider): Rust keeps orchestrating the run and sends each model request to it.
+type HostModelProvider struct {
+	// Options is the model configuration of the run (nil: Rust's default).
+	Options *ModelConfig
+	serve   func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) any
+}
+
+// NewHostModelProvider answers each model request with generate (a HostModelFunc or an AsyncHostModelFunc).
+func NewHostModelProvider(generate HostModelHandler, options *ModelConfig) *HostModelProvider {
+	if generate == nil {
+		panic("ish: nil host model handler")
 	}
-	return sync
+	return &HostModelProvider{Options: options, serve: func(ctx context.Context, request HostModelRequest, _ *ModelChunks) any {
+		return generate.HandleHostModel(ctx, request)
+	}}
 }
 
-// AgentSubagent is one subagent, of either shape. With Execute or ExecuteAsync it is a host subagent: Rust plans its
-// `task` tool and calls it through the reserved host-subagent callback. Without them it is a portable Rust child agent
-// (Instructions, Model, Tools, ... ; Rust runs it).
-type AgentSubagent struct {
-	Name             string
-	Description      string
-	ReturnDirect     *bool
-	RequiresApproval *bool
-	Execute          ToolFunc
-	// ExecuteAsync is the asynchronous form of Execute (see AsyncToolFunc); set one of them.
-	ExecuteAsync AsyncToolFunc
-	// Portable child agent fields (Rust's agent.run subagents item), used when neither Execute nor ExecuteAsync is set.
-	Instructions    *string
-	Model           map[string]any
-	Tools           []string
-	MaxDepth        *int64
-	MaxTurns        *int64
-	PassByReference *bool
-	Subagents       []map[string]any
-}
-
-// portable is s as Rust's portable subagent item.
-func (s AgentSubagent) portable() AgentRunRequestSubagentsItem {
-	description := &s.Description
-	if s.Description == "" {
-		description = nil
+// HostModelProviderOf answers each model request with a message-based model, which receives the ModelChunks of a
+// streaming request.
+func HostModelProviderOf(provider ModelProvider, options *ModelConfig) *HostModelProvider {
+	if provider == nil {
+		panic("ish: nil model provider")
 	}
-	return AgentRunRequestSubagentsItem{Name: s.Name, Description: description, Instructions: s.Instructions,
-		Model: s.Model, Tools: s.Tools, MaxDepth: s.MaxDepth, MaxTurns: s.MaxTurns, PassByReference: s.PassByReference,
-		ReturnDirect: s.ReturnDirect, Subagents: s.Subagents}
+	return &HostModelProvider{Options: options, serve: func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) any {
+		v, err := provider.Generate(ctx, request.Messages, request.Tools, chunks)
+		return resolved(v, err)
+	}}
 }
 
-// Host persistence (the 0.1.2 duck-typed persistence object). AgentRequest.Persistence takes any value that implements
-// one or more of the hook interfaces below; only the implemented hooks are declared to Rust (agent.run host_persistence
-// {"hooks": [...]}), so a value may implement just the hooks it needs. Rust decides when each hook runs and what it
+// HostModelProviderOfAsync is HostModelProviderOf with an asynchronous model.
+func HostModelProviderOfAsync(provider AsyncModelProvider, options *ModelConfig) *HostModelProvider {
+	if provider == nil {
+		panic("ish: nil model provider")
+	}
+	return &HostModelProvider{Options: options, serve: func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) any {
+		return provider.GenerateAsync(ctx, request.Messages, request.Tools, chunks)
+	}}
+}
+
+// modelHandler serves Rust's model requests with model (nil: no host model); a streaming request reaches it with the
+// ModelChunks that send its partial output.
+func modelHandler(model *HostModelProvider) Handler {
+	if model == nil {
+		return nil
+	}
+	return jsonHandler(func(ctx context.Context, raw map[string]any) (any, error) {
+		body, err := encodeJSON(raw)
+		if err != nil {
+			return nil, err
+		}
+		var request HostModelRequest
+		if err := decodeJSON(body, &request); err != nil {
+			return nil, err
+		}
+		var chunks *ModelChunks
+		if send, ok := ctx.Value(native.ChunkKey{}).(func(string)); ok && raw["stream"] == true {
+			chunks = &ModelChunks{send: send}
+		}
+		return model.serve(ctx, request, chunks), nil
+	})
+}
+
+// Tool is one tool or workflow of an agent.run request: Rust's tool descriptor (AgentRunRequestToolsItem, the same
+// fields) plus an optional Go executor. With Execute the tool is served by the host (Rust ignores its `Operation`, if
+// any); without one Rust runs Operation. Execute is a ToolHandler: a ToolFunc (blocking) or an AsyncToolFunc.
+type Tool struct {
+	Name               string
+	Description        *string
+	Parameters         map[string]any
+	Operation          *string
+	BasePayload        map[string]any
+	ArgumentsField     *string
+	ResultTextField    *string
+	OutputSchema       map[string]any
+	EntityType         *string
+	ExposedToModel     *bool
+	Mutates            *bool
+	ParallelSafe       *bool
+	ReadOnly           *bool
+	RawHandles         *bool
+	RequiresApproval   *bool
+	RequiresSkill      *string
+	ReturnDirect       *bool
+	SecretInputs       []string
+	SkillCatalogHandle *string
+	Staged             *bool
+	UnfoldStrategy     *AgentRunRequestToolsItemUnfoldStrategy
+	Unfoldable         *bool
+	Extra              map[string]any
+	Execute            ToolHandler
+}
+
+// descriptor is the tool as Rust's agent.run tools item.
+func (t Tool) descriptor() AgentRunRequestToolsItem {
+	extra := t.Extra
+	if t.OutputSchema != nil {
+		extra = map[string]any{"output_schema": t.OutputSchema}
+		for k, v := range t.Extra {
+			extra[k] = v
+		}
+	}
+	return AgentRunRequestToolsItem{Name: t.Name, Description: t.Description, Parameters: t.Parameters, Operation: t.Operation,
+		BasePayload: t.BasePayload, ArgumentsField: t.ArgumentsField, ResultTextField: t.ResultTextField, EntityType: t.EntityType,
+		ExposedToModel: t.ExposedToModel, Mutates: t.Mutates, ParallelSafe: t.ParallelSafe, ReadOnly: t.ReadOnly,
+		RawHandles: t.RawHandles, RequiresApproval: t.RequiresApproval, RequiresSkill: t.RequiresSkill, ReturnDirect: t.ReturnDirect,
+		SecretInputs: t.SecretInputs, SkillCatalogHandle: t.SkillCatalogHandle, Staged: t.Staged, UnfoldStrategy: t.UnfoldStrategy,
+		Unfoldable: t.Unfoldable, Extra: extra}
+}
+
+// ToolFromDescriptors reads tool descriptors (the `tools` of an agent_tools response, a JSON array) as Tools without
+// executors: Rust (tool.from_descriptors) checks each descriptor and the result is its tools.
+func ToolFromDescriptors(descriptors any) ([]Tool, error) {
+	raw, err := json.Marshal(map[string]any{"descriptors": descriptors})
+	if err != nil {
+		return nil, err
+	}
+	var request ToolFromDescriptorsRequest
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return nil, err
+	}
+	read, err := ReadToolDescriptors(request)
+	if err != nil {
+		return nil, err
+	}
+	raw, err = json.Marshal(read)
+	if err != nil {
+		return nil, err
+	}
+	var items []AgentRunRequestToolsItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	tools := make([]Tool, len(items))
+	for i, d := range items {
+		var output map[string]any
+		if v, ok := d.Extra["output_schema"].(map[string]any); ok {
+			output = v
+		}
+		tools[i] = Tool{Name: d.Name, Description: d.Description, Parameters: d.Parameters, Operation: d.Operation,
+			BasePayload: d.BasePayload, ArgumentsField: d.ArgumentsField, ResultTextField: d.ResultTextField, OutputSchema: output,
+			EntityType: d.EntityType, ExposedToModel: d.ExposedToModel, Mutates: d.Mutates, ParallelSafe: d.ParallelSafe,
+			ReadOnly: d.ReadOnly, RawHandles: d.RawHandles, RequiresApproval: d.RequiresApproval, RequiresSkill: d.RequiresSkill,
+			ReturnDirect: d.ReturnDirect, SecretInputs: d.SecretInputs, SkillCatalogHandle: d.SkillCatalogHandle, Staged: d.Staged,
+			UnfoldStrategy: d.UnfoldStrategy, Unfoldable: d.Unfoldable}
+	}
+	return tools, nil
+}
+
+// NewTool is a tool by name, served by the host executor (a ToolHandler: ToolFunc or AsyncToolFunc) or, without one, run by
+// Rust through its Operation. options are further descriptor members by wire name (for example "description" or
+// "read_only"); Rust checks the descriptor (tool.from_descriptors).
+func NewTool(name string, execute ToolHandler, options map[string]any) (*Tool, error) {
+	if wrappedNil(execute) {
+		return nil, nilHandler("execute")
+	}
+	descriptor := map[string]any{}
+	for key, value := range options {
+		descriptor[key] = value
+	}
+	descriptor["name"] = name
+	tools, err := ToolFromDescriptors([]any{descriptor})
+	if err != nil {
+		return nil, err
+	}
+	tool := tools[0]
+	tool.Execute = execute
+	return &tool, nil
+}
+
+// ToOpenAITool is the tool in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool).
+func (t Tool) ToOpenAITool(minify bool) (ToolOpenaiToolResponseTool, error) {
+	return OpenaiTool(ToolOpenaiToolRequest{Name: t.Name, Description: t.Description, ParametersSchema: t.Parameters, Minify: &minify})
+}
+
+// AcceptsSecretAtPath reports whether the tool accepts a secret at the argument path (Rust tool.accepts_secret_path).
+func (t Tool) AcceptsSecretAtPath(path string) (bool, error) {
+	return AcceptsSecretPath(ToolAcceptsSecretPathRequest{Path: &path, Schema: t.Parameters, SecretInputPaths: t.SecretInputs})
+}
+
+// Host persistence (the 0.1.2 duck-typed persistence object). AgentRequest.HostPersistence takes a HostPersistence (or a
+// pointer to one); only the hooks whose field is set are declared to Rust (agent.run host_persistence
+// {"hooks": [...]}), so a value may set just the hooks it needs; a value with no hook set is refused. Rust decides when each hook runs and what it
 // receives: start_trace before the run, get_session_history before the first model call when session_id is set,
 // then after a successful run one log_span per planned span (span ids sp_<entity_type>_<trace_id>_<index>_<6 hex>),
 // end_trace and save_session_message for each new session message. A stream cancelled through its context ends the
 // trace with Status "cancelled". StartTrace and EndTrace errors are ignored by Rust; an error of any other hook fails
-// the run with its text. Hooks get a context that is not cancelled with the run (so the trace of a cancelled run can
+// the run with its text. An asynchronous hook still pending in a blocking run ends it with AsyncHandlerInSyncCallError
+// (code async_handler_in_sync_call), whichever hook it is. Hooks get a context that is not cancelled with the run (so the trace of a cancelled run can
 // still be ended) and must be safe for concurrent use. Not combinable with Request.PersistenceHandle.
 
-// TraceStarter receives start_trace: TraceId, AgentName, InputPrompt, StartTime (seconds since the Unix epoch).
-type TraceStarter interface {
-	StartTrace(ctx context.Context, call HostPersistenceRequest) error
-}
-
-// SessionHistoryGetter receives get_session_history: SessionId. It returns the session's messages (nil for none);
-// the run continues them, followed by the request's history.
-type SessionHistoryGetter interface {
-	GetSessionHistory(ctx context.Context, call HostPersistenceRequest) ([]map[string]any, error)
-}
-
-// SpanLogger receives log_span: TraceId, SpanId, ParentSpanId, EntityType ("model" or "tool"), EntityName,
-// InputPayload and OutputPayload.
-type SpanLogger interface {
-	LogSpan(ctx context.Context, call HostPersistenceRequest) error
-}
-
-// TraceEnder receives end_trace: TraceId, EndTime, DurationMs and OutputResponse for a completed run, or Error and
-// Status "cancelled" for a cancelled stream.
-type TraceEnder interface {
-	EndTrace(ctx context.Context, call HostPersistenceRequest) error
-}
-
-// SessionMessageSaver receives save_session_message: SessionId, Role, Content, ToolCalls, ToolCallId and Name.
-type SessionMessageSaver interface {
-	SaveSessionMessage(ctx context.Context, call HostPersistenceRequest) error
-}
-
-// AsyncTraceStarter, AsyncSessionHistoryGetter, AsyncSpanLogger, AsyncTraceEnder and AsyncSessionMessageSaver are the
-// asynchronous forms of the hook interfaces above: each returns at once with a future (see settle). A persistence object
-// may implement either form of each hook.
-type AsyncTraceStarter interface {
-	StartTraceAsync(ctx context.Context, call HostPersistenceRequest) *Future[any]
-}
-
-// AsyncSessionHistoryGetter is the asynchronous form of SessionHistoryGetter.
-type AsyncSessionHistoryGetter interface {
-	GetSessionHistoryAsync(ctx context.Context, call HostPersistenceRequest) *Future[[]map[string]any]
-}
-
-// AsyncSpanLogger is the asynchronous form of SpanLogger.
-type AsyncSpanLogger interface {
-	LogSpanAsync(ctx context.Context, call HostPersistenceRequest) *Future[any]
-}
-
-// AsyncTraceEnder is the asynchronous form of TraceEnder.
-type AsyncTraceEnder interface {
-	EndTraceAsync(ctx context.Context, call HostPersistenceRequest) *Future[any]
-}
-
-// AsyncSessionMessageSaver is the asynchronous form of SessionMessageSaver.
-type AsyncSessionMessageSaver interface {
-	SaveSessionMessageAsync(ctx context.Context, call HostPersistenceRequest) *Future[any]
+// HostPersistence is the host persistence object: each hook has a blocking field and an asynchronous field (<Hook>Async,
+// returning a future, see settle); a hook is implemented when either field is set (the asynchronous one serves when both
+// are), and a hook with neither is never declared to Rust.
+//   - StartTrace receives start_trace: TraceId, AgentName, InputPrompt, StartTime (seconds since the Unix epoch).
+//   - GetSessionHistory receives get_session_history: SessionId. It returns the session's messages (nil for none); the
+//     run continues them, followed by the request's history.
+//   - LogSpan receives log_span: TraceId, SpanId, ParentSpanId, EntityType ("model" or "tool"), EntityName, InputPayload
+//     and OutputPayload.
+//   - EndTrace receives end_trace: TraceId, EndTime, DurationMs and OutputResponse for a completed run, or Error and
+//     Status "cancelled" for a cancelled stream.
+//   - SaveSessionMessage receives save_session_message: SessionId, Role, Content, ToolCalls, ToolCallId and Name.
+type HostPersistence struct {
+	StartTrace              func(ctx context.Context, request HostPersistenceRequest) error
+	StartTraceAsync         func(ctx context.Context, request HostPersistenceRequest) *Future[any]
+	GetSessionHistory       func(ctx context.Context, request HostPersistenceRequest) ([]map[string]any, error)
+	GetSessionHistoryAsync  func(ctx context.Context, request HostPersistenceRequest) *Future[[]map[string]any]
+	LogSpan                 func(ctx context.Context, request HostPersistenceRequest) error
+	LogSpanAsync            func(ctx context.Context, request HostPersistenceRequest) *Future[any]
+	EndTrace                func(ctx context.Context, request HostPersistenceRequest) error
+	EndTraceAsync           func(ctx context.Context, request HostPersistenceRequest) *Future[any]
+	SaveSessionMessage      func(ctx context.Context, request HostPersistenceRequest) error
+	SaveSessionMessageAsync func(ctx context.Context, request HostPersistenceRequest) *Future[any]
 }
 
 type persistenceHook = func(ctx context.Context, call HostPersistenceRequest) (any, error)
 
 func ack(err error) (any, error) { return nil, err }
 
-// persistenceHook returns p's hook of that name, in either form, or nil.
-func persistenceHookOf(p any, hook HostPersistenceRequestHook) persistenceHook {
-	hooks := map[HostPersistenceRequestHook]persistenceHook{}
-	if h, ok := p.(TraceStarter); ok {
-		hooks[HostPersistenceRequestHookStartTrace] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return ack(h.StartTrace(ctx, c))
-		}
+func syncHook(fn func(context.Context, HostPersistenceRequest) error) persistenceHook {
+	if fn == nil {
+		return nil
 	}
-	if h, ok := p.(AsyncTraceStarter); ok {
-		hooks[HostPersistenceRequestHookStartTrace] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return h.StartTraceAsync(ctx, c), nil
-		}
-	}
-	if h, ok := p.(SessionHistoryGetter); ok {
-		hooks[HostPersistenceRequestHookGetSessionHistory] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return h.GetSessionHistory(ctx, c)
-		}
-	}
-	if h, ok := p.(AsyncSessionHistoryGetter); ok {
-		hooks[HostPersistenceRequestHookGetSessionHistory] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return h.GetSessionHistoryAsync(ctx, c), nil
-		}
-	}
-	if h, ok := p.(SpanLogger); ok {
-		hooks[HostPersistenceRequestHookLogSpan] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return ack(h.LogSpan(ctx, c))
-		}
-	}
-	if h, ok := p.(AsyncSpanLogger); ok {
-		hooks[HostPersistenceRequestHookLogSpan] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return h.LogSpanAsync(ctx, c), nil
-		}
-	}
-	if h, ok := p.(TraceEnder); ok {
-		hooks[HostPersistenceRequestHookEndTrace] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return ack(h.EndTrace(ctx, c))
-		}
-	}
-	if h, ok := p.(AsyncTraceEnder); ok {
-		hooks[HostPersistenceRequestHookEndTrace] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return h.EndTraceAsync(ctx, c), nil
-		}
-	}
-	if h, ok := p.(SessionMessageSaver); ok {
-		hooks[HostPersistenceRequestHookSaveSessionMessage] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return ack(h.SaveSessionMessage(ctx, c))
-		}
-	}
-	if h, ok := p.(AsyncSessionMessageSaver); ok {
-		hooks[HostPersistenceRequestHookSaveSessionMessage] = func(ctx context.Context, c HostPersistenceRequest) (any, error) {
-			return h.SaveSessionMessageAsync(ctx, c), nil
-		}
-	}
-	return hooks[hook]
+	return func(ctx context.Context, c HostPersistenceRequest) (any, error) { return ack(fn(ctx, c)) }
 }
 
-// persistenceHooks lists the hooks p implements (either form), in host-callbacks.json order.
+func asyncHook[T any](fn func(context.Context, HostPersistenceRequest) *Future[T]) persistenceHook {
+	if fn == nil {
+		return nil
+	}
+	return func(ctx context.Context, c HostPersistenceRequest) (any, error) { return fn(ctx, c), nil }
+}
+
+// persistenceHookOf returns the hook of that name p implements, or nil. p is a HostPersistence or a pointer to one.
+func persistenceHookOf(p any, hook HostPersistenceRequestHook) persistenceHook {
+	var v HostPersistence
+	switch x := p.(type) {
+	case HostPersistence:
+		v = x
+	case *HostPersistence:
+		if x == nil {
+			return nil
+		}
+		v = *x
+	default:
+		return nil
+	}
+	first := func(async, blocking persistenceHook) persistenceHook {
+		if async != nil {
+			return async
+		}
+		return blocking
+	}
+	switch hook {
+	case HostPersistenceRequestHookStartTrace:
+		return first(asyncHook(v.StartTraceAsync), syncHook(v.StartTrace))
+	case HostPersistenceRequestHookGetSessionHistory:
+		blocking := persistenceHook(nil)
+		if v.GetSessionHistory != nil {
+			blocking = func(ctx context.Context, c HostPersistenceRequest) (any, error) { return v.GetSessionHistory(ctx, c) }
+		}
+		return first(asyncHook(v.GetSessionHistoryAsync), blocking)
+	case HostPersistenceRequestHookLogSpan:
+		return first(asyncHook(v.LogSpanAsync), syncHook(v.LogSpan))
+	case HostPersistenceRequestHookEndTrace:
+		return first(asyncHook(v.EndTraceAsync), syncHook(v.EndTrace))
+	case HostPersistenceRequestHookSaveSessionMessage:
+		return first(asyncHook(v.SaveSessionMessageAsync), syncHook(v.SaveSessionMessage))
+	}
+	return nil
+}
+
+// persistenceHooks lists the hooks p implements, in host-callbacks.json order.
 func persistenceHooks(p any) []any {
 	hooks := []any{}
 	for _, hook := range []HostPersistenceRequestHook{HostPersistenceRequestHookStartTrace, HostPersistenceRequestHookGetSessionHistory,
@@ -357,77 +683,272 @@ func persistenceHooks(p any) []any {
 	return hooks
 }
 
+// schema-derived:begin
 // AgentRequest is the typed agent.run payload plus the host adapters for one run.
-//
-// Request carries every Rust option (Request.ReasoningEffort replaces the model's reasoning_effort for the run;
-// Request.History is the conversation the run continues). Tools are appended to Request.Tools; Workflows are
-// agent-callable workflow tools, appended to Request.Workflows and served like Tools (Rust reports their lifecycle
-// events with entity_type "workflow"). Subagents go to Request.HostSubagents (host subagents) or Request.Subagents
-// (portable ones), by shape (see AgentSubagent). registered_tools is filled from the tools and workflows that have an
-// executor. Context fills Request.ContextHandle when it is unset. Policy contributes its engine as the policy-decision
-// callback when PolicyDecision is nil. Persistence is the host persistence object (see TraceStarter); it sets
-// Request.HostPersistence to the hooks it implements. Every handler kind has an asynchronous form (ExecuteAsync,
-// ModelAsync, LifecycleAsync, DraftModelAsync, a PolicyDecisionFunc returning a *Future, the Async persistence hooks):
-// asynchronous calls await it, blocking calls reject it while pending (see settle).
 type AgentRequest struct {
-	Request        AgentRunRequest
-	Tools          []AgentTool
-	Workflows      []AgentTool
-	Subagents      []AgentSubagent
-	Context        *ContextStore
-	Policy         *DataPlanePolicy
-	PolicyDecision PolicyDecisionFunc
-	Lifecycle      LifecycleFunc
-	LifecycleAsync AsyncLifecycleFunc
-	Model          ModelFunc
-	ModelAsync     AsyncModelFunc
-	// DraftModel serves the speculative-decoding draft model on the host (Rust's speculative_draft_model {"host": true}).
-	DraftModel      ModelFunc
-	DraftModelAsync AsyncModelFunc
-	Persistence     any
+	AgentName                        *string
+	ApprovedActions                  []AgentRunRequestApprovedActionsItem
+	ArtifactBarrier                  *bool
+	AutoVirtualize                   *bool
+	BlobTableHandle                  *string
+	CacheWriteCostPerMillionTokens   *float64
+	CachedPromptCostPerMillionTokens *float64
+	CatalogFormat                    *string
+	CheckpointRunId                  *string
+	CircuitBreakerThreshold          *int64
+	CompactionTurnThreshold          *int64
+	CompletionCostPerMillionTokens   *float64
+	ContextCompaction                *bool
+	ContextDefaultKey                *string
+	ContextHandle                    *string
+	ContextHostEntries               []map[string]any
+	ContextKeys                      []string
+	ContextOffload                   any
+	ContextProjections               []AgentRunRequestContextProjectionsItem
+	ContextPrompt                    *string
+	ContextStorageDir                *string
+	ContextTools                     []map[string]any
+	ContextWindowTokens              *int64
+	CostRateProvenance               *AgentRunRequestCostRateProvenance
+	DataPlanePolicy                  map[string]any
+	DataPolicyHandle                 *string
+	Delegation                       *AgentRunRequestDelegation
+	EnableCircuitBreaker             *bool
+	ExecutionFingerprint             *string
+	ExpectedArtifacts                []string
+	Guardrails                       *AgentRunRequestGuardrails
+	History                          []ChatMessage
+	HostSubagents                    []AgentRunRequestHostSubagentsItem
+	InheritedSourceData              map[string]string
+	InitialSourceData                map[string]string
+	Instructions                     *string
+	KnownSecrets                     []string
+	LifecycleObservers               []LifecycleObserver
+	MaxActiveSkills                  *int64
+	MaxArtifactRetries               *int64
+	MaxCostUsd                       *float64
+	MaxDepth                         *int64
+	MaxSkillPromptItems              *int64
+	MaxTotalTokens                   *int64
+	MaxTurns                         *int64
+	MaxUnfoldedCalls                 *int64
+	Model                            *ModelConfig
+	ObjectTableHandle                *string
+	OnBudgetExceeded                 *AgentRunRequestOnBudgetExceeded
+	PassByReference                  *bool
+	PersistenceHandle                *string
+	Preset                           *string
+	PromptCostPerMillionTokens       *float64
+	ReasoningEffort                  *string
+	RegisteredTools                  []string
+	ResolveSourceDataInRust          *bool
+	ResumeCheckpoint                 *bool
+	SanitizeLiteralArguments         *bool
+	SecretMaskerHandle               *string
+	SessionId                        *string
+	SkillCatalogHandle               *string
+	SkillPrompt                      *string
+	SkipRustDeref                    *bool
+	Sovereign                        *bool
+	SpeculativeDraftModel            *ModelConfig
+	SpeculativeGate                  *string
+	StreamHandle                     *string
+	StructuredOutputRetries          *int64
+	StructuredOutputSchema           map[string]any
+	SystemPrompt                     *string
+	Timeout                          *float64
+	TombstoneObservations            *bool
+	TombstoneThreshold               *int64
+	ToolErrors                       *AgentRunRequestToolErrors
+	TraceContext                     *AgentRunRequestTraceContext
+	TraceId                          *string
+	UserPrompt                       *string
+	VirtualizeThreshold              *int64
+	WorkerId                         *int64
+	Extra                            map[string]any
+	Tools                            []Tool
+	Workflows                        []Tool
+	// Subagents are *SubagentDefinition, *HostSubagent or *Subagent values (AddSubagent and AddSubagents take only those).
+	Subagents          []any
+	Context            *ContextStore
+	PolicyEngine       PolicyDecisionHandler
+	Lifecycle          LifecycleFunc
+	LifecycleAsync     AsyncLifecycleFunc
+	ModelProvider      *HostModelProvider
+	DraftModelProvider *HostModelProvider
+	HostPersistence    any
+}
+
+func (r *AgentRequest) wire() AgentRunRequest {
+	return AgentRunRequest{
+		AgentName:                        r.AgentName,
+		ApprovedActions:                  r.ApprovedActions,
+		ArtifactBarrier:                  r.ArtifactBarrier,
+		AutoVirtualize:                   r.AutoVirtualize,
+		BlobTableHandle:                  r.BlobTableHandle,
+		CacheWriteCostPerMillionTokens:   r.CacheWriteCostPerMillionTokens,
+		CachedPromptCostPerMillionTokens: r.CachedPromptCostPerMillionTokens,
+		CatalogFormat:                    r.CatalogFormat,
+		CheckpointRunId:                  r.CheckpointRunId,
+		CircuitBreakerThreshold:          r.CircuitBreakerThreshold,
+		CompactionTurnThreshold:          r.CompactionTurnThreshold,
+		CompletionCostPerMillionTokens:   r.CompletionCostPerMillionTokens,
+		ContextCompaction:                r.ContextCompaction,
+		ContextDefaultKey:                r.ContextDefaultKey,
+		ContextHandle:                    r.ContextHandle,
+		ContextHostEntries:               r.ContextHostEntries,
+		ContextKeys:                      r.ContextKeys,
+		ContextOffload:                   r.ContextOffload,
+		ContextProjections:               r.ContextProjections,
+		ContextPrompt:                    r.ContextPrompt,
+		ContextStorageDir:                r.ContextStorageDir,
+		ContextTools:                     r.ContextTools,
+		ContextWindowTokens:              r.ContextWindowTokens,
+		CostRateProvenance:               r.CostRateProvenance,
+		DataPlanePolicy:                  r.DataPlanePolicy,
+		DataPolicyHandle:                 r.DataPolicyHandle,
+		Delegation:                       r.Delegation,
+		EnableCircuitBreaker:             r.EnableCircuitBreaker,
+		ExecutionFingerprint:             r.ExecutionFingerprint,
+		ExpectedArtifacts:                r.ExpectedArtifacts,
+		Guardrails:                       r.Guardrails,
+		History:                          r.History,
+		HostSubagents:                    r.HostSubagents,
+		InheritedSourceData:              r.InheritedSourceData,
+		InitialSourceData:                r.InitialSourceData,
+		Instructions:                     r.Instructions,
+		KnownSecrets:                     r.KnownSecrets,
+		LifecycleObservers:               r.LifecycleObservers,
+		MaxActiveSkills:                  r.MaxActiveSkills,
+		MaxArtifactRetries:               r.MaxArtifactRetries,
+		MaxCostUsd:                       r.MaxCostUsd,
+		MaxDepth:                         r.MaxDepth,
+		MaxSkillPromptItems:              r.MaxSkillPromptItems,
+		MaxTotalTokens:                   r.MaxTotalTokens,
+		MaxTurns:                         r.MaxTurns,
+		MaxUnfoldedCalls:                 r.MaxUnfoldedCalls,
+		Model:                            r.Model,
+		ObjectTableHandle:                r.ObjectTableHandle,
+		OnBudgetExceeded:                 r.OnBudgetExceeded,
+		PassByReference:                  r.PassByReference,
+		PersistenceHandle:                r.PersistenceHandle,
+		Preset:                           r.Preset,
+		PromptCostPerMillionTokens:       r.PromptCostPerMillionTokens,
+		ReasoningEffort:                  r.ReasoningEffort,
+		RegisteredTools:                  r.RegisteredTools,
+		ResolveSourceDataInRust:          r.ResolveSourceDataInRust,
+		ResumeCheckpoint:                 r.ResumeCheckpoint,
+		SanitizeLiteralArguments:         r.SanitizeLiteralArguments,
+		SecretMaskerHandle:               r.SecretMaskerHandle,
+		SessionId:                        r.SessionId,
+		SkillCatalogHandle:               r.SkillCatalogHandle,
+		SkillPrompt:                      r.SkillPrompt,
+		SkipRustDeref:                    r.SkipRustDeref,
+		Sovereign:                        r.Sovereign,
+		SpeculativeDraftModel:            r.SpeculativeDraftModel,
+		SpeculativeGate:                  r.SpeculativeGate,
+		StreamHandle:                     r.StreamHandle,
+		StructuredOutputRetries:          r.StructuredOutputRetries,
+		StructuredOutputSchema:           r.StructuredOutputSchema,
+		SystemPrompt:                     r.SystemPrompt,
+		Timeout:                          r.Timeout,
+		TombstoneObservations:            r.TombstoneObservations,
+		TombstoneThreshold:               r.TombstoneThreshold,
+		ToolErrors:                       r.ToolErrors,
+		TraceContext:                     r.TraceContext,
+		TraceId:                          r.TraceId,
+		UserPrompt:                       r.UserPrompt,
+		VirtualizeThreshold:              r.VirtualizeThreshold,
+		WorkerId:                         r.WorkerId,
+		Extra:                            r.Extra,
+	}
 }
 
 // AddTool registers one tool and returns r.
-func (r *AgentRequest) AddTool(t AgentTool) *AgentRequest {
-	r.Tools = append(r.Tools, t)
+func (r *AgentRequest) AddTool(tool Tool) *AgentRequest {
+	r.Tools = append(r.Tools, tool)
 	return r
 }
 
 // AddTools registers a list of tools and returns r.
-func (r *AgentRequest) AddTools(ts []AgentTool) *AgentRequest {
-	r.Tools = append(r.Tools, ts...)
+func (r *AgentRequest) AddTools(tools []Tool) *AgentRequest {
+	r.Tools = append(r.Tools, tools...)
 	return r
 }
 
-// AddWorkflow registers one agent-callable workflow and returns r.
-func (r *AgentRequest) AddWorkflow(w AgentTool) *AgentRequest {
-	r.Workflows = append(r.Workflows, w)
+// AddWorkflow registers one agent-callable workflow (a Tool or a *Workflow) and returns r.
+func (r *AgentRequest) AddWorkflow(workflow workflowSpec) *AgentRequest {
+	r.Workflows = append(r.Workflows, workflow.workflowTool())
 	return r
 }
 
 // AddWorkflows registers a list of agent-callable workflows and returns r.
-func (r *AgentRequest) AddWorkflows(ws []AgentTool) *AgentRequest {
-	r.Workflows = append(r.Workflows, ws...)
+func (r *AgentRequest) AddWorkflows(workflows []Tool) *AgentRequest {
+	r.Workflows = append(r.Workflows, workflows...)
 	return r
 }
 
-// AddSubagent registers one subagent, host or portable (see AgentSubagent), and returns r.
-func (r *AgentRequest) AddSubagent(s AgentSubagent) *AgentRequest {
-	r.Subagents = append(r.Subagents, s)
+// AddSubagent registers one subagent (a *SubagentDefinition, *HostSubagent or *Subagent) and returns r.
+func (r *AgentRequest) AddSubagent(subagent subagentSpec) *AgentRequest {
+	r.Subagents = append(r.Subagents, subagent)
 	return r
 }
 
-// AddSubagents registers a list of subagents and returns r.
-func (r *AgentRequest) AddSubagents(ss []AgentSubagent) *AgentRequest {
-	r.Subagents = append(r.Subagents, ss...)
+// AddSubagents registers subagents in order and returns r.
+func (r *AgentRequest) AddSubagents(subagents ...subagentSpec) *AgentRequest {
+	for _, subagent := range subagents {
+		r.Subagents = append(r.Subagents, subagent)
+	}
 	return r
 }
+
+// NewAgentRequest returns a request with the members of fields (a member left unset keeps Rust's default) and its host
+// callbacks; the registrations are copied, so adding to one request leaves the other unchanged.
+func NewAgentRequest(fields AgentRequest) *AgentRequest {
+	r := fields
+	r.Tools = append(fields.Tools[:0:0], fields.Tools...)
+	r.Workflows = append(fields.Workflows[:0:0], fields.Workflows...)
+	r.Subagents = append(fields.Subagents[:0:0], fields.Subagents...)
+	return &r
+}
+
+// schema-derived:end
 
 type delegationKey struct{}
 
-// WithDelegation returns a context whose runs forward d (Rust's delegation object) to Rust.
-func WithDelegation(ctx context.Context, d map[string]any) context.Context {
-	return context.WithValue(ctx, delegationKey{}, d)
+// delegationContext answers the scope's delegation while the scope is open, and its parent's afterwards.
+type delegationContext struct {
+	context.Context
+	delegation map[string]any
+	closed     atomic.Bool
+}
+
+func (c *delegationContext) Value(key any) any {
+	if _, ok := key.(delegationKey); ok && !c.closed.Load() {
+		return c.delegation
+	}
+	return c.Context.Value(key)
+}
+
+// DelegationScope is the context.Context WithDelegation returns: runs started on it forward its delegation to Rust until
+// it is closed; Close restores the delegation in effect before WithDelegation.
+type DelegationScope struct {
+	*delegationContext
+}
+
+// WithDelegation makes delegation (Rust's delegation object) the one of the returned context until the scope closes:
+// agent runs started on it forward it to Rust, which enforces the depth and cycle rules. Host subagent calls set it for
+// their handler.
+func WithDelegation(ctx context.Context, delegation map[string]any) *DelegationScope {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return &DelegationScope{&delegationContext{Context: ctx, delegation: delegation}}
+}
+
+// Close restores the delegation in effect before WithDelegation. Later calls do nothing.
+func (s *DelegationScope) Close() {
+	s.closed.Store(true)
 }
 
 // DelegationFromContext returns the delegation forwarded by a host-subagent call, or nil.
@@ -441,8 +962,8 @@ func DelegationFromContext(ctx context.Context) map[string]any {
 
 // agentHost is the by-name table the tool callback consults.
 type agentHost struct {
-	tools       map[string]ToolFunc
-	subagents   map[string]ToolFunc
+	tools       map[string]ToolHandler
+	subagents   map[string]ToolHandler
 	persistence any
 }
 
@@ -452,7 +973,7 @@ func (h *agentHost) empty() bool {
 
 // serve answers one tool callback.
 func (h *agentHost) serve(ctx context.Context, name string, args map[string]any) (string, error) {
-	var fn ToolFunc
+	var fn ToolHandler
 	if name == hostPersistenceCallback && h.persistence != nil {
 		return h.persist(context.WithoutCancel(ctx), args)
 	}
@@ -471,7 +992,7 @@ func (h *agentHost) serve(ctx context.Context, name string, args map[string]any)
 			return "", fmt.Errorf("no callback registered for tool '%s'", name)
 		}
 	}
-	res, err := settled(ctx)(fn(ctx, args))
+	res, err := settle(ctx, fn.HandleTool(ctx, args), nil)
 	if err != nil {
 		return "", err
 	}
@@ -535,7 +1056,7 @@ func toMap(v any) (map[string]any, error) {
 
 // build turns the typed request into the agent.run payload and the by-name tables.
 func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, error) {
-	req := r.Request
+	req := r.wire()
 	if r.Context != nil && req.ContextHandle == nil {
 		h := r.Context.Handle
 		req.ContextHandle = &h
@@ -544,19 +1065,25 @@ func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, e
 	if err != nil {
 		return nil, nil, err
 	}
-	host := &agentHost{tools: map[string]ToolFunc{}, subagents: map[string]ToolFunc{}}
+	if wrappedNil(r.PolicyEngine) {
+		return nil, nil, nilHandler("PolicyEngine")
+	}
+	host := &agentHost{tools: map[string]ToolHandler{}, subagents: map[string]ToolHandler{}}
 	registered := []string{}
-	for i, list := range [][]AgentTool{r.Tools, r.Workflows} {
+	for i, list := range [][]Tool{r.Tools, r.Workflows} {
 		field := []string{"tools", "workflows"}[i]
 		items, _ := payload[field].([]any)
 		for _, t := range list {
-			d, err := toMap(t.Descriptor)
+			d, err := toMap(t.descriptor())
 			if err != nil {
 				return nil, nil, err
 			}
-			if fn := t.executor(); fn != nil {
-				host.tools[t.Descriptor.Name] = fn
-				registered = append(registered, t.Descriptor.Name)
+			if wrappedNil(t.Execute) {
+				return nil, nil, nilHandler("the Execute of tool " + t.Name)
+			}
+			if fn := t.Execute; fn != nil {
+				host.tools[t.Name] = fn
+				registered = append(registered, t.Name)
 			}
 			items = append(items, d)
 		}
@@ -568,24 +1095,20 @@ func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, e
 	hostSubs, _ := payload["host_subagents"].([]any)
 	portable, _ := payload["subagents"].([]any)
 	for _, s := range r.Subagents {
-		fn := executorOf(s.Execute, s.ExecuteAsync)
-		if fn == nil {
-			item, err := toMap(s.portable())
-			if err != nil {
-				return nil, nil, err
-			}
+		spec, ok := s.(subagentSpec)
+		if !ok {
+			return nil, nil, fmt.Errorf("a subagent is a *SubagentDefinition, *HostSubagent or *Subagent, not %T", s)
+		}
+		item, hostEntry, err := spec.entry()
+		if err != nil {
+			return nil, nil, err
+		}
+		if hostEntry == nil {
 			portable = append(portable, item)
 			continue
 		}
-		host.subagents[s.Name] = fn
-		d := map[string]any{"name": s.Name, "description": s.Description}
-		if s.ReturnDirect != nil {
-			d["return_direct"] = *s.ReturnDirect
-		}
-		if s.RequiresApproval != nil {
-			d["requires_approval"] = *s.RequiresApproval
-		}
-		hostSubs = append(hostSubs, d)
+		host.subagents[hostEntry.name] = hostEntry.tool
+		hostSubs = append(hostSubs, item)
 	}
 	if len(hostSubs) > 0 {
 		payload["host_subagents"] = hostSubs
@@ -593,16 +1116,23 @@ func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, e
 	if len(portable) > 0 {
 		payload["subagents"] = portable
 	}
-	if r.DraftModel != nil || r.DraftModelAsync != nil {
+	if r.ModelProvider != nil && r.ModelProvider.Options != nil {
+		model, err := toMap(r.ModelProvider.Options)
+		if err != nil {
+			return nil, nil, err
+		}
+		payload["model"] = model
+	}
+	if r.DraftModelProvider != nil {
 		payload["speculative_draft_model"] = map[string]any{"host": true}
 	}
-	if r.Persistence != nil {
+	if r.HostPersistence != nil {
 		if _, set := payload["host_persistence"]; set {
-			return nil, nil, errors.New("set either Persistence or Request.HostPersistence, not both")
+			return nil, nil, errors.New("set either HostPersistence or AgentRunRequest.HostPersistence, not both")
 		}
 		// Rust refuses an object that implements none of the hooks.
-		payload["host_persistence"] = map[string]any{"hooks": persistenceHooks(r.Persistence)}
-		host.persistence = r.Persistence
+		payload["host_persistence"] = map[string]any{"hooks": persistenceHooks(r.HostPersistence)}
+		host.persistence = r.HostPersistence
 	}
 	if _, set := payload["delegation"]; !set {
 		if d := DelegationFromContext(ctx); d != nil {
@@ -612,17 +1142,10 @@ func (r *AgentRequest) build(ctx context.Context) (map[string]any, *agentHost, e
 	return payload, host, nil
 }
 
-func (r *AgentRequest) policyDecision() PolicyDecisionFunc {
-	if r.PolicyDecision == nil && r.Policy != nil {
-		return r.Policy.engine
-	}
-	return r.PolicyDecision
-}
-
 // completionHandlers adapts the request's host functions to the requests of ish_ffi_agent_run_completion_v2 and returns
 // its handler bits. Each request runs with its own context, which ctx and Rust's cancel notice for it cancel.
-func (r *AgentRequest) completionHandlers(host *agentHost) (Handlers, uint32) {
-	h, bits := Handlers{}, uint32(0)
+func (r *AgentRequest) completionHandlers(host *agentHost) (kernelHandlers, uint32) {
+	h, bits := kernelHandlers{}, uint32(0)
 	if !host.empty() {
 		h["*"] = func(ctx context.Context, name, args string) (string, error) {
 			decoded, err := decodeArg(args)
@@ -632,9 +1155,11 @@ func (r *AgentRequest) completionHandlers(host *agentHost) (Handlers, uint32) {
 			return host.serve(ctx, name, decoded)
 		}
 	}
-	if decision := r.policyDecision(); decision != nil {
+	if decision := r.PolicyEngine; decision != nil {
 		bits |= 1
-		h["__ish_policy_decision"] = jsonHandler(func(_ context.Context, req map[string]any) (any, error) { return decision(req) })
+		h["__ish_policy_decision"] = jsonHandler(func(ctx context.Context, req map[string]any) (any, error) {
+			return settle(ctx, decision.HandlePolicyDecision(req), nil)
+		})
 	}
 	if r.Lifecycle != nil {
 		bits |= 2
@@ -650,41 +1175,32 @@ func (r *AgentRequest) completionHandlers(host *agentHost) (Handlers, uint32) {
 		bits |= 2
 		h["__ish_lifecycle"] = jsonHandler(func(ctx context.Context, req map[string]any) (any, error) { return r.LifecycleAsync(ctx, req), nil })
 	}
-	if model := modelHandler(r.Model, r.ModelAsync); model != nil {
+	if model := modelHandler(r.ModelProvider); model != nil {
 		bits |= 4
 		h["__ish_model"] = model
 	}
-	if draft := modelHandler(r.DraftModel, r.DraftModelAsync); draft != nil {
+	if draft := modelHandler(r.DraftModelProvider); draft != nil {
 		bits |= 16
 		h["__ish_draft_model"] = draft
 	}
 	return h, bits
 }
 
-// modelHandler serves Rust's model requests with the sync or the asynchronous model function, or is nil.
-func modelHandler(sync ModelFunc, async AsyncModelFunc) Handler {
-	if async != nil {
-		return jsonHandler(func(ctx context.Context, req map[string]any) (any, error) { return async(ctx, req), nil })
-	}
-	if sync != nil {
-		return jsonHandler(func(ctx context.Context, req map[string]any) (any, error) { return sync(ctx, req) })
-	}
-	return nil
-}
-
-// RunRaw executes the request and returns the agent.run response data. The run goes through
+// runRaw executes the request and returns the agent.run response data. The run goes through
 // ish_ffi_agent_run_completion_v2: every host callback runs on its own goroutine with a context that cancelling ctx (or
 // Rust abandoning the request) cancels, and a cancelled run returns once Rust has stopped (code stream_cancelled).
-func (c *Client) RunRaw(ctx context.Context, r AgentRequest) (json.RawMessage, error) {
-	run, err := c.prepare(ctx, r)
+func (c *Client) runRaw(ctx context.Context, r AgentRequest) (json.RawMessage, error) {
+	run, err := c.prepare(ctx, r, nil)
 	if err != nil {
 		return nil, err
 	}
 	return run()
 }
 
-// prepare builds the request of a run and returns the run.
-func (c *Client) prepare(ctx context.Context, r AgentRequest) (func() (json.RawMessage, error), error) {
+// prepare builds the request of a run through Rust's agent.request.compose and returns the run. With onEvent, Rust hands
+// it each stream event of the run ("__ish_event", one at a time) and a failing onEvent ends the run with
+// stream_handler_failed, whose cause is its error.
+func (c *Client) prepare(ctx context.Context, r AgentRequest, onEvent EventHandler) (func() (json.RawMessage, error), error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -692,162 +1208,153 @@ func (c *Client) prepare(ctx context.Context, r AgentRequest) (func() (json.RawM
 	if err != nil {
 		return nil, err
 	}
-	body, err := encodeJSON(payload)
+	composed, err := c.AgentRequestCompose(AgentRequestComposeRequest{Request: payload})
+	if err != nil {
+		return nil, err
+	}
+	body, err := encodeJSON(composed.Request)
 	if err != nil {
 		return nil, err
 	}
 	handlers, bits := r.completionHandlers(host)
+	if onEvent != nil {
+		bits |= 32
+		handlers["__ish_event"] = jsonHandler(func(ctx context.Context, req map[string]any) (any, error) {
+			event, err := streamEventOf(req)
+			if err != nil {
+				return nil, err
+			}
+			return settle(ctx, onEvent.HandleEvent(event), nil)
+		})
+	}
 	return func() (json.RawMessage, error) {
 		raw, failures, err := c.k.Run(ctx, (*native.Lib).AgentRunCompletionV2, body, handlers, bits)
 		return c.finish(raw, failures, err)
 	}, nil
 }
 
-// StreamRaw is RunRaw in streaming mode, the push form of StreamEvents: onEvent receives each event, as Rust emits it.
-// When onEvent fails, the stream is closed with that failure and the call returns Rust's stream_handler_failed error
-// (*StreamHandlerFailedError) with onEvent's error as its Cause.
-func (c *Client) StreamRaw(ctx context.Context, r AgentRequest, onEvent func(map[string]any) error) (json.RawMessage, error) {
-	s := c.StreamEvents(ctx, r)
-	defer s.Close() // a panicking onEvent still stops the run
-	for s.Next() {
-		if onEvent != nil {
-			if err := onEvent(s.Event()); err != nil {
-				return nil, s.Fail(err)
-			}
-		}
+// streamRaw is runRaw in streaming mode, the push form of Stream: Rust hands onEvent each event, as it emits it.
+func (c *Client) streamRaw(ctx context.Context, r AgentRequest, onEvent EventHandler) (json.RawMessage, error) {
+	if wrappedNil(onEvent) {
+		return nil, nilHandler("onEvent")
 	}
-	return s.raw, s.Err()
+	run, err := c.prepare(ctx, r, onEvent)
+	if err != nil {
+		return nil, err
+	}
+	return run()
 }
 
-// Run executes the request, blocking: its host handlers are served synchronously (a pending *Future from one ends the
-// run with async_handler_in_sync_call). Cancel ctx to cancel the run.
+// startStream opens a Rust agent stream (agent.stream.open) and starts r's run on it (stream_handle) on its own
+// goroutine; Rust holds the run until the stream's first advance and records its outcome on the stream.
+func (c *Client) startStream(ctx context.Context, r AgentRequest) (string, error) {
+	opened, err := c.AgentStreamOpen(AgentStreamOpenRequest{})
+	if err != nil {
+		return "", err
+	}
+	r.StreamHandle = &opened.Stream
+	run, err := c.prepare(ctx, r, nil)
+	if err != nil {
+		_ = c.closeHandle(opened.Stream)
+		return "", err
+	}
+	go func() { _, _ = run() }()
+	return opened.Stream, nil
+}
+
+// schema-derived:begin
+// Run executes the request, blocking: its host handlers are served synchronously. Cancel ctx to cancel the run.
 func (c *Client) Run(ctx context.Context, r AgentRequest) (*AgentRunResponse, error) {
-	return decodeRun(c.RunRaw(ctx, r))
+	return decodeRun(c.runRaw(ctx, r))
 }
 
-// Stream executes the request in streaming mode, calling onEvent for each event (see StreamRaw).
-func (c *Client) Stream(ctx context.Context, r AgentRequest, onEvent func(map[string]any) error) (*AgentRunResponse, error) {
-	return decodeRun(c.StreamRaw(ctx, r, onEvent))
+// Stream returns the pull stream of r: the run starts now and Rust holds it until the first Next. Cancelling ctx cancels
+// the run.
+func (c *Client) Stream(ctx context.Context, r AgentRequest) *AgentStream {
+	handle, err := c.startStream(ctx, r)
+	return newAgentStream(c, handle, err)
 }
 
-// StreamWithPolicy is Stream with policy answering Rust's policy-decision callback (r.PolicyDecision = policy): it
-// receives Rust's policy request (action, calling_agent, source_tool, target_tool, payload, ...) and returns a bool or
-// {"allowed", "reason", "sanitized_payload"} (or a *Future of either), which Rust validates and applies.
-func (c *Client) StreamWithPolicy(ctx context.Context, r AgentRequest, onEvent func(map[string]any) error, policy PolicyDecisionFunc) (*AgentRunResponse, error) {
-	r.PolicyDecision = policy
-	return c.Stream(ctx, r, onEvent)
+// StreamAsync is the asynchronous pull form of Stream.
+func (c *Client) StreamAsync(ctx context.Context, r AgentRequest) *AsyncAgentStream {
+	handle, err := c.startStream(asyncCall(ctx), r)
+	return &AsyncAgentStream{newAsyncStream(c, handle, err, streamEventOf)}
 }
 
-// RunWithPolicy is Run with policy answering Rust's policy-decision callback, as StreamWithPolicy.
-func (c *Client) RunWithPolicy(ctx context.Context, r AgentRequest, policy PolicyDecisionFunc) (*AgentRunResponse, error) {
-	r.PolicyDecision = policy
+// StreamTo executes the request in streaming mode, calling onEvent for each event (blocking).
+func (c *Client) StreamTo(ctx context.Context, r AgentRequest, onEvent EventHandler) (*AgentRunResponse, error) {
+	return decodeRun(c.streamRaw(ctx, r, onEvent))
+}
+
+// StreamToAsync is the asynchronous form of StreamTo.
+func (c *Client) StreamToAsync(ctx context.Context, r AgentRequest, onEvent EventHandler) *Future[*AgentRunResponse] {
+	ctx = asyncCall(ctx)
+	return Go(func() (*AgentRunResponse, error) { return c.StreamTo(ctx, r, onEvent) })
+}
+
+// StreamSse returns the pull stream of r's Server-Sent Events frames.
+func (c *Client) StreamSse(ctx context.Context, r AgentRequest) *SseStream {
+	return &SseStream{c: c, s: c.Stream(ctx, r)}
+}
+
+// StreamSseAsync is the asynchronous pull form of StreamSse.
+func (c *Client) StreamSseAsync(ctx context.Context, r AgentRequest) *AsyncSseStream {
+	handle, err := c.startStream(asyncCall(ctx), r)
+	return &AsyncSseStream{newAsyncStream(c, handle, err, c.sseFrameOf)}
+}
+
+// StreamSseTo streams each event as its Server-Sent Events frame to onFrame (blocking).
+func (c *Client) StreamSseTo(ctx context.Context, r AgentRequest, onFrame FrameHandler) (*AgentRunResponse, error) {
+	if absent(onFrame) {
+		return nil, requiredHandler("onFrame is required")
+	}
+	return c.StreamTo(ctx, r, EventFunc(func(event StreamEvent) error {
+		frame, err := c.sseFrame(event)
+		if err != nil {
+			return err
+		}
+		_, err = settle(ctx, onFrame.HandleFrame(frame), nil)
+		return err
+	}))
+}
+
+// StreamSseToAsync is the asynchronous form of StreamSseTo.
+func (c *Client) StreamSseToAsync(ctx context.Context, r AgentRequest, onFrame FrameHandler) *Future[*AgentRunResponse] {
+	ctx = asyncCall(ctx)
+	return Go(func() (*AgentRunResponse, error) { return c.StreamSseTo(ctx, r, onFrame) })
+}
+
+// StreamWithPolicy is StreamTo with policy answering Rust's policy-decision callback.
+func (c *Client) StreamWithPolicy(ctx context.Context, r AgentRequest, onEvent EventHandler, policy PolicyDecisionHandler) (*AgentRunResponse, error) {
+	r.PolicyEngine = policy
+	return c.StreamTo(ctx, r, onEvent)
+}
+
+// RunWithPolicy is Run with policy answering Rust's policy-decision callback.
+func (c *Client) RunWithPolicy(ctx context.Context, r AgentRequest, policy PolicyDecisionHandler) (*AgentRunResponse, error) {
+	r.PolicyEngine = policy
 	return c.Run(ctx, r)
 }
 
-// RunAsync is the asynchronous form of Run: it returns at once and the future resolves with the run's result; the
-// futures of the request's handlers are awaited. Cancel ctx to cancel the run.
+// RunAsync is the asynchronous form of Run.
 func (c *Client) RunAsync(ctx context.Context, r AgentRequest) *Future[*AgentRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*AgentRunResponse, error) { return c.Run(ctx, r) })
 }
 
-// StreamAsync is the asynchronous form of Stream: onEvent receives each event on the run's goroutine.
-func (c *Client) StreamAsync(ctx context.Context, r AgentRequest, onEvent func(map[string]any) error) *Future[*AgentRunResponse] {
-	ctx = asyncCall(ctx)
-	return Go(func() (*AgentRunResponse, error) { return c.Stream(ctx, r, onEvent) })
-}
-
 // RunWithPolicyAsync is the asynchronous form of RunWithPolicy.
-func (c *Client) RunWithPolicyAsync(ctx context.Context, r AgentRequest, policy PolicyDecisionFunc) *Future[*AgentRunResponse] {
+func (c *Client) RunWithPolicyAsync(ctx context.Context, r AgentRequest, policy PolicyDecisionHandler) *Future[*AgentRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*AgentRunResponse, error) { return c.RunWithPolicy(ctx, r, policy) })
 }
 
 // StreamWithPolicyAsync is the asynchronous form of StreamWithPolicy.
-func (c *Client) StreamWithPolicyAsync(ctx context.Context, r AgentRequest, onEvent func(map[string]any) error, policy PolicyDecisionFunc) *Future[*AgentRunResponse] {
+func (c *Client) StreamWithPolicyAsync(ctx context.Context, r AgentRequest, onEvent EventHandler, policy PolicyDecisionHandler) *Future[*AgentRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*AgentRunResponse, error) { return c.StreamWithPolicy(ctx, r, onEvent, policy) })
 }
 
-// StreamEventsAsync is the asynchronous form of StreamEvents: the run starts at once on its own goroutine, its events
-// arrive on Items(), and Result() resolves with the run's result after the last one. Close stops it early.
-func (c *Client) StreamEventsAsync(ctx context.Context, r AgentRequest) *AsyncStream[map[string]any] {
-	s := c.StreamEvents(asyncCall(ctx), r)
-	return pullAsync(s.Next, s.Event, s.Close, s.Result)
-}
-
-// StreamSSE is Stream with each event handed to onFrame as the Server-Sent Events frame Rust builds for it
-// (server.stream_record, event source stream_event): `event: <event_type>` and data {event, data, event_id?, trace_id?,
-// session_id?, sequence?, tool_call_id?}. A frame that cannot be built, or an onFrame error, stops the stream as a
-// failed consumer (see StreamRaw).
-func (c *Client) StreamSSE(ctx context.Context, r AgentRequest, onFrame func(string) error) (*AgentRunResponse, error) {
-	return c.Stream(ctx, r, func(event map[string]any) error {
-		frame, err := c.sseFrame(event)
-		if err != nil {
-			return err
-		}
-		return onFrame(frame)
-	})
-}
-
-// StreamSSEAsync is the asynchronous form of StreamSSE.
-func (c *Client) StreamSSEAsync(ctx context.Context, r AgentRequest, onFrame func(string) error) *Future[*AgentRunResponse] {
-	ctx = asyncCall(ctx)
-	return Go(func() (*AgentRunResponse, error) { return c.StreamSSE(ctx, r, onFrame) })
-}
-
-// StreamSSEEvents is the pull form of StreamSSE, as StreamEvents is of Stream: the same frames from an *AgentSSEStream.
-// Nothing runs until the first Next; cancelling ctx cancels the run.
-func (c *Client) StreamSSEEvents(ctx context.Context, r AgentRequest) *AgentSSEStream {
-	return &AgentSSEStream{c: c, s: c.StreamEvents(ctx, r)}
-}
-
-// StreamSSEEventsAsync is the asynchronous form of StreamSSEEvents (see StreamEventsAsync).
-func (c *Client) StreamSSEEventsAsync(ctx context.Context, r AgentRequest) *AsyncStream[string] {
-	f := c.StreamSSEEvents(asyncCall(ctx), r)
-	return pullAsync(f.Next, f.Frame, f.Close, f.Result)
-}
-
-// AsyncStream is the asynchronous pull stream of a run: its items arrive on Items() as the run produces them, and
-// Result() resolves with the run's result once the run has ended (after the last item). Close stops the stream early:
-// the run is cancelled and that cancellation is not an error.
-type AsyncStream[T any] struct {
-	items  chan T
-	stop   chan struct{}
-	once   sync.Once
-	result *Future[*AgentRunResponse]
-}
-
-// pullAsync runs a pull stream on its own goroutine, feeding its items to the channel of an AsyncStream.
-func pullAsync[T any](next func() bool, item func() T, stop func() error, result func() (*AgentRunResponse, error)) *AsyncStream[T] {
-	s := &AsyncStream[T]{items: make(chan T), stop: make(chan struct{})}
-	s.result = Go(func() (*AgentRunResponse, error) {
-		defer close(s.items)
-		for next() {
-			select {
-			case s.items <- item():
-			case <-s.stop:
-				return nil, stop()
-			}
-		}
-		return result()
-	})
-	return s
-}
-
-// Items is the channel of the stream's items; it is closed after the last one.
-func (s *AsyncStream[T]) Items() <-chan T { return s.items }
-
-// Result is the future of the run's result.
-func (s *AsyncStream[T]) Result() *Future[*AgentRunResponse] { return s.result }
-
-// Close stops the stream early and waits for the run; it returns the run's failure (an early stop's cancellation is not
-// one).
-func (s *AsyncStream[T]) Close() error {
-	s.once.Do(func() { close(s.stop) })
-	_, err := s.result.Wait()
-	return err
-}
+// schema-derived:end
 
 func decodeRun(raw json.RawMessage, err error) (*AgentRunResponse, error) {
 	if err != nil {
@@ -860,389 +1367,157 @@ func decodeRun(raw json.RawMessage, err error) (*AgentRunResponse, error) {
 	return &out, nil
 }
 
-const (
-	streamNew = iota
-	streamRunning
-	streamEnded
-)
-
-// AgentStream is the pull stream of one agent run, over Rust's agent.stream.open/next/close. It is lazy: the run
-// starts at the first Next, with the same request and entry point as Run plus the stream handle, and Rust starts it
-// then. Events are Rust's JSON as is. Read it to the end, or stop early with Close or Fail; use it from one goroutine.
-type AgentStream struct {
-	c      *Client
-	ctx    context.Context
-	r      AgentRequest
-	handle string
-	events []any
-	event  map[string]any
-	state  int
-	done   bool
-	result chan agentResult
-	raw    json.RawMessage
-	err    error
-}
-
-type agentResult struct {
-	raw json.RawMessage
-	err error
-}
-
-// StreamEvents returns the pull stream of r; nothing runs until the first Next. Cancelling ctx cancels the run.
-func (c *Client) StreamEvents(ctx context.Context, r AgentRequest) *AgentStream {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return &AgentStream{c: c, ctx: ctx, r: r}
-}
-
-// Next waits for the next event and reports whether there is one. At the end of the stream it returns false; Err then
-// reports the run's failure, raised after the buffered events.
-func (s *AgentStream) Next() bool {
-	if s.state == streamNew {
-		opened, err := s.c.AgentStreamOpen(AgentStreamOpenRequest{})
-		if err != nil {
-			s.state, s.err = streamEnded, err
-			return false
-		}
-		r := s.r
-		r.Request.StreamHandle = &opened.Stream
-		run, err := s.c.prepare(s.ctx, r)
-		if err != nil {
-			_ = s.c.CloseHandle(opened.Stream)
-			s.state, s.err = streamEnded, err
-			return false
-		}
-		s.handle, s.state, s.result = opened.Stream, streamRunning, make(chan agentResult, 1)
-		go func() {
-			raw, err := run()
-			s.result <- agentResult{raw, err}
-		}()
-	}
-	for len(s.events) == 0 {
-		if s.state != streamRunning || s.done {
-			s.end()
-			return false
-		}
-		page, err := s.c.AgentStreamNext(AgentStreamNextRequest{Stream: s.handle})
-		if err != nil {
-			s.err = err
-			s.stop(nil)
-			return false
-		}
-		s.events, s.done = page.Events, page.Done
-	}
-	s.event, _ = s.events[0].(map[string]any)
-	s.events = s.events[1:]
-	return true
-}
-
-// Event returns the event of the last successful Next.
-func (s *AgentStream) Event() map[string]any { return s.event }
-
-// Err returns the run's failure once the stream ended (nil while it runs and after a successful run).
-func (s *AgentStream) Err() error { return s.err }
-
-// Result returns the run's response and failure once the stream ended.
-func (s *AgentStream) Result() (*AgentRunResponse, error) { return decodeRun(s.raw, s.err) }
-
-// All is the range form: breaking out of the loop closes the stream (see Close); check Err afterwards.
-func (s *AgentStream) All() iter.Seq[map[string]any] {
-	return func(yield func(map[string]any) bool) {
-		for s.Next() {
-			if !yield(s.Event()) {
-				_ = s.Close()
-				return
-			}
-		}
-	}
-}
-
-// Close stops the stream early: Rust cancels the run, Close drains the stream and waits until the run has ended. The
-// cancellation this causes is not an error; any other failure of the run is returned. After the end it returns Err.
-func (s *AgentStream) Close() error {
-	if s.state == streamNew {
-		s.state = streamEnded
-	}
-	if s.state == streamRunning {
-		early := !s.done
-		s.stop(nil)
-		if early && errors.Is(s.err, ErrCancelled) {
-			s.err = nil
-		}
-	}
-	return s.err
-}
-
-// Fail stops the stream because its consumer failed with cause: Rust ends the run with stream_handler_failed, and Fail
-// returns that error (*StreamHandlerFailedError) with cause as its Cause. A run that had already ended returns its own
-// result: nil after a success (then cause is returned).
-func (s *AgentStream) Fail(cause error) error {
-	if s.state == streamRunning {
-		var failure AgentStreamCloseRequestFailure
-		_ = decodeJSON([]byte(native.Report(cause)), &failure)
-		s.stop(&failure)
-	}
-	var failed *Error
-	if errors.As(s.err, &failed) && failed.Code == "stream_handler_failed" {
-		failed.Cause = cause
-	}
-	if s.err == nil {
-		return cause
-	}
-	return s.err
-}
-
-// stop closes the stream (with a consumer failure, if any), drains it and waits for the run.
-func (s *AgentStream) stop(failure *AgentStreamCloseRequestFailure) {
-	s.events = nil
-	if _, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle, Failure: failure}); err == nil {
-		for !s.done {
-			page, err := s.c.AgentStreamNext(AgentStreamNextRequest{Stream: s.handle})
-			if err != nil {
-				break
-			}
-			s.done = page.Done
-		}
-	}
-	s.end()
-}
-
-// end waits for the run, keeps its result and releases the stream handle.
-func (s *AgentStream) end() {
-	if s.state != streamRunning {
-		return
-	}
-	res := <-s.result
-	s.state, s.raw = streamEnded, res.raw
-	if s.err == nil {
-		s.err = res.err
-	}
-	_ = s.c.CloseHandle(s.handle)
-}
-
-// Agent is a reusable agent: a client plus the agent's own registrations (Defaults: tools, workflows, subagents and
-// host handlers) that every run of the agent uses.
+// schema-derived:begin
+// Agent is a reusable agent: a client plus the agent's request (its registrations: tools, workflows, subagents, host
+// handlers and agent.run options) that every call of the agent runs with the call's prompt as the user prompt. Its
+// resume calls use the request's Rust persistence handle (PersistenceHandle).
 type Agent struct {
-	Client *Client
-	// PersistenceHandle is the agent's Rust persistence handle (a PersistenceStore's Handle): every run, stream and
-	// resume call of the agent uses it. A run's own Request.PersistenceHandle, or its host Persistence object,
-	// overrides it for that run. Empty surfaces Rust's handle error on GetResumeClaim and ReconcileResume.
-	PersistenceHandle string
-	// Defaults is the agent's request: what it registered (AddTool, AddWorkflow, AddSubagent, ...), its host handlers
-	// and its agent.run options. Every call of the agent runs Defaults with the call's prompt as the user prompt.
-	Defaults AgentRequest
+	client   *Client
+	defaults AgentRequest
 }
 
-// NewAgent wraps c.
-func NewAgent(c *Client) *Agent { return &Agent{Client: c} }
+// NewAgent is an agent of client over request.
+func NewAgent(client *Client, request AgentRequest) *Agent {
+	return &Agent{client: client, defaults: request}
+}
 
 // AddTool registers one tool on the agent and returns a.
-func (a *Agent) AddTool(t AgentTool) *Agent {
-	a.Defaults.AddTool(t)
+func (a *Agent) AddTool(tool Tool) *Agent {
+	a.defaults.AddTool(tool)
 	return a
 }
 
 // AddTools registers a list of tools on the agent and returns a.
-func (a *Agent) AddTools(ts []AgentTool) *Agent {
-	a.Defaults.AddTools(ts)
+func (a *Agent) AddTools(tools []Tool) *Agent {
+	a.defaults.AddTools(tools)
 	return a
 }
 
-// AddWorkflow registers one agent-callable workflow on the agent and returns a.
-func (a *Agent) AddWorkflow(w AgentTool) *Agent {
-	a.Defaults.AddWorkflow(w)
+// AddWorkflow registers one agent-callable workflow (a Tool or a *Workflow) on the agent and returns a.
+func (a *Agent) AddWorkflow(workflow workflowSpec) *Agent {
+	a.defaults.AddWorkflow(workflow)
 	return a
 }
 
 // AddWorkflows registers a list of agent-callable workflows on the agent and returns a.
-func (a *Agent) AddWorkflows(ws []AgentTool) *Agent {
-	a.Defaults.AddWorkflows(ws)
+func (a *Agent) AddWorkflows(workflows []Tool) *Agent {
+	a.defaults.AddWorkflows(workflows)
 	return a
 }
 
-// AddSubagent registers one subagent, host or portable, on the agent and returns a.
-func (a *Agent) AddSubagent(s AgentSubagent) *Agent {
-	a.Defaults.AddSubagent(s)
+// AddSubagent registers one subagent (a *SubagentDefinition, *HostSubagent or *Subagent) on the agent and returns a.
+func (a *Agent) AddSubagent(subagent subagentSpec) *Agent {
+	a.defaults.AddSubagent(subagent)
 	return a
 }
 
-// AddSubagents registers a list of subagents on the agent and returns a.
-func (a *Agent) AddSubagents(ss []AgentSubagent) *Agent {
-	a.Defaults.AddSubagents(ss)
+// AddSubagents registers subagents in order on the agent and returns a.
+func (a *Agent) AddSubagents(subagents ...subagentSpec) *Agent {
+	a.defaults.AddSubagents(subagents...)
 	return a
 }
 
-// request is the agent's Defaults with prompt as the user prompt, and with the agent's persistence handle unless the
-// defaults set their own handle or host persistence.
+// request is the agent's request with prompt as the user prompt.
 func (a *Agent) request(prompt string) AgentRequest {
-	r := a.Defaults
-	r.Request.UserPrompt = &prompt
-	if a.PersistenceHandle != "" && r.Request.PersistenceHandle == nil && r.Persistence == nil {
-		handle := a.PersistenceHandle
-		r.Request.PersistenceHandle = &handle
-	}
+	r := a.defaults
+	r.UserPrompt = &prompt
 	return r
 }
 
-// Run is Client.Run with prompt over the agent's registrations (Defaults).
+// persistenceHandle is the agent's Rust persistence handle ("" without one: Rust reports the missing handle).
+func (a *Agent) persistenceHandle() string {
+	if a.defaults.PersistenceHandle == nil {
+		return ""
+	}
+	return *a.defaults.PersistenceHandle
+}
+
+// Run is Client.Run with prompt over the agent's request.
 func (a *Agent) Run(ctx context.Context, prompt string) (*AgentRunResponse, error) {
-	return a.Client.Run(ctx, a.request(prompt))
+	return a.client.Run(ctx, a.request(prompt))
 }
 
-// RunAsync is Client.RunAsync with prompt over the agent's registrations (Defaults).
+// RunAsync is Client.RunAsync with prompt over the agent's request.
 func (a *Agent) RunAsync(ctx context.Context, prompt string) *Future[*AgentRunResponse] {
-	return a.Client.RunAsync(ctx, a.request(prompt))
+	return a.client.RunAsync(ctx, a.request(prompt))
 }
 
-// Stream is Client.Stream with prompt over the agent's registrations (Defaults).
-func (a *Agent) Stream(ctx context.Context, prompt string, onEvent func(map[string]any) error) (*AgentRunResponse, error) {
-	return a.Client.Stream(ctx, a.request(prompt), onEvent)
+// Stream is Client.Stream (lazy pull) with prompt over the agent's request.
+func (a *Agent) Stream(ctx context.Context, prompt string) *AgentStream {
+	return a.client.Stream(ctx, a.request(prompt))
 }
 
-// StreamAsync is Client.StreamAsync with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamAsync(ctx context.Context, prompt string, onEvent func(map[string]any) error) *Future[*AgentRunResponse] {
-	return a.Client.StreamAsync(ctx, a.request(prompt), onEvent)
+// StreamAsync is Client.StreamAsync (async pull) with prompt over the agent's request.
+func (a *Agent) StreamAsync(ctx context.Context, prompt string) *AsyncAgentStream {
+	return a.client.StreamAsync(ctx, a.request(prompt))
 }
 
-// StreamEvents is Client.StreamEvents with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamEvents(ctx context.Context, prompt string) *AgentStream {
-	return a.Client.StreamEvents(ctx, a.request(prompt))
+// StreamTo is Client.StreamTo (callback) with prompt over the agent's request.
+func (a *Agent) StreamTo(ctx context.Context, prompt string, onEvent EventHandler) (*AgentRunResponse, error) {
+	return a.client.StreamTo(ctx, a.request(prompt), onEvent)
 }
 
-// StreamEventsAsync is Client.StreamEventsAsync with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamEventsAsync(ctx context.Context, prompt string) *AsyncStream[map[string]any] {
-	return a.Client.StreamEventsAsync(ctx, a.request(prompt))
+// StreamToAsync is Client.StreamToAsync (async callback) with prompt over the agent's request.
+func (a *Agent) StreamToAsync(ctx context.Context, prompt string, onEvent EventHandler) *Future[*AgentRunResponse] {
+	return a.client.StreamToAsync(ctx, a.request(prompt), onEvent)
 }
 
-// StreamSSE is Client.StreamSSE with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamSSE(ctx context.Context, prompt string, onFrame func(string) error) (*AgentRunResponse, error) {
-	return a.Client.StreamSSE(ctx, a.request(prompt), onFrame)
+// StreamSse is Client.StreamSse (lazy pull) with prompt over the agent's request.
+func (a *Agent) StreamSse(ctx context.Context, prompt string) *SseStream {
+	return a.client.StreamSse(ctx, a.request(prompt))
 }
 
-// StreamSSEAsync is Client.StreamSSEAsync with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamSSEAsync(ctx context.Context, prompt string, onFrame func(string) error) *Future[*AgentRunResponse] {
-	return a.Client.StreamSSEAsync(ctx, a.request(prompt), onFrame)
+// StreamSseAsync is Client.StreamSseAsync (async pull) with prompt over the agent's request.
+func (a *Agent) StreamSseAsync(ctx context.Context, prompt string) *AsyncSseStream {
+	return a.client.StreamSseAsync(ctx, a.request(prompt))
 }
 
-// StreamSSEEvents is Client.StreamSSEEvents with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamSSEEvents(ctx context.Context, prompt string) *AgentSSEStream {
-	return a.Client.StreamSSEEvents(ctx, a.request(prompt))
+// StreamSseTo is Client.StreamSseTo (callback) with prompt over the agent's request.
+func (a *Agent) StreamSseTo(ctx context.Context, prompt string, onFrame FrameHandler) (*AgentRunResponse, error) {
+	return a.client.StreamSseTo(ctx, a.request(prompt), onFrame)
 }
 
-// StreamSSEEventsAsync is Client.StreamSSEEventsAsync with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamSSEEventsAsync(ctx context.Context, prompt string) *AsyncStream[string] {
-	return a.Client.StreamSSEEventsAsync(ctx, a.request(prompt))
+// StreamSseToAsync is Client.StreamSseToAsync (async callback) with prompt over the agent's request.
+func (a *Agent) StreamSseToAsync(ctx context.Context, prompt string, onFrame FrameHandler) *Future[*AgentRunResponse] {
+	return a.client.StreamSseToAsync(ctx, a.request(prompt), onFrame)
 }
 
-// RunWithPolicy is Client.RunWithPolicy with prompt over the agent's registrations (Defaults).
-func (a *Agent) RunWithPolicy(ctx context.Context, prompt string, policy PolicyDecisionFunc) (*AgentRunResponse, error) {
-	return a.Client.RunWithPolicy(ctx, a.request(prompt), policy)
+// RunWithPolicy is Client.RunWithPolicy with prompt over the agent's request.
+func (a *Agent) RunWithPolicy(ctx context.Context, prompt string, policy PolicyDecisionHandler) (*AgentRunResponse, error) {
+	return a.client.RunWithPolicy(ctx, a.request(prompt), policy)
 }
 
-// RunWithPolicyAsync is Client.RunWithPolicyAsync with prompt over the agent's registrations (Defaults).
-func (a *Agent) RunWithPolicyAsync(ctx context.Context, prompt string, policy PolicyDecisionFunc) *Future[*AgentRunResponse] {
-	return a.Client.RunWithPolicyAsync(ctx, a.request(prompt), policy)
+// RunWithPolicyAsync is Client.RunWithPolicyAsync with prompt over the agent's request.
+func (a *Agent) RunWithPolicyAsync(ctx context.Context, prompt string, policy PolicyDecisionHandler) *Future[*AgentRunResponse] {
+	return a.client.RunWithPolicyAsync(ctx, a.request(prompt), policy)
 }
 
-// StreamWithPolicy is Client.StreamWithPolicy with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamWithPolicy(ctx context.Context, prompt string, onEvent func(map[string]any) error, policy PolicyDecisionFunc) (*AgentRunResponse, error) {
-	return a.Client.StreamWithPolicy(ctx, a.request(prompt), onEvent, policy)
+// StreamWithPolicy is Client.StreamWithPolicy with prompt over the agent's request.
+func (a *Agent) StreamWithPolicy(ctx context.Context, prompt string, onEvent EventHandler, policy PolicyDecisionHandler) (*AgentRunResponse, error) {
+	return a.client.StreamWithPolicy(ctx, a.request(prompt), onEvent, policy)
 }
 
-// StreamWithPolicyAsync is Client.StreamWithPolicyAsync with prompt over the agent's registrations (Defaults).
-func (a *Agent) StreamWithPolicyAsync(ctx context.Context, prompt string, onEvent func(map[string]any) error, policy PolicyDecisionFunc) *Future[*AgentRunResponse] {
-	return a.Client.StreamWithPolicyAsync(ctx, a.request(prompt), onEvent, policy)
+// StreamWithPolicyAsync is Client.StreamWithPolicyAsync with prompt over the agent's request.
+func (a *Agent) StreamWithPolicyAsync(ctx context.Context, prompt string, onEvent EventHandler, policy PolicyDecisionHandler) *Future[*AgentRunResponse] {
+	return a.client.StreamWithPolicyAsync(ctx, a.request(prompt), onEvent, policy)
 }
 
 // GetResumeClaim returns the resume claim of snapshotID in the agent's persistence store
 // (persistence.snapshot.get_resume_claim, through PersistenceStore.GetResumeClaim), or nil when it has none.
 func (a *Agent) GetResumeClaim(snapshotID string) (*PersistenceSnapshotGetResumeClaimResponseClaim, error) {
-	return PersistenceStoreFromHandle(a.Client, a.PersistenceHandle).GetResumeClaim(PersistenceSnapshotGetResumeClaimRequest{SnapshotId: snapshotID})
+	return PersistenceStoreFromHandle(a.client, a.persistenceHandle()).GetResumeClaim(PersistenceSnapshotGetResumeClaimRequest{SnapshotId: snapshotID})
 }
 
 // ReconcileResume settles an interrupted resume of snapshotID in the agent's persistence store
 // (persistence.snapshot.reconcile_resume, through PersistenceStore.ReconcileResume): resolution is "retry" or
 // "completed"; a nil safeToRetry is omitted. It reports whether a claim was reconciled.
 func (a *Agent) ReconcileResume(snapshotID string, resolution string, processStopped bool, safeToRetry *bool) (bool, error) {
-	return PersistenceStoreFromHandle(a.Client, a.PersistenceHandle).ReconcileResume(PersistenceSnapshotReconcileResumeRequest{
+	return PersistenceStoreFromHandle(a.client, a.persistenceHandle()).ReconcileResume(PersistenceSnapshotReconcileResumeRequest{
 		SnapshotId: snapshotID, Resolution: PersistenceSnapshotReconcileResumeRequestResolution(resolution),
 		ProcessStopped: processStopped, SafeToRetry: safeToRetry})
 }
 
-// sseFrame is the Server-Sent Events frame Rust builds for a stream event (server.stream_record).
-func (c *Client) sseFrame(event map[string]any) (string, error) {
-	source := ServerStreamRecordRequestEventSourceStreamEvent
-	record, err := c.ServerStreamRecord(ServerStreamRecordRequest{
-		Format: ServerStreamRecordRequestFormatSse, EventSource: &source, Data: event,
-	})
-	if err != nil {
-		return "", err
-	}
-	return record.Record, nil
-}
-
-// AgentSSEStream is the pull stream of an agent run's SSE frames (see StreamSSE), over its AgentStream.
-type AgentSSEStream struct {
-	c     *Client
-	s     *AgentStream
-	frame string
-	err   error
-}
-
-// Next waits for the next frame and reports whether there is one; a frame that cannot be built stops the stream as a
-// failed consumer (see AgentStream.Fail). At the end Err reports the run's failure.
-func (f *AgentSSEStream) Next() bool {
-	if f.err != nil || !f.s.Next() {
-		return false
-	}
-	frame, err := f.c.sseFrame(f.s.Event())
-	if err != nil {
-		f.err = f.s.Fail(err)
-		return false
-	}
-	f.frame = frame
-	return true
-}
-
-// Frame returns the frame of the last successful Next.
-func (f *AgentSSEStream) Frame() string { return f.frame }
-
-// Err returns the run's failure once the stream ended.
-func (f *AgentSSEStream) Err() error {
-	if f.err != nil {
-		return f.err
-	}
-	return f.s.Err()
-}
-
-// Result returns the run's response and failure once the stream ended.
-func (f *AgentSSEStream) Result() (*AgentRunResponse, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-	return f.s.Result()
-}
-
-// All is the range form: breaking out of the loop closes the stream (see Close); check Err afterwards.
-func (f *AgentSSEStream) All() iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for f.Next() {
-			if !yield(f.Frame()) {
-				_ = f.Close()
-				return
-			}
-		}
-	}
-}
-
-// Close stops the stream early, as AgentStream.Close.
-func (f *AgentSSEStream) Close() error {
-	if f.err != nil {
-		return f.err
-	}
-	return f.s.Close()
-}
+// schema-derived:end
 
 // ModelCascade is an ordered provider fallback list normalized by Rust.
 type ModelCascade struct {
@@ -1250,8 +1525,8 @@ type ModelCascade struct {
 	Providers []map[string]any
 }
 
-// NewModelCascade has Rust normalize providers (model.cascade.normalize).
-func (c *Client) NewModelCascade(providers []ModelConfig) (*ModelCascade, error) {
+// NewModelCascade has Rust normalize providers (model.cascade.normalize), on the process-wide native library.
+func NewModelCascade(providers []ModelConfig) (*ModelCascade, error) {
 	items := make([]map[string]any, 0, len(providers))
 	for _, p := range providers {
 		m, err := toMap(p)
@@ -1260,15 +1535,15 @@ func (c *Client) NewModelCascade(providers []ModelConfig) (*ModelCascade, error)
 		}
 		items = append(items, m)
 	}
-	out, err := c.ModelCascadeNormalize(ModelCascadeNormalizeRequest{Providers: items})
+	normalized, err := NormalizeModelCascade(ModelCascadeNormalizeRequest{Providers: items})
 	if err != nil {
 		return nil, err
 	}
-	return &ModelCascade{Providers: out.Providers}, nil
+	return &ModelCascade{Providers: normalized}, nil
 }
 
-// Model returns the cascade as a request model: set AgentRequest.Request.Model to it.
-func (m *ModelCascade) Model() (*ModelConfig, error) {
+// ToModelConfig returns the cascade as a request model: set AgentRequest.Request.Model to it.
+func (m *ModelCascade) ToModelConfig() (*ModelConfig, error) {
 	raw, err := encodeJSON(map[string]any{"providers": m.Providers})
 	if err != nil {
 		return nil, err
@@ -1280,34 +1555,46 @@ func (m *ModelCascade) Model() (*ModelConfig, error) {
 	return &out, nil
 }
 
-// WithEngine installs a host policy engine: runs that take this policy answer Rust's policy-decision
-// callback with it. It returns p for chaining.
-func (s *DataPlanePolicy) WithEngine(engine PolicyDecisionFunc) *DataPlanePolicy {
-	s.engine = engine
-	return s
-}
-
-// Engine returns the installed host policy engine, or nil.
-func (s *DataPlanePolicy) Engine() PolicyDecisionFunc { return s.engine }
-
-// EventsPollContext is EventsPoll with ctx as the wait's cancellation: ctx reaches Rust as the request's
-// cancellation_token (a native token id), so cancelling it ends a wait_ms wait with code stream_cancelled.
-func (c *Client) EventsPollContext(ctx context.Context, req EventsPollRequest) (*EventsPollResponse, error) {
-	id, release := c.k.TokenID(ctx)
-	defer release()
-	if id != 0 {
-		token := int64(id)
-		req.CancellationToken = &token
+// WithEngine installs a host policy engine: Rust keeps it on the policy handle (ish_ffi_host_callback_open) and
+// CheckWithEngine, SanitizeWithEngine and UnmaskWithEngine ask it when given no handler, until Close. It returns the
+// policy for chaining. A nil engine, or a nil func given as the engine, is no handler: the invalid-argument error.
+func (s *DataPlanePolicy) WithEngine(engine PolicyDecisionHandler) (*DataPlanePolicy, error) {
+	if absent(engine) {
+		return nil, requiredHandler("a policy engine is required")
 	}
-	return c.EventsPoll(req)
+	handlers, err := NewHostHandlers(map[string]HostHandler{"policy_engine": engineHost{engine}})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.c.hostCallbackOpen(HostCallbackOpenRequest{Owner: s.Handle, Handler: "policy_engine"}, handlers.table()); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
-// EventsPollAsync is the asynchronous form of EventsPollContext.
+// engineHost serves the policy_engine handler Rust keeps for a policy with the installed engine.
+type engineHost struct{ engine PolicyDecisionHandler }
+
+// HandleHost answers the call's handler arguments with the engine's decision.
+func (h engineHost) HandleHost(_ context.Context, args map[string]any) *Future[any] {
+	return h.engine.HandlePolicyDecision(args)
+}
+
+// EventsPollAsync is the asynchronous form of EventsPoll, with ctx as the wait's cancellation: ctx reaches Rust as the
+// request's cancellation_token (a native token id), so cancelling it ends a wait_ms wait with code stream_cancelled.
 func (c *Client) EventsPollAsync(ctx context.Context, req EventsPollRequest) *Future[*EventsPollResponse] {
-	return Go(func() (*EventsPollResponse, error) { return c.EventsPollContext(ctx, req) })
+	return Go(func() (*EventsPollResponse, error) {
+		id, release := c.k.TokenID(ctx)
+		defer release()
+		if id != 0 {
+			token := int64(id)
+			req.CancellationToken = &token
+		}
+		return c.EventsPoll(req)
+	})
 }
 
-// PollAsync is the asynchronous form of Poll: ctx reaches Rust as the wait's cancellation (see EventsPollContext).
+// PollAsync is the asynchronous form of Poll: ctx reaches Rust as the wait's cancellation (see EventsPollAsync).
 func (s *EventBus) PollAsync(ctx context.Context, req EventsPollRequest) *Future[*EventsPollResponse] {
 	handle := s.Handle
 	req.Handle = &handle

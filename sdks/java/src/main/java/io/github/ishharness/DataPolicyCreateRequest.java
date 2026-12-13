@@ -5,20 +5,36 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param customPatterns [pattern, replacement] pairs; malformed pairs are skipped
+ * @param defaultMode the default_mode member (optional)
+ * @param maskPii the mask_pii member (optional)
+ * @param maskSecrets the mask_secrets member (optional)
+ * @param rules the rules member (optional)
+ */
 public record DataPolicyCreateRequest(
     @JsonProperty("custom_patterns") @JsonInclude(JsonInclude.Include.NON_NULL) List<List<String>> customPatterns,
     @JsonProperty("default_mode") @JsonInclude(JsonInclude.Include.NON_NULL) String defaultMode,
     @JsonProperty("mask_pii") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean maskPii,
     @JsonProperty("mask_secrets") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean maskSecrets,
-    @JsonProperty("rules") @JsonInclude(JsonInclude.Include.NON_NULL) List<DataPolicyCreateRequestRulesItem> rules
+    @JsonProperty("rules") @JsonInclude(JsonInclude.Include.NON_NULL) List<RegisterAccessRule> rules
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.customPatterns = customPatterns;
@@ -35,33 +51,70 @@ public record DataPolicyCreateRequest(
     private String defaultMode;
     private Boolean maskPii;
     private Boolean maskSecrets;
-    private List<DataPolicyCreateRequestRulesItem> rules;
+    private List<RegisterAccessRule> rules;
 
+    private Builder() {}
+
+    /**
+     * Sets customPatterns.
+     *
+     * @param value [pattern, replacement] pairs; malformed pairs are skipped
+     * @return this builder
+     */
     public Builder customPatterns(List<List<String>> value) {
       this.customPatterns = value;
       return this;
     }
 
+    /**
+     * Sets defaultMode.
+     *
+     * @param value the default_mode member (optional)
+     * @return this builder
+     */
     public Builder defaultMode(String value) {
       this.defaultMode = value;
       return this;
     }
 
+    /**
+     * Sets maskPii.
+     *
+     * @param value the mask_pii member (optional)
+     * @return this builder
+     */
     public Builder maskPii(Boolean value) {
       this.maskPii = value;
       return this;
     }
 
+    /**
+     * Sets maskSecrets.
+     *
+     * @param value the mask_secrets member (optional)
+     * @return this builder
+     */
     public Builder maskSecrets(Boolean value) {
       this.maskSecrets = value;
       return this;
     }
 
-    public Builder rules(List<DataPolicyCreateRequestRulesItem> value) {
+    /**
+     * Sets rules.
+     *
+     * @param value the rules member (optional)
+     * @return this builder
+     */
+    public Builder rules(List<RegisterAccessRule> value) {
       this.rules = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyCreateRequest.
+     *
+     * @return the value
+     */
     public DataPolicyCreateRequest build() {
       return new DataPolicyCreateRequest(customPatterns, defaultMode, maskPii, maskSecrets, rules);
     }

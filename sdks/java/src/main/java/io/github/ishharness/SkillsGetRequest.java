@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param filePath Optional relative path to a reference file in the named skill
+ * @param handle the handle member
+ * @param includeDirectory Include the discovered skill directory for host-only adapters.
+ * @param name the name member
+ * @param record_ Also return `record`: the named skill as a {name, description, content, directory} record, null when the catalog does not hold it.
+ * @param skillDir the skill_dir member (optional)
+ */
 public record SkillsGetRequest(
     @JsonProperty("file_path") @JsonInclude(JsonInclude.Include.NON_NULL) String filePath,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -14,12 +23,20 @@ public record SkillsGetRequest(
     @JsonProperty("record") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean record_,
     @JsonProperty("skill_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String skillDir
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.filePath = filePath;
@@ -40,36 +57,79 @@ public record SkillsGetRequest(
     private Boolean record_;
     private String skillDir;
 
+    private Builder() {}
+
+    /**
+     * Sets filePath.
+     *
+     * @param value Optional relative path to a reference file in the named skill
+     * @return this builder
+     */
     public Builder filePath(String value) {
       this.filePath = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets includeDirectory.
+     *
+     * @param value Include the discovered skill directory for host-only adapters.
+     * @return this builder
+     */
     public Builder includeDirectory(Boolean value) {
       this.includeDirectory = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets record_.
+     *
+     * @param value Also return `record`: the named skill as a {name, description, content, directory} record, null when the catalog does not hold it.
+     * @return this builder
+     */
     public Builder record_(Boolean value) {
       this.record_ = value;
       return this;
     }
 
+    /**
+     * Sets skillDir.
+     *
+     * @param value the skill_dir member (optional)
+     * @return this builder
+     */
     public Builder skillDir(String value) {
       this.skillDir = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsGetRequest.
+     *
+     * @return the value
+     */
     public SkillsGetRequest build() {
       return new SkillsGetRequest(filePath, handle, includeDirectory, name, record_, skillDir);
     }

@@ -5,7 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param argumentsJson JSON-encoded arguments string
+ * @param capabilityTier the capability_tier member
+ * @param createdAt the created_at member
+ * @param errorMessage the error_message member
+ * @param idempotencyKey the idempotency_key member
+ * @param intentId the intent_id member
+ * @param resultJson the result_json member
+ * @param status the status member
+ * @param stepId the step_id member
+ * @param toolName the tool_name member
+ * @param updatedAt the updated_at member
+ * @param extra members the schema does not name
+ */
 public record PersistenceIntentGetResponseIntent(
     @JsonProperty("arguments_json") @JsonInclude(JsonInclude.Include.ALWAYS) String argumentsJson,
     @JsonProperty("capability_tier") @JsonInclude(JsonInclude.Include.ALWAYS) PersistenceIntentGetResponseIntentCapabilityTier capabilityTier,
@@ -20,18 +35,30 @@ public record PersistenceIntentGetResponseIntent(
     @JsonProperty("updated_at") @JsonInclude(JsonInclude.Include.ALWAYS) Double updatedAt,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.argumentsJson = argumentsJson;
@@ -64,66 +91,145 @@ public record PersistenceIntentGetResponseIntent(
     private Double updatedAt;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets argumentsJson.
+     *
+     * @param value JSON-encoded arguments string
+     * @return this builder
+     */
     public Builder argumentsJson(String value) {
       this.argumentsJson = value;
       return this;
     }
 
+    /**
+     * Sets capabilityTier.
+     *
+     * @param value the capability_tier member
+     * @return this builder
+     */
     public Builder capabilityTier(PersistenceIntentGetResponseIntentCapabilityTier value) {
       this.capabilityTier = value;
       return this;
     }
 
+    /**
+     * Sets createdAt.
+     *
+     * @param value the created_at member
+     * @return this builder
+     */
     public Builder createdAt(Double value) {
       this.createdAt = value;
       return this;
     }
 
+    /**
+     * Sets errorMessage.
+     *
+     * @param value the error_message member
+     * @return this builder
+     */
     public Builder errorMessage(String value) {
       this.errorMessage = value;
       return this;
     }
 
+    /**
+     * Sets idempotencyKey.
+     *
+     * @param value the idempotency_key member
+     * @return this builder
+     */
     public Builder idempotencyKey(String value) {
       this.idempotencyKey = value;
       return this;
     }
 
+    /**
+     * Sets intentId.
+     *
+     * @param value the intent_id member
+     * @return this builder
+     */
     public Builder intentId(String value) {
       this.intentId = value;
       return this;
     }
 
+    /**
+     * Sets resultJson.
+     *
+     * @param value the result_json member
+     * @return this builder
+     */
     public Builder resultJson(String value) {
       this.resultJson = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(PersistenceIntentGetResponseIntentStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets stepId.
+     *
+     * @param value the step_id member
+     * @return this builder
+     */
     public Builder stepId(String value) {
       this.stepId = value;
       return this;
     }
 
+    /**
+     * Sets toolName.
+     *
+     * @param value the tool_name member
+     * @return this builder
+     */
     public Builder toolName(String value) {
       this.toolName = value;
       return this;
     }
 
+    /**
+     * Sets updatedAt.
+     *
+     * @param value the updated_at member
+     * @return this builder
+     */
     public Builder updatedAt(Double value) {
       this.updatedAt = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceIntentGetResponseIntent.
+     *
+     * @return the value
+     */
     public PersistenceIntentGetResponseIntent build() {
       return new PersistenceIntentGetResponseIntent(argumentsJson, capabilityTier, createdAt, errorMessage, idempotencyKey, intentId, resultJson, status, stepId, toolName, updatedAt, extra);
     }

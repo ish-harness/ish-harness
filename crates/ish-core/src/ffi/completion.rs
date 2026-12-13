@@ -345,6 +345,10 @@ impl HostCall for CompletionHost {
 /// closed and its job threads are joined, so the host can release its handlers and `notify`.
 pub(crate) const FLEET_CLOSED_NOTICE: &str = "__ish_fleet_closed";
 
+/// Reserved name (id 0) sent once when a host callback of `ish_ffi_host_callback_open_completion`
+/// is released (its owner closed or the callback replaced, and its last call returned).
+pub(crate) const HOST_CALLBACK_CLOSED_NOTICE: &str = "__ish_host_callback_closed";
+
 /// The subagent handlers of a completion-mode async delegation fleet. A job is one request whose
 /// wait the job's cancellation token abandons (the host receives the `__ish_cancel` notice with
 /// its id); the fleet's own `__ish_cancel` call therefore needs no host round trip.
@@ -464,6 +468,13 @@ pub const HANDLER_TOOL_STAGES: u32 = 8;
 /// Route the speculative-decoding draft model (`speculative_draft_model: {"host": true}`) to the
 /// host (`__ish_draft_model`).
 pub const HANDLER_DRAFT_MODEL: u32 = 16;
+/// Route the run's stream events to the host (`__ish_event`), one request per event: the run waits
+/// for each completion; a failed one ends the run with `stream_handler_failed`, whose error names
+/// that request (`details.callback_id`).
+pub const HANDLER_EVENT: u32 = 32;
+/// Reserved name of a stream event requested from the host ([`HANDLER_EVENT`]); its arguments are
+/// the event, its completion text is ignored.
+pub(crate) const EVENT_HANDLER: &str = "__ish_event";
 
 /// One completion-mode agent run: the host plus the event callback the host registered. Policy,
 /// lifecycle and model trampolines receive a pointer to this as their `user_data`.
@@ -471,6 +482,9 @@ pub(super) struct CompletionRun {
     pub(super) host: CompletionHost,
     pub(super) on_event: Option<super::IshStreamEventCallback>,
     pub(super) event_user_data: usize,
+    /// Set with [`HANDLER_EVENT`]: events are requested through `host`; a failed request records
+    /// its failure here and cancels the run.
+    pub(super) events: Option<super::RunCancellation>,
 }
 
 pub(super) unsafe extern "C" fn run_event_trampoline(event: *const c_char, user_data: *mut c_void) {
@@ -478,7 +492,20 @@ pub(super) unsafe extern "C" fn run_event_trampoline(event: *const c_char, user_
         return;
     }
     let run = &*(user_data as *const CompletionRun);
-    if let Some(callback) = run.on_event {
+    if let Some(cancellation) = &run.events {
+        if cancellation.token.is_cancelled() {
+            return;
+        }
+        let text = std::ffi::CStr::from_ptr(event).to_string_lossy();
+        let event = serde_json::from_str(&text).unwrap_or(Value::Null);
+        if let Err(error) = run.host.request_text(EVENT_HANDLER, &event) {
+            if error != CANCELLED {
+                let message = super::host_failure::record("handler", Some(EVENT_HANDLER), error);
+                cancellation.failure.lock().get_or_insert(message);
+                cancellation.token.cancel();
+            }
+        }
+    } else if let Some(callback) = run.on_event {
         callback(event, run.event_user_data as *mut c_void);
     }
 }

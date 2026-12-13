@@ -5,24 +5,42 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param key the key member
+ * @param value the value member
+ * @param extra members the schema does not name
+ */
 public record OtelBuildSpanResponseAttributesItem(
     @JsonProperty("key") @JsonInclude(JsonInclude.Include.ALWAYS) String key,
     @JsonProperty("value") @JsonInclude(JsonInclude.Include.ALWAYS) OtelBuildSpanResponseAttributesItemValue value,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.key = key;
@@ -37,21 +55,46 @@ public record OtelBuildSpanResponseAttributesItem(
     private OtelBuildSpanResponseAttributesItemValue value;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets value.
+     *
+     * @param value the value member
+     * @return this builder
+     */
     public Builder value(OtelBuildSpanResponseAttributesItemValue value) {
       this.value = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the OtelBuildSpanResponseAttributesItem.
+     *
+     * @return the value
+     */
     public OtelBuildSpanResponseAttributesItem build() {
       return new OtelBuildSpanResponseAttributesItem(key, value, extra);
     }

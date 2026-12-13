@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param message the message member
+ * @param stage the stage member
+ * @param violationType the violation_type member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record GuardrailCheckAllResponseViolation(
     @JsonProperty("message") @JsonInclude(JsonInclude.Include.ALWAYS) String message,
     @JsonProperty("stage") @JsonInclude(JsonInclude.Include.ALWAYS) String stage,
     @JsonProperty("violation_type") @JsonInclude(JsonInclude.Include.ALWAYS) String violationType
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.message = message;
@@ -32,21 +46,46 @@ public record GuardrailCheckAllResponseViolation(
     private String stage = "";
     private String violationType = "";
 
+    private Builder() {}
+
+    /**
+     * Sets message.
+     *
+     * @param value the message member
+     * @return this builder
+     */
     public Builder message(String value) {
       this.message = value;
       return this;
     }
 
+    /**
+     * Sets stage.
+     *
+     * @param value the stage member
+     * @return this builder
+     */
     public Builder stage(String value) {
       this.stage = value;
       return this;
     }
 
+    /**
+     * Sets violationType.
+     *
+     * @param value the violation_type member
+     * @return this builder
+     */
     public Builder violationType(String value) {
       this.violationType = value;
       return this;
     }
 
+    /**
+     * Builds the GuardrailCheckAllResponseViolation.
+     *
+     * @return the value
+     */
     public GuardrailCheckAllResponseViolation build() {
       return new GuardrailCheckAllResponseViolation(message, stage, violationType);
     }

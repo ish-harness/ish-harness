@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param maxBytes the max_bytes member
+ * @param maxMessages the max_messages member
+ * @param retainedBytes the retained_bytes member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record A2aStatsResponse(
     @JsonProperty("max_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxBytes,
     @JsonProperty("max_messages") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxMessages,
     @JsonProperty("retained_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long retainedBytes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxBytes = maxBytes;
@@ -32,21 +46,46 @@ public record A2aStatsResponse(
     private Long maxMessages;
     private Long retainedBytes;
 
+    private Builder() {}
+
+    /**
+     * Sets maxBytes.
+     *
+     * @param value the max_bytes member
+     * @return this builder
+     */
     public Builder maxBytes(Long value) {
       this.maxBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxMessages.
+     *
+     * @param value the max_messages member
+     * @return this builder
+     */
     public Builder maxMessages(Long value) {
       this.maxMessages = value;
       return this;
     }
 
+    /**
+     * Sets retainedBytes.
+     *
+     * @param value the retained_bytes member
+     * @return this builder
+     */
     public Builder retainedBytes(Long value) {
       this.retainedBytes = value;
       return this;
     }
 
+    /**
+     * Builds the A2aStatsResponse.
+     *
+     * @return the value
+     */
     public A2aStatsResponse build() {
       return new A2aStatsResponse(maxBytes, maxMessages, retainedBytes);
     }

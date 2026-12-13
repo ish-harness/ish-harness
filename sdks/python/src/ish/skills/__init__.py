@@ -6,41 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Union
 from ish import _ish_core
+from ish.dto import Skill
 from ish.primitives.base import Tool, tool
-
-
-def parse_skill_markdown(content):
-    parsed = _invoke(Op.SkillsParseMarkdown, {"content": content})
-    return parsed["frontmatter"], parsed["body"]
 
 
 def _invoke(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
     return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))
-
-
-class Skill:
-    def __init__(self, name: str, description: str='', content: str='', directory: Optional[Path]=None):
-        self.name, self.description, self.content, self.directory = (
-            name,
-            description,
-            content,
-            directory,
-        )
-
-
-@dataclass(frozen=True)
-class SkillLoadResult:
-    loaded: list[str]
-    diagnostics: list[tuple[str, str]]
-
-
-@dataclass(frozen=True)
-class SkillActivation:
-    name: str
-    description: str
-    content: str
-    active_skills: list[str]
-    evicted: list[str]
 
 
 from ish.facades import SkillCatalog

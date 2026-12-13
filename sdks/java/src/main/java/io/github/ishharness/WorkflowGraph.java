@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param compensateOnFailure the compensate_on_failure member (optional)
+ * @param conditionalEdges the conditional_edges member (optional)
+ * @param edges the edges member (optional)
+ * @param entry the entry member
+ * @param maxSteps the max_steps member (optional)
+ * @param nodes the nodes member (optional)
+ * @param parallelEdges the parallel_edges member (optional)
+ * @param reducers the reducers member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record WorkflowGraph(
     @JsonProperty("compensate_on_failure") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean compensateOnFailure,
@@ -17,12 +28,20 @@ public record WorkflowGraph(
     @JsonProperty("parallel_edges") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, List<String>> parallelEdges,
     @JsonProperty("reducers") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, StateReducer> reducers
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.compensateOnFailure = compensateOnFailure;
@@ -47,46 +66,101 @@ public record WorkflowGraph(
     private Map<String, List<String>> parallelEdges;
     private Map<String, StateReducer> reducers;
 
+    private Builder() {}
+
+    /**
+     * Sets compensateOnFailure.
+     *
+     * @param value the compensate_on_failure member (optional)
+     * @return this builder
+     */
     public Builder compensateOnFailure(Boolean value) {
       this.compensateOnFailure = value;
       return this;
     }
 
+    /**
+     * Sets conditionalEdges.
+     *
+     * @param value the conditional_edges member (optional)
+     * @return this builder
+     */
     public Builder conditionalEdges(Map<String, ConditionalEdges> value) {
       this.conditionalEdges = value;
       return this;
     }
 
+    /**
+     * Sets edges.
+     *
+     * @param value the edges member (optional)
+     * @return this builder
+     */
     public Builder edges(Map<String, List<String>> value) {
       this.edges = value;
       return this;
     }
 
+    /**
+     * Sets entry.
+     *
+     * @param value the entry member
+     * @return this builder
+     */
     public Builder entry(String value) {
       this.entry = value;
       return this;
     }
 
+    /**
+     * Sets maxSteps.
+     *
+     * @param value the max_steps member (optional)
+     * @return this builder
+     */
     public Builder maxSteps(Long value) {
       this.maxSteps = value;
       return this;
     }
 
+    /**
+     * Sets nodes.
+     *
+     * @param value the nodes member (optional)
+     * @return this builder
+     */
     public Builder nodes(List<GraphNode> value) {
       this.nodes = value;
       return this;
     }
 
+    /**
+     * Sets parallelEdges.
+     *
+     * @param value the parallel_edges member (optional)
+     * @return this builder
+     */
     public Builder parallelEdges(Map<String, List<String>> value) {
       this.parallelEdges = value;
       return this;
     }
 
+    /**
+     * Sets reducers.
+     *
+     * @param value the reducers member (optional)
+     * @return this builder
+     */
     public Builder reducers(Map<String, StateReducer> value) {
       this.reducers = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowGraph.
+     *
+     * @return the value
+     */
     public WorkflowGraph build() {
       return new WorkflowGraph(compensateOnFailure, conditionalEdges, edges, entry, maxSteps, nodes, parallelEdges, reducers);
     }

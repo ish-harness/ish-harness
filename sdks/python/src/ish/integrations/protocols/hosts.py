@@ -4,11 +4,11 @@ registers handlers; Rust dispatches, routes, runs turns, frames stdio and encode
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping
+from typing import Any, Awaitable, Callable, Mapping, Optional, Union
 
 from ish import _ish_core
 from ish._ops_gen import Op
-from ish.client import CancellationToken
+from ish.client import CancellationToken, IshClient
 
 
 class McpServer:
@@ -18,8 +18,9 @@ class McpServer:
     argument, context}) and may be a coroutine function. A bytes result of a resource or template handler is binary
     content. The first descriptor of a key wins."""
 
-    def __init__(self, name: str | None = None, version: str | None = None) -> None:
-        """name and version are reported by initialize; None leaves Rust's defaults."""
+    def __init__(self, name: str | None = None, version: str | None = None, *, client: IshClient | None = None) -> None:
+        """name and version are reported by initialize; None leaves Rust's defaults. client defaults to the process client."""
+        self._client = client if client is not None else IshClient()
         self._name, self._version, self._instructions = name, version, None
         self._catalog_page_size: int | None = None
         self._handlers: dict[str, Callable[..., Any]] = {}
@@ -97,8 +98,9 @@ class A2ARouter:
     """An A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; send routes
     through Rust, which runs the recipient's handler with the message."""
 
-    def __init__(self, max_messages: int | None = None, max_bytes: int | None = None) -> None:
-        """Creates the Rust message log; None limits leave Rust's defaults."""
+    def __init__(self, max_messages: int | None = None, max_bytes: int | None = None, *, client: IshClient | None = None) -> None:
+        """Creates the Rust message log; None limits leave Rust's defaults. client defaults to the process client."""
+        self._client = client if client is not None else IshClient()
         self._endpoints: dict[str, Callable[..., Any]] = {}
         self._handle: str = _ish_core._call(Op.A2aCreate, _ish_core._drop({'max_messages': max_messages, 'max_bytes': max_bytes}))["handle"]
         self._closed = False
@@ -170,15 +172,20 @@ class ACPServer:
     """Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; runner(prompt, session_id) (plain or
     coroutine function returning the answer text) runs the agent turn Rust asks for (handler 'agent_prompt')."""
 
-    def __init__(self, runner: Callable[[str, str], Any]) -> None:
-        """Creates the Rust ACP manager."""
-        self._handlers = {'agent_prompt': lambda args: runner(args['prompt'], args.get('session_id'))}
+    def __init__(self, *, client: IshClient | None = None) -> None:
+        """Creates the Rust ACP manager; set_runner supplies the agent turns. client defaults to the process client."""
+        self._client = client if client is not None else IshClient()
+        self._handlers: dict[str, Callable[..., Any]] = {}
         self._handle: str = _ish_core._call(Op.AcpCreate, _ish_core._drop({}))["handle"]
         self._closed = False
 
     @property
     def handle(self) -> str:
         return self._handle
+
+    def set_runner(self, runner: Callable[[str, str], Any]) -> None:
+        """Serves the agent turns Rust asks for with runner(prompt, session_id)."""
+        self._handlers['agent_prompt'] = lambda args: runner(args['prompt'], args.get('session_id'))
 
     def handle_rpc(self, request: str, cancellation: CancellationToken | None = None) -> Any:
         """Handles one ACP JSON-RPC request line, blocking (the runner answers synchronously); returns Rust's JSON-RPC

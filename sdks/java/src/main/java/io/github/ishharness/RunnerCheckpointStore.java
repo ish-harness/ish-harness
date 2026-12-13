@@ -7,44 +7,44 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle that PersistenceStore owns: the handle member of every request is filled by the facade. Constructed over a PersistenceStore, it borrows that handle and close leaves it open; created (or wrapped with fromHandle), it owns the handle and close releases it. */
 public final class RunnerCheckpointStore implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final boolean ownsHandle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  private RunnerCheckpointStore(boolean ownsHandle, Ops client, String handle) {
+  private RunnerCheckpointStore(boolean ownsHandle, IshClient client, String handle) {
     this.client = Objects.requireNonNull(client, "client");
     this.handle = handle;
     this.ownsHandle = ownsHandle;
   }
 
-  private static String open(Ops client, PersistenceCreateRequest source) {
+  private static String open(IshClient client, PersistenceCreateRequest source) {
     PersistenceCreateRequest request = source == null ? PersistenceCreateRequest.builder().build() : source;
     return client.persistenceCreate(request).handle();
   }
 
   /** Calls Rust operation 'persistence.create' and owns the returned persistence handle. A null req is an empty request. */
-  public RunnerCheckpointStore(Ops client, PersistenceCreateRequest req) {
+  public RunnerCheckpointStore(IshClient client, PersistenceCreateRequest req) {
     this(true, client, open(client, req));
   }
 
   /** Calls Rust operation 'persistence.create' with an empty request and owns the returned persistence handle. */
-  public RunnerCheckpointStore(Ops client) {
+  public RunnerCheckpointStore(IshClient client) {
     this(client, (PersistenceCreateRequest) null);
   }
 
-  /** Borrows the persistence handle of owner; close leaves it open. */
-  public RunnerCheckpointStore(Ops client, PersistenceStore owner) {
-    this(false, client, Objects.requireNonNull(owner, "owner").handle());
+  /** Borrows the persistence handle of persistence; close leaves it open. */
+  public RunnerCheckpointStore(IshClient client, PersistenceStore persistence) {
+    this(false, client, Objects.requireNonNull(persistence, "persistence").handle());
   }
 
-  /** Borrows the persistence handle of owner and calls through owner's client; close leaves the handle open. */
-  public RunnerCheckpointStore(PersistenceStore owner) {
-    this(false, Objects.requireNonNull(owner, "owner").ops(), owner.handle());
+  /** Borrows the persistence handle of persistence and calls through its client; close leaves the handle open. */
+  public RunnerCheckpointStore(PersistenceStore persistence) {
+    this(false, Objects.requireNonNull(persistence, "persistence").ops(), persistence.handle());
   }
 
   /** Wraps a persistence handle Rust already issued; close releases it. */
-  public static RunnerCheckpointStore fromHandle(Ops client, String handle) {
+  public static RunnerCheckpointStore fromHandle(IshClient client, String handle) {
     return new RunnerCheckpointStore(true, client, handle);
   }
 
@@ -55,7 +55,7 @@ public final class RunnerCheckpointStore implements AutoCloseable, RustHandle {
   }
 
   /** True when close releases the handle (this facade created or wrapped it). */
-  public boolean ownsHandle() {
+  boolean ownsHandle() {
     return ownsHandle;
   }
 

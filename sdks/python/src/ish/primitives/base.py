@@ -3,12 +3,8 @@ from ish._ops_gen import Op
 import inspect, json, typing
 from collections.abc import Callable
 from typing import Any, Optional
-from ish import _ish_core
+from ish import _ish_core, _kernel
 from .types import EntityType
-
-
-def minify_json_schema(schema):
-    return _ish_core.minify_json_schema_py(schema)
 
 
 def _normalize_tool_execution_metadata(read_only: Optional[bool], mutates: Optional[bool], parallel_safe: Optional[bool]=None) -> dict[str, Any]:
@@ -80,11 +76,14 @@ def _type_name(value: Any) -> str:
 
 
 class BasePrimitive:
-    def __init__(self, func=None, name=None, description=None, entity_type=EntityType.TOOL, requires_approval=False, parameters_schema=None):
-        self.func = func
+    def _primitive(self) -> "BasePrimitive":
+        return self
+
+    def __init__(self, execute=None, name=None, description=None, entity_type=EntityType.TOOL, requires_approval=False, parameters=None):
+        self.func = execute
         self.entity_type = entity_type
         self.requires_approval = requires_approval
-        self._declared = {"name": name, "description": description, "parameters_schema": parameters_schema}
+        self._declared = {"name": name, "description": description, "parameters_schema": parameters}
         self._inferred = None
 
     def _rust_operation(self):
@@ -107,12 +106,12 @@ class BasePrimitive:
     _descriptor = None
     name = property(lambda self: self._rust_operation()["name"], lambda self, value: self._set("name", value))
     description = property(lambda self: self._rust_operation()["description"], lambda self, value: self._set("description", value))
-    parameters_schema = property(
+    parameters = property(
         lambda self: self._rust_operation()["parameters_schema"], lambda self, value: self._set("parameters_schema", value)
     )
 
     def to_openai_tool(self, minify=True):
-        request = _ish_core._drop({"name": self.name, "description": self.description, "parameters_schema": self.parameters_schema, "minify": bool(minify)})
+        request = _ish_core._drop({"name": self.name, "description": self.description, "parameters_schema": self.parameters, "minify": bool(minify)})
         return _ish_core._unwrap(Op.ToolOpenaiTool, _ish_core.ish_invoke_json_py(Op.ToolOpenaiTool, json.dumps(request)))["tool"]
 
     def _plan_descriptor(self, name):
@@ -121,7 +120,7 @@ class BasePrimitive:
         return _ish_core._drop({
             "name": name,
             "description": _ish_core._or(self.description, ""),
-            "parameters": self.parameters_schema,
+            "parameters": self.parameters,
             "entity_type": self.entity_type,
         })
 
@@ -130,24 +129,49 @@ class BasePrimitive:
 
 
 class Tool(BasePrimitive):
-    def __init__(self, func: Callable[..., Any], name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, read_only: Optional[bool]=None, return_direct: bool=False, raw_handles: bool=False, secret_inputs: Optional[list[str]]=None, unfoldable: bool=False, unfold_strategy: Optional[str]=None, output_schema: Optional[dict[str, Any]]=None, mutates: Optional[bool]=None, parallel_safe: Optional[bool]=None, parameters_schema: Optional[dict[str, Any]]=None):
+    # the tool descriptor's fields (Rust's agent.run tool item), set by the constructor
+    execute: Optional[Callable[..., Any]]
+    operation: Optional[str]
+    base_payload: Optional[dict[str, Any]]
+    arguments_field: Optional[str]
+    result_text_field: Optional[str]
+    entity_type: Optional[str]
+    exposed_to_model: Optional[bool]
+    requires_skill: Optional[str]
+    skill_catalog_handle: Optional[str]
+    staged: Optional[bool]
+    requires_approval: bool
+    return_direct: bool
+    raw_handles: bool
+    secret_inputs: list[str]
+    unfoldable: bool
+    unfold_strategy: Optional[str]
+    output_schema: Optional[dict[str, Any]]
+    extra: dict[str, Any]
+
+    def __init__(self, execute: Optional[Callable[..., Any]]=None, name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, read_only: Optional[bool]=None, return_direct: bool=False, raw_handles: bool=False, secret_inputs: Optional[list[str]]=None, unfoldable: bool=False, unfold_strategy: Optional[str]=None, output_schema: Optional[dict[str, Any]]=None, mutates: Optional[bool]=None, parallel_safe: Optional[bool]=None, parameters: Optional[dict[str, Any]]=None, operation: Optional[str]=None, base_payload: Optional[dict[str, Any]]=None, arguments_field: Optional[str]=None, result_text_field: Optional[str]=None, entity_type: Optional[str]=None, exposed_to_model: Optional[bool]=None, requires_skill: Optional[str]=None, skill_catalog_handle: Optional[str]=None, staged: Optional[bool]=None, extra: Optional[dict[str, Any]]=None):
         # Rust normalizes the execution metadata: at once when a value is given (an invalid one fails here), else on first use.
         self._execution = (read_only, mutates, parallel_safe)
         self._metadata = _ish_core._opt(
             lambda _: _normalize_tool_execution_metadata(*self._execution),
             _ish_core._or(_ish_core._drop({"read_only": read_only, "mutates": mutates, "parallel_safe": parallel_safe}), None),
         )
+        execute = _ish_core._operation_executor(execute, name, description, _ish_core._drop({"operation": operation, "base_payload": base_payload, "arguments_field": arguments_field, "result_text_field": result_text_field, "name": name}))
         super().__init__(
-            func,
+            execute,
             name=name,
             description=description,
-            entity_type=EntityType.TOOL,
+            entity_type=_ish_core._or(entity_type, EntityType.TOOL),
             requires_approval=requires_approval,
-            parameters_schema=parameters_schema,
+            parameters=parameters,
         )
         self.return_direct, self.raw_handles, self.output_schema = return_direct, raw_handles, output_schema
         self.secret_inputs = list(_ish_core._or(secret_inputs, []))
         self.unfoldable, self.unfold_strategy = unfoldable, unfold_strategy
+        self.operation, self.base_payload, self.arguments_field, self.result_text_field = operation, base_payload, arguments_field, result_text_field
+        self.exposed_to_model, self.requires_skill, self.skill_catalog_handle, self.staged = exposed_to_model, requires_skill, skill_catalog_handle, staged
+        self.extra = dict(_ish_core._or(extra, {}))
+        self.execute = execute
 
     def _invoke_core(self):
         """Rust's tool.execution_metadata.normalize of the declared read_only, mutates and parallel_safe, once."""
@@ -163,32 +187,49 @@ class Tool(BasePrimitive):
     )
 
     def accepts_secret_at_path(self, path):
-        return _ish_core.accepts_secret_path_py(json.dumps(self.secret_inputs), json.dumps(self.parameters_schema), path)
+        return _ish_core.accepts_secret_path_py(json.dumps(self.secret_inputs), json.dumps(self.parameters), path)
+
+    @classmethod
+    def from_descriptors(cls, descriptors):
+        """Rust tool descriptors (as a generated response returns them) as tools; an operation tool runs through Rust."""
+        read = _ish_core._unwrap(Op.ToolFromDescriptors, _ish_core.ish_invoke_json_py(Op.ToolFromDescriptors, json.dumps({"descriptors": list(descriptors)})))["tools"]
+        return _ish_core._tools_from_descriptors(cls, read, _TOOL_PARAMETERS)
+
+
+_TOOL_PARAMETERS = ("name", "description", "parameters", "operation", "base_payload", "arguments_field", "result_text_field", "output_schema", "entity_type",
+                    "exposed_to_model", "mutates", "parallel_safe", "read_only", "raw_handles", "requires_approval", "requires_skill",
+                    "return_direct", "secret_inputs", "skill_catalog_handle", "staged", "unfold_strategy", "unfoldable")
 
 
 class Workflow(BasePrimitive):
-    def __init__(self, func: Callable[..., Any], name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, return_direct: bool=False, parameters_schema: Optional[dict[str, Any]]=None):
+    def __init__(self, execute: Callable[..., Any], name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, return_direct: bool=False, parameters: Optional[dict[str, Any]]=None):
         super().__init__(
-            func,
+            execute,
             name=name,
             description=description,
             entity_type=EntityType.WORKFLOW,
             requires_approval=requires_approval,
-            parameters_schema=parameters_schema,
+            parameters=parameters,
         )
         self.return_direct = return_direct
 
+    def to_tool(self) -> Tool:
+        """The workflow as the Tool an agent registers: Rust's tool.from_descriptors reads its descriptor."""
+        descriptor = _ish_core._drop({"name": self.name, "description": self.description, "entity_type": EntityType.WORKFLOW, "requires_approval": self.requires_approval, "parameters": self.parameters, "return_direct": self.return_direct})
+        read = _ish_core._unwrap(Op.ToolFromDescriptors, _ish_core.ish_invoke_json_py(Op.ToolFromDescriptors, json.dumps({"descriptors": [descriptor]})))["tools"]
+        return _ish_core._tools_from_descriptors(lambda **fields: Tool(self.func, **fields), read, _TOOL_PARAMETERS)[0]
+
 
 class Subagent(BasePrimitive):
-    def __init__(self, func: Optional[Callable[..., Any]]=None, agent_instance: Optional[Any]=None, name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, return_direct: bool=False, parameters_schema: Optional[dict[str, Any]]=None):
+    def __init__(self, execute: Optional[Callable[..., Any]]=None, agent_instance: Optional[Any]=None, name: Optional[str]=None, description: Optional[str]=None, requires_approval: bool=False, return_direct: bool=False, parameters: Optional[dict[str, Any]]=None):
         self._parent_agent = None
         super().__init__(
-            func if agent_instance is None else self._run_agent_task,
+            execute if agent_instance is None else self._run_agent_task,
             name=name if agent_instance is None else self._agent_name(name, agent_instance),
             description=description,
             entity_type=EntityType.SUBAGENT,
             requires_approval=requires_approval,
-            parameters_schema=parameters_schema,
+            parameters=parameters,
         )
         self.agent_instance, self.return_direct = agent_instance, return_direct
 
@@ -208,6 +249,14 @@ class Subagent(BasePrimitive):
 
 class SubagentDefinition(BasePrimitive):
     """Portable child-agent configuration executed by the shared Rust runner."""
+    instructions: Optional[str]
+    tools: Optional[list[str]]
+    max_turns: Optional[int]
+    max_depth: Optional[int]
+    pass_by_reference: Optional[bool]
+    subagents: list['SubagentDefinition']
+    model: Optional[Any]
+    return_direct: bool
 
     def __init__(self, name: str, instructions: Optional[str]=None, description: Optional[str]=None, tools: Optional[list[str]]=None, max_turns: Optional[int]=None, max_depth: Optional[int]=None, pass_by_reference: Optional[bool]=None, subagents: Optional[list['SubagentDefinition']]=None, model: Optional[Any]=None, return_direct: bool=False):
         super().__init__(None, name=name, description=description, entity_type=EntityType.SUBAGENT)
@@ -217,21 +266,47 @@ class SubagentDefinition(BasePrimitive):
         self.subagents, self.model, self.return_direct = list(_ish_core._or(subagents, [])), model, return_direct
 
     def to_dict(self) -> dict[str, Any]:
-        return _ish_core._drop({
-            "name": self.name,
-            "description": self.description,
-            "instructions": self.instructions,
-            "tools": self.tools,
-            "max_turns": self.max_turns,
-            "max_depth": self.max_depth,
-            "pass_by_reference": self.pass_by_reference,
-            "model": self.model,
-            "return_direct": self.return_direct if self.return_direct is not False else None,
-            "subagents": _ish_core._nonempty([item.to_dict() for item in self.subagents]),
-        })
+        """The definition as Rust's agent.run `subagents` item (Rust subagent.definition.normalize: unset members are left out)."""
+        definition = {"name": self.name, "description": self.description, "instructions": self.instructions, "tools": self.tools, "max_turns": self.max_turns,
+                      "max_depth": self.max_depth, "pass_by_reference": self.pass_by_reference, "model": self.model, "return_direct": self.return_direct,
+                      "subagents": [item.to_dict() for item in self.subagents]}
+        return _ish_core._call(Op.SubagentDefinitionNormalize, {"definition": definition})["definition"]
 
 
-def tool(func=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters_schema=None):
+class HostSubagent:
+    """A process-local child-agent callback: Rust plans its `task` tool and calls `execute(task, context)` when the model delegates."""
+    name: str
+    description: str
+    return_direct: bool
+    requires_approval: bool
+
+    def __init__(self, name: str, description: str, execute: Callable[..., Any], return_direct: bool=False, requires_approval: bool=False):
+        self.name, self.description, self.return_direct, self.requires_approval = name, description, return_direct, requires_approval
+        self._execute = execute
+
+    def invoke_task(self, task: str, context: Optional[str]=None) -> Any:
+        return self._execute(task, context)
+
+    def _descriptor(self) -> dict[str, Any]:
+        return _ish_core._drop({"name": self.name, "description": self.description, "return_direct": self.return_direct, "requires_approval": self.requires_approval})
+
+    def _primitive(self) -> 'Subagent':
+        return Subagent(self._serve, name=self.name, description=self.description, requires_approval=self.requires_approval, return_direct=self.return_direct)
+
+    def _serve(self, prompt: str, context: Optional[str]=None) -> Any:
+        return self._execute(prompt, context)
+
+    async def _run_task(self, **arguments: Any) -> Any:
+        task = _ish_core._unwrap(Op.SubagentTaskNormalize, _ish_core.ish_invoke_json_py(Op.SubagentTaskNormalize, json.dumps({"standalone": True, "arguments": arguments})))
+        return await _ish_core._awaited(self._execute(task["prompt"], task["context"]))
+
+    def to_tool(self) -> Tool:
+        raw = _ish_core.ish_invoke_json_py(Op.SubagentTaskSchema, json.dumps({"standalone": True, "host_subagents": [self._descriptor()]}))
+        described = _ish_core._unwrap(Op.SubagentTaskSchema, raw)["tool"]
+        return Tool(self._run_task, name=described["name"], description=described["description"], parameters=described["parameters"], return_direct=described["return_direct"], requires_approval=described["requires_approval"])
+
+
+def tool(execute: Optional[Callable[..., Any]]=None, *, name=None, description=None, requires_approval=False, read_only=None, return_direct=False, raw_handles=False, secret_inputs=None, unfoldable=False, unfold_strategy=None, output_schema=None, mutates=None, parallel_safe=None, parameters=None):
     def decorate(fn):
         return Tool(
             fn,
@@ -247,15 +322,15 @@ def tool(func=None, *, name=None, description=None, requires_approval=False, rea
             output_schema=output_schema,
             mutates=mutates,
             parallel_safe=parallel_safe,
-            parameters_schema=parameters_schema,
+            parameters=parameters,
         )
 
-    if func is None:
+    if execute is None:
         return decorate
-    return decorate(func)
+    return decorate(execute)
 
 
-def workflow(func=None, *, name=None, description=None, requires_approval=False, return_direct=False, parameters_schema=None):
+def workflow(execute: Optional[Callable[..., Any]]=None, *, name=None, description=None, requires_approval=False, return_direct=False, parameters=None):
     def decorate(fn):
         return Workflow(
             fn,
@@ -263,24 +338,24 @@ def workflow(func=None, *, name=None, description=None, requires_approval=False,
             description=description,
             requires_approval=requires_approval,
             return_direct=return_direct,
-            parameters_schema=parameters_schema,
+            parameters=parameters,
         )
 
-    if func is None:
+    if execute is None:
         return decorate
-    return decorate(func)
+    return decorate(execute)
 
 
-def subagent(func: Optional[Callable[..., Any]] = None, *, agent: Optional[Any] = None, name: Optional[str] = None, description: Optional[str] = None, requires_approval: bool = False, return_direct: bool = False, parameters_schema: Optional[dict[str, Any]] = None):
-    if agent is not None:
+def subagent(execute: Optional[Callable[..., Any]] = None, *, agent_instance: Optional[Any] = None, name: Optional[str] = None, description: Optional[str] = None, requires_approval: bool = False, return_direct: bool = False, parameters: Optional[dict[str, Any]] = None):
+    if agent_instance is not None:
         return Subagent(
-            agent_instance=agent,
+            agent_instance=agent_instance,
             name=name,
             description=description,
             requires_approval=requires_approval,
             return_direct=return_direct,
-            parameters_schema=parameters_schema,
+            parameters=parameters,
         )
     def dec(fn):
-        return Subagent(fn, name=name, description=description, requires_approval=requires_approval, return_direct=return_direct, parameters_schema=parameters_schema)
-    return dec if func is None else dec(func)
+        return Subagent(fn, name=name, description=description, requires_approval=requires_approval, return_direct=return_direct, parameters=parameters)
+    return dec if execute is None else dec(execute)

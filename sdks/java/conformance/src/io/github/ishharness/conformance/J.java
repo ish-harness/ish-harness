@@ -3,12 +3,12 @@
 package io.github.ishharness.conformance;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.IshJson;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 final class J {
-  static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+  static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper()
+      .disable(com.fasterxml.jackson.databind.DeserializationFeature.ACCEPT_FLOAT_AS_INT);
 
   private J() {}
 
@@ -21,11 +21,20 @@ final class J {
   static <T> T req(Class<T> type, Object... pairs) {
     Map<String, Object> values = new LinkedHashMap<>();
     for (int i = 0; i < pairs.length; i += 2) if (pairs[i + 1] != null) values.put((String) pairs[i], pairs[i + 1]);
-    return IshJson.MAPPER.convertValue(values, type);
+    return J.JSON.convertValue(values, type);
+  }
+
+  /** Parses JSON text; an empty string is an empty object. */
+  static JsonNode parse(String text) {
+    try {
+      return JSON.readTree(text.isEmpty() ? "{}" : text);
+    } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+      throw new IllegalStateException(error);
+    }
   }
 
   static JsonNode node(Object value) {
-    return IshJson.MAPPER.valueToTree(value);
+    return J.JSON.valueToTree(value);
   }
 
   /** Same as node, null stays null. */

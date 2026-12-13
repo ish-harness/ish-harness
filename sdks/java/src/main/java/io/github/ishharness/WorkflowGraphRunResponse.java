@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param approval Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '&lt;node_id&gt;' requires manual approval." and action is the node as a tool call without arguments.
+ * @param executedSteps the executed_steps member
+ * @param nodeId Present when status is pending_approval: the node waiting for approval.
+ * @param snapshotId Present when status is pending_approval; pass it to workflow.approve or workflow.reject.
+ * @param state Final (or paused) workflow state.
+ * @param status the status member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record WorkflowGraphRunResponse(
     @JsonProperty("approval") @JsonInclude(JsonInclude.Include.NON_NULL) WorkflowGraphRunResponseApproval approval,
@@ -15,12 +24,20 @@ public record WorkflowGraphRunResponse(
     @JsonProperty("state") @JsonInclude(JsonInclude.Include.ALWAYS) Object state,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowGraphRunResponseStatus status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.approval = approval;
@@ -41,36 +58,79 @@ public record WorkflowGraphRunResponse(
     private Object state;
     private WorkflowGraphRunResponseStatus status;
 
+    private Builder() {}
+
+    /**
+     * Sets approval.
+     *
+     * @param value Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '&lt;node_id&gt;' requires manual approval." and action is the node as a tool call without arguments.
+     * @return this builder
+     */
     public Builder approval(WorkflowGraphRunResponseApproval value) {
       this.approval = value;
       return this;
     }
 
+    /**
+     * Sets executedSteps.
+     *
+     * @param value the executed_steps member
+     * @return this builder
+     */
     public Builder executedSteps(Long value) {
       this.executedSteps = value;
       return this;
     }
 
+    /**
+     * Sets nodeId.
+     *
+     * @param value Present when status is pending_approval: the node waiting for approval.
+     * @return this builder
+     */
     public Builder nodeId(String value) {
       this.nodeId = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value Present when status is pending_approval; pass it to workflow.approve or workflow.reject.
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets state.
+     *
+     * @param value Final (or paused) workflow state.
+     * @return this builder
+     */
     public Builder state(Object value) {
       this.state = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(WorkflowGraphRunResponseStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowGraphRunResponse.
+     *
+     * @return the value
+     */
     public WorkflowGraphRunResponse build() {
       return new WorkflowGraphRunResponse(approval, executedSteps, nodeId, snapshotId, state, status);
     }

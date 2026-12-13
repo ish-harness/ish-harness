@@ -5,23 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+ * @param timeoutSeconds How long to wait for running jobs to finish. Omitted or null waits the default 30 seconds; 0 only checks without waiting; negative or non-numeric values are rejected; values above 86400 are clamped.
+ */
 public record AsyncFleetDrainRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("timeout_seconds") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeoutSeconds
 ) {
-  /** {@code timeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeoutSeconds == null ? null : java.time.Duration.ofNanos((long) (timeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -34,22 +41,35 @@ public record AsyncFleetDrainRequest(
     private String handle = "";
     private Double timeoutSeconds;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets timeoutSeconds.
+     *
+     * @param value How long to wait for running jobs to finish. Omitted or null waits the default 30 seconds; 0 only checks without waiting; negative or non-numeric values are rejected; values above 86400 are clamped.
+     * @return this builder
+     */
     public Builder timeoutSeconds(Double value) {
       this.timeoutSeconds = value;
       return this;
     }
 
-    /** Sets {@code timeoutSeconds} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeoutSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the AsyncFleetDrainRequest.
+     *
+     * @return the value
+     */
     public AsyncFleetDrainRequest build() {
       return new AsyncFleetDrainRequest(handle, timeoutSeconds);
     }

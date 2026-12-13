@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) host_callback_not_registered (crates/ish-core/schemas/error-codes.json). A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). */
+/** The failure of error code(s) host_callback_not_registered (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). */
 public final class HostCallbackNotRegisteredException extends IshException {
   private static final long serialVersionUID = 1L;
 

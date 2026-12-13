@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) permission_denied (crates/ish-core/schemas/error-codes.json). skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message. */
+/** The failure of error code(s) permission_denied (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message. */
 public final class PermissionDeniedException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -23,7 +23,7 @@ public final class PermissionDeniedException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

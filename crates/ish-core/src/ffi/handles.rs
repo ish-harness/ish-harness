@@ -98,6 +98,10 @@ pub struct UniversalHandleRegistry {
     pub durable_mailboxes: DashMap<String, SqliteMailbox>,
     pub permissions: DashMap<String, PermissionsManager>,
     pub data_plane_policies: DashMap<String, NativeDataPlanePolicy>,
+    /// Host callbacks a handle keeps (`ish_ffi_host_callback_open`), by (owner handle, handler name).
+    /// Closing the owner drops them; each runs its close callback once its last call returned.
+    pub(crate) host_callbacks:
+        DashMap<(String, String), Arc<super::host_ops::RegisteredHostCallback>>,
     pub maskers: DashMap<String, SecretMasker>,
     pub persistence: DashMap<String, SqliteWalLogger>,
     pub(crate) approval_sessions: DashMap<String, Arc<ParkingMutex<ApprovalSessionState>>>,
@@ -151,6 +155,7 @@ impl Default for UniversalHandleRegistry {
             durable_mailboxes: DashMap::new(),
             permissions: DashMap::new(),
             data_plane_policies: DashMap::new(),
+            host_callbacks: DashMap::new(),
             maskers: DashMap::new(),
             persistence: DashMap::new(),
             approval_sessions: DashMap::new(),
@@ -329,7 +334,10 @@ pub(super) fn close_registered_handle(
         HandleKind::Mailbox => reg.mailboxes.remove(handle).is_some(),
         HandleKind::DurableMailbox => reg.durable_mailboxes.remove(handle).is_some(),
         HandleKind::Permissions => reg.permissions.remove(handle).is_some(),
-        HandleKind::DataPlanePolicy => reg.data_plane_policies.remove(handle).is_some(),
+        HandleKind::DataPlanePolicy => {
+            reg.host_callbacks.retain(|(owner, _), _| owner != handle);
+            reg.data_plane_policies.remove(handle).is_some()
+        }
         HandleKind::Masker => reg.maskers.remove(handle).is_some(),
         HandleKind::WorkflowStore => reg.workflow_stores.remove(handle).is_some(),
         HandleKind::WorkflowPositions => reg.workflow_positions.remove(handle).is_some(),

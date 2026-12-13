@@ -15,11 +15,11 @@ final class FacadeCases {
   private FacadeCases() {}
 
   static JsonNode run(IshClient client, String kind) {
-    try (var store = new io.github.ishharness.PersistenceStore(client.ops())) {
+    try (var store = new io.github.ishharness.PersistenceStore(client)) {
       return switch (kind) {
         case "persistence_diagnostics" -> diagnostics(store);
-        case "approval_resume_session" -> session(client.ops(), store);
-        default -> workflow(client.ops(), store);
+        case "approval_resume_session" -> session(client, store);
+        default -> workflow(client, store);
       };
     }
   }
@@ -61,7 +61,7 @@ final class FacadeCases {
     }
   }
 
-  private static JsonNode session(Ops ops, io.github.ishharness.PersistenceStore store) {
+  private static JsonNode session(IshClient ops, io.github.ishharness.PersistenceStore store) {
     store.saveSnapshot(J.req(PersistenceSnapshotSaveRequest.class, "snapshot_id", "snap_session", "payload", Map.of(
         "snapshot_id", "snap_session", "trace_id", "tr_session", "status", "pending_approval", "step_index", 0,
         "history_json", "[]", "pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]")));
@@ -97,13 +97,13 @@ final class FacadeCases {
     return out;
   }
 
-  private static io.github.ishharness.DurableWorkflow approvalGraph(Ops ops, io.github.ishharness.PersistenceStore store, String workflowId, String node, Object output, AtomicInteger calls) {
+  private static io.github.ishharness.DurableWorkflow approvalGraph(IshClient ops, io.github.ishharness.PersistenceStore store, String workflowId, String node, Object output, AtomicInteger calls) {
     return new io.github.ishharness.DurableWorkflow(ops, workflowId, store)
-        .addStep(node, input -> { calls.incrementAndGet(); return output; }, n -> n.toBuilder().requiresApproval(true).build())
+        .addStep(node, input -> { calls.incrementAndGet(); return output; }, io.github.ishharness.WorkflowStepOptions.builder().requiresApproval(true).build())
         .entry(node).addEdge(node, "END");
   }
 
-  private static JsonNode workflow(Ops ops, io.github.ishharness.PersistenceStore store) {
+  private static JsonNode workflow(IshClient ops, io.github.ishharness.PersistenceStore store) {
     var wf = new io.github.ishharness.DurableWorkflow(ops, "wf-methods", store);
     var amount = Map.of("amount", 7);
     String stepKey = wf.stepKey(J.req(WorkflowStepKeyRequest.class, "step_name", "charge", "position", 0, "input", amount));

@@ -1,17 +1,17 @@
 """Claimed eval-run storage reaches Rust through the persistence wrappers."""
 
+from ish.functions import run_eval_suite
 import pytest
 
 import json
 
 from ish import EvaluationClient
-from ish.evaluation import build_eval_artifact
 from ish.integrations.persistence import PersistenceStore
 
 
 def test_eval_run_claim_release_and_save_claimed(tmp_path):
     logger = PersistenceStore(path=str(tmp_path / "runs.db"))
-    artifact = build_eval_artifact(
+    artifact = run_eval_suite(cases=
         [{"id": "c", "observed": {"content": "ok", "history": [], "total_tokens": 1}, "expected": {"expected_output_contains": "ok"}}]
     )
     evaluation, handle, text = EvaluationClient(), logger.handle, json.dumps(artifact)

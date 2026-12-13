@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param authToken the auth_token member (optional)
+ * @param authorization the authorization member (optional)
+ * @param contentLength the content_length member (optional)
+ * @param hasContentLength the has_content_length member (optional)
+ * @param maxBodyBytes the max_body_bytes member (optional)
+ * @param transferEncoding the transfer_encoding member (optional)
+ * @param extra members the schema does not name
+ */
 public record ServerValidateRequestRequest(
     @JsonProperty("auth_token") @JsonInclude(JsonInclude.Include.NON_NULL) String authToken,
     @JsonProperty("authorization") @JsonInclude(JsonInclude.Include.NON_NULL) String authorization,
@@ -15,18 +25,30 @@ public record ServerValidateRequestRequest(
     @JsonProperty("transfer_encoding") @JsonInclude(JsonInclude.Include.NON_NULL) String transferEncoding,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.authToken = authToken;
@@ -49,41 +71,90 @@ public record ServerValidateRequestRequest(
     private String transferEncoding;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets authToken.
+     *
+     * @param value the auth_token member (optional)
+     * @return this builder
+     */
     public Builder authToken(String value) {
       this.authToken = value;
       return this;
     }
 
+    /**
+     * Sets authorization.
+     *
+     * @param value the authorization member (optional)
+     * @return this builder
+     */
     public Builder authorization(String value) {
       this.authorization = value;
       return this;
     }
 
+    /**
+     * Sets contentLength.
+     *
+     * @param value the content_length member (optional)
+     * @return this builder
+     */
     public Builder contentLength(Long value) {
       this.contentLength = value;
       return this;
     }
 
+    /**
+     * Sets hasContentLength.
+     *
+     * @param value the has_content_length member (optional)
+     * @return this builder
+     */
     public Builder hasContentLength(Boolean value) {
       this.hasContentLength = value;
       return this;
     }
 
+    /**
+     * Sets maxBodyBytes.
+     *
+     * @param value the max_body_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxBodyBytes(Long value) {
       this.maxBodyBytes = value;
       return this;
     }
 
+    /**
+     * Sets transferEncoding.
+     *
+     * @param value the transfer_encoding member (optional)
+     * @return this builder
+     */
     public Builder transferEncoding(String value) {
       this.transferEncoding = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ServerValidateRequestRequest.
+     *
+     * @return the value
+     */
     public ServerValidateRequestRequest build() {
       return new ServerValidateRequestRequest(authToken, authorization, contentLength, hasContentLength, maxBodyBytes, transferEncoding, extra);
     }

@@ -20,13 +20,13 @@ final class CallForms {
 
   private CallForms() {}
 
-  private static IshClient.AgentRequest request(IshClient.AgentTool echo) {
+  private static IshClient.AgentRequest request(IshClient.Tool echo) {
     return new IshClient.AgentRequest("go").addTool(echo)
-        .modelProvider(Leftovers.script(new ArrayList<>(), Leftovers.toolCall("echo", "x"), JSON.createObjectNode().put("content", "done")));
+        .modelProvider(JsonModels.json(Leftovers.script(new ArrayList<>(), Leftovers.toolCall("echo", "x"), JSON.createObjectNode().put("content", "done"))));
   }
 
-  private static IshClient.AgentTool echo() {
-    return IshClient.AgentTool.of("echo", "Echo a value", Leftovers.parameters(), arguments -> "echo:ok");
+  private static IshClient.Tool echo() {
+    return new IshClient.Tool("echo").description("Echo a value").parameters(Leftovers.parameters()).execute(arguments -> "echo:ok");
   }
 
   /** One form's outcome: a run's content, a stream's event types, an SSE stream's frame events. */
@@ -34,17 +34,17 @@ final class CallForms {
     var request = request(echo());
     Agent agent = new Agent(ish, request);
     ArrayNode events = JSON.createArrayNode();
-    Consumer<JsonNode> onEvent = event -> events.add(event.path("event_type"));
-    Consumer<String> onFrame = frame -> events.add(Leftovers.frameEvent(frame));
+    IshClient.EventConsumer onEvent = event -> events.add(event.eventType());
+    IshClient.FrameConsumer onFrame = frame -> events.add(Leftovers.frameEvent(frame));
     IshClient.PolicyEvaluator allow = policy -> true;
     IshClient.PolicyEvaluator allowAsync = policy -> CompletableFuture.completedFuture(true);
     switch (form) {
       case "run" -> { return agent.run().path("content"); }
       case "run_async" -> { return agent.runAsync().toCompletableFuture().get().path("content"); }
-      case "stream" -> { try (var stream = agent.stream()) { stream.forEach(onEvent); } }
-      case "stream_async" -> agent.streamAsync(onEvent).toCompletableFuture().get();
-      case "stream_sse" -> { try (var frames = agent.streamSse()) { frames.forEach(onFrame); } }
-      case "stream_sse_async" -> agent.streamSseAsync(onFrame).toCompletableFuture().get();
+      case "stream" -> { try (var stream = agent.stream()) { stream.forEach(event -> events.add(event.eventType())); } }
+      case "stream_async" -> agent.streamToAsync(onEvent).toCompletableFuture().get();
+      case "stream_sse" -> { try (var frames = agent.streamSse()) { frames.forEach(frame -> events.add(Leftovers.frameEvent(frame))); } }
+      case "stream_sse_async" -> agent.streamSseToAsync(onFrame).toCompletableFuture().get();
       case "run_with_policy" -> { return ish.runWithPolicy(request, allow).path("content"); }
       case "run_with_policy_async" -> { return ish.runWithPolicyAsync(request, allowAsync).get().path("content"); }
       case "stream_with_policy" -> ish.streamWithPolicy(request, onEvent, allow);
@@ -61,8 +61,7 @@ final class CallForms {
     for (String form : FORMS) outcomes.add(outcome(ish, form));
     boolean agree = true;
     for (int i = 0; i < outcomes.size(); i += 2) agree &= outcomes.get(i).equals(outcomes.get(i + 1));
-    IshClient.AgentTool asyncEcho = IshClient.AgentTool.ofAsync("echo", "Echo a value", Leftovers.parameters(),
-        arguments -> CompletableFuture.supplyAsync(() -> "echo:ok", CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS)));
+    IshClient.Tool asyncEcho = new IshClient.Tool("echo").description("Echo a value").parameters(Leftovers.parameters()).executeAsync(arguments -> CompletableFuture.supplyAsync(() -> "echo:ok", CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS)));
     String code = null;
     try {
       ish.run(request(asyncEcho));

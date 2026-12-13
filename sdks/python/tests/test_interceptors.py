@@ -1,4 +1,5 @@
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, MockModel
 import pytest
 import asyncio
 from ish import (
@@ -43,9 +44,9 @@ async def test_read_only_sync_tool_factory_can_return_loop_bound_awaitable():
     def sync_factory():
         return delayed_value()
 
-    agent = Agent(
-        name="sync-factory-awaitable",
-        model=MockModel(
+    agent = Agent(request=AgentRequest(
+        agent_name="sync-factory-awaitable",
+        model_provider=host_model(MockModel(
             [
                 ModelResponse(
                     content="",
@@ -53,9 +54,9 @@ async def test_read_only_sync_tool_factory_can_return_loop_bound_awaitable():
                 ),
                 ModelResponse(content="done", tool_calls=[]),
             ]
-        ),
+        )),
         tools=[sync_factory],
-    )
+    ))
 
     result = await agent.run_async("use the tool")
     assert result.content == "done"
@@ -93,15 +94,15 @@ async def test_agent_composes_rust_observers_after_host_callback():
         return None
 
     try:
-        agent = Agent(
-            model=MockModel([ModelResponse(content="done", tool_calls=[])]),
+        agent = Agent(request=AgentRequest(
+            model_provider=host_model(MockModel([ModelResponse(content="done", tool_calls=[])])),
             lifecycle=host_callback,
             lifecycle_observers=[
                 metrics.observer(events=["after_model"]),
                 ignored.observer(entity_types=["tool"]),
                 exporter.observer(entity_types=["model"]),
             ],
-        )
+        ))
         result = await agent.run_async("say done")
         assert result.content == "done"
         assert metrics.snapshot() == {

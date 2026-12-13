@@ -763,14 +763,21 @@ fn a_completion_fleet_runs_jobs_through_notify_cancels_their_requests_and_report
     assert_eq!(out["ok"], false, "{out}");
 }
 
+/// The `__ish_cancel` notices [`reject_kind`] received: a refused request is finished on Rust's side, so none.
+static REJECT_KIND_CANCELS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// Rejects every request of `user_data`'s kind as an async handler in a blocking call, and answers the rest.
 unsafe extern "C" fn reject_kind(
     id: u64,
     name: *const c_char,
-    _args: *const c_char,
+    args: *const c_char,
     user_data: *mut c_void,
 ) {
     if id == 0 {
+        if CStr::from_ptr(name).to_bytes() == b"__ish_cancel" {
+            let args = CStr::from_ptr(args).to_string_lossy().into_owned();
+            REJECT_KIND_CANCELS.lock().push(args);
+        }
         return;
     }
     let kind = CStr::from_ptr(user_data as *const c_char)
@@ -817,6 +824,13 @@ fn a_handler_rejected_as_async_in_a_blocking_call_ends_the_run_with_its_code() {
         assert_eq!(out["ok"], false, "{kind:?} {out}");
         assert_eq!(out["code"], "async_handler_in_sync_call", "{kind:?} {out}");
     }
+    // Rust ends a refused request with its own internal cancellation: the host is not told to cancel it (the handler
+    // still pending keeps its token, and the caller's token is never cancelled by the refusal).
+    assert!(
+        REJECT_KIND_CANCELS.lock().is_empty(),
+        "{:?}",
+        REJECT_KIND_CANCELS.lock()
+    );
 }
 
 #[test]

@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param error the error member (optional)
+ * @param handle Persistence (WAL) handle from persistence.create
+ * @param intentId the intent_id member (optional)
+ * @param result Any JSON value, stored JSON-encoded when result_json is absent
+ * @param resultJson Preferred over `result`
+ * @param status Unknown strings map to ManualReconciliationRequired
+ */
 public record PersistenceIntentUpdateRequest(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -14,12 +23,20 @@ public record PersistenceIntentUpdateRequest(
     @JsonProperty("result_json") @JsonInclude(JsonInclude.Include.NON_NULL) String resultJson,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.NON_NULL) PersistenceIntentUpdateRequestStatus status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -40,36 +57,79 @@ public record PersistenceIntentUpdateRequest(
     private String resultJson;
     private PersistenceIntentUpdateRequestStatus status;
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence (WAL) handle from persistence.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets intentId.
+     *
+     * @param value the intent_id member (optional)
+     * @return this builder
+     */
     public Builder intentId(String value) {
       this.intentId = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value Any JSON value, stored JSON-encoded when result_json is absent
+     * @return this builder
+     */
     public Builder result(Object value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets resultJson.
+     *
+     * @param value Preferred over `result`
+     * @return this builder
+     */
     public Builder resultJson(String value) {
       this.resultJson = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value Unknown strings map to ManualReconciliationRequired
+     * @return this builder
+     */
     public Builder status(PersistenceIntentUpdateRequestStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceIntentUpdateRequest.
+     *
+     * @return the value
+     */
     public PersistenceIntentUpdateRequest build() {
       return new PersistenceIntentUpdateRequest(error, handle, intentId, result, resultJson, status);
     }

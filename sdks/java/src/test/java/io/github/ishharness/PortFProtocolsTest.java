@@ -23,7 +23,7 @@ class PortFProtocolsTest {
 
   @Test
   void mcpClientAndServerHelpersAreRustOwned() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       JsonNode notification = ish.invoke("mcp.client.notification",
           JSON.createObjectNode().put("method", "notifications/initialized").set("params", JSON.createObjectNode()));
       assertEquals("notifications/initialized", notification.path("method").asText());
@@ -54,8 +54,8 @@ class PortFProtocolsTest {
 
   @Test
   void evaluationAssertAggregateAndValidateAreRustOwned(@TempDir Path dir) {
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       EvaluationClient evaluation = new EvaluationClient(ops);
       JsonNode pass = ish.invoke("eval.assert",
           parse("{\"content\":\"hello world\",\"expected_output_contains\":\"hello\"}"));

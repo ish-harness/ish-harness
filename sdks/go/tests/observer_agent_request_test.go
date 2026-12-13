@@ -30,8 +30,8 @@ func TestInterceptorObserversPassStraightIntoAnAgentRequest(t *testing.T) {
 	}
 	prompt := "hi"
 	_, err = c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt, LifecycleObservers: []ish.LifecycleObserver{metricsObserver, otelObserver}},
-		Model:   func(context.Context, map[string]any) (map[string]any, error) { return modelReply("hello"), nil },
+		UserPrompt: &prompt, LifecycleObservers: []ish.LifecycleObserver{metricsObserver, otelObserver},
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("hello"), nil }),
 	})
 	if err != nil {
 		t.Fatal(err)

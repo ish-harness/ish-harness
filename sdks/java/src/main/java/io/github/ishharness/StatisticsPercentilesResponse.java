@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param count the count member
+ * @param p50 the p50 member
+ * @param p95 the p95 member
+ * @param p99 the p99 member
+ * @param extra members the schema does not name
+ */
 public record StatisticsPercentilesResponse(
     @JsonProperty("count") @JsonInclude(JsonInclude.Include.ALWAYS) Long count,
     @JsonProperty("p50") @JsonInclude(JsonInclude.Include.ALWAYS) Double p50,
@@ -13,18 +21,30 @@ public record StatisticsPercentilesResponse(
     @JsonProperty("p99") @JsonInclude(JsonInclude.Include.ALWAYS) Double p99,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.count = count;
@@ -43,31 +63,68 @@ public record StatisticsPercentilesResponse(
     private Double p99;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets count.
+     *
+     * @param value the count member
+     * @return this builder
+     */
     public Builder count(Long value) {
       this.count = value;
       return this;
     }
 
+    /**
+     * Sets p50.
+     *
+     * @param value the p50 member
+     * @return this builder
+     */
     public Builder p50(Double value) {
       this.p50 = value;
       return this;
     }
 
+    /**
+     * Sets p95.
+     *
+     * @param value the p95 member
+     * @return this builder
+     */
     public Builder p95(Double value) {
       this.p95 = value;
       return this;
     }
 
+    /**
+     * Sets p99.
+     *
+     * @param value the p99 member
+     * @return this builder
+     */
     public Builder p99(Double value) {
       this.p99 = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the StatisticsPercentilesResponse.
+     *
+     * @return the value
+     */
     public StatisticsPercentilesResponse build() {
       return new StatisticsPercentilesResponse(count, p50, p95, p99, extra);
     }

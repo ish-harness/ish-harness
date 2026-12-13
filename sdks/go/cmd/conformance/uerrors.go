@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
 // errorType is the catalogue type of the SDK error object (the typed error's name without "Error"), "IshError" for the
@@ -23,13 +24,15 @@ func errorType(err error) any {
 	if err == nil {
 		return nil
 	}
-	var reported interface {
-		FailureReport() (string, string, json.RawMessage)
+	// the failure report a host callback returning err sends to Rust names its typed error
+	var report struct {
+		Type string `json:"type"`
+		Code string `json:"code"`
 	}
-	if !errors.As(err, &reported) {
+	if json.Unmarshal([]byte(native.Report(err)), &report) != nil || report.Code == "" {
 		return "IshError"
 	}
-	name, _, _ := reported.FailureReport()
+	name := report.Type
 	if name == "Error" {
 		return "IshError"
 	}
@@ -45,23 +48,23 @@ func errorCode(err error) any {
 }
 
 // scriptedModel answers call 1 with a tool call of tool ({"value":"x"}) and every later call with "done".
-func scriptedModel(tool string, calls *atomic.Int64) ish.ModelFunc {
-	return func(context.Context, map[string]any) (map[string]any, error) {
+func scriptedModel(tool string, calls *atomic.Int64) *ish.HostModelProvider {
+	return mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 		if calls.Add(1) == 1 {
 			return map[string]any{"tool_calls": []any{map[string]any{"id": "call_1", "name": tool, "arguments": map[string]any{"value": "x"}}}}, nil
 		}
 		return map[string]any{"content": "done"}, nil
-	}
+	})
 }
 
 func probeRequest(tool string, execute ish.ToolFunc, calls *atomic.Int64) ish.AgentRequest {
 	prompt, description := "go", "probe tool"
 	return ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt},
-		Tools: []ish.AgentTool{{Descriptor: ish.AgentRunRequestToolsItem{Name: tool, Description: &description,
-			Parameters: map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}},
-			Execute: execute}},
-		Model: scriptedModel(tool, calls),
+		UserPrompt: &prompt,
+		Tools: []ish.Tool{{Name: tool, Description: &description,
+			Parameters: map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}},
+			Execute:    execute}},
+		ModelProvider: scriptedModel(tool, calls),
 	}
 }
 
@@ -70,11 +73,11 @@ func hostToolApproval(c *ish.Client) any {
 	var thrown error
 	var calls atomic.Int64
 	_, err := c.Run(context.Background(), probeRequest("ship", func(context.Context, map[string]any) (any, error) {
-		thrown = ish.NewApprovalRequiredError("Approval required: needs sign-off", map[string]any{"reason": "needs sign-off"})
+		thrown = ish.NewApprovalRequiredError("Approval required: needs sign-off", map[string]any{"reason": "needs sign-off"}, nil)
 		return nil, thrown
 	}, &calls))
 	var ishErr *ish.Error
-	cause := errors.As(err, &ishErr) && thrown != nil && ishErr.Cause == thrown
+	cause := errors.As(err, &ishErr) && thrown != nil && ishErr.Unwrap() == thrown
 	message := any(nil)
 	if err != nil {
 		message = err.Error()
@@ -86,17 +89,17 @@ func hostToolApproval(c *ish.Client) any {
 // ends without an error.
 func streamPull(c *ish.Client) any {
 	var calls atomic.Int64
-	stream := c.StreamEvents(context.Background(), probeRequest("lookup", func(context.Context, map[string]any) (any, error) {
+	stream := c.Stream(context.Background(), probeRequest("lookup", func(context.Context, map[string]any) (any, error) {
 		return "found", nil
 	}, &calls))
 	time.Sleep(100 * time.Millisecond)
 	before := calls.Load()
 	eventTypes := []any{}
 	for stream.Next() {
-		eventTypes = append(eventTypes, stream.Event()["event_type"])
+		eventTypes = append(eventTypes, stream.Event().EventType)
 	}
 	var slowCalls atomic.Int64
-	early := c.StreamEvents(context.Background(), probeRequest("lookup", func(context.Context, map[string]any) (any, error) {
+	early := c.Stream(context.Background(), probeRequest("lookup", func(context.Context, map[string]any) (any, error) {
 		time.Sleep(200 * time.Millisecond)
 		return "slow", nil
 	}, &slowCalls))
@@ -149,7 +152,7 @@ func cancelCode(c *ish.Client) any {
 	}
 	prompt := "go"
 	var preCalls atomic.Int64
-	_, precancelled := c.Run(ctx, ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: &prompt}, Model: scriptedModel("x", &preCalls)})
+	_, precancelled := c.Run(ctx, ish.AgentRequest{UserPrompt: &prompt, ModelProvider: scriptedModel("x", &preCalls)})
 	return map[string]any{
 		"code":              errorCode(err),
 		"error_type":        errorType(err),
@@ -165,8 +168,11 @@ func workflowPendingRaise(c *ish.Client) any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	defer c.CloseHandle(created.Handle)
-	echo := ish.Handlers{"*": func(_ context.Context, _, input string) (string, error) { return input, nil }}
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: created.Handle})
+	echo, err := ish.NewHostHandlers(map[string]ish.HostHandler{"gate": ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) { return args, nil })})
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
 	run := func(workflowID string, raise bool) (json.RawMessage, error) {
 		return c.WorkflowSequenceRun(context.Background(), map[string]any{
 			"handle": created.Handle, "workflow_id": workflowID, "initial_state": map[string]any{"n": 0},
@@ -198,7 +204,7 @@ func eventBus(c *ish.Client) (string, string, error) {
 	}
 	sub, err := c.EventsSubscribe(ish.EventsSubscribeRequest{Handle: bus.Handle})
 	if err != nil || sub.Subscription == nil {
-		c.CloseHandle(bus.Handle)
+		c.HandleClose(ish.HandleCloseRequest{Handle: bus.Handle})
 		return "", "", err
 	}
 	return bus.Handle, *sub.Subscription, nil
@@ -210,11 +216,11 @@ func eventBusWait(c *ish.Client) any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	defer c.CloseHandle(bus)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: bus})
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	wait := int64(10_000)
-	_, err = c.EventsPollContext(ctx, ish.EventsPollRequest{Subscription: &subscription, WaitMs: &wait})
+	_, err = c.EventsPollAsync(ctx, ish.EventsPollRequest{Subscription: &subscription, WaitMs: &wait}).Wait()
 	return map[string]any{"code": errorCode(err)}
 }
 
@@ -224,7 +230,7 @@ func jsonNumbers(c *ish.Client) any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	defer c.CloseHandle(bus)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: bus})
 	topic := "n"
 	_, err = c.EventsPublish(ish.EventsPublishRequest{Handle: bus, Topic: &topic, Payload: map[string]any{"n": json.Number("9007199254740993")}})
 	exact := false
@@ -263,6 +269,6 @@ func toolErrorResults(raised error, original error) map[string]any {
 		return map[string]any{"raised": false, "original": false, "cause_is_original": false, "error_type": nil}
 	}
 	var ishErr *ish.Error
-	cause := errors.As(raised, &ishErr) && original != nil && ishErr.Cause == original
+	cause := errors.As(raised, &ishErr) && original != nil && ishErr.Unwrap() == original
 	return map[string]any{"raised": true, "original": raised == original, "cause_is_original": cause, "error_type": errorType(raised)}
 }

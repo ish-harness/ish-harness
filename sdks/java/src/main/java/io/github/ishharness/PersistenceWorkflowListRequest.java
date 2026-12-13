@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Persistence (WAL) handle from persistence.create
+ * @param limit Maximum rows to return
+ */
 public record PersistenceWorkflowListRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("limit") @JsonInclude(JsonInclude.Include.NON_NULL) Long limit
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record PersistenceWorkflowListRequest(
     private String handle = "";
     private Long limit;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence (WAL) handle from persistence.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets limit.
+     *
+     * @param value Maximum rows to return
+     * @return this builder
+     */
     public Builder limit(Long value) {
       this.limit = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceWorkflowListRequest.
+     *
+     * @return the value
+     */
     public PersistenceWorkflowListRequest build() {
       return new PersistenceWorkflowListRequest(handle, limit);
     }

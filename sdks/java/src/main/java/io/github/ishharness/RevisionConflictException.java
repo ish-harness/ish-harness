@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) revision_conflict (crates/ish-core/schemas/error-codes.json). A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '. */
+/** The failure of error code(s) revision_conflict (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '. */
 public final class RevisionConflictException extends IshException {
   private static final long serialVersionUID = 1L;
 

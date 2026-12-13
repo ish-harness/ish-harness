@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param agent the agent member (optional)
+ * @param key the key member (optional)
+ * @param report the report member (optional)
+ * @param extra members the schema does not name
+ */
 public record SubagentTaskFormatReportRequest(
     @JsonProperty("agent") @JsonInclude(JsonInclude.Include.NON_NULL) String agent,
     @JsonProperty("key") @JsonInclude(JsonInclude.Include.NON_NULL) String key,
     @JsonProperty("report") @JsonInclude(JsonInclude.Include.NON_NULL) String report,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agent = agent;
@@ -40,26 +59,57 @@ public record SubagentTaskFormatReportRequest(
     private String report;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets agent.
+     *
+     * @param value the agent member (optional)
+     * @return this builder
+     */
     public Builder agent(String value) {
       this.agent = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member (optional)
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets report.
+     *
+     * @param value the report member (optional)
+     * @return this builder
+     */
     public Builder report(String value) {
       this.report = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskFormatReportRequest.
+     *
+     * @return the value
+     */
     public SubagentTaskFormatReportRequest build() {
       return new SubagentTaskFormatReportRequest(agent, key, report, extra);
     }

@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param activeSkills the active_skills member
+ * @param evicted the evicted member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SkillsActivationTransitionResponse(
     @JsonProperty("active_skills") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> activeSkills,
     @JsonProperty("evicted") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> evicted
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.activeSkills = activeSkills;
@@ -29,16 +42,35 @@ public record SkillsActivationTransitionResponse(
     private List<String> activeSkills = List.of();
     private List<String> evicted = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets activeSkills.
+     *
+     * @param value the active_skills member
+     * @return this builder
+     */
     public Builder activeSkills(List<String> value) {
       this.activeSkills = value;
       return this;
     }
 
+    /**
+     * Sets evicted.
+     *
+     * @param value the evicted member
+     * @return this builder
+     */
     public Builder evicted(List<String> value) {
       this.evicted = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsActivationTransitionResponse.
+     *
+     * @return the value
+     */
     public SkillsActivationTransitionResponse build() {
       return new SkillsActivationTransitionResponse(activeSkills, evicted);
     }

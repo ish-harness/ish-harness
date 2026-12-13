@@ -11,14 +11,14 @@ def _job_handler(callback: Callable[[str], Any]) -> Callable[[str, str], Any]:
     return run
 
 #@ AsyncDelegationFleet.__init__
-def __init__(self, subagents: Optional[dict[str, Callable[[str], Any]]] = None, persistence_path: Optional[str] = None, max_concurrency: Optional[int] = None, sqlite_synchronous: Optional[str] = None):
+def __init__(self, subagents: Optional[dict[str, Callable[[str], Any]]] = None, database_path: Optional[str] = None, max_concurrency: Optional[int] = None, sqlite_synchronous: Optional[str] = None):
     self._handlers = {name: _job_handler(callback) for name, callback in (subagents or {}).items()}
-    opened = _ish_core._async_fleet_open({"subagents": list(self._handlers), "db_path": persistence_path, "max_concurrency": max_concurrency, "sqlite_synchronous": sqlite_synchronous}, self._handlers)
-    self._handle, self.store_handle, self._closed = opened["handle"], opened["store_handle"], False
+    opened = _ish_core._async_fleet_open({"subagents": list(self._handlers), "db_path": database_path, "max_concurrency": max_concurrency, "sqlite_synchronous": sqlite_synchronous}, self._handlers)
+    self._handle, self._store_handle, self._closed = opened["handle"], opened["store_handle"], False
 
 #@ AsyncDelegationFleet.register_subagent
-def register_subagent(self, name: str, callback: Callable[[str], Any]) -> None:
-    previous, self._handlers[name] = self._handlers.get(name), _job_handler(callback)
+def register_subagent(self, name: str, handler: Callable[[str], Any]) -> None:
+    previous, self._handlers[name] = self._handlers.get(name), _job_handler(handler)
     try:
         abi_invoke(Op.AsyncFleetRegisterSubagent, {"handle": self._handle, "name": name})
     except BaseException:
@@ -26,7 +26,9 @@ def register_subagent(self, name: str, callback: Callable[[str], Any]) -> None:
         raise
 
 #@ AsyncDelegationFleet.close
-async def close(self) -> None:
-    if not self._closed:
-        await _ish_core._in_thread(abi_invoke, Op.AsyncFleetClose, {"handle": self._handle})
-        self._closed = True
+def close(self) -> None:
+    if not self._closed: abi_invoke(Op.AsyncFleetClose, {"handle": self._handle}); self._closed = True
+
+#@ AsyncDelegationFleet.close_async
+async def close_async(self) -> None:
+    if not self._closed: await _ish_core._in_thread(abi_invoke, Op.AsyncFleetClose, {"handle": self._handle}); self._closed = True

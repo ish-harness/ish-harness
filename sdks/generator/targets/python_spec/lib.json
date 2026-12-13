@@ -304,7 +304,7 @@
       "doc": "An agent configuration run through the agent.run operation: every run sends one request to Rust.",
       "methods": {
         "_handlers": {
-          "sig": "self, tool_loop=None",
+          "sig": "self, tool_loop=None, on_event=None",
           "handlers": {
             "base": "{name: _tool_handler(tool, _or(tool_loop, self._loop)) for name, tool in self._tools.items()}",
             "optional": [
@@ -349,6 +349,12 @@
                 "0",
                 "self._host_persistence is not None",
                 "_persistence_handler(self._host_persistence, self._loop)"
+              ],
+              [
+                "__ish_event",
+                "_HANDLER_EVENT",
+                "on_event is not None",
+                "_json_result_handler(on_event, self._loop)"
               ]
             ]
           }
@@ -360,9 +366,9 @@
           ]
         },
         "_execute": {
-          "sig": "self, payload, cancellation_token=None",
+          "sig": "self, payload, cancellation_token=None, on_event=None",
           "body": [
-            "handlers, mask = self._handlers()",
+            "handlers, mask = self._handlers(on_event=on_event)",
             "token = cancellation_token._token if cancellation_token is not None else _kernel.Token()",
             "try:",
             "    raw = _kernel.run(\"ish_ffi_agent_run_completion_v2\", payload, handlers, token=token, mask=mask)",
@@ -375,25 +381,22 @@
           ]
         },
         "run_sync": {
-          "sig": "self, fields, cancellation_token=None",
+          "sig": "self, fields, cancellation_token=None, on_event=None",
+          "doc": "One agent.run; with `on_event` Rust hands it each stream event of the run, one at a time (a failing on_event ends the run with stream_handler_failed).",
           "body": [
             "_refuse_on_loop(\"NativeRunner.run_sync\")",
-            "return self._execute(self._payload(fields), cancellation_token)"
+            "return self._execute(self._payload(fields), cancellation_token, on_event)"
           ]
         },
         "_stream": {
           "sig": "self, fields, cancellation_token=None",
-          "doc": "The run `run_sync` makes, over Rust's pull stream (lazy: it starts at the first pull; see _RunStream).",
+          "doc": "Opens a Rust agent stream (agent.stream.open) and starts the run `run_sync` makes on it in a worker thread, in this context; Rust holds the run until the stream's first advance and records its outcome on the stream (agent.stream.result). Returns the owned stream handle.",
           "body": [
-            "payload = self._payload(fields)",
-            "return _RunStream(lambda handle: self._execute({**payload, \"stream_handle\": handle}, cancellation_token))"
-          ]
-        },
-        "stream_sync": {
-          "sig": "self, fields, on_event, cancellation_token=None",
-          "body": [
-            "_refuse_on_loop(\"NativeRunner.stream_sync\")",
-            "return self._stream(fields, cancellation_token).run(on_event)"
+            "stream = _adopt(_Handle, _call(Op.AgentStreamOpen, {})[\"stream\"])",
+            "payload = {**self._payload(fields), \"stream_handle\": stream._handle}",
+            "context = _contextvars.copy_context()",
+            "_threading.Thread(target=lambda: _quietly(context.run, lambda: self._execute(payload, cancellation_token)), daemon=True, name=\"ish-stream-run\").start()",
+            "return stream"
           ]
         }
       },
@@ -402,7 +405,7 @@
         "body": [
           "tools, workflows = list(tools), list(workflows)",
           "self._loop = _running_loop()  # async host callbacks run on the loop that built the runner",
-          "self._model, self._draft = model, speculative_draft_model",
+          "self._model, self._draft = _host_model(model, \"model_provider\"), _host_model(speculative_draft_model, \"draft_model_provider\")",
           "self._policy_engine, self._lifecycle = policy_engine, lifecycle_observer",
           "self._subagent_callback = host_subagent_callback",
           "self._host_persistence = host_persistence  # a host persistence object: Rust calls the hooks it implements",
@@ -412,7 +415,7 @@
           "r = _call(\"agent.host_runner.prepare\", _drop({",
           "    **_config_fields(config_json), \"model_config\": _model_config(model),",
           "    \"model_timeout_override\": model_timeout_override,",
-          "    \"host_model_provider\": bool(getattr(model, \"__ish_host_model_provider__\", False)),",
+          "    \"host_model_provider\": _is_host_model(model),",
           "    \"host_model_options\": _object(getattr(model, \"options\", None)), \"max_turns\": max_turns,",
           "    \"artifact_barrier\": bool(artifact_barrier), \"expected_artifacts\": list(_or(expected_artifacts, ())),",
           "    \"max_artifact_retries\": max_artifact_retries, \"speculative_draft_model\": speculative_draft_model is not None,",

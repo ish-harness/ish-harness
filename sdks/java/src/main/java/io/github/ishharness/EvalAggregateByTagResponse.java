@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param groups the groups member
+ * @param tagCount the tag_count member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalAggregateByTagResponse(
     @JsonProperty("groups") @JsonInclude(JsonInclude.Include.ALWAYS) List<EvalAggregateByTagResponseGroupsItem> groups,
     @JsonProperty("tag_count") @JsonInclude(JsonInclude.Include.ALWAYS) Long tagCount
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.groups = groups;
@@ -29,16 +42,35 @@ public record EvalAggregateByTagResponse(
     private List<EvalAggregateByTagResponseGroupsItem> groups = List.of();
     private Long tagCount;
 
+    private Builder() {}
+
+    /**
+     * Sets groups.
+     *
+     * @param value the groups member
+     * @return this builder
+     */
     public Builder groups(List<EvalAggregateByTagResponseGroupsItem> value) {
       this.groups = value;
       return this;
     }
 
+    /**
+     * Sets tagCount.
+     *
+     * @param value the tag_count member
+     * @return this builder
+     */
     public Builder tagCount(Long value) {
       this.tagCount = value;
       return this;
     }
 
+    /**
+     * Builds the EvalAggregateByTagResponse.
+     *
+     * @return the value
+     */
     public EvalAggregateByTagResponse build() {
       return new EvalAggregateByTagResponse(groups, tagCount);
     }

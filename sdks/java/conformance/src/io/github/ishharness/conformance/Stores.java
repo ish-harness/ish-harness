@@ -24,12 +24,12 @@ final class MemoryStore implements AutoCloseable {
 
   MemoryStore(IshClient client, String defaultScope) {
     this.client = client;
-    facade = J.translate(() -> new io.github.ishharness.MemoryStore(client.ops(), J.req(MemoryCreateRequest.class, "default_scope", defaultScope), (io.github.ishharness.PersistenceStore) null));
+    facade = J.translate(() -> new io.github.ishharness.MemoryStore(client, J.req(MemoryCreateRequest.class, "default_scope", defaultScope), (io.github.ishharness.PersistenceStore) null));
   }
 
   MemoryStore(IshClient client, PersistenceStore persistence, String namespace, String defaultScope) {
     this.client = client;
-    facade = J.translate(() -> new io.github.ishharness.MemoryStore(client.ops(),
+    facade = J.translate(() -> new io.github.ishharness.MemoryStore(client,
         J.req(MemoryCreateRequest.class, "namespace", namespace, "default_scope", defaultScope), persistence.facade));
   }
 
@@ -68,9 +68,12 @@ final class MemoryStore implements AutoCloseable {
     return J.translate(() -> facade.getSystemPromptBlock());
   }
 
+  JsonNode tools() {
+    return J.translate(() -> J.node(client.memoryAgentTools(J.req(MemoryAgentToolsRequest.class, "handle", facade.handle())))).path("tools");
+  }
+
   void attachTools(IshClient.AgentRequest request) {
-    JsonNode tools = J.translate(() -> J.node(client.ops().memoryAgentTools(J.req(MemoryAgentToolsRequest.class, "handle", facade.handle())))).path("tools");
-    tools.forEach(tool -> request.operationTool((com.fasterxml.jackson.databind.node.ObjectNode) tool.deepCopy()));
+    request.addTools(IshClient.Tool.fromDescriptors(tools()));
   }
 
   void clear() {
@@ -99,7 +102,7 @@ final class SkillCatalog implements AutoCloseable {
 
   SkillCatalog(IshClient client) {
     this.client = client;
-    facade = J.translate(() -> new io.github.ishharness.SkillCatalog(client.ops()));
+    facade = J.translate(() -> new io.github.ishharness.SkillCatalog(client));
   }
 
   void register(String name, String description, String content) {
@@ -141,7 +144,7 @@ final class SkillCatalog implements AutoCloseable {
     request.put("handle", facade.handle());
     if (maxItems != null) request.put("max_items", maxItems);
     if (format != null) request.put("catalog_format", format);
-    return J.translate(() -> J.node(client.ops().invoke("skills.prompt", J.node(request)))).path("prompt").asText();
+    return J.translate(() -> J.node(client.invoke("skills.prompt", J.node(request)))).path("prompt").asText();
   }
 
   Activation activateCurrent(String name, Integer maxActive) {
@@ -171,8 +174,8 @@ final class SkillCatalog implements AutoCloseable {
     if (maxActive != null) request.maxActiveSkills(maxActive);
   }
 
-  IshClient.AgentToolOptions bindTool(IshClient.AgentToolOptions options, String skillName) {
-    return options.requiresSkill(skillName).skillCatalogHandle(facade.handle());
+  IshClient.Tool bindTool(IshClient.Tool tool, String skillName) {
+    return tool.requiresSkill(skillName).skillCatalogHandle(facade.handle());
   }
 
   @Override
@@ -198,63 +201,66 @@ final class DataTables {
   }
 
   static final class ObjectTable implements AutoCloseable {
-    private final DataObjectHandle handle;
+    private final IshClient client;
+    private final String handle;
 
     ObjectTable(IshClient client) {
-      handle = J.translate(() -> client.ops().dataObjectCreateHandle());
+      this.client = client;
+      handle = J.translate(() -> client.dataObjectCreate()).handle();
     }
 
     String handle() {
-      return handle.id();
+      return handle;
     }
 
     String getHandle() {
-      return handle.id();
+      return handle;
     }
 
     int size() {
-      return J.translate(() -> J.node(handle.len())).path("count").asInt();
+      return J.translate(() -> J.node(client.dataObjectLen(J.req(DataObjectLenRequest.class, "handle", handle)))).path("count").asInt();
     }
 
     String store(String text) {
-      return J.translate(() -> J.node(handle.store(J.req(DataObjectStoreRequest.class, "text", text)))).path("reference").asText();
+      return J.translate(() -> J.node(client.dataObjectStore(J.req(DataObjectStoreRequest.class, "handle", handle, "text", text)))).path("reference").asText();
     }
 
     String store(byte[] value) {
-      return J.translate(() -> J.node(handle.store(J.req(DataObjectStoreRequest.class, "bytes", unsigned(value))))).path("reference").asText();
+      return J.translate(() -> J.node(client.dataObjectStore(J.req(DataObjectStoreRequest.class, "handle", handle, "bytes", unsigned(value))))).path("reference").asText();
     }
 
     byte[] get(String reference) {
-      return bytes(J.translate(() -> J.node(handle.get(J.req(DataObjectGetRequest.class, "reference", reference)))).path("bytes"));
+      return bytes(J.translate(() -> J.node(client.dataObjectGet(J.req(DataObjectGetRequest.class, "handle", handle, "reference", reference)))).path("bytes"));
     }
 
     String getString(String reference) {
-      JsonNode text = J.translate(() -> J.node(handle.getStr(J.req(DataObjectGetStrRequest.class, "reference", reference)))).path("text");
+      JsonNode text = J.translate(() -> J.node(client.dataObjectGetStr(J.req(DataObjectGetStrRequest.class, "handle", handle, "reference", reference)))).path("text");
       return text.isTextual() ? text.asText() : null;
     }
 
     boolean contains(String reference) {
-      return J.translate(() -> J.node(handle.contains(J.req(DataObjectContainsRequest.class, "reference", reference)))).path("contains").asBoolean();
+      return J.translate(() -> J.node(client.dataObjectContains(J.req(DataObjectContainsRequest.class, "handle", handle, "reference", reference)))).path("contains").asBoolean();
     }
 
     boolean delete(String reference) {
-      return J.translate(() -> J.node(handle.delete(J.req(DataObjectDeleteRequest.class, "reference", reference)))).path("deleted").asBoolean();
+      return J.translate(() -> J.node(client.dataObjectDelete(J.req(DataObjectDeleteRequest.class, "handle", handle, "reference", reference)))).path("deleted").asBoolean();
     }
 
     void clear() {
-      J.translate(() -> { handle.clear(); return null; });
+      J.translate(() -> { client.dataObjectClear(J.req(DataObjectClearRequest.class, "handle", handle)); return null; });
     }
 
     @Override
     public void close() {
-      handle.close();
+      client.invoke("handle.close", Map.of("handle", handle));
     }
   }
 
   static final class BlobTable implements AutoCloseable {
     record Blob(String reference, JsonNode metadata) {}
 
-    private final DataBlobHandle handle;
+    private final IshClient client;
+    private final String handle;
 
     BlobTable(IshClient client) {
       this(client, null, null);
@@ -265,15 +271,16 @@ final class DataTables {
     }
 
     BlobTable(IshClient client, String directory, Long cacheCapacityBytes) {
-      handle = J.translate(() -> client.ops().dataBlobCreateHandle(J.req(DataBlobCreateRequest.class, "directory", directory, "cache_capacity_bytes", cacheCapacityBytes)));
+      this.client = client;
+      handle = J.translate(() -> client.dataBlobCreate(J.req(DataBlobCreateRequest.class, "directory", directory, "cache_capacity_bytes", cacheCapacityBytes))).handle();
     }
 
     String handle() {
-      return handle.id();
+      return handle;
     }
 
     String getHandle() {
-      return handle.id();
+      return handle;
     }
 
     Blob store(String text) {
@@ -281,11 +288,11 @@ final class DataTables {
     }
 
     Blob store(String text, String mimeType, String filename) {
-      return stored(J.translate(() -> J.node(handle.store(J.req(DataBlobStoreRequest.class, "text", text, "mime_type", mimeType, "filename", filename)))));
+      return stored(J.translate(() -> J.node(client.dataBlobStore(J.req(DataBlobStoreRequest.class, "handle", handle, "text", text, "mime_type", mimeType, "filename", filename)))));
     }
 
     Blob store(byte[] value, String mimeType, String filename) {
-      return stored(J.translate(() -> J.node(handle.store(J.req(DataBlobStoreRequest.class, "bytes", unsigned(value), "mime_type", mimeType, "filename", filename)))));
+      return stored(J.translate(() -> J.node(client.dataBlobStore(J.req(DataBlobStoreRequest.class, "handle", handle, "bytes", unsigned(value), "mime_type", mimeType, "filename", filename)))));
     }
 
     private static Blob stored(JsonNode value) {
@@ -293,136 +300,144 @@ final class DataTables {
     }
 
     byte[] get(String reference) {
-      return bytes(J.translate(() -> J.node(handle.get(J.req(DataBlobGetRequest.class, "reference", reference)))).path("bytes"));
+      return bytes(J.translate(() -> J.node(client.dataBlobGet(J.req(DataBlobGetRequest.class, "handle", handle, "reference", reference)))).path("bytes"));
     }
 
     JsonNode metadata(String reference) {
-      return J.translate(() -> J.node(handle.metadata(J.req(DataBlobMetadataRequest.class, "reference", reference)))).path("metadata");
+      return J.translate(() -> J.node(client.dataBlobMetadata(J.req(DataBlobMetadataRequest.class, "handle", handle, "reference", reference)))).path("metadata");
     }
 
     boolean contains(String reference) {
-      return J.translate(() -> J.node(handle.contains(J.req(DataBlobContainsRequest.class, "reference", reference)))).path("contains").asBoolean();
+      return J.translate(() -> J.node(client.dataBlobContains(J.req(DataBlobContainsRequest.class, "handle", handle, "reference", reference)))).path("contains").asBoolean();
     }
 
     String getPath(String reference) {
-      return J.translate(() -> J.node(handle.path(J.req(DataBlobPathRequest.class, "reference", reference)))).path("path").asText();
+      return J.translate(() -> J.node(client.dataBlobPath(J.req(DataBlobPathRequest.class, "handle", handle, "reference", reference)))).path("path").asText();
     }
 
     JsonNode cacheStats() {
-      return J.translate(() -> J.node(handle.cacheStats()));
+      return J.translate(() -> J.node(client.dataBlobCacheStats(J.req(DataBlobCacheStatsRequest.class, "handle", handle))));
     }
 
     void clear() {
-      J.translate(() -> { handle.clear(); return null; });
+      J.translate(() -> { client.dataBlobClear(J.req(DataBlobClearRequest.class, "handle", handle)); return null; });
     }
 
     @Override
     public void close() {
-      handle.close();
+      client.invoke("handle.close", Map.of("handle", handle));
     }
   }
 }
 
 final class LwwScratchpad implements AutoCloseable {
-  private final ScratchpadHandle handle;
+  private final IshClient client;
+  private final String handle;
 
   LwwScratchpad(IshClient client, String nodeId) {
-    handle = J.translate(() -> client.ops().scratchpadCreateHandle(J.req(ScratchpadCreateRequest.class, "node_id", nodeId)));
+    this.client = client;
+    handle = J.translate(() -> client.scratchpadCreate(J.req(ScratchpadCreateRequest.class, "node_id", nodeId))).handle();
   }
 
   void set(String key, Object value, double timestamp) {
-    J.translate(() -> { handle.set(J.req(ScratchpadSetRequest.class, "key", key, "value", value, "timestamp", timestamp)); return null; });
+    J.translate(() -> { client.scratchpadSet(J.req(ScratchpadSetRequest.class, "handle", handle, "key", key, "value", value, "timestamp", timestamp)); return null; });
   }
 
   JsonNode get(String key) {
-    JsonNode value = J.translate(() -> J.node(handle.get(J.req(ScratchpadGetRequest.class, "key", key)))).path("value");
+    JsonNode value = J.translate(() -> J.node(client.scratchpadGet(J.req(ScratchpadGetRequest.class, "handle", handle, "key", key)))).path("value");
     return value.isMissingNode() || value.isNull() ? null : value;
   }
 
   JsonNode export() {
-    return J.translate(() -> J.node(handle.export()));
+    return J.translate(() -> J.node(client.scratchpadExport(J.req(ScratchpadExportRequest.class, "handle", handle))));
   }
 
   int merge(Map<String, ?> entries) {
-    return J.translate(() -> J.node(handle.merge(J.req(ScratchpadMergeRequest.class, "entries", entries)))).path("merged").asInt();
+    return J.translate(() -> J.node(client.scratchpadMerge(J.req(ScratchpadMergeRequest.class, "handle", handle, "entries", entries)))).path("merged").asInt();
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 
 final class Plan implements AutoCloseable {
-  private final PlanHandle handle;
+  private final IshClient client;
+  private final String handle;
 
   Plan(IshClient client) {
-    handle = J.translate(() -> client.ops().planCreateHandle());
+    this.client = client;
+    handle = J.translate(() -> client.planCreate()).handle();
   }
 
   String update(List<JsonNode> steps) {
-    return J.translate(() -> J.node(handle.update(J.req(PlanUpdateRequest.class, "steps", steps)))).path("markdown").asText();
+    return J.translate(() -> J.node(client.planUpdate(J.req(PlanUpdateRequest.class, "handle", handle, "steps", steps)))).path("markdown").asText();
   }
 
   JsonNode steps() {
-    return J.translate(() -> J.node(handle.steps())).path("steps");
+    return J.translate(() -> J.node(client.planSteps(J.req(PlanStepsRequest.class, "handle", handle)))).path("steps");
   }
 
   String toMarkdown() {
-    return J.translate(() -> J.node(handle.markdown())).path("markdown").asText();
+    return J.translate(() -> J.node(client.planMarkdown(J.req(PlanMarkdownRequest.class, "handle", handle)))).path("markdown").asText();
   }
 
   List<JsonNode> agentTools() {
-    return EventBus.list(J.translate(() -> J.node(handle.agentTools())).path("tools"));
+    return EventBus.list(J.translate(() -> J.node(client.planAgentTools(J.req(PlanAgentToolsRequest.class, "handle", handle)))).path("tools"));
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 
 final class AgentsMdMemory implements AutoCloseable {
-  private final AgentsMdHandle handle;
+  private final IshClient client;
+  private final String handle;
 
   AgentsMdMemory(IshClient client, String path) {
-    handle = J.translate(() -> client.ops().agentsMdCreateHandle(J.req(AgentsMdCreateRequest.class, "path", path)));
+    this.client = client;
+    handle = J.translate(() -> client.agentsMdCreate(J.req(AgentsMdCreateRequest.class, "path", path))).handle();
   }
 
   String load() {
-    return J.translate(() -> J.node(handle.load())).path("content").asText();
+    return J.translate(() -> J.node(client.agentsMdLoad(J.req(AgentsMdLoadRequest.class, "handle", handle)))).path("content").asText();
   }
 
   void append(String content) {
-    J.translate(() -> { handle.append(J.req(AgentsMdAppendRequest.class, "content", content)); return null; });
+    J.translate(() -> { client.agentsMdAppend(J.req(AgentsMdAppendRequest.class, "handle", handle, "content", content)); return null; });
   }
 
   void appendPitfall(String pitfall, String context) {
-    J.translate(() -> { handle.appendPitfall(J.req(AgentsMdAppendPitfallRequest.class, "pitfall", pitfall, "context", context)); return null; });
+    J.translate(() -> { client.agentsMdAppendPitfall(J.req(AgentsMdAppendPitfallRequest.class, "handle", handle, "pitfall", pitfall, "context", context)); return null; });
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 
 final class BM25Index implements AutoCloseable {
   record Hit(int documentId, double score, JsonNode metadata) {}
 
-  private final Bm25Handle handle;
+  private final IshClient client;
+  private final String handle;
 
   BM25Index(IshClient client, Double k1, Double b) {
-    handle = J.translate(() -> client.ops().bm25CreateHandle(J.req(Bm25CreateRequest.class, "k1", k1, "b", b)));
+    this.client = client;
+    handle = J.translate(() -> client.bm25Create(J.req(Bm25CreateRequest.class, "k1", k1, "b", b))).handle();
   }
 
   int documentCount() {
-    return J.translate(() -> J.node(handle.numDocs())).path("num_docs").asInt();
+    return J.translate(() -> J.node(client.bm25NumDocs(J.req(Bm25NumDocsRequest.class, "handle", handle)))).path("num_docs").asInt();
   }
 
   List<String> tokenize(String text) {
     List<String> tokens = new ArrayList<>();
-    J.translate(() -> J.node(handle.tokenize(J.req(Bm25TokenizeRequest.class, "text", text)))).path("tokens").forEach(token -> tokens.add(token.asText()));
+    J.translate(() -> J.node(client.bm25Tokenize(J.req(Bm25TokenizeRequest.class, "handle", handle, "text", text)))).path("tokens").forEach(token -> tokens.add(token.asText()));
     return tokens;
   }
 
@@ -431,7 +446,7 @@ final class BM25Index implements AutoCloseable {
   }
 
   int addDocument(String text, Object metadata) {
-    return J.translate(() -> J.node(handle.add(J.req(Bm25AddRequest.class, "text", text, "metadata", metadata)))).path("doc_id").asInt();
+    return J.translate(() -> J.node(client.bm25Add(J.req(Bm25AddRequest.class, "handle", handle, "text", text, "metadata", metadata)))).path("doc_id").asInt();
   }
 
   List<Hit> search(String query) {
@@ -440,13 +455,13 @@ final class BM25Index implements AutoCloseable {
 
   List<Hit> search(String query, Integer topK) {
     List<Hit> hits = new ArrayList<>();
-    J.translate(() -> J.node(handle.search(J.req(Bm25SearchRequest.class, "query", query, "top_k", topK)))).path("results").forEach(hit -> hits.add(
+    J.translate(() -> J.node(client.bm25Search(J.req(Bm25SearchRequest.class, "handle", handle, "query", query, "top_k", topK)))).path("results").forEach(hit -> hits.add(
         new Hit(hit.path("doc_id").asInt(), hit.path("score").asDouble(), hit.hasNonNull("metadata") ? hit.path("metadata") : null)));
     return hits;
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }

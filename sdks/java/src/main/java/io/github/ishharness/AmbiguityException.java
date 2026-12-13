@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) source_register_ambiguous_local, source_register_ambiguous_inherited, ambiguity (crates/ish-core/schemas/error-codes.json). agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources. agent.run: a $SOURCE_DATA reference matches several inherited sources. details: kind='source_register_resolution', resolution='ambiguous_inherited', reference, sources. agent.run: an untyped AmbiguityError. details: kind='other', error_class, message (without the class prefix). */
+/** The failure of error code(s) source_register_ambiguous_local, source_register_ambiguous_inherited, ambiguity (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources. agent.run: a $SOURCE_DATA reference matches several inherited sources. details: kind='source_register_resolution', resolution='ambiguous_inherited', reference, sources. agent.run: an untyped AmbiguityError. details: kind='other', error_class, message (without the class prefix). */
 public final class AmbiguityException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -48,7 +48,7 @@ public final class AmbiguityException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

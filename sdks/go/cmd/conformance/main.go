@@ -233,7 +233,7 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 				s.mu.Lock()
 				defer s.mu.Unlock()
 				if errors.As(err, &ishErr) {
-					s.hostSubagentResults["nested_error"] = ishErr.Message
+					s.hostSubagentResults["nested_error"] = ishErr.Error()
 					s.hostSubagentResults["nested_error_code"] = ishErr.Code
 				}
 				return "nested run refused", nil
@@ -306,7 +306,7 @@ func (s *agentCallbackState) onStreamEvent(event map[string]any) {
 func (s *agentCallbackState) onPolicyDecision(req map[string]any) (any, error) {
 	if asString(req["action"]) == "sanitize" {
 		payload := asString(req["payload"])
-		sanitized := strings.ReplaceAll(payload, "password=hunter2", "password=[REDACTED_PASSWORD]")
+		sanitized := strings.ReplaceAll(payload, "ticket=ISH-7731", "ticket=[KEPT_ENGINE]")
 		return map[string]any{"allowed": true, "sanitized_payload": sanitized}, nil
 	}
 	return map[string]any{"allowed": true}, nil
@@ -531,7 +531,16 @@ func callAgentSDK(
 		delete(req.AdditionalProperties, "reasoning_effort")
 	}
 	if hasPolicy {
-		req.PolicyDecision = state.onPolicyDecision
+		// The run names a data policy that keeps the sanitizer as its engine (WithEngine); Rust asks it.
+		policy, err := gen.NewDataPlanePolicy(client.c, gen.DataPolicyCreateRequest{})
+		if err != nil {
+			return nil, err
+		}
+		defer policy.Close()
+		if _, err := policy.WithEngine(gen.PolicyDecisionFunc(state.onPolicyDecision)); err != nil {
+			return nil, err
+		}
+		req.AdditionalProperties["data_policy_handle"] = policy.Handle
 	}
 	if hasLifecycle {
 		req.Lifecycle = state.onLifecycle

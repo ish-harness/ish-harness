@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param baseDir the base_dir member (optional)
+ * @param maxFiles the max_files member (optional)
+ */
 public record EnvFingerprintRequest(
     @JsonProperty("base_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String baseDir,
     @JsonProperty("max_files") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxFiles
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.baseDir = baseDir;
@@ -28,16 +41,35 @@ public record EnvFingerprintRequest(
     private String baseDir;
     private Long maxFiles;
 
+    private Builder() {}
+
+    /**
+     * Sets baseDir.
+     *
+     * @param value the base_dir member (optional)
+     * @return this builder
+     */
     public Builder baseDir(String value) {
       this.baseDir = value;
       return this;
     }
 
+    /**
+     * Sets maxFiles.
+     *
+     * @param value the max_files member (optional)
+     * @return this builder
+     */
     public Builder maxFiles(Long value) {
       this.maxFiles = value;
       return this;
     }
 
+    /**
+     * Builds the EnvFingerprintRequest.
+     *
+     * @return the value
+     */
     public EnvFingerprintRequest build() {
       return new EnvFingerprintRequest(baseDir, maxFiles);
     }

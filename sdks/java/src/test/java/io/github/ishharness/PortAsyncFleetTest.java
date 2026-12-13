@@ -25,17 +25,17 @@ class PortAsyncFleetTest {
 
   @Test
   void asyncDelegationFleetUsesRustToolsAndSchedulesHostCallback() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var prompt = new AtomicReference<String>();
       var callbackFinished = new CountDownLatch(1);
-      try (var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("fleet_worker", (text, job) -> {
+      try (var fleet = new AsyncDelegationFleet(Map.of("fleet_worker", (text, job) -> {
         prompt.set(text);
         callbackFinished.countDown();
         return "worker done";
       }))) {
-        assertEquals(6, fleet.tools().size());
+        assertEquals(6, fleet.getTools().size());
         var request = new IshClient.AgentRequest("fixture", "Delegate then answer.", "Inspect this");
-        fleet.addTools(request);
+        request.addTools(fleet.getTools());
         var run = MockModelSupport.run(ish, request, turn -> turn == 0
             ? MockModelSupport.toolCall("launch_subagent", Map.of("subagent_name", "fleet_worker", "prompt", "inspect the workspace"))
             : MockModelSupport.finalAnswer("delegation accepted"));
@@ -55,23 +55,23 @@ class PortAsyncFleetTest {
 
   @Test
   void registerSubagentAddsANameToTheRunningRustFleet() throws Exception {
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("echo", (text, job) -> text))) {
-      var added = ish.ops().asyncFleetRegisterSubagent(AsyncFleetRegisterSubagentRequest.builder().handle(fleet.handle()).name("late").build());
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of("echo", (text, job) -> text))) {
+      var added = ish.asyncFleetRegisterSubagent(AsyncFleetRegisterSubagentRequest.builder().handle(fleet.handle()).name("late").build());
       assertTrue(added.registered());
       assertEquals(List.of("echo", "late"), added.subagents());
-      assertFalse(ish.ops().asyncFleetRegisterSubagent(AsyncFleetRegisterSubagentRequest.builder().handle(fleet.handle()).name("late").build()).registered());
-      assertThrows(IshException.class, () -> ish.ops().asyncFleetRegisterSubagent(
+      assertFalse(ish.asyncFleetRegisterSubagent(AsyncFleetRegisterSubagentRequest.builder().handle(fleet.handle()).name("late").build()).registered());
+      assertThrows(IshException.class, () -> ish.asyncFleetRegisterSubagent(
           AsyncFleetRegisterSubagentRequest.builder().handle(fleet.handle()).name(" ").build()));
     }
   }
 
   @Test
   void registerSubagentAddsSyncAndAsyncHandlersToARunningFleet() throws Exception {
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of())) {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of())) {
       assertThrows(IshException.class, () -> fleet.launch("late", "x"), "an unregistered subagent is refused by Rust");
       fleet.registerSubagent("late", (prompt, job) -> "sync:" + prompt);
-      fleet.registerSubagent("later", AsyncDelegationFleet.SubagentHandler.async(prompt -> java.util.concurrent.CompletableFuture.supplyAsync(() -> "async:" + prompt)));
-      fleet.registerSubagent("failing", AsyncDelegationFleet.SubagentHandler.async(prompt -> java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("stage failed"))));
+      fleet.registerSubagent("later", AsyncDelegationFleet.SubagentHandler.async((prompt, cancellation) -> java.util.concurrent.CompletableFuture.supplyAsync(() -> "async:" + prompt)));
+      fleet.registerSubagent("failing", AsyncDelegationFleet.SubagentHandler.async((prompt, cancellation) -> java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("stage failed"))));
       String sync = fleet.launch("late", "a").job().jobId();
       String async = fleet.launch("later", "b").job().jobId();
       String failing = fleet.launch("failing", "c").job().jobId();
@@ -87,12 +87,12 @@ class PortAsyncFleetTest {
 
   @Test
   void anAsyncSubagentIsCancelledWithItsJob() throws Exception {
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of())) {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of())) {
       var pending = new java.util.concurrent.CompletableFuture<String>();
       var started = new CountDownLatch(1);
       var stageCancelled = new CountDownLatch(1);
       pending.whenComplete((value, error) -> { if (pending.isCancelled()) stageCancelled.countDown(); });
-      fleet.registerSubagent("slow", AsyncDelegationFleet.SubagentHandler.async(prompt -> {
+      fleet.registerSubagent("slow", AsyncDelegationFleet.SubagentHandler.async((prompt, cancellation) -> {
         started.countDown();
         return pending;
       }));
@@ -108,14 +108,14 @@ class PortAsyncFleetTest {
 
   @Test
   void launchRunsTheHandlerAndRustRecordsTheResult() throws Exception {
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("echo", (text, job) -> "echo:" + text + ":" + job.jobId().isEmpty()))) {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of("echo", (text, job) -> "echo:" + text))) {
       var launched = fleet.launch("echo", "hello");
       String jobId = launched.job().jobId();
       assertFalse(jobId.isEmpty());
       assertTrue(fleet.drain(5.0).idle());
       var job = fleet.get(jobId);
       assertEquals("completed", job.status());
-      assertEquals("echo:hello:false", job.result());
+      assertEquals("echo:hello", job.result());
       assertEquals("hello", job.prompt());
       assertNull(fleet.get("no-such-job"));
       assertEquals(List.of(jobId), fleet.list().stream().map(AsyncFleetListResponseJobsItem::jobId).toList());
@@ -126,7 +126,7 @@ class PortAsyncFleetTest {
 
   @Test
   void aFailingHandlerFailsTheJobAndAnUnknownSubagentIsRefusedByRust() throws Exception {
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("boom", (text, job) -> {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of("boom", (text, job) -> {
       throw new IllegalStateException("handler exploded");
     }))) {
       String jobId = fleet.launch("boom", "go").job().jobId();
@@ -146,7 +146,7 @@ class PortAsyncFleetTest {
     var stopped = new CountDownLatch(1);
     var interrupted = new AtomicBoolean();
     var sawCancelled = new AtomicBoolean();
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("slow", (text, job) -> {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of("slow", (text, job) -> {
       started.countDown();
       try {
         Thread.sleep(60_000);
@@ -176,11 +176,10 @@ class PortAsyncFleetTest {
   @Test
   void aHandlerThatPollsItsJobStopsOnCancel() throws Exception {
     var started = new CountDownLatch(1);
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("poll", (text, job) -> {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of("poll", (text, job) -> {
       started.countDown();
       while (!job.isCancelled()) Thread.onSpinWait();
-      job.throwIfCancelled();
-      return "never";
+      throw new java.util.concurrent.CancellationException("cancelled");
     }))) {
       String jobId = fleet.launch("poll", "wait").job().jobId();
       assertTrue(started.await(5, TimeUnit.SECONDS));
@@ -194,7 +193,7 @@ class PortAsyncFleetTest {
   void closeCancelsRunningJobsAndIsIdempotent() throws Exception {
     var started = new CountDownLatch(2);
     var stopped = new CountDownLatch(2);
-    var fleet = new AsyncDelegationFleet(IshClient.load().ops(), Map.of("slow", (text, job) -> {
+    var fleet = new AsyncDelegationFleet(Map.of("slow", (text, job) -> {
       started.countDown();
       try {
         Thread.sleep(60_000);
@@ -221,7 +220,7 @@ class PortAsyncFleetTest {
   void handlersRunConcurrentlyOnRustThreads() throws Exception {
     var both = new CountDownLatch(2);
     var threads = new ArrayList<Thread>();
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("meet", (text, job) -> {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of("meet", (text, job) -> {
       synchronized (threads) {
         threads.add(Thread.currentThread());
       }
@@ -241,7 +240,7 @@ class PortAsyncFleetTest {
   void aDurableDatabasePathIsPassedToRust() throws Exception {
     var dir = java.nio.file.Files.createTempDirectory("fleet");
     var db = dir.resolve("jobs.db");
-    try (IshClient ish = IshClient.load(); var fleet = new AsyncDelegationFleet(ish.ops(), Map.of("echo", (text, job) -> text), db.toString())) {
+    try (IshClient ish = new IshClient(); var fleet = new AsyncDelegationFleet(Map.of("echo", (text, job) -> text), db.toString())) {
       fleet.launch("echo", "kept");
       assertTrue(fleet.drain(5.0).idle());
       assertTrue(java.nio.file.Files.exists(db));
@@ -250,8 +249,8 @@ class PortAsyncFleetTest {
 
   @Test
   void aBlankSubagentNameIsRefusedByRust() {
-    try (IshClient ish = IshClient.load()) {
-      assertThrows(IshException.class, () -> new AsyncDelegationFleet(ish.ops(), Map.of(" ", (text, job) -> text)));
+    try (IshClient ish = new IshClient()) {
+      assertThrows(IshException.class, () -> new AsyncDelegationFleet(Map.of(" ", (text, job) -> text)));
     }
   }
 }

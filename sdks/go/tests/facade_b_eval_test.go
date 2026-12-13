@@ -145,7 +145,7 @@ func TestFacadeBEvalParseJsonlAndListRuns(t *testing.T) {
 // TestEvalProtocolsHttpServerMetricsAndHostModelAgent (eval part)
 func TestFacadeBEvalBuildSuiteArtifact(t *testing.T) {
 	ev := ish.NewEvaluationClient(open(t))
-	resp, err := ev.BuildSuite(ish.EvalSuiteRequest{Cases: []ish.EvalSuiteRequestCasesItem{{
+	resp, err := ev.BuildSuite(ish.EvalSuiteRequest{Cases: []ish.EvalArtifactCase{{
 		Id: "c1", Input: facBStr("q"),
 		Observed: map[string]any{"content": "42", "duration_ms": 1, "total_tokens": 1, "total_cost_usd": 0},
 		Expected: map[string]any{"expected_output_contains": "42"},

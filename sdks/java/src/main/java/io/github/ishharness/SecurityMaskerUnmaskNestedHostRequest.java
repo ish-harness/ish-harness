@@ -5,7 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param argumentPath the argument_path member (optional)
+ * @param failClosed the fail_closed member (optional)
+ * @param handle the handle member
+ * @param hostSanitize A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize
+ * @param opaquePaths Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+ * @param policyHandle Optional data_policy handle; unknown handles are ignored
+ * @param principal the principal member (optional)
+ * @param secretInputPaths Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
+ * @param skipPlainPolicySanitization Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
+ * @param targetTool the target_tool member (optional)
+ * @param toolSchema Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
+ * @param value Any JSON value; strings are unmasked recursively (absent = null)
+ */
 public record SecurityMaskerUnmaskNestedHostRequest(
     @JsonProperty("argument_path") @JsonInclude(JsonInclude.Include.NON_NULL) String argumentPath,
     @JsonProperty("fail_closed") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean failClosed,
@@ -20,12 +35,20 @@ public record SecurityMaskerUnmaskNestedHostRequest(
     @JsonProperty("tool_schema") @JsonInclude(JsonInclude.Include.NON_NULL) Object toolSchema,
     @JsonProperty("value") @JsonInclude(JsonInclude.Include.NON_NULL) Object value
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.argumentPath = argumentPath;
@@ -58,66 +81,145 @@ public record SecurityMaskerUnmaskNestedHostRequest(
     private Object toolSchema;
     private Object value;
 
+    private Builder() {}
+
+    /**
+     * Sets argumentPath.
+     *
+     * @param value the argument_path member (optional)
+     * @return this builder
+     */
     public Builder argumentPath(String value) {
       this.argumentPath = value;
       return this;
     }
 
+    /**
+     * Sets failClosed.
+     *
+     * @param value the fail_closed member (optional)
+     * @return this builder
+     */
     public Builder failClosed(Boolean value) {
       this.failClosed = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets hostSanitize.
+     *
+     * @param value A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize
+     * @return this builder
+     */
     public Builder hostSanitize(Boolean value) {
       this.hostSanitize = value;
       return this;
     }
 
+    /**
+     * Sets opaquePaths.
+     *
+     * @param value Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+     * @return this builder
+     */
     public Builder opaquePaths(List<List<Object>> value) {
       this.opaquePaths = value;
       return this;
     }
 
+    /**
+     * Sets policyHandle.
+     *
+     * @param value Optional data_policy handle; unknown handles are ignored
+     * @return this builder
+     */
     public Builder policyHandle(String value) {
       this.policyHandle = value;
       return this;
     }
 
+    /**
+     * Sets principal.
+     *
+     * @param value the principal member (optional)
+     * @return this builder
+     */
     public Builder principal(String value) {
       this.principal = value;
       return this;
     }
 
+    /**
+     * Sets secretInputPaths.
+     *
+     * @param value Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
+     * @return this builder
+     */
     public Builder secretInputPaths(List<String> value) {
       this.secretInputPaths = value;
       return this;
     }
 
+    /**
+     * Sets skipPlainPolicySanitization.
+     *
+     * @param value Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
+     * @return this builder
+     */
     public Builder skipPlainPolicySanitization(Boolean value) {
       this.skipPlainPolicySanitization = value;
       return this;
     }
 
+    /**
+     * Sets targetTool.
+     *
+     * @param value the target_tool member (optional)
+     * @return this builder
+     */
     public Builder targetTool(String value) {
       this.targetTool = value;
       return this;
     }
 
+    /**
+     * Sets toolSchema.
+     *
+     * @param value Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
+     * @return this builder
+     */
     public Builder toolSchema(Object value) {
       this.toolSchema = value;
       return this;
     }
 
+    /**
+     * Sets value.
+     *
+     * @param value Any JSON value; strings are unmasked recursively (absent = null)
+     * @return this builder
+     */
     public Builder value(Object value) {
       this.value = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityMaskerUnmaskNestedHostRequest.
+     *
+     * @return the value
+     */
     public SecurityMaskerUnmaskNestedHostRequest build() {
       return new SecurityMaskerUnmaskNestedHostRequest(argumentPath, failClosed, handle, hostSanitize, opaquePaths, policyHandle, principal, secretInputPaths, skipPlainPolicySanitization, targetTool, toolSchema, value);
     }

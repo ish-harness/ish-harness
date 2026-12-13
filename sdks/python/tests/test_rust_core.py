@@ -1,3 +1,4 @@
+from mock_model import host_model
 import json
 import os
 import warnings
@@ -106,7 +107,7 @@ def test_rust_native_runner_execution():
         def __init__(self):
             self.turn = 0
 
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 tc = type(
@@ -148,7 +149,7 @@ def test_rust_native_runner_execution():
         return f"pong: {msg}"
 
     runner = NativeRunner(
-        model=LocalMockModel(),
+        model=host_model(LocalMockModel()),
         tools=[LocalMockTool("ping", ping)],
         max_turns=5,
         artifact_barrier=False,
@@ -163,7 +164,7 @@ def test_rust_native_runner_execution():
 
 def test_native_runner_types_malformed_tool_arguments_without_changing_message():
     class MalformedArgumentsModel:
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             return SimpleNamespace(
                 content=None,
                 tool_calls=[
@@ -185,7 +186,7 @@ def test_native_runner_types_malformed_tool_arguments_without_changing_message()
             raise AssertionError("malformed arguments must be rejected before callback")
 
     runner = NativeRunner(
-        model=MalformedArgumentsModel(),
+        model=host_model(MalformedArgumentsModel()),
         tools=[Tool()],
         max_turns=2,
         artifact_barrier=False,
@@ -204,7 +205,7 @@ def test_native_runner_keeps_unknown_tool_as_model_visible_observation():
             self.calls = 0
             self.follow_up_history = None
 
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             self.calls += 1
             if self.calls == 1:
                 return SimpleNamespace(
@@ -229,7 +230,7 @@ def test_native_runner_keeps_unknown_tool_as_model_visible_observation():
 
     model = UnknownToolModel()
     runner = NativeRunner(
-        model=model,
+        model=host_model(model),
         tools=[],
         max_turns=2,
         artifact_barrier=False,
@@ -252,7 +253,7 @@ def test_native_runner_reports_python_tool_exceptions_and_tool_returns_to_the_mo
             self.tool_name = tool_name
             self.verify_tool_result = verify_tool_result
 
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 return SimpleNamespace(
@@ -293,7 +294,7 @@ def test_native_runner_reports_python_tool_exceptions_and_tool_returns_to_the_mo
         verify_tool_result="Error executing tool 'fatal_python_tool': original callback exception",
     )
     failing_runner = NativeRunner(
-        model=failing_model,
+        model=host_model(failing_model),
         tools=[FatalPythonTool()],
         max_turns=3,
         artifact_barrier=False,
@@ -311,7 +312,7 @@ def test_native_runner_reports_python_tool_exceptions_and_tool_returns_to_the_mo
             return "recoverable tool return"
 
     recoverable_runner = NativeRunner(
-        model=OneToolModel("returning_tool", verify_tool_result="recoverable tool return"),
+        model=host_model(OneToolModel("returning_tool", verify_tool_result="recoverable tool return")),
         tools=[ReturningTool()],
         max_turns=3,
         artifact_barrier=False,
@@ -327,7 +328,7 @@ def test_native_runner_return_direct_skips_follow_up_model_call():
         def __init__(self):
             self.calls = 0
 
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             self.calls += 1
             tc = type(
                 "TC",
@@ -355,7 +356,7 @@ def test_native_runner_return_direct_skips_follow_up_model_call():
 
     model = LocalMockModel()
     runner = NativeRunner(
-        model=model, tools=[LocalMockTool()], max_turns=5, artifact_barrier=False
+        model=host_model(model), tools=[LocalMockTool()], max_turns=5, artifact_barrier=False
     )
     result = runner.run_sync({"trace_id": "tr_direct_tool_test", "system_prompt": "", "user_prompt": "Look up answer"})
 
@@ -372,7 +373,7 @@ async def test_native_runner_async_tool_uses_captured_loop_and_rejects_direct_bl
         def __init__(self):
             self.turn = 0
 
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 call = SimpleNamespace(
@@ -406,7 +407,7 @@ async def test_native_runner_async_tool_uses_captured_loop_and_rejects_direct_bl
             return value
 
     runner = NativeRunner(
-        model=LocalMockModel(),
+        model=host_model(LocalMockModel()),
         tools=[LoopBoundTool()],
         max_turns=3,
         artifact_barrier=False,
@@ -428,7 +429,7 @@ async def test_native_runner_async_model_uses_captured_loop():
     observed_loops = []
 
     class AsyncModel:
-        async def generate(self, history, **kwargs):
+        async def generate_async(self, history, tools=None, chunks=None, **kwargs):
             observed_loops.append(asyncio.get_running_loop())
             await asyncio.sleep(0)
             return SimpleNamespace(
@@ -439,7 +440,7 @@ async def test_native_runner_async_model_uses_captured_loop():
             )
 
     runner = NativeRunner(
-        model=AsyncModel(),
+        model=host_model(AsyncModel()),
         tools=[],
         max_turns=2,
         artifact_barrier=False,
@@ -454,7 +455,7 @@ def test_native_runner_async_tool_rejects_a_stopped_captured_loop():
         def __init__(self):
             self.turn = 0
 
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             self.turn += 1
             if self.turn == 1:
                 call = SimpleNamespace(
@@ -486,7 +487,7 @@ def test_native_runner_async_tool_rejects_a_stopped_captured_loop():
 
     async def build_runner():
         return NativeRunner(
-            model=LocalMockModel(),
+            model=host_model(LocalMockModel()),
             tools=[LoopBoundTool()],
             max_turns=3,
             artifact_barrier=False,
@@ -521,7 +522,7 @@ def test_native_runner_async_callback_exits_if_captured_loop_stops_mid_call():
         def __init__(self):
             self.calls = 0
 
-        def _generate_sync(self, history, tools=None, on_chunk=None, **_kwargs):
+        def generate(self, history, tools=None, chunks=None, **_kwargs):
             self.calls += 1
             if self.calls == 1:
                 call = SimpleNamespace(id="mid-stop", name="wait", arguments={})
@@ -545,7 +546,7 @@ def test_native_runner_async_callback_exits_if_captured_loop_stops_mid_call():
 
     async def build_runner():
         return NativeRunner(
-            model=Model(), tools=[Tool()], max_turns=2, artifact_barrier=False
+            model=host_model(Model()), tools=[Tool()], max_turns=2, artifact_barrier=False
         )
 
     runner = asyncio.run_coroutine_threadsafe(build_runner(), loop).result(timeout=2)
@@ -757,7 +758,8 @@ def test_eventbus_unset_defaults_are_resolved_by_rust():
 
 
 def test_phase5_bounded_backpressure_and_delivery_gaps():
-    from ish.events import BoundedMailbox, MessageClass
+    from ish.events import BoundedMailbox
+    from ish.dto import MessageClass
 
     # 1. Byte and count bounded mailbox
     # max_queue_messages=3, max_queue_bytes=100, max_message_bytes=30
@@ -831,7 +833,8 @@ def test_memory_mailbox_encodes_json_payloads_consistently():
 
 
 def test_memory_mailbox_rejects_durable_class_without_silent_acceptance():
-    from ish.events import BoundedMailbox, MessageClass
+    from ish.events import BoundedMailbox
+    from ish.dto import MessageClass
 
     mailbox = BoundedMailbox()
     with pytest.raises(RuntimeError, match="requires a persistent mailbox backend"):

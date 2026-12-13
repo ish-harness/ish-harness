@@ -1,7 +1,6 @@
-// Events.java is TEST-HARNESS GLUE, not SDK code. Adapters over the generated typed handles (EventsHandle,
-// EventsMailboxHandle, MetricsHandle, OtelExporterHandle) with the shapes the upstream runner calls. Each member builds the
-// generated request record (J.req), runs it through IshClient.translate (so a Rust error is an IshClient.IshException) and
-// returns the response as the JsonNode the runner reads.
+// Events.java is TEST-HARNESS GLUE, not SDK code. Adapters over the generated typed IshClient operations with the
+// shapes the upstream runner calls. Each member builds the generated request record (J.req), runs it through
+// IshClient.translate and returns the response as the JsonNode the runner reads.
 package io.github.ishharness.conformance;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -12,19 +11,19 @@ import java.util.Map;
 
 final class EventBus implements AutoCloseable {
   private final IshClient client;
-  private final EventsHandle handle;
+  private final String handle;
 
   EventBus(IshClient client) {
     this.client = client;
-    handle = J.translate(() -> client.ops().eventsCreateHandle());
+    handle = J.translate(() -> client.eventsCreate()).handle();
   }
 
   JsonNode publish(String topic, JsonNode payload, String source) {
-    return J.translate(() -> J.node(handle.publish(J.req(EventsPublishRequest.class, "topic", topic, "payload", payload, "source", source)))).path("event");
+    return J.translate(() -> J.node(client.eventsPublish(J.req(EventsPublishRequest.class, "handle", handle, "topic", topic, "payload", payload, "source", source)))).path("event");
   }
 
   String subscribe(String pattern) {
-    return J.translate(() -> J.node(handle.subscribe(J.req(EventsSubscribeRequest.class, "pattern", pattern)))).path("subscription").asText();
+    return J.translate(() -> J.node(client.eventsSubscribe(J.req(EventsSubscribeRequest.class, "handle", handle, "pattern", pattern)))).path("subscription").asText();
   }
 
   JsonNode poll(String subscription) {
@@ -32,16 +31,16 @@ final class EventBus implements AutoCloseable {
   }
 
   JsonNode poll(String subscription, Integer limit) {
-    return J.translate(() -> J.node(client.ops().eventsPoll(J.req(EventsPollRequest.class, "subscription", subscription, "limit", limit))));
+    return J.translate(() -> J.node(client.eventsPoll(J.req(EventsPollRequest.class, "subscription", subscription, "limit", limit))));
   }
 
   List<JsonNode> history() {
-    return list(J.translate(() -> J.node(handle.history())).path("events"));
+    return list(J.translate(() -> J.node(client.eventsHistory(J.req(EventsHistoryRequest.class, "handle", handle)))).path("events"));
   }
 
   List<JsonNode> inbox(String agent, Boolean unreadOnly, Double sinceTimestamp) {
-    return list(J.translate(() -> J.node(handle.inbox(J.req(EventsInboxRequest.class,
-        "agent", agent, "unread_only", unreadOnly, "since_timestamp", sinceTimestamp)))).path("events"));
+    return list(J.translate(() -> J.node(client.eventsInbox(J.req(EventsInboxRequest.class,
+        "handle", handle, "agent", agent, "unread_only", unreadOnly, "since_timestamp", sinceTimestamp)))).path("events"));
   }
 
   static List<JsonNode> list(JsonNode array) {
@@ -52,7 +51,7 @@ final class EventBus implements AutoCloseable {
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 
@@ -67,7 +66,7 @@ final class BoundedMailbox implements AutoCloseable {
   }
 
   private final IshClient client;
-  private final EventsMailboxHandle handle;
+  private final String handle;
 
   BoundedMailbox(IshClient client) {
     this(client, new Options());
@@ -75,8 +74,8 @@ final class BoundedMailbox implements AutoCloseable {
 
   private BoundedMailbox(IshClient client, Options options) {
     this.client = client;
-    handle = J.translate(() -> client.ops().eventsMailboxCreateHandle(
-        IshJson.MAPPER.convertValue(options.values, EventsMailboxCreateRequest.class)));
+    handle = J.translate(() -> client.eventsMailboxCreate(
+        J.JSON.convertValue(options.values, EventsMailboxCreateRequest.class))).handle();
   }
 
   static BoundedMailbox withOptions(IshClient client, Options options) {
@@ -84,58 +83,61 @@ final class BoundedMailbox implements AutoCloseable {
   }
 
   long send(String topic, JsonNode payload) {
-    return J.translate(() -> J.node(handle.send(J.req(EventsMailboxSendRequest.class, "topic", topic, "payload", payload)))).path("sequence").asLong();
+    return J.translate(() -> J.node(client.eventsMailboxSend(J.req(EventsMailboxSendRequest.class, "handle", handle, "topic", topic, "payload", payload)))).path("sequence").asLong();
   }
 
   JsonNode stats() {
-    return J.translate(() -> J.node(handle.stats()));
+    return J.translate(() -> J.node(client.eventsMailboxStats(J.req(EventsMailboxStatsRequest.class, "handle", handle))));
   }
 
   Map<String, String> staticTelemetryTags(String messageClass, String status) {
-    JsonNode tags = J.translate(() -> J.node(client.ops().eventsMailboxTelemetryTags(
+    JsonNode tags = J.translate(() -> J.node(client.eventsMailboxTelemetryTags(
         J.req(EventsMailboxTelemetryTagsRequest.class, "message_class", messageClass, "status", status)))).path("tags");
     return Map.of("event_class", tags.path("event_class").asText(), "status", tags.path("status").asText());
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 
 final class Metrics implements AutoCloseable {
-  private final MetricsHandle handle;
+  private final IshClient client;
+  private final String handle;
 
   Metrics(IshClient client) {
-    handle = J.translate(() -> client.ops().metricsCreateHandle());
+    this.client = client;
+    handle = J.translate(() -> client.metricsCreate()).handle();
   }
 
   void recordCall(String entityType, Double durationMs) {
-    J.translate(() -> handle.recordCall(J.req(MetricsRecordCallRequest.class, "entity_type", entityType, "duration_ms", durationMs)));
+    J.translate(() -> client.metricsRecordCall(J.req(MetricsRecordCallRequest.class, "handle", handle, "entity_type", entityType, "duration_ms", durationMs)));
   }
 
   void recordError() {
-    J.translate(() -> handle.recordError());
+    J.translate(() -> client.metricsRecordError(J.req(MetricsRecordErrorRequest.class, "handle", handle)));
   }
 
   void onLifecycle(JsonNode request) {
-    J.translate(() -> handle.onLifecycle(J.req(MetricsOnLifecycleRequest.class, "request", request)));
+    J.translate(() -> client.metricsOnLifecycle(J.req(MetricsOnLifecycleRequest.class, "handle", handle, "request", request)));
   }
 
   JsonNode snapshot() {
-    return J.translate(() -> J.node(handle.snapshot()));
+    return J.translate(() -> J.node(client.metricsSnapshot(J.req(MetricsSnapshotRequest.class, "handle", handle))));
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 
 class OTelInterceptor implements AutoCloseable {
   record Options(String endpoint, String serviceName, Map<String, String> headers, String traceExportData, Boolean exportToMemory, Boolean disabled) {}
 
-  private final OtelExporterHandle handle;
+  private final IshClient client;
+  private final String handle;
 
   OTelInterceptor(IshClient client, Options options) {
     this(client, options, null, null, null, false);
@@ -146,23 +148,24 @@ class OTelInterceptor implements AutoCloseable {
   }
 
   OTelInterceptor(IshClient client, Options options, String preset, String apiKey, String secretKey, boolean genai) {
-    handle = J.translate(() -> client.ops().otelExporterCreateHandle(J.req(OtelExporterCreateRequest.class,
+    this.client = client;
+    handle = J.translate(() -> client.otelExporterCreate(J.req(OtelExporterCreateRequest.class,
         "preset", preset, "endpoint", options.endpoint(), "headers", options.headers(), "api_key", apiKey, "secret_key", secretKey,
         "service_name", options.serviceName(), "trace_export_data", options.traceExportData(), "export_to_memory", options.exportToMemory(),
-        "disabled", options.disabled(), "genai", genai ? Boolean.TRUE : null)));
+        "disabled", options.disabled(), "genai", genai ? Boolean.TRUE : null))).handle();
   }
 
   List<JsonNode> exportedSpans() {
-    return EventBus.list(J.translate(() -> J.node(handle.spans())).path("spans"));
+    return EventBus.list(J.translate(() -> J.node(client.otelExporterSpans(J.req(OtelExporterSpansRequest.class, "handle", handle)))).path("spans"));
   }
 
   void onLifecycle(JsonNode request) {
-    J.translate(() -> handle.onLifecycle(J.req(OtelExporterOnLifecycleRequest.class, "request", request)));
+    J.translate(() -> client.otelExporterOnLifecycle(J.req(OtelExporterOnLifecycleRequest.class, "handle", handle, "request", request)));
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 

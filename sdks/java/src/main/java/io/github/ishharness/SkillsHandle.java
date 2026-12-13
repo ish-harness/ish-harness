@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned skills handle; close releases it in Rust (operation 'handle.close'). */
-public final class SkillsHandle implements AutoCloseable {
-  private final Ops client;
+final class SkillsHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  SkillsHandle(Ops client, String id) {
+  SkillsHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }
@@ -28,7 +28,7 @@ public final class SkillsHandle implements AutoCloseable {
   }
 
   /** Calls 'skills.activate' with this handle. */
-  public SkillsActivateResponse activate(SkillsActivateRequest req) {
+  public SkillActivation activate(SkillsActivateRequest req) {
     return client.skillsActivate(req.toBuilder().handle(id).build());
   }
 
@@ -48,12 +48,12 @@ public final class SkillsHandle implements AutoCloseable {
   }
 
   /** Calls 'skills.add_search_path' with this handle. */
-  public SkillsAddSearchPathResponse addSearchPath(SkillsAddSearchPathRequest req) {
+  public SkillLoadResult addSearchPath(SkillsAddSearchPathRequest req) {
     return client.skillsAddSearchPath(req.toBuilder().handle(id).build());
   }
 
   /** Calls 'skills.add_search_path' with this handle and no other member. */
-  public SkillsAddSearchPathResponse addSearchPath() {
+  public SkillLoadResult addSearchPath() {
     return addSearchPath(SkillsAddSearchPathRequest.builder().build());
   }
 

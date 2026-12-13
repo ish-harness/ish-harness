@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param traces the traces member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceSpanListAllResponse(
     @JsonProperty("traces") @JsonInclude(JsonInclude.Include.ALWAYS) List<PersistenceSpanListAllResponseTracesItem> traces
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.traces = traces;
@@ -26,11 +38,24 @@ public record PersistenceSpanListAllResponse(
   public static final class Builder {
     private List<PersistenceSpanListAllResponseTracesItem> traces = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets traces.
+     *
+     * @param value the traces member
+     * @return this builder
+     */
     public Builder traces(List<PersistenceSpanListAllResponseTracesItem> value) {
       this.traces = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSpanListAllResponse.
+     *
+     * @return the value
+     */
     public PersistenceSpanListAllResponse build() {
       return new PersistenceSpanListAllResponse(traces);
     }

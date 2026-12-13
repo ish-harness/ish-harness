@@ -7,23 +7,99 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"maps"
+	"sort"
 	"sync"
 )
 
-// HostHandler serves one named host handler of an operation that dispatches to the host (see
-// crates/ish-core/schemas/host-callbacks.json). args is the JSON object Rust passes; any JSON value may be returned.
-// A returned error is the handler's failure: Rust decides how it is reported. When Rust fails the call because of it, the
-// returned *Error carries the handler's error as Cause (errors.Is / errors.As reach it).
-type HostHandler func(ctx context.Context, args map[string]any) (any, error)
+// schema-derived:begin
+// HostHandlers is the handler table of one call: one host handler per name Rust dispatches to (registered_handlers).
+// Rust keeps the table's ordered names (host.handlers.add checks each name); the table keeps the handler behind each
+// name. The zero value is an empty table; a copy is an independent table (Add never changes a table it was copied from).
+type HostHandlers struct {
+	names    []string
+	handlers map[string]HostHandler
+}
 
-// HostHandlers is the handler table of one call, keyed by the handler names Rust dispatches to.
-type HostHandlers map[string]HostHandler
+// NewHostHandlers is a table of the handlers of other (an empty table when other is nil); Rust checks every name.
+func NewHostHandlers(other map[string]HostHandler) (HostHandlers, error) {
+	names := make([]string, 0, len(other))
+	for name, handler := range other {
+		if absent(handler) {
+			return HostHandlers{}, requiredHandler("ish: nil host handler " + name)
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var table HostHandlers
+	if err := table.register(names); err != nil {
+		return HostHandlers{}, err
+	}
+	table.handlers = maps.Clone(other)
+	return table, nil
+}
+
+// Add registers a blocking or an asynchronous handler under name; Rust checks the name (host.handlers.add).
+func (handlers *HostHandlers) Add(name string, handler HostHandler) error {
+	if absent(handler) {
+		return requiredHandler("ish: nil host handler " + name)
+	}
+	if err := handlers.register([]string{name}); err != nil {
+		return err
+	}
+	table := maps.Clone(handlers.handlers)
+	if table == nil {
+		table = map[string]HostHandler{}
+	}
+	table[name] = handler
+	handlers.handlers = table
+	return nil
+}
+
+// Names is the table's handler names, in order, as Rust keeps them (the registered_handlers of a call).
+func (handlers HostHandlers) Names() []string {
+	return append([]string{}, handlers.names...)
+}
+
+// register adds names to the table's names through Rust's host.handlers.add.
+func (handlers *HostHandlers) register(names []string) error {
+	c, err := processClient()
+	if err != nil {
+		return err
+	}
+	out, err := c.HostHandlersAdd(HostHandlersAddRequest{Table: handlers.names, Names: names})
+	if err != nil {
+		return err
+	}
+	handlers.names = out.Table
+	return nil
+}
+
+// bridge adapts an asynchronous handler to a blocking one: the call waits for the future.
+func (HostHandlers) bridge(handler AsyncHostFunc) HostFunc {
+	return func(ctx context.Context, args map[string]any) (any, error) {
+		return handler(ctx, args).Wait()
+	}
+}
+
+// schema-derived:end
+
+// check rejects a handler that is a nil func held in HostHandler (HostFunc(nil), AsyncHostFunc(nil)): it is no handler,
+// as a missing handler is in every SDK, and the call that is given it fails with the invalid-argument error.
+func (handlers HostHandlers) check() error {
+	for name, handler := range handlers.handlers {
+		if absent(handler) {
+			return nilHandler("the host handler " + name)
+		}
+	}
+	return nil
+}
 
 // Handlers is the table as the raw Handlers of a completion call (CallWithHandlers, ...): it serves every request of
 // the call with the handler of its name, under the request's own context; a *Future result is settled (see settle).
-func (handlers HostHandlers) Handlers() Handlers {
-	return Handlers{"*": func(ctx context.Context, name, argumentsJSON string) (string, error) {
-		handler := handlers[name]
+func (handlers HostHandlers) table() kernelHandlers {
+	return kernelHandlers{"*": func(ctx context.Context, name, argumentsJSON string) (string, error) {
+		handler := handlers.handlers[name]
 		if handler == nil {
 			return "", fmt.Errorf("no callback registered for tool '%s'", name)
 		}
@@ -31,7 +107,7 @@ func (handlers HostHandlers) Handlers() Handlers {
 		if err != nil {
 			return "", err
 		}
-		out, err := settled(ctx)(handler(ctx, args))
+		out, err := settle(ctx, handler.HandleHost(ctx, args), nil)
 		if err != nil {
 			return "", err
 		}
@@ -46,6 +122,9 @@ func (handlers HostHandlers) Handlers() Handlers {
 // callHostOp runs operation op through ish_ffi_call_with_completion_handlers. The names in handlers are sent as registered_handlers, so Rust
 // never calls the host for a name it cannot serve.
 func (c *Client) callHostOp(ctx context.Context, op string, req any, handlers HostHandlers, out any) error {
+	if err := handlers.check(); err != nil {
+		return err
+	}
 	encoded, err := encodeJSON(req)
 	if err != nil {
 		return err
@@ -54,12 +133,8 @@ func (c *Client) callHostOp(ctx context.Context, op string, req any, handlers Ho
 	if err := decodeJSON(encoded, &payload); err != nil {
 		return err
 	}
-	names := make([]string, 0, len(handlers))
-	for name := range handlers {
-		names = append(names, name)
-	}
-	payload["registered_handlers"] = names
-	resp, err := c.CallWithHandlers(ctx, CallWithHandlersRequest{Operation: CallWithHandlersRequestOperation(op), Payload: payload}, handlers.Handlers())
+	payload["registered_handlers"] = handlers.Names()
+	resp, err := c.callWithHandlersRaw(ctx, CallWithHandlersRequest{Operation: CallWithHandlersRequestOperation(op), Payload: payload}, handlers.table())
 	if err != nil {
 		return err
 	}
@@ -78,12 +153,12 @@ type McpServer struct {
 	c        *Client
 	mu       sync.Mutex
 	req      McpServerHandleRequest
-	handlers HostHandlers
+	handlers map[string]HostHandler
 }
 
 // NewMcpServer creates a server. name and version are reported by initialize; empty values leave Rust's defaults.
 func NewMcpServer(c *Client, name, version string) *McpServer {
-	s := &McpServer{c: c, handlers: HostHandlers{}}
+	s := &McpServer{c: c, handlers: map[string]HostHandler{}}
 	s.req.ServerName = &name
 	s.req.ServerVersion = &version
 	return s
@@ -106,8 +181,8 @@ func (s *McpServer) SetCatalogPageSize(size int64) {
 // AddTool lists a tool descriptor (name is required) and serves it with handler. The first descriptor of a name wins.
 func (s *McpServer) AddTool(descriptor map[string]any, handler HostHandler) error {
 	key, ok := descriptor["name"].(string)
-	if !ok || handler == nil {
-		return &Error{Message: "tool needs a string name and a handler"}
+	if !ok || absent(handler) {
+		return requiredHandler("tool needs a string name and a handler")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,8 +196,8 @@ func (s *McpServer) AddTool(descriptor map[string]any, handler HostHandler) erro
 // AddResource lists a resource descriptor (uri is required) and serves it with handler. The first descriptor of a uri wins.
 func (s *McpServer) AddResource(descriptor map[string]any, handler HostHandler) error {
 	key, ok := descriptor["uri"].(string)
-	if !ok || handler == nil {
-		return &Error{Message: "resource needs a string uri and a handler"}
+	if !ok || absent(handler) {
+		return requiredHandler("resource needs a string uri and a handler")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,8 +211,8 @@ func (s *McpServer) AddResource(descriptor map[string]any, handler HostHandler) 
 // AddTemplate lists a template descriptor (uriTemplate is required) and serves it with handler. The first descriptor of a uriTemplate wins.
 func (s *McpServer) AddTemplate(descriptor map[string]any, handler HostHandler) error {
 	key, ok := descriptor["uriTemplate"].(string)
-	if !ok || handler == nil {
-		return &Error{Message: "template needs a string uriTemplate and a handler"}
+	if !ok || absent(handler) {
+		return requiredHandler("template needs a string uriTemplate and a handler")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -151,8 +226,8 @@ func (s *McpServer) AddTemplate(descriptor map[string]any, handler HostHandler) 
 // AddPrompt lists a prompt descriptor (name is required) and serves it with handler. The first descriptor of a name wins.
 func (s *McpServer) AddPrompt(descriptor map[string]any, handler HostHandler) error {
 	key, ok := descriptor["name"].(string)
-	if !ok || handler == nil {
-		return &Error{Message: "prompt needs a string name and a handler"}
+	if !ok || absent(handler) {
+		return requiredHandler("prompt needs a string name and a handler")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -163,10 +238,13 @@ func (s *McpServer) AddPrompt(descriptor map[string]any, handler HostHandler) er
 	return nil
 }
 
-// SetCompletion serves the completion handler. A nil handler removes it.
+// SetCompletion serves the completion handler. A nil handler removes it; a nil func given as handler is no handler and panics with the invalid-argument error.
 func (s *McpServer) SetCompletion(handler HostHandler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if wrappedNil(handler) {
+		panic(nilHandler("handler"))
+	}
 	if handler == nil {
 		delete(s.handlers, "completion")
 		return
@@ -174,8 +252,8 @@ func (s *McpServer) SetCompletion(handler HostHandler) {
 	s.handlers["completion"] = handler
 }
 
-// BinaryContent wraps bytes as the binary resource result Rust encodes (base64, mime_type).
-func BinaryContent(data []byte, mimeType string) map[string]any {
+// McpServerBinaryContent wraps bytes as the binary resource result Rust encodes (base64, mime_type).
+func McpServerBinaryContent(data []byte, mimeType string) map[string]any {
 	out := map[string]any{"base64": base64.StdEncoding.EncodeToString(data)}
 	if mimeType != "" {
 		out["mime_type"] = mimeType
@@ -185,30 +263,30 @@ func BinaryContent(data []byte, mimeType string) map[string]any {
 
 // mcpBinaryHandler serves a []byte result of handler as binary content; other values pass unchanged.
 func mcpBinaryHandler(handler HostHandler) HostHandler {
-	return func(ctx context.Context, args map[string]any) (any, error) {
-		value, err := handler(ctx, args)
+	return HostFunc(func(ctx context.Context, args map[string]any) (any, error) {
+		value, err := settle(ctx, handler.HandleHost(ctx, args), nil)
 		if data, ok := value.([]byte); ok && err == nil {
-			return BinaryContent(data, ""), nil
+			return McpServerBinaryContent(data, ""), nil
 		}
 		return value, err
-	}
+	})
 }
 
-// snapshot copies the request and the handler table under the lock.
-func (s *McpServer) snapshot() (McpServerHandleRequest, HostHandlers) {
+// snapshot copies the request and the registered handlers under the lock.
+func (s *McpServer) snapshot() (McpServerHandleRequest, map[string]HostHandler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	handlers := make(HostHandlers, len(s.handlers))
-	for k, v := range s.handlers {
-		handlers[k] = v
-	}
-	return s.req, handlers
+	return s.req, maps.Clone(s.handlers)
 }
 
 // HandleRequest handles one JSON-RPC message: a request object or a raw JSON line (Rust answers a malformed line with
 // a parse error). The response is nil when the message needs none (a notification).
 func (s *McpServer) HandleRequest(ctx context.Context, request any) (map[string]any, error) {
-	req, handlers := s.snapshot()
+	req, served := s.snapshot()
+	handlers, err := NewHostHandlers(served)
+	if err != nil {
+		return nil, err
+	}
 	req.Request = request
 	out, err := s.c.McpServerHandle(ctx, req, handlers)
 	if err != nil {
@@ -217,12 +295,12 @@ func (s *McpServer) HandleRequest(ctx context.Context, request any) (map[string]
 	return out.Response, nil
 }
 
-// ServeStdio serves one JSON-RPC message per line from in, writing each response as one line to out, until in ends
-// (Rust's mcp.server.serve_stdio: framing, line limit and error responses are Rust's). A nil in or out is the process's
+// ServeStdio serves one JSON-RPC message per line from input, writing each response as one line to output, until input
+// ends (Rust's mcp.server.serve_stdio: framing, line limit and error responses are Rust's). A nil input or output is the process's
 // standard input or output, read and written by Rust. It returns the number of messages handled; cancelling ctx
 // cancels the loop in Rust.
-func (s *McpServer) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) (int64, error) {
-	req, handlers := s.snapshot()
+func (s *McpServer) ServeStdio(ctx context.Context, input io.Reader, output io.Writer) (int64, error) {
+	req, served := s.snapshot()
 	stdio := McpServerServeStdioRequest{
 		Tools:             req.Tools,
 		Resources:         req.Resources,
@@ -233,11 +311,15 @@ func (s *McpServer) ServeStdio(ctx context.Context, in io.Reader, out io.Writer)
 		Instructions:      req.Instructions,
 		CatalogPageSize:   req.CatalogPageSize,
 	}
-	if in != nil {
-		handlers["__ish_stdio_read"] = stdioReader(in)
+	if input != nil {
+		served["__ish_stdio_read"] = stdioReader(input)
 	}
-	if out != nil {
-		handlers["__ish_stdio_write"] = stdioWriter(out)
+	if output != nil {
+		served["__ish_stdio_write"] = stdioWriter(output)
+	}
+	handlers, err := NewHostHandlers(served)
+	if err != nil {
+		return 0, err
 	}
 	resp, err := s.c.McpServerServeStdio(ctx, stdio, handlers)
 	if err != nil {
@@ -248,7 +330,7 @@ func (s *McpServer) ServeStdio(ctx context.Context, in io.Reader, out io.Writer)
 
 // stdioReader serves the stdio read handler from in: the next chunk, base64-encoded (empty at end of input).
 func stdioReader(in io.Reader) HostHandler {
-	return func(ctx context.Context, args map[string]any) (any, error) {
+	return HostFunc(func(ctx context.Context, args map[string]any) (any, error) {
 		size, _ := args["max_bytes"].(float64)
 		if size < 1 {
 			size = 1
@@ -266,44 +348,42 @@ func stdioReader(in io.Reader) HostHandler {
 				return nil, err
 			}
 		}
-	}
+	})
 }
 
 // stdioWriter serves the stdio write handler: writes Rust's response line to out.
 func stdioWriter(out io.Writer) HostHandler {
-	return func(ctx context.Context, args map[string]any) (any, error) {
+	return HostFunc(func(ctx context.Context, args map[string]any) (any, error) {
 		data, _ := args["data"].(string)
 		_, err := io.WriteString(out, data)
 		return nil, err
-	}
+	})
 }
 
-// A2AEndpoint serves messages Rust routed to its endpoint; args is the message.
-type A2AEndpoint = HostHandler
-
-// A2ARouter is an A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; the
-// embedded handle exposes every a2a.* operation. Send routes through Rust and runs the recipient's handler.
+// A2ARouter is an A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; Send
+// routes through Rust and runs the recipient's handler. Handle is the Rust handle id.
 type A2ARouter struct {
-	*A2aHandle
+	c         *Client
+	Handle    string
 	mu        sync.RWMutex
-	endpoints HostHandlers
+	endpoints map[string]HostHandler
 }
 
-// NewA2ARouter creates the Rust message log.
+// NewA2ARouter creates the Rust message log (zero limits leave Rust's defaults).
 func NewA2ARouter(c *Client, req A2aCreateRequest) (*A2ARouter, error) {
-	h, _, err := c.A2aCreateHandle(req)
+	out, err := c.A2aCreate(req)
 	if err != nil {
 		return nil, err
 	}
-	return &A2ARouter{A2aHandle: h, endpoints: HostHandlers{}}, nil
+	return &A2ARouter{c: c, Handle: out.Handle, endpoints: map[string]HostHandler{}}, nil
 }
 
 // RegisterEndpoint registers the endpoint in Rust and serves it with handler.
-func (r *A2ARouter) RegisterEndpoint(name string, handler A2AEndpoint) error {
-	if handler == nil {
-		return &Error{Message: "endpoint handler is required"}
+func (r *A2ARouter) RegisterEndpoint(name string, handler HostHandler) error {
+	if absent(handler) {
+		return requiredHandler("endpoint handler is required")
 	}
-	if _, err := r.EndpointRegister(A2aEndpointRegisterRequest{Name: name}); err != nil {
+	if _, err := r.c.A2aEndpointRegister(A2aEndpointRegisterRequest{Handle: r.Handle, Name: name}); err != nil {
 		return err
 	}
 	r.mu.Lock()
@@ -314,7 +394,7 @@ func (r *A2ARouter) RegisterEndpoint(name string, handler A2AEndpoint) error {
 
 // UnregisterEndpoint removes the endpoint in Rust and drops its handler; it reports whether Rust knew the endpoint.
 func (r *A2ARouter) UnregisterEndpoint(name string) (bool, error) {
-	out, err := r.EndpointUnregister(A2aEndpointUnregisterRequest{Name: name})
+	out, err := r.c.A2aEndpointUnregister(A2aEndpointUnregisterRequest{Handle: r.Handle, Name: name})
 	if err != nil {
 		return false, err
 	}
@@ -326,7 +406,8 @@ func (r *A2ARouter) UnregisterEndpoint(name string) (bool, error) {
 
 // CreateMessage asks Rust to build a message (identity and timestamp are Rust's) and returns it for Send.
 func (r *A2ARouter) CreateMessage(req A2aMessageCreateRequest) (map[string]any, error) {
-	out, err := r.MessageCreate(req)
+	req.Handle = r.Handle
+	out, err := r.c.A2aMessageCreate(req)
 	if err != nil {
 		return nil, err
 	}
@@ -345,12 +426,12 @@ func (r *A2ARouter) CreateMessage(req A2aMessageCreateRequest) (map[string]any, 
 // come back as the response status.
 func (r *A2ARouter) Send(ctx context.Context, message map[string]any) (*A2aMessageSendResponse, error) {
 	r.mu.RLock()
-	handlers := make(HostHandlers, len(r.endpoints))
-	for k, v := range r.endpoints {
-		handlers[k] = v
-	}
+	handlers, err := NewHostHandlers(r.endpoints)
 	r.mu.RUnlock()
-	return r.MessageSend(ctx, A2aMessageSendRequest{Message: message}, handlers)
+	if err != nil {
+		return nil, err
+	}
+	return r.c.A2aMessageSend(ctx, A2aMessageSendRequest{Handle: r.Handle, Message: message}, handlers)
 }
 
 // Request asks Rust to build a message and sends it; it returns what Send returns.
@@ -364,7 +445,7 @@ func (r *A2ARouter) Request(ctx context.Context, sender, recipient, action strin
 
 // AppendMessage appends a message to the Rust log; false when Rust refuses it.
 func (r *A2ARouter) AppendMessage(message map[string]any) (bool, error) {
-	out, err := r.MessageAppend(A2aMessageAppendRequest{Message: message})
+	out, err := r.c.A2aMessageAppend(A2aMessageAppendRequest{Handle: r.Handle, Message: message})
 	if err != nil {
 		return false, err
 	}
@@ -373,59 +454,121 @@ func (r *A2ARouter) AppendMessage(message map[string]any) (bool, error) {
 
 // Route records and routes a message in Rust without running a handler; it returns Rust's routing answer.
 func (r *A2ARouter) Route(message map[string]any) (*A2aMessageRouteResponse, error) {
-	return r.MessageRoute(A2aMessageRouteRequest{Message: message})
+	return r.c.A2aMessageRoute(A2aMessageRouteRequest{Handle: r.Handle, Message: message})
+}
+
+// History returns the logged messages, optionally of one correlation id and at most limit of them.
+func (r *A2ARouter) History(req A2aHistoryRequest) (*A2aHistoryResponse, error) {
+	req.Handle = r.Handle
+	return r.c.A2aHistory(req)
+}
+
+// Stats returns Rust's counters of the log.
+func (r *A2ARouter) Stats() (*A2aStatsResponse, error) {
+	return r.c.A2aStats(A2aStatsRequest{Handle: r.Handle})
+}
+
+// Clear empties the log.
+func (r *A2ARouter) Clear() error {
+	_, err := r.c.A2aClear(A2aClearRequest{Handle: r.Handle})
+	return err
+}
+
+// Close releases the Rust handle.
+func (r *A2ARouter) Close() error {
+	return r.c.closeHandle(r.Handle)
 }
 
 // ACPAgentRunner runs the host agent turn Rust asks for (handler 'agent_prompt'). sessionID is empty when Rust names no session.
 type ACPAgentRunner func(ctx context.Context, prompt, sessionID string) (string, error)
 
-// ACPServer serves ACP JSON-RPC. Rust plans every message and completes prompt turns; run is called only when Rust
-// asks for an agent turn. The embedded handle exposes every acp.* operation.
-type ACPServer struct {
-	*AcpHandle
-	handlers HostHandlers
-}
-
 // AsyncACPAgentRunner is the asynchronous form of ACPAgentRunner: HandleRPCAsync awaits its future, HandleRPC rejects
 // it while still pending (see settle).
 type AsyncACPAgentRunner func(ctx context.Context, prompt, sessionID string) *Future[string]
 
-// NewACPServer creates the Rust ACP manager.
-func NewACPServer(c *Client, run ACPAgentRunner) (*ACPServer, error) {
-	if run == nil {
-		return nil, &Error{Message: "agent runner is required"}
-	}
-	return newACPServer(c, func(ctx context.Context, prompt, session string) (any, error) { return run(ctx, prompt, session) })
+// ACPServer serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner (handler 'agent_prompt')
+// is called only when Rust asks for an agent turn. Handle is the Rust handle id.
+type ACPServer struct {
+	c        *Client
+	Handle   string
+	mu       sync.RWMutex
+	handlers map[string]HostHandler
 }
 
-// NewACPServerAsync creates the Rust ACP manager with an asynchronous agent runner.
-func NewACPServerAsync(c *Client, run AsyncACPAgentRunner) (*ACPServer, error) {
-	if run == nil {
-		return nil, &Error{Message: "agent runner is required"}
-	}
-	return newACPServer(c, func(ctx context.Context, prompt, session string) (any, error) { return run(ctx, prompt, session), nil })
-}
-
-func newACPServer(c *Client, run func(ctx context.Context, prompt, session string) (any, error)) (*ACPServer, error) {
-	h, _, err := c.AcpCreateHandle(AcpCreateRequest{})
+// NewACPServer creates the Rust ACP manager; SetRunner (or SetRunnerAsync) supplies the agent turns.
+func NewACPServer(c *Client) (*ACPServer, error) {
+	out, err := c.AcpCreate(AcpCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	return &ACPServer{AcpHandle: h, handlers: HostHandlers{"agent_prompt": func(ctx context.Context, args map[string]any) (any, error) {
+	return &ACPServer{c: c, Handle: out.Handle, handlers: map[string]HostHandler{}}, nil
+}
+
+// SetRunner serves the agent turns Rust asks for with runner. A nil runner removes it.
+func (s *ACPServer) SetRunner(runner ACPAgentRunner) {
+	if runner == nil {
+		s.setRunner(nil)
+		return
+	}
+	s.setRunner(HostFunc(func(ctx context.Context, args map[string]any) (any, error) {
 		prompt, _ := args["prompt"].(string)
 		session, _ := args["session_id"].(string)
-		return run(ctx, prompt, session)
-	}}}, nil
+		return runner(ctx, prompt, session)
+	}))
+}
+
+// SetRunnerAsync is SetRunner with an asynchronous runner.
+func (s *ACPServer) SetRunnerAsync(runner AsyncACPAgentRunner) {
+	if runner == nil {
+		s.setRunner(nil)
+		return
+	}
+	s.setRunner(AsyncHostFunc(func(ctx context.Context, args map[string]any) *Future[any] {
+		prompt, _ := args["prompt"].(string)
+		session, _ := args["session_id"].(string)
+		f := runner(ctx, prompt, session)
+		return Go(func() (any, error) { return f.Wait() })
+	}))
+}
+
+func (s *ACPServer) setRunner(run HostHandler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run == nil {
+		delete(s.handlers, "agent_prompt")
+		return
+	}
+	s.handlers["agent_prompt"] = run
 }
 
 // HandleRPC handles one ACP JSON-RPC request line and returns Rust's JSON-RPC response.
 func (s *ACPServer) HandleRPC(ctx context.Context, request string) (map[string]any, error) {
-	out, err := s.ServeRpc(ctx, AcpServeRpcRequest{Request: request}, s.handlers)
+	s.mu.RLock()
+	handlers, err := NewHostHandlers(s.handlers)
+	s.mu.RUnlock()
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.c.AcpServeRpc(ctx, AcpServeRpcRequest{Handle: s.Handle, Request: request}, handlers)
 	if err != nil {
 		return nil, err
 	}
 	response, _ := out.Response.(map[string]any)
 	return response, nil
+}
+
+// SessionStatus returns the stored status of a session; nil when Rust does not know it.
+func (s *ACPServer) SessionStatus(sessionID string) (*string, error) {
+	out, err := s.c.AcpSessionStatus(AcpSessionStatusRequest{Handle: s.Handle, SessionId: &sessionID})
+	if err != nil {
+		return nil, err
+	}
+	return out.Status, nil
+}
+
+// Close releases the Rust handle.
+func (s *ACPServer) Close() error {
+	return s.c.closeHandle(s.Handle)
 }
 
 // HandleRequestAsync is the asynchronous form of HandleRequest: it returns at once with the future of its result,
@@ -439,10 +582,10 @@ func (s *McpServer) HandleRequestAsync(ctx context.Context, request any) *Future
 
 // ServeStdioAsync is the asynchronous form of ServeStdio: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (s *McpServer) ServeStdioAsync(ctx context.Context, in io.Reader, out io.Writer) *Future[int64] {
+func (s *McpServer) ServeStdioAsync(ctx context.Context, input io.Reader, output io.Writer) *Future[int64] {
 	ctx = asyncCall(ctx)
 	return Go(func() (int64, error) {
-		return s.ServeStdio(ctx, in, out)
+		return s.ServeStdio(ctx, input, output)
 	})
 }
 

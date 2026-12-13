@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param contextToolNames the context_tool_names member
+ * @param hostSubagentNames the host_subagent_names member
+ * @param hostToolOrder With `order_host_tools: true`: the names of the sent tools (every entity type) in Rust's precedence order, followed by the other sent names in request order.
+ * @param subagents the subagents member
+ * @param systemPrompt the system_prompt member
+ * @param tools the tools member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AgentRequestPlanResponse(
     @JsonProperty("context_tool_names") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> contextToolNames,
@@ -15,12 +24,20 @@ public record AgentRequestPlanResponse(
     @JsonProperty("system_prompt") @JsonInclude(JsonInclude.Include.ALWAYS) String systemPrompt,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.contextToolNames = contextToolNames;
@@ -41,36 +58,79 @@ public record AgentRequestPlanResponse(
     private String systemPrompt = "";
     private List<Map<String, Object>> tools = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets contextToolNames.
+     *
+     * @param value the context_tool_names member
+     * @return this builder
+     */
     public Builder contextToolNames(List<String> value) {
       this.contextToolNames = value;
       return this;
     }
 
+    /**
+     * Sets hostSubagentNames.
+     *
+     * @param value the host_subagent_names member
+     * @return this builder
+     */
     public Builder hostSubagentNames(List<String> value) {
       this.hostSubagentNames = value;
       return this;
     }
 
+    /**
+     * Sets hostToolOrder.
+     *
+     * @param value With `order_host_tools: true`: the names of the sent tools (every entity type) in Rust's precedence order, followed by the other sent names in request order.
+     * @return this builder
+     */
     public Builder hostToolOrder(List<String> value) {
       this.hostToolOrder = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value the subagents member
+     * @return this builder
+     */
     public Builder subagents(List<Map<String, Object>> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Sets systemPrompt.
+     *
+     * @param value the system_prompt member
+     * @return this builder
+     */
     public Builder systemPrompt(String value) {
       this.systemPrompt = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value the tools member
+     * @return this builder
+     */
     public Builder tools(List<Map<String, Object>> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRequestPlanResponse.
+     *
+     * @return the value
+     */
     public AgentRequestPlanResponse build() {
       return new AgentRequestPlanResponse(contextToolNames, hostSubagentNames, hostToolOrder, subagents, systemPrompt, tools);
     }

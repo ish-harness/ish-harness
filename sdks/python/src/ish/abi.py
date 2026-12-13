@@ -13,28 +13,3 @@ def _invoke(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 async def _c(_v=None):
     return _v
-
-
-# glue:begin abi_invoke
-def abi_invoke(operation: str, payload: Any | None = None) -> Any:
-    """Invoke any Rust ABI operation and return its decoded data value.
-
-    This is the generic operation entry point available on the other SDK
-    clients. Prefer the typed helpers for normal application code.
-    """
-    if not isinstance(operation, str) or not operation.strip():
-        raise ValueError("operation must be a non-empty string")
-    request = {} if payload is None else payload
-    return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(request)))
-# glue:end
-
-
-def abi_schema(operation: str | None=None) -> dict[str, Any]:
-    """Return the full Rust ABI catalog or one operation's published schema."""
-    payload = {} if operation is None else {"operation": operation}
-    return _invoke(Op.AbiSchema, payload)
-
-
-def abi_validate(operation: str, payload: Any) -> dict[str, Any]:
-    """Validate an operation request against its Rust-published schema."""
-    return _invoke(Op.AbiValidate, {"operation": operation, "payload": payload})

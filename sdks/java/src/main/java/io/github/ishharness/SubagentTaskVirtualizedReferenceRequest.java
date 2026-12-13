@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param chars the chars member (optional)
+ * @param handle the handle member (optional)
+ * @param key the key member (optional)
+ * @param extra members the schema does not name
+ */
 public record SubagentTaskVirtualizedReferenceRequest(
     @JsonProperty("chars") @JsonInclude(JsonInclude.Include.NON_NULL) Long chars,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
     @JsonProperty("key") @JsonInclude(JsonInclude.Include.NON_NULL) String key,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.chars = chars;
@@ -40,26 +59,57 @@ public record SubagentTaskVirtualizedReferenceRequest(
     private String key;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets chars.
+     *
+     * @param value the chars member (optional)
+     * @return this builder
+     */
     public Builder chars(Long value) {
       this.chars = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member (optional)
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member (optional)
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskVirtualizedReferenceRequest.
+     *
+     * @return the value
+     */
     public SubagentTaskVirtualizedReferenceRequest build() {
       return new SubagentTaskVirtualizedReferenceRequest(chars, handle, key, extra);
     }

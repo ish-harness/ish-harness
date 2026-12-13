@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param action the action member
+ * @param arguments the arguments member (optional)
+ * @param callbackId the callback_id member (optional)
+ * @param id the id member
+ * @param modern the modern member (optional)
+ * @param name the name member (optional)
+ * @param outputSchema the output_schema member (optional)
+ * @param promptDescription the prompt_description member (optional)
+ * @param uri the uri member (optional)
+ * @param extra members the schema does not name
+ */
 public record McpServerCompleteResultRequestAction(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) McpServerCompleteResultRequestActionAction action,
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> arguments,
@@ -18,18 +31,30 @@ public record McpServerCompleteResultRequestAction(
     @JsonProperty("uri") @JsonInclude(JsonInclude.Include.NON_NULL) String uri,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -58,56 +83,123 @@ public record McpServerCompleteResultRequestAction(
     private String uri;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(McpServerCompleteResultRequestActionAction value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets arguments.
+     *
+     * @param value the arguments member (optional)
+     * @return this builder
+     */
     public Builder arguments(Map<String, Object> value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets callbackId.
+     *
+     * @param value the callback_id member (optional)
+     * @return this builder
+     */
     public Builder callbackId(String value) {
       this.callbackId = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets modern.
+     *
+     * @param value the modern member (optional)
+     * @return this builder
+     */
     public Builder modern(Boolean value) {
       this.modern = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member (optional)
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets outputSchema.
+     *
+     * @param value the output_schema member (optional)
+     * @return this builder
+     */
     public Builder outputSchema(Map<String, Object> value) {
       this.outputSchema = value;
       return this;
     }
 
+    /**
+     * Sets promptDescription.
+     *
+     * @param value the prompt_description member (optional)
+     * @return this builder
+     */
     public Builder promptDescription(String value) {
       this.promptDescription = value;
       return this;
     }
 
+    /**
+     * Sets uri.
+     *
+     * @param value the uri member (optional)
+     * @return this builder
+     */
     public Builder uri(String value) {
       this.uri = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the McpServerCompleteResultRequestAction.
+     *
+     * @return the value
+     */
     public McpServerCompleteResultRequestAction build() {
       return new McpServerCompleteResultRequestAction(action, arguments, callbackId, id, modern, name, outputSchema, promptDescription, uri, extra);
     }

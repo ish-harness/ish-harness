@@ -2,6 +2,7 @@
 the policy forms), registration on the Agent and on AgentRequest, a sync and an async handler of every kind, the blocking
 and `_async` forms of every call that runs host handlers, and Rust's blocking_call_in_async_context error."""
 
+from mock_model import host_model
 import asyncio
 import io
 import json
@@ -11,6 +12,7 @@ import pytest
 from ish import (A2ARouter, ACPServer, Agent, AgentRequest, DurableWorkflow, HostModelProvider, IshClient, McpServer,
                  ModelResponse, PersistenceStore, PolicyDecision, Subagent, SubagentDefinition, ToolCall,
                  TransactionalSideEffect, tool, workflow)
+from ish.client import HostHandlers
 from ish.errors import AsyncHandlerInSyncCallError, BlockingCallInAsyncContextError
 
 VALUE = {"type": "object", "properties": {"value": {"type": "string"}}}
@@ -32,15 +34,15 @@ def scripted(responses):
 
 
 def echo():
-    return tool(name="echo", description="Echo a value", parameters_schema=VALUE)(lambda value: "echo:ok")
+    return tool(name="echo", description="Echo a value", parameters=VALUE)(lambda value: "echo:ok")
 
 
 def target(obj, **extra):
     """The agent with its prompt, or the client with an AgentRequest: a model that calls echo, then answers "done"."""
     model, _ = scripted([call("echo", extra.pop("value", "x")), ModelResponse(content="done")])
     if obj == "agent":
-        return Agent(name="forms", model=model, tools=[echo()], **extra), "go"
-    return IshClient(), AgentRequest(agent_name="forms", user_prompt="go", model=model, tools=[echo()], **extra)
+        return Agent(request=AgentRequest(agent_name="forms", model_provider=host_model(model), tools=[echo()], **extra)), "go"
+    return IshClient(), AgentRequest(agent_name="forms", user_prompt="go", model_provider=host_model(model), tools=[echo()], **extra)
 
 
 def frame_event(frame):
@@ -123,8 +125,8 @@ def test_a_denying_policy_fails_the_run_in_every_policy_form(obj):
 
 def test_registration_on_the_agent_and_on_agent_request_single_and_list():
     def parts():
-        return ([tool(name=n, description=n, parameters_schema=VALUE)(lambda value: value) for n in ("echo", "lookup")],
-                [workflow(name="publish", description="publish", parameters_schema=VALUE)(lambda value: value)],
+        return ([tool(name=n, description=n, parameters=VALUE)(lambda value: value) for n in ("echo", "lookup")],
+                [workflow(name="publish", description="publish", parameters=VALUE)(lambda value: value)],
                 [SubagentDefinition(name="helper", description="Helps", instructions="Help.")])
 
     def register(subject, form):
@@ -137,15 +139,11 @@ def test_registration_on_the_agent_and_on_agent_request_single_and_list():
         return subject.add_workflow(flows[0]).add_subagent(subagents[0])
 
     names = []
-    for obj in ("agent", "request"):
-        for form in ("single", "list"):
-            model, seen = scripted([])
-            if obj == "agent":
-                register(Agent(name="a", model=model), form).run("go")
-            else:
-                IshClient().run(register(AgentRequest(user_prompt="go", model=model), form))
-            names.append(sorted(t.get("function", {}).get("name", t.get("name")) for t in seen[0].tools))
-    assert names == [["echo", "lookup", "publish", "task"]] * 4
+    for form in ("single", "list"):
+        model, seen = scripted([])
+        register(Agent(request=AgentRequest(agent_name="a", model_provider=host_model(model))), form).run("go")
+        names.append(sorted(t.get("function", {}).get("name", t.get("name")) for t in seen[0].tools))
+    assert names == [["echo", "lookup", "publish", "task"]] * 2
 
 
 def test_client_requests_carry_subagents_lifecycle_and_persistence():
@@ -153,8 +151,8 @@ def test_client_requests_carry_subagents_lifecycle_and_persistence():
     model, _ = scripted([ModelResponse(content=None, tool_calls=[ToolCall(id="t", name="task", arguments={"subagent_name": "child", "prompt": "help"})]),
                          ModelResponse(content="parent done")])
     lifecycle, store = [], PersistenceStore(mode="Memory")
-    request = AgentRequest(user_prompt="go", model=model, lifecycle=lifecycle.append, persistence=store)
-    request.add_subagent(Agent(name="child", model=child_model))
+    request = AgentRequest(user_prompt="go", model_provider=host_model(model), lifecycle=lifecycle.append, persistence_handle=store,
+                           subagents=[Agent(request=AgentRequest(agent_name="child", model_provider=host_model(child_model)))])
     try:
         assert IshClient().run(request, cancellation=None).content == "parent done"
         assert lifecycle
@@ -171,18 +169,18 @@ def handler_agent(kind, asynchronous):
     first = {"tool": call("echo"), "workflow": call("publish"), "policy": call("echo", "password=hunter2"),
              "subagent": ModelResponse(content=None, tool_calls=[ToolCall(id="t", name="task", arguments={"subagent_name": "helper", "prompt": "help"})])}
     model, _ = scripted(([first[kind]] if kind in first else []) + [ModelResponse(content="done")])
-    options = {"tools": [tool(name="echo", description="Echo", parameters_schema=VALUE)(handler("echo:ok") if kind == "tool" else (lambda value: "echo:ok"))]}
+    options = {"tools": [tool(name="echo", description="Echo", parameters=VALUE)(handler("echo:ok") if kind == "tool" else (lambda value: "echo:ok"))]}
     if kind == "model":
         model = HostModelProvider(handler(ModelResponse(content="done")))
     if kind == "workflow":
-        options["workflows"] = [workflow(name="publish", description="Publish", parameters_schema=VALUE)(handler("publish:ok"))]
+        options["workflows"] = [workflow(name="publish", description="Publish", parameters=VALUE)(handler("publish:ok"))]
     if kind == "subagent":
         options["subagents"] = [Subagent(handler("helped"), name="helper", description="Helps")]
     if kind == "lifecycle":
         options["lifecycle"] = handler(None)
     if kind == "policy":
         options["sanitize_literal_arguments"] = True
-    return Agent(name="kinds", model=model, **options), (handler(True) if kind == "policy" else None)
+    return Agent(request=AgentRequest(agent_name="kinds", model_provider=host_model(model), **options)), (handler(True) if kind == "policy" else None)
 
 
 @pytest.mark.parametrize("kind", ["tool", "workflow", "subagent", "model", "lifecycle", "policy"])
@@ -206,9 +204,9 @@ def test_every_handler_kind_is_sync_or_async_and_a_blocking_call_refuses_an_awai
     ("Agent.run_with_policy", lambda: target("agent")[0].run_with_policy("go", bool)),
     ("IshClient.run", lambda: IshClient().run(target("client")[1])),
     ("IshClient.stream_with_policy", lambda: IshClient().stream_with_policy(target("client")[1], print, bool)),
-    ("IshClient.call_with_handlers", lambda: IshClient().call_with_handlers("a2a.message.send", {}, {})),
+    ("IshClient.call_with_handlers", lambda: IshClient().call_with_handlers("a2a.message.send", {}, HostHandlers())),
     ("McpServer.handle_request", lambda: McpServer().handle_request({"jsonrpc": "2.0", "id": 1, "method": "ping"})),
-    ("DurableWorkflow.run", lambda: DurableWorkflow.with_persistence_store(PersistenceStore(mode="Memory"), "w").entry("s").run({})),
+    ("DurableWorkflow.run", lambda: DurableWorkflow("w", persistence=PersistenceStore(mode="Memory")).entry("s").run({})),
 ])
 def test_a_blocking_call_on_an_event_loop_thread_raises_rusts_coded_error(name, blocking):
     async def on_the_loop():
@@ -223,7 +221,7 @@ def test_a_blocking_call_on_an_event_loop_thread_raises_rusts_coded_error(name, 
 
 def test_durable_workflow_run_blocking_and_async_agree():
     def build(store, workflow_id):
-        flow = DurableWorkflow.with_persistence_store(store, workflow_id).entry("double")
+        flow = DurableWorkflow(workflow_id, persistence=store).entry("double")
         return flow.add_step("double", lambda state: {"value": state["value"] * 2}).add_edge("double", "END")
 
     async def double_async(state):
@@ -232,11 +230,11 @@ def test_durable_workflow_run_blocking_and_async_agree():
     store = PersistenceStore(mode="Memory")
     try:
         blocking = build(store, "blocking").run({"value": 21})
-        flow = DurableWorkflow.with_persistence_store(store, "async").entry("double")
+        flow = DurableWorkflow("async", persistence=store).entry("double")
         flow.add_step("double", double_async).add_edge("double", "END")
         asynchronous = asyncio.run(flow.run_async({"value": 21}))
         assert blocking["state"]["value"] == asynchronous["state"]["value"] == 42
-        flow = DurableWorkflow.with_persistence_store(store, "refused").entry("double")
+        flow = DurableWorkflow("refused", persistence=store).entry("double")
         flow.add_step("double", double_async).add_edge("double", "END")
         with pytest.raises(AsyncHandlerInSyncCallError):
             flow.run({"value": 1})
@@ -247,7 +245,7 @@ def test_durable_workflow_run_blocking_and_async_agree():
 def test_run_host_step_and_side_effect_blocking_and_async_agree():
     store = PersistenceStore(mode="Memory")
     try:
-        flow = DurableWorkflow.with_persistence_store(store, "steps")
+        flow = DurableWorkflow("steps", persistence=store)
         assert flow.run_host_step("work", "k1", lambda value: {"done": value["n"]}, input={"n": 1})["output"] == {"done": 1}
 
         async def work(value):
@@ -272,7 +270,8 @@ def test_protocol_hosts_have_blocking_and_async_forms():
     router = A2ARouter()
     router.register_endpoint("worker", lambda message: {"ok": True})
     assert router.request("client", "worker", "run", {})["status"] == asyncio.run(router.request_async("client", "worker", "run", {}))["status"]
-    acp = ACPServer(lambda prompt, session_id: "answer")
+    acp = ACPServer()
+    acp.set_runner(lambda prompt, session_id: "answer")
     init = '{"jsonrpc": "2.0", "id": 1, "method": "initialize"}'
     assert acp.handle_rpc(init) == asyncio.run(acp.handle_rpc_async(init))
 
@@ -281,25 +280,25 @@ def test_client_handler_table_calls_are_blocking_with_an_async_form():
     client, router = IshClient(), A2ARouter()
     router.register_endpoint("worker", lambda message: {"ok": True})
     message = router.create_message("client", "worker", "run", {})
-    answered = client.a2a_message_send(handle=router.handle, message=message, handlers={"worker": lambda message: {"ok": True}})
+    answered = client.a2a_message_send(handle=router.handle, message=message, handlers=HostHandlers({"worker": lambda message: {"ok": True}}))
     message = router.create_message("client", "worker", "run", {})
 
     async def answer(_message):
         return {"ok": True}
     assert answered["status"] == "dispatched"
-    assert answered == asyncio.run(client.a2a_message_send_async(handle=router.handle, message=message, handlers={"worker": answer}))
+    assert answered == asyncio.run(client.a2a_message_send_async(handle=router.handle, message=message, handlers=HostHandlers({"worker": answer})))
     message = router.create_message("client", "worker", "run", {})
     with pytest.raises(AsyncHandlerInSyncCallError):
-        client.call_with_handlers("a2a.message.send", {"handle": router.handle, "message": message}, {"worker": answer})
+        client.call_with_handlers("a2a.message.send", {"handle": router.handle, "message": message}, HostHandlers({"worker": answer}))
 
 
 def test_client_graph_run_with_handlers_blocking_and_async():
     store = PersistenceStore(mode="Memory")
     try:
-        flow = DurableWorkflow.with_persistence_store(store, "client-graph").entry("double")
-        flow.add_step("double", "double").add_edge("double", "END")
+        flow = DurableWorkflow("client-graph", persistence=store).entry("double")
+        flow.add_step("double", lambda state: state).add_edge("double", "END")
         request = {"handle": store.handle, "workflow_id": "client-graph", "graph": flow.graph(), "initial_state": {"value": 2}}
-        handlers = {"double": lambda state: {"value": state["value"] * 2}}
+        handlers = HostHandlers({"double": lambda state: {"value": state["value"] * 2}})
         blocking = IshClient().workflow_graph_run(request, handlers)
         request["workflow_id"] = "client-graph-async"
         asynchronous = asyncio.run(IshClient().workflow_graph_run_async(request, handlers))

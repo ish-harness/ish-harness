@@ -9,12 +9,12 @@ public static class CallbackTests
 {
     private static readonly JsonElement EchoParameters = Check.Json("""{"type":"object","properties":{"text":{"type":"string"}}}""");
 
-    private static AgentTool Echo(Func<JsonElement, object?> execute) =>
+    private static Tool Echo(Func<JsonElement, object?> execute) =>
         new() { Name = "echo", Description = "Echo text", Parameters = EchoParameters, ExecuteAsync = (arguments, _) => ValueTask.FromResult(execute(arguments)) };
 
-    private static AgentRunRequest Request(string name, AsyncHostModelProvider model, params AgentTool[] tools) => new()
+    private static AgentRequest Request(string name, Func<JsonElement, CancellationToken, ValueTask<object?>> model, params Tool[] tools) => new()
     {
-        AgentName = name, SystemPrompt = "Use tools.", UserPrompt = "go", Tools = tools.Length == 0 ? null : tools, ModelCallbackAsync = model,
+        AgentName = name, SystemPrompt = "Use tools.", UserPrompt = "go", Tools = tools.Length == 0 ? null : tools, ModelProvider = JsonModels.JsonAsync(model),
     };
 
     private static ValueTask<object?> Final(string content) => ValueTask.FromResult<object?>(PortSupport.MockFinal(content));
@@ -51,10 +51,10 @@ public static class CallbackTests
     public static void StreamDeliversEvents()
     {
         using var client = new IshClient();
-        var events = new List<JsonElement>();
-        var result = client.Stream(Request("cs-stream", (_, _) => Final("done")), events.Add);
+        var events = new List<StreamEvent>();
+        var result = client.StreamTo(Request("cs-stream", (_, _) => Final("done")), events.Add);
         Check.Equal("done", result.GetProperty("content").GetString(), "content");
-        Check.That(events.Count > 0 && events.All(e => e.ValueKind == JsonValueKind.Object), $"stream events: {events.Count}");
+        Check.That(events.Count > 0 && events.All(e => e.EventType.Length > 0), $"stream events: {events.Count}");
     }
 
     [Test]
@@ -130,7 +130,8 @@ public static class CallbackTests
         using var client = new IshClient();
         using var cancellation = new CancellationTokenSource();
         var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var run = client.RunAsync(Request("cs-request-token", (_, _) => ToolCall("wait"), new AgentTool
+        // The async form: a blocking Run refuses a pending async tool (async_handler_in_sync_call).
+        var run = client.RunAsync(Request("cs-request-token", (_, _) => ToolCall("wait"), new Tool
         {
             Name = "echo", Parameters = EchoParameters,
             ExecuteAsync = async (_, token) =>
@@ -146,6 +147,31 @@ public static class CallbackTests
         cancellation.Cancel();
         Check.Throws<CancelledException>(() => run.GetAwaiter().GetResult(), "cancelled run");
         Check.That(toolToken.IsCancellationRequested, "cancelling the call did not cancel the tool request's token");
+    }
+
+    [Test]
+    public static void ABlockingRunRefusesAPendingAsyncToolWithoutCancellingAnyToken()
+    {
+        using var client = new IshClient();
+        using var cancellation = new CancellationTokenSource();
+        var toolToken = new TaskCompletionSource<CancellationToken>();
+        var release = new TaskCompletionSource();
+        var error = Check.Throws<AsyncHandlerInSyncCallException>(() => client.Run(Request("cs-refuse-async", (_, _) => ToolCall("wait"), new Tool
+        {
+            Name = "echo", Parameters = EchoParameters,
+            ExecuteAsync = async (_, token) =>
+            {
+                toolToken.TrySetResult(token);
+                await release.Task;
+                return "late";
+            },
+        }), cancellation.Token), "a pending async tool in a blocking run");
+        Check.That(error.Message.Length > 0, "Rust's message");
+        Check.That(!cancellation.IsCancellationRequested, "the refusal cancelled the caller's token");
+        Check.That(toolToken.Task.Wait(TimeSpan.FromSeconds(30)) && !toolToken.Task.Result.IsCancellationRequested, "the refusal cancelled the tool's token");
+        cancellation.Cancel();
+        Check.That(toolToken.Task.Result.IsCancellationRequested, "the caller's cancellation still reaches the refused tool");
+        release.SetResult();
     }
 
     [Test]

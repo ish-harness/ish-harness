@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param documentFullReadChars the document_full_read_chars member (optional)
+ * @param documentMaxOutputChars the document_max_output_chars member (optional)
+ * @param documentMaxReadLines the document_max_read_lines member (optional)
+ * @param handle the handle member
+ * @param storageDir The resolved (created and canonicalised) storage directory bound to the handle; present only when the request carried storage_dir.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextCreateResponse(
     @JsonProperty("document_full_read_chars") @JsonInclude(JsonInclude.Include.NON_NULL) Long documentFullReadChars,
@@ -14,12 +22,20 @@ public record ContextCreateResponse(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("storage_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String storageDir
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.documentFullReadChars = documentFullReadChars;
@@ -38,31 +54,68 @@ public record ContextCreateResponse(
     private String handle = "";
     private String storageDir;
 
+    private Builder() {}
+
+    /**
+     * Sets documentFullReadChars.
+     *
+     * @param value the document_full_read_chars member (optional)
+     * @return this builder
+     */
     public Builder documentFullReadChars(Long value) {
       this.documentFullReadChars = value;
       return this;
     }
 
+    /**
+     * Sets documentMaxOutputChars.
+     *
+     * @param value the document_max_output_chars member (optional)
+     * @return this builder
+     */
     public Builder documentMaxOutputChars(Long value) {
       this.documentMaxOutputChars = value;
       return this;
     }
 
+    /**
+     * Sets documentMaxReadLines.
+     *
+     * @param value the document_max_read_lines member (optional)
+     * @return this builder
+     */
     public Builder documentMaxReadLines(Long value) {
       this.documentMaxReadLines = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets storageDir.
+     *
+     * @param value The resolved (created and canonicalised) storage directory bound to the handle; present only when the request carried storage_dir.
+     * @return this builder
+     */
     public Builder storageDir(String value) {
       this.storageDir = value;
       return this;
     }
 
+    /**
+     * Builds the ContextCreateResponse.
+     *
+     * @return the value
+     */
     public ContextCreateResponse build() {
       return new ContextCreateResponse(documentFullReadChars, documentMaxOutputChars, documentMaxReadLines, handle, storageDir);
     }

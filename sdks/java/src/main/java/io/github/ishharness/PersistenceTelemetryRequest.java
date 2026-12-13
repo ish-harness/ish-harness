@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param action the action member
+ * @param diagnosticCapacity the diagnostic_capacity member (optional)
+ * @param elapsedMs the elapsed_ms member (optional)
+ * @param errorType the error_type member (optional)
+ * @param handle the handle member
+ * @param message the message member (optional)
+ * @param operation the operation member (optional)
+ * @param timestamp the timestamp member (optional)
+ */
 public record PersistenceTelemetryRequest(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) PersistenceTelemetryRequestAction action,
     @JsonProperty("diagnostic_capacity") @JsonInclude(JsonInclude.Include.NON_NULL) Long diagnosticCapacity,
@@ -16,18 +27,20 @@ public record PersistenceTelemetryRequest(
     @JsonProperty("operation") @JsonInclude(JsonInclude.Include.NON_NULL) String operation,
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.NON_NULL) Double timestamp
 ) {
-  /** {@code elapsedMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration elapsedDuration() {
-    return elapsedMs == null ? null : java.time.Duration.ofNanos((long) (elapsedMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -52,52 +65,101 @@ public record PersistenceTelemetryRequest(
     private String operation;
     private Double timestamp;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(PersistenceTelemetryRequestAction value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets diagnosticCapacity.
+     *
+     * @param value the diagnostic_capacity member (optional)
+     * @return this builder
+     */
     public Builder diagnosticCapacity(Long value) {
       this.diagnosticCapacity = value;
       return this;
     }
 
+    /**
+     * Sets elapsedMs.
+     *
+     * @param value the elapsed_ms member (optional)
+     * @return this builder
+     */
     public Builder elapsedMs(Double value) {
       this.elapsedMs = value;
       return this;
     }
 
+    /**
+     * Sets errorType.
+     *
+     * @param value the error_type member (optional)
+     * @return this builder
+     */
     public Builder errorType(String value) {
       this.errorType = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets message.
+     *
+     * @param value the message member (optional)
+     * @return this builder
+     */
     public Builder message(String value) {
       this.message = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value the operation member (optional)
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member (optional)
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
-    /** Sets {@code elapsedMs} from a Duration. */
-    public Builder elapsedDuration(java.time.Duration value) {
-      this.elapsedMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Builds the PersistenceTelemetryRequest.
+     *
+     * @return the value
+     */
     public PersistenceTelemetryRequest build() {
       return new PersistenceTelemetryRequest(action, diagnosticCapacity, elapsedMs, errorType, handle, message, operation, timestamp);
     }

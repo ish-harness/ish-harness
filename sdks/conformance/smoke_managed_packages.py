@@ -26,7 +26,7 @@ def main() -> None:
         os.environ.get("ISH_NUGET_PACKAGE_DIR", str(ROOT / "dist" / "nuget"))
     ).resolve()
     required_nugets = {
-        "Ish.Harness.0.1.3.nupkg",
+        "Ish.Harness.0.1.4.nupkg",
     }
     available_nugets = {package.name for package in nuget_source.glob("*.nupkg")}
     missing_nugets = required_nugets - available_nugets
@@ -52,7 +52,7 @@ def main() -> None:
                 "package",
                 "Ish.Harness",
                 "--version",
-                "0.1.3",
+                "0.1.4",
                 "--source",
                 str(nuget_source),
             ],
@@ -95,7 +95,7 @@ def main() -> None:
   <modelVersion>4.0.0</modelVersion>
   <groupId>smoke</groupId><artifactId>ish-java-package-smoke</artifactId><version>1</version>
   <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
-  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.1.3</version></dependency></dependencies>
+  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.1.4</version></dependency></dependencies>
   <build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin></plugins></build>
 </project>
 """,
@@ -104,14 +104,15 @@ def main() -> None:
         (source / "PackageSmoke.java").write_text(
             """package smoke;
 
+import io.github.ishharness.CryptoSha256Request;
 import io.github.ishharness.IshClient;
-import java.nio.file.Path;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      if (!"crypto.sha256".equals(client.schema("crypto.sha256").path("operation").asText())) {
-        throw new IllegalStateException("Installed Maven package returned an invalid Rust schema.");
+    try (var client = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
+      String digest = client.cryptoSha256(CryptoSha256Request.builder().text("hello").build()).sha256();
+      if (!digest.matches("[0-9a-f]{64}")) {
+        throw new IllegalStateException("Installed Maven package returned an invalid Rust digest.");
       }
     }
   }
@@ -130,8 +131,8 @@ public final class PackageSmoke {
         maven_package_dir = os.environ.get("ISH_MAVEN_PACKAGE_DIR")
         if maven_package_dir:
             package_dir = pathlib.Path(maven_package_dir)
-            package_jar = package_dir / "ish-harness-0.1.3.jar"
-            package_pom = package_dir / "ish-harness-0.1.3.pom"
+            package_jar = package_dir / "ish-harness-0.1.4.jar"
+            package_pom = package_dir / "ish-harness-0.1.4.pom"
             if not package_jar.is_file() or not package_pom.is_file():
                 raise SystemExit(
                     "The Java package smoke requires both the published JAR and POM "

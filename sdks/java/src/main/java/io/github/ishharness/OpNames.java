@@ -4,7 +4,7 @@ package io.github.ishharness;
 import java.util.List;
 
 /** Operation names exposed by the Rust core ABI. */
-public final class OpNames {
+final class OpNames {
   private OpNames() {}
 
   public static final String A2A_CLEAR = "a2a.clear";
@@ -27,12 +27,15 @@ public final class OpNames {
   public static final String ACP_SESSION_STATUS = "acp.session_status";
   public static final String AGENT_HOST_RUNNER_PREPARE = "agent.host_runner.prepare";
   public static final String AGENT_OPTIONS_VALIDATE = "agent.options.validate";
+  public static final String AGENT_REQUEST_COMPOSE = "agent.request.compose";
   public static final String AGENT_REQUEST_PLAN = "agent.request.plan";
   public static final String AGENT_RESUME_PLAN = "agent.resume.plan";
   public static final String AGENT_RUN = "agent.run";
+  public static final String AGENT_STREAM_ADVANCE = "agent.stream.advance";
   public static final String AGENT_STREAM_CLOSE = "agent.stream.close";
-  public static final String AGENT_STREAM_NEXT = "agent.stream.next";
+  public static final String AGENT_STREAM_EVENT = "agent.stream.event";
   public static final String AGENT_STREAM_OPEN = "agent.stream.open";
+  public static final String AGENT_STREAM_RESULT = "agent.stream.result";
   public static final String AGENTS_MD_APPEND = "agents_md.append";
   public static final String AGENTS_MD_APPEND_PITFALL = "agents_md.append_pitfall";
   public static final String AGENTS_MD_CREATE = "agents_md.create";
@@ -236,6 +239,7 @@ public final class OpNames {
   public static final String GUARDRAIL_CREATE = "guardrail.create";
   public static final String HANDLE_CLOSE = "handle.close";
   public static final String HOST_BLOCKING_CALL_IN_ASYNC_CONTEXT = "host.blocking_call_in_async_context";
+  public static final String HOST_HANDLERS_ADD = "host.handlers.add";
   public static final String HTTP_SERVER_ADDRESS = "http_server.address";
   public static final String HTTP_SERVER_START = "http_server.start";
   public static final String HTTP_SERVER_STOP = "http_server.stop";
@@ -434,6 +438,7 @@ public final class OpNames {
   public static final String SQLITE_DSN_PARSE = "sqlite.dsn.parse";
   public static final String SQLITE_PATH_IS_MEMORY = "sqlite.path_is_memory";
   public static final String STATISTICS_PERCENTILES = "statistics.percentiles";
+  public static final String SUBAGENT_DEFINITION_NORMALIZE = "subagent.definition.normalize";
   public static final String SUBAGENT_GUARD_CHECK = "subagent.guard.check";
   public static final String SUBAGENT_TASK_FORMAT_REPORT = "subagent.task.format_report";
   public static final String SUBAGENT_TASK_NORMALIZE = "subagent.task.normalize";
@@ -443,6 +448,7 @@ public final class OpNames {
   public static final String SUBAGENT_TASK_VIRTUALIZED_REFERENCE = "subagent.task.virtualized_reference";
   public static final String TOOL_ACCEPTS_SECRET_PATH = "tool.accepts_secret_path";
   public static final String TOOL_EXECUTION_METADATA_NORMALIZE = "tool.execution_metadata.normalize";
+  public static final String TOOL_FROM_DESCRIPTORS = "tool.from_descriptors";
   public static final String TOOL_NAMES_VALIDATE = "tool.names.validate";
   public static final String TOOL_OPENAI_TOOL = "tool.openai_tool";
   public static final String TOOL_OPERATION_REQUEST = "tool.operation.request";
@@ -491,12 +497,15 @@ public final class OpNames {
       ACP_SESSION_STATUS,
       AGENT_HOST_RUNNER_PREPARE,
       AGENT_OPTIONS_VALIDATE,
+      AGENT_REQUEST_COMPOSE,
       AGENT_REQUEST_PLAN,
       AGENT_RESUME_PLAN,
       AGENT_RUN,
+      AGENT_STREAM_ADVANCE,
       AGENT_STREAM_CLOSE,
-      AGENT_STREAM_NEXT,
+      AGENT_STREAM_EVENT,
       AGENT_STREAM_OPEN,
+      AGENT_STREAM_RESULT,
       AGENTS_MD_APPEND,
       AGENTS_MD_APPEND_PITFALL,
       AGENTS_MD_CREATE,
@@ -700,6 +709,7 @@ public final class OpNames {
       GUARDRAIL_CREATE,
       HANDLE_CLOSE,
       HOST_BLOCKING_CALL_IN_ASYNC_CONTEXT,
+      HOST_HANDLERS_ADD,
       HTTP_SERVER_ADDRESS,
       HTTP_SERVER_START,
       HTTP_SERVER_STOP,
@@ -898,6 +908,7 @@ public final class OpNames {
       SQLITE_DSN_PARSE,
       SQLITE_PATH_IS_MEMORY,
       STATISTICS_PERCENTILES,
+      SUBAGENT_DEFINITION_NORMALIZE,
       SUBAGENT_GUARD_CHECK,
       SUBAGENT_TASK_FORMAT_REPORT,
       SUBAGENT_TASK_NORMALIZE,
@@ -907,6 +918,7 @@ public final class OpNames {
       SUBAGENT_TASK_VIRTUALIZED_REFERENCE,
       TOOL_ACCEPTS_SECRET_PATH,
       TOOL_EXECUTION_METADATA_NORMALIZE,
+      TOOL_FROM_DESCRIPTORS,
       TOOL_NAMES_VALIDATE,
       TOOL_OPENAI_TOOL,
       TOOL_OPERATION_REQUEST,

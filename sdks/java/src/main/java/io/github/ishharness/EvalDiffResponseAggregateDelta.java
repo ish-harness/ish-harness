@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param accuracyPct the accuracy_pct member
+ * @param avgDurationMs the avg_duration_ms member
+ * @param failed the failed member
+ * @param passed the passed member
+ * @param total the total member
+ * @param totalCostUsd the total_cost_usd member
+ * @param totalTokens the total_tokens member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalDiffResponseAggregateDelta(
     @JsonProperty("accuracy_pct") @JsonInclude(JsonInclude.Include.ALWAYS) Double accuracyPct,
@@ -16,18 +26,20 @@ public record EvalDiffResponseAggregateDelta(
     @JsonProperty("total_cost_usd") @JsonInclude(JsonInclude.Include.ALWAYS) Double totalCostUsd,
     @JsonProperty("total_tokens") @JsonInclude(JsonInclude.Include.ALWAYS) Double totalTokens
 ) {
-  /** {@code avgDurationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration avgDuration() {
-    return java.time.Duration.ofNanos((long) (avgDurationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.accuracyPct = accuracyPct;
@@ -50,41 +62,90 @@ public record EvalDiffResponseAggregateDelta(
     private Double totalCostUsd;
     private Double totalTokens;
 
+    private Builder() {}
+
+    /**
+     * Sets accuracyPct.
+     *
+     * @param value the accuracy_pct member
+     * @return this builder
+     */
     public Builder accuracyPct(Double value) {
       this.accuracyPct = value;
       return this;
     }
 
+    /**
+     * Sets avgDurationMs.
+     *
+     * @param value the avg_duration_ms member
+     * @return this builder
+     */
     public Builder avgDurationMs(Double value) {
       this.avgDurationMs = value;
       return this;
     }
 
+    /**
+     * Sets failed.
+     *
+     * @param value the failed member
+     * @return this builder
+     */
     public Builder failed(Double value) {
       this.failed = value;
       return this;
     }
 
+    /**
+     * Sets passed.
+     *
+     * @param value the passed member
+     * @return this builder
+     */
     public Builder passed(Double value) {
       this.passed = value;
       return this;
     }
 
+    /**
+     * Sets total.
+     *
+     * @param value the total member
+     * @return this builder
+     */
     public Builder total(Double value) {
       this.total = value;
       return this;
     }
 
+    /**
+     * Sets totalCostUsd.
+     *
+     * @param value the total_cost_usd member
+     * @return this builder
+     */
     public Builder totalCostUsd(Double value) {
       this.totalCostUsd = value;
       return this;
     }
 
+    /**
+     * Sets totalTokens.
+     *
+     * @param value the total_tokens member
+     * @return this builder
+     */
     public Builder totalTokens(Double value) {
       this.totalTokens = value;
       return this;
     }
 
+    /**
+     * Builds the EvalDiffResponseAggregateDelta.
+     *
+     * @return the value
+     */
     public EvalDiffResponseAggregateDelta build() {
       return new EvalDiffResponseAggregateDelta(accuracyPct, avgDurationMs, failed, passed, total, totalCostUsd, totalTokens);
     }

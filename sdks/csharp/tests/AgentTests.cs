@@ -9,7 +9,7 @@ public static class AgentTests
 {
     private static readonly JsonElement EchoParameters = Check.Json("""{"type":"object","properties":{"text":{"type":"string"}}}""");
 
-    private static AgentTool Echo(Func<JsonElement, CancellationToken, ValueTask<object?>> execute) =>
+    private static Tool Echo(Func<JsonElement, CancellationToken, ValueTask<object?>> execute) =>
         new() { Name = "echo", Description = "Echo text", Parameters = EchoParameters, ExecuteAsync = execute };
 
     private static void Same(string expectedJson, JsonNode? actual, string what) =>
@@ -22,13 +22,13 @@ public static class AgentTests
     [Test]
     public static void ToolTableDispatchesToolsAndEncodesResults()
     {
-        var table = new AgentToolTable(new AgentRunRequest
+        var table = new ToolTable(new AgentRequest
         {
             Tools =
             [
                 Echo((arguments, _) => ValueTask.FromResult<object?>("plain " + arguments.GetProperty("text").GetString())),
-                new AgentTool { Name = "shape", ExecuteAsync = (_, _) => ValueTask.FromResult<object?>(new { ReceiptId = "r1", Missing = (string?)null }) },
-                new AgentTool { Name = "rust_side", Operation = "id.generate" },
+                new Tool { Name = "shape", ExecuteAsync = (_, _) => ValueTask.FromResult<object?>(new { ReceiptId = "r1", Missing = (string?)null }) },
+                new Tool { Name = "rust_side", Operation = "id.generate" },
             ],
         });
         Check.Equal("plain hi", table.Dispatch("echo", Check.Json("""{"text":"hi"}"""), CancellationToken.None), "string results travel unchanged");
@@ -41,9 +41,9 @@ public static class AgentTests
     [Test]
     public static void ToolTableRefusesNamesNobodyRegistered()
     {
-        var table = new AgentToolTable(new AgentRunRequest
+        var table = new ToolTable(new AgentRequest
         {
-            Subagents = [new AgentSubagent { Name = "reviewer", HostExecuteAsync = (_, _) => ValueTask.FromResult<object?>("ok") }],
+            Subagents = [new HostSubagent("reviewer", "", (_, _, _) => ValueTask.FromResult<object?>("ok"))],
         });
         var missingTool = Check.Throws<IshException>(() => table.Dispatch("ghost", Check.Json("{}"), CancellationToken.None), "unregistered tool");
         Check.Equal("no callback registered for tool 'ghost'", missingTool.Message, "unregistered tool message");
@@ -51,13 +51,13 @@ public static class AgentTests
             () => table.Dispatch("__ish_host_subagent", Check.Json("""{"subagent_name":"nobody"}"""), CancellationToken.None), "unregistered subagent");
         Check.Equal("host subagent 'nobody' is not registered", missingSubagent.Message, "unregistered subagent message");
         Check.Equal("ok", table.Dispatch("__ish_host_subagent", Check.Json("""{"subagent_name":"reviewer"}"""), CancellationToken.None), "registered subagent");
-        Check.That(new AgentToolTable(new AgentRunRequest()).IsEmpty, "an empty request has an empty table");
+        Check.That(new ToolTable(new AgentRequest()).IsEmpty, "an empty request has an empty table");
     }
 
     [Test]
     public static void ToolTableKeepsTheFirstDeclarationOfADuplicateName()
     {
-        var table = new AgentToolTable(new AgentRunRequest
+        var table = new ToolTable(new AgentRequest
         {
             Tools = [Echo((_, _) => ValueTask.FromResult<object?>("first")), Echo((_, _) => ValueTask.FromResult<object?>("second"))],
         });
@@ -69,29 +69,25 @@ public static class AgentTests
     {
         var seenInHandler = new List<JsonNode?>();
         var seenInTask = new List<JsonNode?>();
-        var table = new AgentToolTable(new AgentRunRequest
+        var table = new ToolTable(new AgentRequest
         {
             Subagents =
             [
-                new AgentSubagent
-                {
-                    Name = "reviewer",
-                    HostExecuteAsync = async (_, _) =>
+                new HostSubagent("reviewer", "", async (_, _, _) =>
                     {
-                        seenInHandler.Add(IshClient.AgentPayload(new AgentRunRequest())["delegation"]?.DeepClone());
+                        seenInHandler.Add(IshClient.AgentPayload(new AgentRequest())["delegation"]?.DeepClone());
                         // A nested async run on the same flow forwards the delegation as well.
-                        seenInTask.Add(await Task.Run(() => IshClient.AgentPayload(new AgentRunRequest())["delegation"]?.DeepClone()));
+                        seenInTask.Add(await Task.Run(() => IshClient.AgentPayload(new AgentRequest())["delegation"]?.DeepClone()));
                         return "done";
-                    },
-                },
+                    }),
             ],
         });
-        Check.That(IshClient.AgentPayload(new AgentRunRequest())["delegation"] is null, "no delegation before the invocation");
+        Check.That(IshClient.AgentPayload(new AgentRequest())["delegation"] is null, "no delegation before the invocation");
         table.Dispatch("__ish_host_subagent", Check.Json("""{"subagent_name":"reviewer","delegation":{"depth":1,"max_depth":3,"chain":["root"]}}"""), CancellationToken.None);
         Check.That(seenInHandler.Count == 1, "the handler ran once");
         Same("""{"depth":1,"max_depth":3,"chain":["root"]}""", seenInHandler[0], "the handler's nested payload carries the delegation unchanged");
         Check.That(JsonNode.DeepEquals(seenInTask[0], seenInHandler[0]), "AsyncLocal flows into a nested task");
-        Check.That(IshClient.AgentPayload(new AgentRunRequest())["delegation"] is null, "the delegation is restored after the handler returns");
+        Check.That(IshClient.AgentPayload(new AgentRequest())["delegation"] is null, "the delegation is restored after the handler returns");
         // An explicit delegation on the request wins over the ambient one.
         table.Dispatch("__ish_host_subagent", Check.Json("""{"subagent_name":"reviewer","delegation":{"depth":2,"chain":[]}}"""), CancellationToken.None);
         Check.That(seenInHandler.Count == 2 && seenInHandler[1]!["depth"]!.GetValue<int>() == 2, "second invocation");
@@ -100,39 +96,35 @@ public static class AgentTests
     [Test]
     public static void ASubagentFailureRestoresTheDelegationAndPropagates()
     {
-        var table = new AgentToolTable(new AgentRunRequest
+        var table = new ToolTable(new AgentRequest
         {
-            Subagents = [new AgentSubagent { Name = "reviewer", HostExecuteAsync = (_, _) => throw new InvalidOperationException("boom") }],
+            Subagents = [new HostSubagent("reviewer", "", (_, _, _) => throw new InvalidOperationException("boom"))],
         });
         Check.Throws<InvalidOperationException>(() => table.Dispatch("__ish_host_subagent",
             Check.Json("""{"subagent_name":"reviewer","delegation":{"depth":1,"chain":[]}}"""), CancellationToken.None), "handler failure");
-        Check.That(IshClient.AgentPayload(new AgentRunRequest())["delegation"] is null, "delegation restored after a failure");
+        Check.That(IshClient.AgentPayload(new AgentRequest())["delegation"] is null, "delegation restored after a failure");
     }
 
     // ---- payload ----
 
-    private sealed class StubContext(string handle, string? storage) : IAgentContext
-    {
-        public string Handle => handle;
-        public string? StorageDirectory => storage;
-    }
-
     [Test]
     public static void PayloadDeclaresHostSubagentsContextAndRegisteredTools()
     {
-        var payload = IshClient.AgentPayload(new AgentRunRequest
+        using var client = new IshClient();
+        using var ctx = new ContextStore(client);
+        var payload = IshClient.AgentPayload(new AgentRequest
         {
             AgentName = "planner",
             MaxTurns = 3,
             KnownSecrets = ["s3cret"],
             ContextKeys = ["k1"],
-            ContextOffload = new ContextOffloadOptions { MaxBytes = 2048, OffloadDirectory = "off" },
-            Context = new StubContext("ctx-1", "/tmp/ctx"),
-            Tools = [Echo((_, _) => ValueTask.FromResult<object?>("x")), new AgentTool { Name = "rust_side", Operation = "id.generate" }],
+            ContextOffload = JsonSerializer.SerializeToElement(new { max_bytes = 2048, offload_dir = "off" }),
+            Context = ctx,
+            Tools = [Echo((_, _) => ValueTask.FromResult<object?>("x")), new Tool { Name = "rust_side", Operation = "id.generate" }],
             Subagents =
             [
-                new AgentSubagent { Name = "native", Instructions = "child", MaxTurns = 2 },
-                new AgentSubagent { Name = "host", Description = "Host child", ReturnDirect = true, RequiresApproval = true, HostExecuteAsync = (_, _) => ValueTask.FromResult<object?>("x") },
+                new SubagentDefinition{ Name = "native", Instructions = "child", MaxTurns = 2 },
+                new HostSubagent("host", "Host child", (_, _, _) => ValueTask.FromResult<object?>("x"), new Dictionary<string, object?> { ["return_direct"] = true, ["requires_approval"] = true }),
             ],
         });
         Check.Equal("planner", payload["agent_name"]!.GetValue<string>(), "agent_name");
@@ -140,7 +132,7 @@ public static class AgentTests
         Check.Equal("""["s3cret"]""", payload["known_secrets"]!.ToJsonString(), "known_secrets");
         Check.Equal("""["k1"]""", payload["context_keys"]!.ToJsonString(), "context_keys");
         Same("""{"max_bytes":2048,"offload_dir":"off"}""", payload["context_offload"], "context_offload");
-        Check.Equal("ctx-1", payload["context_handle"]!.GetValue<string>(), "context_handle");
+        Check.Equal(ctx.Handle, payload["context_handle"]!.GetValue<string>(), "context_handle");
         Check.That(!payload.ContainsKey("context_storage_dir"), "only the context handle travels; Rust resolves the storage directory");
         Check.Equal("""["echo"]""", payload["registered_tools"]!.ToJsonString(), "registered_tools");
         Same("""[{"name":"native","instructions":"child","max_turns":2}]""", payload["subagents"], "native subagents only");
@@ -151,9 +143,9 @@ public static class AgentTests
     [Test]
     public static void PayloadWithOnlyHostSubagentsHasNoSubagentsMember()
     {
-        var payload = IshClient.AgentPayload(new AgentRunRequest
+        var payload = IshClient.AgentPayload(new AgentRequest
         {
-            Subagents = [new AgentSubagent { Name = "host", HostExecuteAsync = (_, _) => ValueTask.FromResult<object?>("x") }],
+            Subagents = [new HostSubagent("host", "", (_, _, _) => ValueTask.FromResult<object?>("x"))],
         });
         Check.That(!payload.ContainsKey("subagents") && payload.ContainsKey("host_subagents"), "payload: " + payload.ToJsonString());
         Check.Equal("[]", payload["registered_tools"]!.ToJsonString(), "registered_tools is always declared");
@@ -163,8 +155,10 @@ public static class AgentTests
     [Test]
     public static void AnExplicitContextHandleOrDelegationOnTheRequestWins()
     {
+        using var client = new IshClient();
+        using var ctx = new ContextStore(client);
         var delegation = Check.Json("""{"depth":4,"chain":["a"]}""");
-        var payload = IshClient.AgentPayload(new AgentRunRequest { Context = new StubContext("from-context", null), ContextHandle = "explicit", Delegation = delegation });
+        var payload = IshClient.AgentPayload(new AgentRequest { Context = ctx, ContextHandle = "explicit", Delegation = delegation });
         Check.Equal("explicit", payload["context_handle"]!.GetValue<string>(), "context_handle");
         Same("""{"depth":4,"chain":["a"]}""", payload["delegation"], "delegation");
     }
@@ -172,10 +166,10 @@ public static class AgentTests
     [Test]
     public static void ModelsAndToolsSerializeUnderTheirSchemaNames()
     {
-        var payload = IshClient.AgentPayload(new AgentRunRequest
+        var payload = IshClient.AgentPayload(new AgentRequest
         {
             Model = new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "m", RetryAttempts = 2, MaxOutputTokens = 64, ReasoningEffort = "low" },
-            Tools = [new AgentTool { Name = "t", Operation = "id.generate", ReadOnly = true, SecretInputs = ["token"], UnfoldStrategy = "zip", ResultTextField = "text" }],
+            Tools = [new Tool { Name = "t", Operation = "id.generate", ReadOnly = true, SecretInputs = ["token"], UnfoldStrategy = "zip", ResultTextField = "text" }],
         });
         var model = payload["model"]!.AsObject();
         Check.That(model["provider"]!.GetValue<string>() == "openai_chat" && model["retry_attempts"]!.GetValue<int>() == 2
@@ -194,26 +188,21 @@ public static class AgentTests
         using var context = new ContextStore(client);
         var hostCalls = 0;
         var userTaskCalls = 0;
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             Context = context,
             SystemPrompt = "Base host-subagent instructions.",
-            Tools = [new AgentTool { Name = "task", Description = "collision", Parameters = Check.Json("""{"type":"object"}"""), ExecuteAsync = (_, _) => { userTaskCalls++; return ValueTask.FromResult<object?>("user"); } }],
+            Tools = [new Tool { Name = "task", Description = "collision", Parameters = Check.Json("""{"type":"object"}"""), ExecuteAsync = (_, _) => { userTaskCalls++; return ValueTask.FromResult<object?>("user"); } }],
             Subagents =
             [
-                new AgentSubagent
-                {
-                    Name = "host_child",
-                    Description = "Run a host callback child.",
-                    HostExecuteAsync = (arguments, ct) =>
+                new HostSubagent("host_child", "Run a host callback child.", (task, context, _) =>
                     {
                         hostCalls++;
-                        Check.That(arguments.GetProperty("subagent_name").GetString() == "host_child" && arguments.GetProperty("prompt").GetString() == "run child"
-                                   && arguments.TryGetProperty("prepared_prompt", out _) && arguments.GetProperty("delegation").GetProperty("depth").GetInt32() >= 1,
-                            "the handler did not receive Rust's normalized invocation object");
+                        var delegation = AgentDelegation.Current.Value;
+                        Check.That(task == "run child" && context is null && delegation is not null && delegation["depth"]!.GetValue<int>() >= 1,
+                            "the handler did not receive the task and the ambient delegation");
                         return ValueTask.FromResult<object?>("host-child-result");
-                    },
-                },
+                    }),
             ],
         };
         var (_, modelRequests) = PortSupport.RunMockModel(client, request, step => step == 0
@@ -229,30 +218,26 @@ public static class AgentTests
     {
         using var client = new IshClient();
         string? nestedError = "handler not called";
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             AgentName = "root",
             Model = HostModel,
             SystemPrompt = "x",
             Subagents =
             [
-                new AgentSubagent
-                {
-                    Name = "reviewer",
-                    HostExecuteAsync = (_, _) =>
+                new HostSubagent("reviewer", "", (_, _, _) =>
                     {
                         try
                         {
-                            nestedError = "nested run succeeded: " + client.Run(new AgentRunRequest
+                            nestedError = "nested run succeeded: " + client.Run(new AgentRequest
                             {
                                 AgentName = "root", SystemPrompt = "x", UserPrompt = "nested",
-                                ModelCallbackAsync = (_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("never")),
+                                ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("never"))),
                             });
                         }
                         catch (Exception error) { nestedError = error.GetType().Name + ": " + error.Message; }
                         return ValueTask.FromResult<object?>("nested run refused");
-                    },
-                },
+                    }),
             ],
         };
         var (_, modelRequests) = PortSupport.RunMockModel(client, request, step => step == 0
@@ -270,7 +255,7 @@ public static class AgentTests
         var lifecycle = 0;
         var toolSeen = new List<string?>();
         var modelCalls = 0;
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             Tools = [Echo(async (arguments, _) =>
             {
@@ -286,11 +271,11 @@ public static class AgentTests
                 Interlocked.Increment(ref lifecycle);
                 return null;
             },
-            ModelCallbackAsync = async (_, _) =>
+            ModelProvider = JsonModels.JsonAsync(async (_, _) =>
             {
                 await Task.Delay(1);
                 return ++modelCalls == 1 ? PortSupport.MockToolCall("echo", new { text = "hello" }) : PortSupport.MockFinal("42");
-            },
+            }),
         };
         var result = await client.RunAsync(request);
         Check.Equal("42", result.GetProperty("content").GetString(), "content");
@@ -302,13 +287,44 @@ public static class AgentTests
     {
         using var client = new IshClient();
         var hooks = 0;
-        var result = client.Run(new AgentRunRequest
+        var result = client.Run(new AgentRequest
         {
             SystemPrompt = "x", UserPrompt = "go",
             Lifecycle = _ => { hooks++; return null; },
-            ModelCallbackAsync = (_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("ok")),
+            ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("ok"))),
         });
         Check.That(hooks > 0 && result.GetProperty("content").GetString() == "ok", "lifecycle hook ran: " + hooks);
+    }
+
+    [Test]
+    public static void AModelGivenByNameIsTheConfigurationRustResolves()
+    {
+        ModelConfig named = "gpt-4o-mini";
+        Check.Equal("gpt-4o-mini", named.Name, "a bare string is the configuration naming the model");
+        Check.Equal(named, ModelConfig.FromName("gpt-4o-mini"), "the implicit conversion is FromName");
+        Same("""{"name":"gpt-4o-mini"}""", JsonSerializer.SerializeToNode(named, IshJson.Options), "wire form");
+        using var client = new IshClient();
+        var result = client.Run(new AgentRequest
+        {
+            UserPrompt = "go", Model = "gpt-4o-mini",
+            ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("named"))),
+        });
+        Check.Equal("named", result.GetProperty("content").GetString(), "the run uses the named model");
+    }
+
+    [Test]
+    public static void ADraftModelGivenByNameIsTheConfigurationRustResolves()
+    {
+        using var client = new IshClient();
+        foreach (var draft in new ModelConfig[] { "small", ModelConfig.FromName("small") })
+        {
+            var result = client.Run(new AgentRequest
+            {
+                UserPrompt = "go", Model = "gpt-4o-mini", SpeculativeDraftModel = draft,
+                ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("named"))),
+            });
+            Check.Equal("named", result.GetProperty("content").GetString(), "the run takes the draft model by name");
+        }
     }
 
     [Test]
@@ -319,10 +335,10 @@ public static class AgentTests
         using var exporter = new OTelInterceptor(client, new OtelExporterCreateRequest { ExportToMemory = true });
         // Observer() returns the LifecycleObserver the agent request takes as is.
         LifecycleObserver[] observers = [metrics.Observer(), exporter.Observer()];
-        var result = client.Run(new AgentRunRequest
+        var result = client.Run(new AgentRequest
         {
             SystemPrompt = "x", UserPrompt = "go", LifecycleObservers = observers,
-            ModelCallbackAsync = (_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("ok")),
+            ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("ok"))),
         });
         Check.That(result.GetProperty("content").GetString() == "ok", "run finished");
         Check.That(metrics.Snapshot().Calls.Count > 0, "Rust fed the metrics observer");
@@ -333,7 +349,7 @@ public static class AgentTests
     public static void AToolExecutorFailureIsReportedToTheModelAndTheRunContinues()
     {
         using var client = new IshClient();
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             SystemPrompt = "x", UserPrompt = "go",
             Tools = [Echo((_, _) => throw new InvalidOperationException("executor exploded"))],
@@ -350,11 +366,11 @@ public static class AgentTests
     {
         using var client = new IshClient();
         var calls = 0;
-        var error = Check.Throws<IshException>(() => client.Run(new AgentRunRequest
+        var error = Check.Throws<IshException>(() => client.Run(new AgentRequest
         {
             SystemPrompt = "x", UserPrompt = "go",
-            Tools = [new AgentTool { Name = "echo", Parameters = EchoParameters }],
-            ModelCallbackAsync = (_, _) => { calls++; return ValueTask.FromResult<object?>(PortSupport.MockFinal("never")); },
+            Tools = [new Tool { Name = "echo", Parameters = EchoParameters }],
+            ModelProvider = JsonModels.JsonAsync((_, _) => { calls++; return ValueTask.FromResult<object?>(PortSupport.MockFinal("never")); }),
         }), "tool without a callback");
         Check.That(calls == 0 && error.Message.Contains("echo", StringComparison.Ordinal), $"model calls {calls}: {error.Message}");
     }
@@ -363,22 +379,22 @@ public static class AgentTests
     public static async Task StreamAsyncYieldsEventsInOrderThenFailsAfterTheLastEvent()
     {
         using var client = new IshClient();
-        var events = new List<JsonElement>();
-        await foreach (var item in client.StreamAsync(new AgentRunRequest
+        var events = new List<StreamEvent>();
+        await foreach (var item in client.StreamAsync(new AgentRequest
         {
             SystemPrompt = "x", UserPrompt = "go",
-            ModelCallbackAsync = (_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("streamed")),
+            ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("streamed"))),
         })) events.Add(item);
         Check.That(events.Count > 0, "no stream events");
         Check.That(events.Any(e => e.ToString().Contains("streamed", StringComparison.Ordinal)), "the final content is in the events");
 
-        var failed = new List<JsonElement>();
+        var failed = new List<StreamEvent>();
         var error = await Check.ThrowsAsync<IshException>(async () =>
         {
-            await foreach (var item in client.StreamAsync(new AgentRunRequest
+            await foreach (var item in client.StreamAsync(new AgentRequest
             {
                 SystemPrompt = "x", UserPrompt = "go",
-                ModelCallbackAsync = (_, _) => throw new InvalidOperationException("model exploded"),
+                ModelProvider = JsonModels.JsonAsync((_, _) => throw new InvalidOperationException("model exploded")),
             })) failed.Add(item);
         }, "failed stream");
         Check.That(error.Message.Contains("model exploded", StringComparison.Ordinal), error.Message);
@@ -389,16 +405,16 @@ public static class AgentTests
     {
         using var client = new IshClient();
         var modelCalls = 0;
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             SystemPrompt = "x", UserPrompt = "go", MaxTurns = 64,
             Tools = [Echo((_, _) => ValueTask.FromResult<object?>("ok"))],
-            ModelCallbackAsync = async (_, _) =>
+            ModelProvider = JsonModels.JsonAsync(async (_, _) =>
             {
                 Interlocked.Increment(ref modelCalls);
                 await Task.Delay(20);
                 return PortSupport.MockToolCall("echo", new { text = "again" });
-            },
+            }),
         };
         var enumeration = Task.Run(async () =>
         {
@@ -416,16 +432,16 @@ public static class AgentTests
         using var client = new IshClient();
         using var cancellation = new CancellationTokenSource();
         var started = new TaskCompletionSource();
-        var task = client.RunAsync(new AgentRunRequest
+        var task = client.RunAsync(new AgentRequest
         {
             SystemPrompt = "x", UserPrompt = "go", MaxTurns = 64,
             Tools = [Echo((_, _) => ValueTask.FromResult<object?>("ok"))],
-            ModelCallbackAsync = async (_, token) =>
+            ModelProvider = JsonModels.JsonAsync(async (_, token) =>
             {
                 started.TrySetResult();
                 await Task.Delay(20, CancellationToken.None);
                 return PortSupport.MockToolCall("echo", new { text = "again" });
-            },
+            }),
         }, cancellation.Token);
         await started.Task;
         cancellation.Cancel();
@@ -439,74 +455,78 @@ public static class AgentTests
     {
         using var client = new IshClient();
         var prompts = new List<string>();
-        var agent = new Agent(client, new AgentRunRequest
+        var agent = new Agent(client, new AgentRequest
         {
             SystemPrompt = "x",
-            ModelCallbackAsync = (request, _) =>
+            ModelProvider = JsonModels.JsonAsync((request, _) =>
             {
                 prompts.Add(request.GetProperty("messages").EnumerateArray().Last().GetProperty("content").GetString()!);
                 return ValueTask.FromResult<object?>(PortSupport.MockFinal("ok"));
-            },
+            }),
         });
         agent.Run("first");
         agent.RunAsync("second").GetAwaiter().GetResult();
         Check.That(prompts.SequenceEqual(["first", "second"]), string.Join(",", prompts));
-        Check.Throws<ArgumentNullException>(() => _ = new Agent(null!, new AgentRunRequest()), "null client");
+        Check.Throws<ArgumentNullException>(() => _ = new Agent(null!, new AgentRequest()), "null client");
     }
 
     [Test]
     public static void ModelCascadeIsNormalizedByRust()
     {
-        using var client = new IshClient();
-        var cascade = new ModelCascade(client, [
+        var cascade = new ModelCascade([
             new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "primary", ApiKey = "k1" },
             new ModelConfig { Provider = ModelConfigProvider.Anthropic, Name = "fallback", ApiKey = "k2" },
         ]);
         var model = cascade.ToModelConfig();
         Check.That(model.Providers is { Count: 2 }, "providers: " + model.Providers);
         Check.Equal("fallback", model.Providers![1].Model, "second provider");
-        Check.That(new ModelCascade([new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "solo" }]).ToModelConfig().Providers is not null, "a cascade opens its own client");
+        Check.That(new ModelCascade([new ModelConfig { Provider = ModelConfigProvider.OpenaiChat, Name = "solo" }]).ToModelConfig().Providers is not null, "a cascade needs no client");
     }
 
     // ---- data-plane policy engine binding ----
+
+    // One decision of the engine Rust keeps for the policy, asked through Rust (data_policy.engine.check with no handler).
+    private static DataPolicyEngineCheckResponse Decision(DataPlanePolicy policy, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        return policy.CheckWithEngine(new DataPolicyEngineCheckRequest(), (HostHandler?)null, token);
+    }
 
     [Test]
     public static void PolicyEngineAnswersAreRawJsonRustNormalizes()
     {
         using var client = new IshClient();
-        using var policy = new DataPlanePolicy(client, null, request => new { Allowed = false, Reason = "no", SanitizedPayload = request.GetProperty("payload").GetString() });
-        Check.That(policy.HasPolicyEngine, "engine registered");
-        var answer = policy.EvaluateHostCallback(Check.Json("""{"payload":"p"}"""));
-        Check.Equal("""{"allowed":false,"reason":"no","sanitized_payload":"p"}""", answer.GetRawText(), "answers are snake_case JSON");
+        using var policy = new DataPlanePolicy(client, null).WithEngine(_ => new { Allowed = false, Reason = "no" });
+        var answer = Decision(policy);
+        Check.That(answer.Allowed == false && answer.Reason == "no", "answers are snake_case JSON Rust reads: " + answer);
+        // No engine kept: Rust's own policy decides.
         using var plain = new DataPlanePolicy(client);
-        Check.That(!plain.HasPolicyEngine, "no engine");
-        var error = Check.Throws<DataPlanePolicyError>(() => plain.EvaluateHostCallback(Check.Json("{}")), "no engine");
-        Check.Equal("No custom policy engine is configured", error.Message, "message");
+        Check.That(Decision(plain).Allowed == plain.Check(new DataPolicyCheckRequest()), "Rust decides without an engine");
     }
 
     [Test]
     public static async Task AsyncPolicyEnginesAreAwaitedAndHonourCancellation()
     {
         using var client = new IshClient();
-        using var policy = DataPlanePolicy.WithAsyncPolicy(client, async (_, _) =>
+        using var policy = new DataPlanePolicy(client).WithEngine(async (_, _) =>
         {
             await Task.Delay(5);
             return true;
         });
-        Check.Equal("true", policy.EvaluateHostCallback(Check.Json("{}")).GetRawText(), "awaited answer");
+        Check.That(Decision(policy).Allowed == true, "awaited answer");
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
-        Check.Throws<OperationCanceledException>(() => policy.EvaluateHostCallback(Check.Json("{}"), cancelled.Token), "cancelled token");
-        using var slow = DataPlanePolicy.WithAsyncPolicy(client, async (_, token) =>
+        Check.Throws<OperationCanceledException>(() => Decision(policy, cancelled.Token), "cancelled token");
+        using var slow = new DataPlanePolicy(client).WithEngine(async (_, token) =>
         {
             await Task.Delay(TimeSpan.FromSeconds(30), token);
             return true;
         });
         using var soon = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
-        await Check.ThrowsAsync<OperationCanceledException>(() => Task.Run(() => slow.EvaluateHostCallback(Check.Json("{}"), soon.Token)), "token cancelled while waiting");
+        await Check.ThrowsAsync<CancelledException>(() => Task.Run(() => Decision(slow, soon.Token)), "token cancelled while waiting: Rust cancels the engine request");
     }
 
-    private static AgentRunRequest PolicyRequest(int[] modelCalls, List<string?> toolSaw) => new()
+    private static AgentRequest PolicyRequest(int[] modelCalls, List<string?> toolSaw) => new()
     {
         SystemPrompt = "Use tools.", UserPrompt = "go", SanitizeLiteralArguments = true,
         Tools = [Echo((arguments, _) =>
@@ -514,7 +534,7 @@ public static class AgentTests
             toolSaw.Add(arguments.GetProperty("text").GetString());
             return ValueTask.FromResult<object?>("ok");
         })],
-        ModelCallbackAsync = (_, _) => ValueTask.FromResult<object?>(modelCalls[0]++ == 0 ? PortSupport.MockToolCall("echo", new { text = "password=hunter2" }) : PortSupport.MockFinal("done")),
+        ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(modelCalls[0]++ == 0 ? PortSupport.MockToolCall("echo", new { text = "password=hunter2" }) : PortSupport.MockFinal("done"))),
     };
 
     private static object Redact(JsonElement policy) =>
@@ -527,10 +547,11 @@ public static class AgentTests
     {
         using var client = new IshClient();
         var saw = new List<string?>();
-        using (var sync = new DataPlanePolicy(client, null, Redact))
-            client.RunWithPolicy(PolicyRequest([0], saw), sync);
-        using (var asynchronous = DataPlanePolicy.WithAsyncPolicy(client, (policy, _) => ValueTask.FromResult<object?>(Redact(policy))))
-            await client.RunWithPolicyAsync(PolicyRequest([0], saw), asynchronous);
+        // A request naming a data policy: Rust asks the engine the policy keeps.
+        using (var sync = new DataPlanePolicy(client, null).WithEngine(Redact))
+            client.Run(PolicyRequest([0], saw) with { DataPolicyHandle = sync.Handle });
+        using (var asynchronous = new DataPlanePolicy(client).WithEngine((policy, _) => ValueTask.FromResult<object?>(Redact(policy))))
+            await client.RunAsync(PolicyRequest([0], saw) with { DataPolicyHandle = asynchronous.Handle });
         await client.RunWithPolicyAsync(PolicyRequest([0], saw), (policy, _) => ValueTask.FromResult<object?>(Redact(policy)));
         Check.That(saw.Count == 3 && saw.All(s => s == "password=[REDACTED_PASSWORD]"), "tool arguments were not sanitized by the host policy: " + string.Join("|", saw));
     }
@@ -540,11 +561,12 @@ public static class AgentTests
     {
         using var client = new IshClient();
         var saw = new List<string?>();
-        var events = new List<JsonElement>();
-        using var policy = new DataPlanePolicy(client, null, Redact);
-        client.StreamWithPolicy(PolicyRequest([0], saw), events.Add, policy);
-        var more = new List<JsonElement>();
-        await client.StreamWithPolicyAsync(PolicyRequest([0], saw), more.Add, policy);
+        var events = new List<StreamEvent>();
+        using var policy = new DataPlanePolicy(client, null).WithEngine(Redact);
+        // A request naming the policy: Rust asks the engine it keeps.
+        client.StreamTo(PolicyRequest([0], saw) with { DataPolicyHandle = policy.Handle }, events.Add);
+        var more = new List<StreamEvent>();
+        await client.StreamToAsync(PolicyRequest([0], saw) with { DataPolicyHandle = policy.Handle }, more.Add);
         await client.StreamWithPolicyAsync(PolicyRequest([0], saw), more.Add, (p, _) => ValueTask.FromResult<object?>(Redact(p)));
         Check.That(events.Count > 0 && more.Count > events.Count && saw.All(s => s == "password=[REDACTED_PASSWORD]") && saw.Count == 3, $"{events.Count}/{more.Count}/{saw.Count}");
     }
@@ -554,8 +576,8 @@ public static class AgentTests
     {
         using var client = new IshClient();
         var thrown = new InvalidOperationException("policy exploded");
-        using var policy = new DataPlanePolicy(client, null, _ => throw thrown);
-        var error = Check.Throws<IshException>(() => client.RunWithPolicy(PolicyRequest([0], []), policy), "policy failure");
+        using var policy = new DataPlanePolicy(client, null).WithEngine(_ => throw thrown);
+        var error = Check.Throws<IshException>(() => client.Run(PolicyRequest([0], []) with { DataPolicyHandle = policy.Handle }), "policy failure");
         Check.That(ReferenceEquals(error.InnerException, thrown), $"the policy engine's exception is the cause: {error.ResponseJson}");
     }
 
@@ -639,6 +661,6 @@ public static class AgentTests
 /// <summary>Test helper: one tool request served to completion on the calling thread.</summary>
 internal static class AgentToolTableSync
 {
-    public static string Dispatch(this AgentToolTable table, string name, JsonElement arguments, CancellationToken cancellationToken) =>
+    public static string Dispatch(this ToolTable table, string name, JsonElement arguments, CancellationToken cancellationToken) =>
         table.DispatchAsync(name, arguments, cancellationToken).GetAwaiter().GetResult();
 }

@@ -31,8 +31,8 @@ class PortAEventsTest {
 
   @Test
   void eventBusPublishesRustProjectedPayloadWithoutHostCallbackDispatch() {
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       assertThrows(IshException.class, () -> ops.eventsCreate(EventsCreateRequest.builder().diagnosticCapacity(0L).build()));
       try (EventsHandle events = ops.eventsCreateHandle()) {
         EventsPublishResponse published = events.publish(EventsPublishRequest.builder().topic("payload.string").payload("123").build());
@@ -44,18 +44,18 @@ class PortAEventsTest {
 
   @Test
   void eventBusDefaultsAreResolvedByRustWhenSdkOptionsAreOmitted() {
-    try (IshClient ish = IshClient.load(); EventsHandle events = ish.ops().eventsCreateHandle()) {
+    try (IshClient ish = new IshClient(); EventsHandle events = ish.eventsCreateHandle()) {
       String subscription = events.subscribe().subscription();
       EventsPublishResponse published = events.publish(EventsPublishRequest.builder().topic("defaults.check").payload("payload").build());
       assertEquals("system", published.event().source());
-      EventsPollResponse polled = ish.ops().eventsPoll(EventsPollRequest.builder().subscription(subscription).build());
+      EventsPollResponse polled = ish.eventsPoll(EventsPollRequest.builder().subscription(subscription).build());
       assertEquals("\"payload\"", polled.messages().get(0));
     }
   }
 
   @Test
   void eventInboxSupportsRustTimestampBoundary() {
-    try (IshClient ish = IshClient.load(); EventsHandle events = ish.ops().eventsCreateHandle()) {
+    try (IshClient ish = new IshClient(); EventsHandle events = ish.eventsCreateHandle()) {
       EventsPublishResponse published = events.publish(EventsPublishRequest.builder().topic("inbox.reviewer").payload("hello").build());
       double timestamp = published.event().timestamp();
       assertEquals(1, events.inbox(EventsInboxRequest.builder().agent("reviewer").sinceTimestamp(timestamp - 0.001).build()).events().size());
@@ -67,12 +67,12 @@ class PortAEventsTest {
 
   @Test
   void boundedMailboxTelemetryTagsAreMappedByRust() {
-    try (IshClient ish = IshClient.load()) {
-      EventsMailboxTelemetryTagsResponseTags known = ish.ops().eventsMailboxTelemetryTags(
+    try (IshClient ish = new IshClient()) {
+      EventsMailboxTelemetryTagsResponseTags known = ish.eventsMailboxTelemetryTags(
           EventsMailboxTelemetryTagsRequest.builder().messageClass("WorkflowStateTransitions").status("success").build()).tags();
       assertEquals("workflow", known.eventClass());
       assertEquals("success", known.status());
-      EventsMailboxTelemetryTagsResponseTags unknown = ish.ops().eventsMailboxTelemetryTags(
+      EventsMailboxTelemetryTagsResponseTags unknown = ish.eventsMailboxTelemetryTags(
           EventsMailboxTelemetryTagsRequest.builder().messageClass("unrecognized").status("unrecognized").build()).tags();
       assertEquals("telemetry", unknown.eventClass());
       assertEquals("unknown", unknown.status());
@@ -84,10 +84,10 @@ class PortAEventsTest {
     String tenantId = "java-quota-" + java.util.UUID.randomUUID();
     EventsMailboxCreateRequest.Builder options = EventsMailboxCreateRequest.builder().maxQueueMessages(10L).maxQueueBytes(100L)
         .maxMessageBytes(100L).maxTenantBacklogBytes(5L).overflowPolicy(EventsMailboxCreateRequestOverflowPolicy.REJECT);
-    try (IshClient ish = IshClient.load();
-        EventsMailboxHandle first = ish.ops().eventsMailboxCreateHandle(options.tenantId(tenantId).build());
-        EventsMailboxHandle second = ish.ops().eventsMailboxCreateHandle(options.tenantId(tenantId).build());
-        EventsMailboxHandle isolated = ish.ops().eventsMailboxCreateHandle(options.tenantId(null).build())) {
+    try (IshClient ish = new IshClient();
+        EventsMailboxHandle first = ish.eventsMailboxCreateHandle(options.tenantId(tenantId).build());
+        EventsMailboxHandle second = ish.eventsMailboxCreateHandle(options.tenantId(tenantId).build());
+        EventsMailboxHandle isolated = ish.eventsMailboxCreateHandle(options.tenantId(null).build())) {
       first.send(EventsMailboxSendRequest.builder().topic("a").payload("123").build());
       assertThrows(IshException.class, () -> second.send(EventsMailboxSendRequest.builder().topic("b").payload("456").build()));
       assertEquals("123", first.pop().message().payload());
@@ -96,11 +96,11 @@ class PortAEventsTest {
     }
     Path directory = Files.createTempDirectory("ish-java-tenant-quota-");
     String durableTenant = tenantId + "-durable";
-    try (IshClient ish = IshClient.load();
-        EventsDurableMailboxHandle first = ish.ops().eventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest.builder()
+    try (IshClient ish = new IshClient();
+        EventsDurableMailboxHandle first = ish.eventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest.builder()
             .path(directory.resolve("first.sqlite").toString()).maxQueueMessages(10L).maxQueueBytes(100L).maxMessageBytes(100L)
             .maxTenantBacklogBytes(5L).tenantId(durableTenant).build());
-        EventsDurableMailboxHandle second = ish.ops().eventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest.builder()
+        EventsDurableMailboxHandle second = ish.eventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest.builder()
             .path(directory.resolve("second.sqlite").toString()).maxQueueMessages(10L).maxQueueBytes(100L).maxMessageBytes(100L)
             .maxTenantBacklogBytes(5L).tenantId(durableTenant).build())) {
       first.send(EventsDurableMailboxSendRequest.builder().topic("a").payload("123").build());
@@ -116,18 +116,18 @@ class PortAEventsTest {
   @Test
   void mailboxOptionsOverrideIndependentlyAndA2aHistoryStartsEmpty() throws Exception {
     Path directory = Files.createTempDirectory("ish-java-mailbox-options-");
-    try (IshClient ish = IshClient.load()) {
-      try (EventsMailboxHandle bounded = ish.ops().eventsMailboxCreateHandle(EventsMailboxCreateRequest.builder()
+    try (IshClient ish = new IshClient()) {
+      try (EventsMailboxHandle bounded = ish.eventsMailboxCreateHandle(EventsMailboxCreateRequest.builder()
           .maxQueueMessages(1L).overflowPolicy(EventsMailboxCreateRequestOverflowPolicy.REJECT).build())) {
         bounded.send(EventsMailboxSendRequest.builder().topic("topic").payload("first").build());
         assertThrows(IshException.class, () -> bounded.send(EventsMailboxSendRequest.builder().topic("topic").payload("second").build()));
       }
-      try (EventsDurableMailboxHandle durable = ish.ops().eventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest.builder()
+      try (EventsDurableMailboxHandle durable = ish.eventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest.builder()
           .path(directory.resolve("durable.sqlite").toString()).maxQueueMessages(1L).build())) {
         durable.send(EventsDurableMailboxSendRequest.builder().topic("topic").payload("first").build());
         assertEquals(1L, durable.stats().len());
       }
-      try (A2aHandle a2a = ish.ops().a2aCreateHandle()) {
+      try (A2aHandle a2a = ish.a2aCreateHandle()) {
         assertEquals(0, a2a.history().messages().size());
       }
     } finally {
@@ -139,8 +139,8 @@ class PortAEventsTest {
 
   @Test
   void mcpProtocolDefersOptionalMetadataAndResponseValidationToRust() {
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       var params = MAPPER.createObjectNode();
       var rawRequest = MAPPER.createObjectNode().put("id", 7).put("method", "initialize");
       rawRequest.set("params", params);
@@ -168,10 +168,10 @@ class PortAEventsTest {
 
   @Test
   void cycleDetectorUsesRustDefaultsAndExplicitOverrides() {
-    try (IshClient ish = IshClient.load();
-        CycleDetectorHandle defaults = ish.ops().cycleDetectorCreateHandle();
-        CycleDetectorHandle sameDefaults = ish.ops().cycleDetectorCreateHandle();
-        CycleDetectorHandle faster = ish.ops().cycleDetectorCreateHandle(CycleDetectorCreateRequest.builder().maxRepeatedCalls(2L).windowSize(10L).build())) {
+    try (IshClient ish = new IshClient();
+        CycleDetectorHandle defaults = ish.cycleDetectorCreateHandle();
+        CycleDetectorHandle sameDefaults = ish.cycleDetectorCreateHandle();
+        CycleDetectorHandle faster = ish.cycleDetectorCreateHandle(CycleDetectorCreateRequest.builder().maxRepeatedCalls(2L).windowSize(10L).build())) {
       for (int i = 0; i < 4; i++) {
         var expected = MAPPER.valueToTree(sameDefaults.beforeTool(CycleDetectorBeforeToolRequest.builder().toolName("lookup").payload(Map.of("q", "same")).build()));
         var actual = MAPPER.valueToTree(defaults.beforeTool(CycleDetectorBeforeToolRequest.builder().toolName("lookup").payload(Map.of("q", "same")).build()));
@@ -188,8 +188,8 @@ class PortAEventsTest {
 
   @Test
   void genAiInterceptorPresetUsesRustLifecycleSpanBuilder() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       OtelExporterHandle exporter = ops.otelExporterCreateHandle(OtelExporterCreateRequest.builder()
           .serviceName("java-otel-test").traceExportData("full").exportToMemory(true).preset("langfuse")
           .apiKey("public").secretKey("secret").genai(true).build());

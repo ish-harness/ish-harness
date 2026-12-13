@@ -7,25 +7,25 @@ namespace Ish.Harness.Tests;
 /// and subagents register as lists or one at a time.</summary>
 public static class CallFormsTests
 {
-    private static AgentRunRequest Scripted(List<JsonElement> seen, params object[] responses)
+    private static AgentRequest Scripted(List<JsonElement> seen, params object[] responses)
     {
         var calls = 0;
-        return new AgentRunRequest
+        return new AgentRequest
         {
             Model = new ModelConfig { Name = "call-forms-test" },
             UserPrompt = "go",
-            ModelCallbackAsync = (request, _) =>
+            ModelProvider = JsonModels.JsonAsync((request, _) =>
             {
                 lock (seen) seen.Add(request.Clone());
                 var call = Interlocked.Increment(ref calls) - 1;
                 return ValueTask.FromResult<object?>(call < responses.Length ? responses[call] : new { content = "done" });
-            },
+            }),
         };
     }
 
     private static readonly object EchoCall = new { tool_calls = new[] { new { id = "call_1", name = "echo", arguments = new { value = "x" } } } };
 
-    private static AgentTool Tool(string name, Func<JsonElement, CancellationToken, ValueTask<object?>>? execute = null) => new()
+    private static Tool Tool(string name, Func<JsonElement, CancellationToken, ValueTask<object?>>? execute = null) => new()
     {
         Name = name, Description = name, Parameters = Check.Json("""{"type":"object","properties":{"value":{"type":"string"}}}"""),
         ExecuteAsync = execute ?? ((_, _) => ValueTask.FromResult<object?>($"{name}:ok")),
@@ -44,16 +44,16 @@ public static class CallFormsTests
     public static async Task APendingHandlerFailsTheBlockingFormsAndIsAwaitedByTheAsyncForms()
     {
         using var client = new IshClient();
-        AgentRunRequest Request() => Scripted([], EchoCall, new { content = "done" }) with { Tools = [Tool("echo", Pending)] };
-        AgentRunRequest Blocked() => Request() with { Tools = [Tool("echo", (_, _) => Unsettled())] };
+        AgentRequest Request() => Scripted([], EchoCall, new { content = "done" }) with { Tools = [Tool("echo", Pending)] };
+        AgentRequest Blocked() => Request() with { Tools = [Tool("echo", (_, _) => Unsettled())] };
         Func<JsonElement, CancellationToken, ValueTask<object?>> allow = (_, _) => ValueTask.FromResult<object?>(true);
         foreach (var (form, call) in new (string, Action)[]
                  {
                      ("Run", () => client.Run(Blocked())),
-                     ("Stream", () => client.Stream(Blocked(), _ => { })),
+                     ("StreamTo", () => client.StreamTo(Blocked(), _ => { })),
                      ("RunWithPolicy", () => client.RunWithPolicy(Blocked(), allow)),
                      ("StreamWithPolicy", () => client.StreamWithPolicy(Blocked(), _ => { }, allow)),
-                     ("Agent.StreamSse", () => new Agent(client, Blocked()).StreamSse(_ => { })),
+                     ("Agent.StreamSseTo", () => new Agent(client, Blocked()).StreamSseTo(_ => { })),
                  })
         {
             var error = Check.Throws<AsyncHandlerInSyncCallException>(call, form);
@@ -63,7 +63,7 @@ public static class CallFormsTests
         Check.Equal("done", (await client.RunWithPolicyAsync(Request(), allow)).GetProperty("content").GetString(), "RunWithPolicyAsync");
         Check.Equal("done", (await client.StreamWithPolicyAsync(Request(), _ => { }, allow)).GetProperty("content").GetString(), "StreamWithPolicyAsync");
         var events = new List<string>();
-        await foreach (var item in client.StreamAsync(Request())) events.Add(item.GetProperty("event_type").GetString()!);
+        await foreach (var item in client.StreamAsync(Request())) events.Add(item.EventType);
         Check.That(events.Contains("tool_end") && events[^1] == "done", "StreamAsync awaits the handler");
     }
 
@@ -84,16 +84,16 @@ public static class CallFormsTests
     public static void ToolsWorkflowsAndSubagentsRegisterAsListsOrOneAtATime()
     {
         using var client = new IshClient();
-        var helper = new AgentSubagent { Name = "helper", Description = "Helps", Instructions = "Help." };
-        string[] Names(AgentRunRequest request)
+        var helper = new SubagentDefinition { Name = "helper", Description = "Helps", Instructions = "Help." };
+        string[] Names(AgentRequest request)
         {
             var seen = new List<JsonElement>();
             var scripted = Scripted(seen, new { content = "done" });
-            client.Run(request with { Model = scripted.Model, ModelCallbackAsync = scripted.ModelCallbackAsync, UserPrompt = "go" });
+            client.Run(request with { Model = scripted.Model, ModelProvider = scripted.ModelProvider, UserPrompt = "go" });
             return [.. PortSupport.ToolNamesOf(seen[0]).Order(StringComparer.Ordinal)];
         }
-        var lists = Names(new AgentRunRequest { Tools = [Tool("echo"), Tool("lookup")], Workflows = [Tool("publish")], Subagents = [helper] });
-        var single = Names(new AgentRunRequest().AddTool(Tool("echo")).AddTool(Tool("lookup")).AddWorkflow(Tool("publish")).AddSubagent(helper));
+        var lists = Names(new AgentRequest { Tools = [Tool("echo"), Tool("lookup")], Workflows = [Tool("publish")], Subagents = [helper] });
+        var single = Names(new AgentRequest().AddTool(Tool("echo")).AddTool(Tool("lookup")).AddWorkflow(Tool("publish")).AddSubagent(helper));
         Check.Equal("echo,lookup,publish,task", string.Join(",", lists), "the model's tools");
         Check.Equal(string.Join(",", lists), string.Join(",", single), "one at a time equals the lists");
         var seenByAgent = new List<JsonElement>();

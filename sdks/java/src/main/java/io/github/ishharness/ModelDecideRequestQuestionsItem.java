@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param choices Required for type=choice.
+ * @param instructions the instructions member
+ * @param levels Required for type=score.
+ * @param name the name member
+ * @param type the type member
+ */
 public record ModelDecideRequestQuestionsItem(
     @JsonProperty("choices") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> choices,
     @JsonProperty("instructions") @JsonInclude(JsonInclude.Include.ALWAYS) String instructions,
@@ -13,12 +21,20 @@ public record ModelDecideRequestQuestionsItem(
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonProperty("type") @JsonInclude(JsonInclude.Include.ALWAYS) ModelDecideRequestQuestionsItemType type
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.choices = choices;
@@ -37,31 +53,68 @@ public record ModelDecideRequestQuestionsItem(
     private String name = "";
     private ModelDecideRequestQuestionsItemType type;
 
+    private Builder() {}
+
+    /**
+     * Sets choices.
+     *
+     * @param value Required for type=choice.
+     * @return this builder
+     */
     public Builder choices(List<String> value) {
       this.choices = value;
       return this;
     }
 
+    /**
+     * Sets instructions.
+     *
+     * @param value the instructions member
+     * @return this builder
+     */
     public Builder instructions(String value) {
       this.instructions = value;
       return this;
     }
 
+    /**
+     * Sets levels.
+     *
+     * @param value Required for type=score.
+     * @return this builder
+     */
     public Builder levels(List<String> value) {
       this.levels = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets type.
+     *
+     * @param value the type member
+     * @return this builder
+     */
     public Builder type(ModelDecideRequestQuestionsItemType value) {
       this.type = value;
       return this;
     }
 
+    /**
+     * Builds the ModelDecideRequestQuestionsItem.
+     *
+     * @return the value
+     */
     public ModelDecideRequestQuestionsItem build() {
       return new ModelDecideRequestQuestionsItem(choices, instructions, levels, name, type);
     }

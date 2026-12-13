@@ -514,7 +514,7 @@ public static class MutationTests
             var store = env.Own(new RunnerCheckpointStore(env.Client, env.Persistence()));
             try
             {
-                PortSupport.RunMockModel(env.Client, new AgentRunRequest { PersistenceHandle = store.Handle, CheckpointRunId = "run-1" },
+                PortSupport.RunMockModel(env.Client, new AgentRequest { PersistenceHandle = store.Handle, CheckpointRunId = "run-1" },
                     _ => throw new InvalidOperationException("outage"));
             }
             catch (Exception) { }
@@ -985,7 +985,7 @@ public static class MutationTests
         {
             var parts = key.Split('.');
             var type = typeof(IshClient).Assembly.GetType($"Ish.Harness.{parts[0]}");
-            Check.That(type?.GetMethod(SmokeTests.Pascal(parts[1])) is not null, $"generated facade method missing for {key}");
+            Check.That(type?.GetMethods().Any(m => m.Name == SmokeTests.Pascal(parts[1])) == true, $"generated facade method missing for {key}");
         }
     }
 

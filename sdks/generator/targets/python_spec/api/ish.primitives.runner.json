@@ -24,12 +24,17 @@
     },
     {
       "stmt": [
-        "from types import MappingProxyType, SimpleNamespace"
+        "from types import MappingProxyType"
       ]
     },
     {
       "stmt": [
         "from typing import Any, AsyncIterator, Callable, Iterator, Optional"
+      ]
+    },
+    {
+      "stmt": [
+        "from dataclasses import dataclass"
       ]
     },
     {
@@ -49,7 +54,17 @@
     },
     {
       "stmt": [
+        "from ish.integrations.models import HostModelProvider"
+      ]
+    },
+    {
+      "stmt": [
         "from .base import _normalize_tool_execution_metadata, _provider_json_schema"
+      ]
+    },
+    {
+      "stmt": [
+        "from .streams import AgentStream, AsyncAgentStream"
       ]
     },
     {
@@ -89,11 +104,11 @@
       "items": [
         {
           "def": "__init__",
-          "sig": "(\n    self,\n    name,\n    desc,\n    func,\n    rref,\n    req,\n    raw_handles=False,\n    secret_inputs=None,\n    unfoldable=False,\n    unfold_strategy=None,\n    exposed_to_model=True,\n    parameters_schema=None,\n    return_direct=False,\n    read_only=None,\n    defer_source_publication=False,\n    mutates=None,\n    parallel_safe_override=None,\n)",
+          "sig": "(\n    self,\n    name,\n    desc,\n    func,\n    rref,\n    req,\n    raw_handles=False,\n    secret_inputs=None,\n    unfoldable=False,\n    unfold_strategy=None,\n    exposed_to_model=True,\n    parameters=None,\n    return_direct=False,\n    read_only=None,\n    defer_source_publication=False,\n    mutates=None,\n    parallel_safe_override=None,\n)",
           "body": [
             "metadata = _normalize_tool_execution_metadata(read_only, mutates, parallel_safe_override)",
             "self.name, self.description, self.func, self.rref, self.req = name, desc, func, rref, req",
-            "self.exposed_to_model, self.return_direct, self.parameters_schema = exposed_to_model, return_direct, parameters_schema",
+            "self.exposed_to_model, self.return_direct, self.parameters = exposed_to_model, return_direct, parameters",
             "self.read_only, self.mutates, self._parallel_safe_override = metadata[\"read_only\"], metadata[\"mutates\"], metadata[\"parallel_safe\"]",
             "self.defer_source_publication, self._pending_source_values = bool(defer_source_publication), []",
             "self.raw_handles, self.approval_granted, self._declared_approval = bool(raw_handles), False, req",
@@ -215,111 +230,54 @@
       ]
     },
     {
-      "class": "_WrappedModel",
-      "items": [
-        {
-          "def": "__init__",
-          "sig": "(self, inner, rref)",
-          "body": [
-            "self.inner, self.rref = (inner, rref)",
-            "self._sync_generate, self._async_generate = (",
-            "    getattr(inner, \"_generate_sync\", None),",
-            "    getattr(inner, \"generate\", None),",
-            ")"
-          ]
-        },
-        {
-          "def": "_before_native_model",
-          "sig": "(self, _messages)",
-          "body": [
-            "return None"
-          ]
-        },
-        {
-          "def": "_after_native_model",
-          "sig": "(self, _response)",
-          "body": [
-            "return None"
-          ]
-        },
-        {
-          "def": "_on_native_model_error",
-          "sig": "(self, _event)",
-          "body": [
-            "return None"
-          ]
-        },
-        {
-          "def": "_generate_sync",
-          "sig": "(self, messages, tools=None, **kwargs)",
-          "body": [
-            "return self.generate(messages, tools=tools, **kwargs)"
-          ]
-        },
-        {
-          "glue": "_WrappedModel.generate"
-        },
-        {
-          "def": "_ish_rust_model_config",
-          "sig": "(self)",
-          "body": [
-            "return _ish_core._model_config(self.inner)"
-          ]
-        },
-        {
-          "def": "__getattr__",
-          "sig": "(self, name)",
-          "body": [
-            "return getattr(self.inner, name)"
-          ]
-        }
-      ]
+      "generated": "python_types"
     },
     {
       "class": "Runner",
       "items": [
         {
           "def": "__init__",
-          "sig": "(\n    self,\n    model: Any,\n    primitives: Optional[dict[str, Any]] = None,\n    persistence: Optional[Any] = None,\n    context_store: Optional[Any] = None,\n    max_turns: Optional[int] = None,\n    artifact_barrier: Optional[bool] = None,\n    expected_artifacts: Optional[list[str]] = None,\n    max_artifact_retries: Optional[int] = None,\n    auto_virtualize: Optional[bool] = None,\n    virtualize_threshold: Optional[int] = None,\n    tombstone_observations: Optional[bool] = None,\n    tombstone_threshold: Optional[int] = None,\n    data_plane_policy: Optional[Any] = None,\n    blob_table: Optional[Any] = None,\n    object_table: Optional[Any] = None,\n    max_unfolded_calls: Optional[int] = None,\n    **kwargs: Any,\n)",
+          "sig": "(self, options: Optional[RunnerOptions] = None)",
           "body": [
-            "_ish_core.validate_agent_config_options_py(json.dumps({\"max_unfolded_calls\": max_unfolded_calls, \"context_window_tokens\": kwargs.get(\"context_window_tokens\")}))",
-            "self._init_host_state(blob_table, object_table)",
-            "self.model, self.primitives, self.persistence, self.context_store = model, _ish_core._or(primitives, {}), persistence, context_store",
-            "self.max_turns, self.max_unfolded_calls, self.timeout = max_turns, max_unfolded_calls, kwargs.get(\"timeout\")",
-            "self.artifact_barrier, self.expected_artifacts, self.max_artifact_retries = artifact_barrier, _ish_core._or(expected_artifacts, []), max_artifact_retries",
-            "self.auto_virtualize, self.virtualize_threshold = auto_virtualize, virtualize_threshold",
-            "self.tombstone_observations, self.tombstone_threshold = tombstone_observations, tombstone_threshold",
-            "self.data_plane_policy, self.skill_catalog, self.policy_engine = data_plane_policy, None, kwargs.get(\"policy_engine\")",
-            "self.context_window_tokens = kwargs.get(\"context_window_tokens\")",
-            "self.resolve_source_data_in_rust_override = kwargs.get(\"resolve_source_data_in_rust\")",
-            "self.skip_rust_deref_override = kwargs.get(\"skip_rust_deref\")",
-            "self.structured_output_schema = kwargs.get(\"structured_output_schema\")",
-            "self.structured_output_retries = kwargs.get(\"structured_output_retries\")",
-            "self.context_offload = kwargs.get(\"context_offload\")",
-            "self.sanitize_literal_arguments = kwargs.get(\"sanitize_literal_arguments\")",
-            "self.native_lifecycle = kwargs.get(\"native_lifecycle\")",
-            "self.lifecycle_observers = kwargs.get(\"lifecycle_observers\")",
-            "self.max_cost_usd, self.max_total_tokens = kwargs.get(\"max_cost_usd\"), kwargs.get(\"max_total_tokens\")",
-            "self.on_budget_exceeded = kwargs.get(\"on_budget_exceeded\")",
-            "self.tool_errors = kwargs.get(\"tool_errors\")",
-            "self.enable_circuit_breaker = kwargs.get(\"enable_circuit_breaker\")",
-            "self.circuit_breaker_threshold = kwargs.get(\"circuit_breaker_threshold\")",
-            "self.prompt_cost_per_million_tokens = kwargs.get(\"prompt_cost_per_million_tokens\")",
-            "self.completion_cost_per_million_tokens = kwargs.get(\"completion_cost_per_million_tokens\")",
-            "self.cached_prompt_cost_per_million_tokens = kwargs.get(\"cached_prompt_cost_per_million_tokens\")",
-            "self.cache_write_cost_per_million_tokens = kwargs.get(\"cache_write_cost_per_million_tokens\")",
-            "self.cost_rate_provenance = kwargs.get(\"cost_rate_provenance\")",
-            "self.guardrails = kwargs.get(\"guardrails\")",
-            "self.native_subagents, self.workflows = _ish_core._or(kwargs.get(\"native_subagents\"), []), _ish_core._or(kwargs.get(\"workflows\"), {})",
-            "self.reasoning_effort = kwargs.get(\"reasoning_effort\")",
-            "self.max_depth, self.pass_by_reference = kwargs.get(\"max_depth\"), kwargs.get(\"pass_by_reference\")",
-            "self.preset, self.sovereign = kwargs.get(\"preset\"), kwargs.get(\"sovereign\")",
-            "self.secret_masker, self.known_secrets = kwargs.get(\"secret_masker\"), kwargs.get(\"known_secrets\")",
-            "self.speculative_draft_model, self.speculative_gate = kwargs.get(\"speculative_draft_model\"), kwargs.get(\"speculative_gate\")",
-            "self.context_compaction, self.compaction_turn_threshold = kwargs.get(\"context_compaction\"), kwargs.get(\"compaction_turn_threshold\")",
-            "self._agent_name, self._last_current_history = kwargs.get(\"agent_name\"), []",
-            "self.host_subagent_callback, self.host_subagents = kwargs.get(\"host_subagent_callback\"), _ish_core._or(kwargs.get(\"host_subagents\"), [])",
-            "self.last_history, self.planner_options = [], _ish_core._or(kwargs.get(\"planner_options\"), {})"
+            "options = _ish_core._or(options, RunnerOptions())",
+            "_ish_core.validate_agent_config_options_py(json.dumps({\"max_unfolded_calls\": options.max_unfolded_calls, \"context_window_tokens\": options.context_window_tokens}))",
+            "self._init_host_state(options.blob_table, options.object_table)",
+            "self.model, self.primitives, self.persistence, self.context_store = _ish_core._or(options.model_provider, options.model), _ish_core._or(options.primitives, {}), options.persistence, options.context_store",
+            "self.max_turns, self.max_unfolded_calls, self.timeout = options.max_turns, options.max_unfolded_calls, options.timeout",
+            "self.artifact_barrier, self.expected_artifacts, self.max_artifact_retries = options.artifact_barrier, _ish_core._or(options.expected_artifacts, []), options.max_artifact_retries",
+            "self.auto_virtualize, self.virtualize_threshold = options.auto_virtualize, options.virtualize_threshold",
+            "self.tombstone_observations, self.tombstone_threshold = options.tombstone_observations, options.tombstone_threshold",
+            "self.data_plane_policy, self.skill_catalog, self.policy_engine = options.data_plane_policy, None, options.policy_engine",
+            "self.context_window_tokens = options.context_window_tokens",
+            "self.resolve_source_data_in_rust_override = options.resolve_source_data_in_rust",
+            "self.skip_rust_deref_override = options.skip_rust_deref",
+            "self.structured_output_schema = options.structured_output_schema",
+            "self.structured_output_retries = options.structured_output_retries",
+            "self.context_offload = options.context_offload",
+            "self.sanitize_literal_arguments = options.sanitize_literal_arguments",
+            "self.lifecycle_observers = options.lifecycle_observers",
+            "self.max_cost_usd, self.max_total_tokens = options.max_cost_usd, options.max_total_tokens",
+            "self.on_budget_exceeded = options.on_budget_exceeded",
+            "self.tool_errors = options.tool_errors",
+            "self.enable_circuit_breaker = options.enable_circuit_breaker",
+            "self.circuit_breaker_threshold = options.circuit_breaker_threshold",
+            "self.prompt_cost_per_million_tokens = options.prompt_cost_per_million_tokens",
+            "self.completion_cost_per_million_tokens = options.completion_cost_per_million_tokens",
+            "self.cached_prompt_cost_per_million_tokens = options.cached_prompt_cost_per_million_tokens",
+            "self.cache_write_cost_per_million_tokens = options.cache_write_cost_per_million_tokens",
+            "self.cost_rate_provenance = options.cost_rate_provenance",
+            "self.guardrails = options.guardrails",
+            "self.workflows = _ish_core._or(options.workflows, {})",
+            "self.reasoning_effort = options.reasoning_effort",
+            "self.max_depth, self.pass_by_reference = options.max_depth, options.pass_by_reference",
+            "self.preset, self.sovereign = options.preset, options.sovereign",
+            "self.secret_masker, self.known_secrets = options.secret_masker, options.known_secrets",
+            "self.speculative_draft_model, self.speculative_gate = options.speculative_draft_model, options.speculative_gate",
+            "self.context_compaction, self.compaction_turn_threshold = options.context_compaction, options.compaction_turn_threshold",
+            "self._agent_name, self._last_current_history = options.agent_name, []",
+            "self.host_subagents = _ish_core._or(options.host_subagents, [])",
+            "self.last_history = []",
+            "self.native_lifecycle, self.host_subagent_callback, self.native_subagents, self.planner_options = options.lifecycle, None, [], {}"
           ]
         },
         {
@@ -473,7 +431,7 @@
           "sig": "(self, primitives=None)",
           "body": [
             "\"\"\"Host primitives (the runner's tools, or the given workflows) as the tool objects the native runner serves.\"\"\"",
-            "return {name: _WrappedTool(getattr(p, 'name', str(p)), getattr(p, 'description', ''), (f := getattr(p, 'func', p)), self, getattr(p, 'requires_approval', False), raw_handles=getattr(p, 'raw_handles', False), secret_inputs=getattr(p, 'secret_inputs', None), unfoldable=getattr(p, 'unfoldable', False), unfold_strategy=getattr(p, 'unfold_strategy', None), exposed_to_model=getattr(p, 'entity_type', None) != EntityType.SUBAGENT, parameters_schema=getattr(p, 'parameters_schema', None), return_direct=getattr(p, 'return_direct', False), read_only=getattr(p, 'read_only', None), defer_source_publication=True, mutates=getattr(p, 'mutates', None), parallel_safe_override=getattr(p, 'parallel_safe', None)) for (name, p) in (self.primitives if primitives is None else primitives).items()}"
+            "return {name: _WrappedTool(getattr(p, 'name', str(p)), getattr(p, 'description', ''), (f := getattr(p, 'func', p)), self, getattr(p, 'requires_approval', False), raw_handles=getattr(p, 'raw_handles', False), secret_inputs=getattr(p, 'secret_inputs', None), unfoldable=getattr(p, 'unfoldable', False), unfold_strategy=getattr(p, 'unfold_strategy', None), exposed_to_model=getattr(p, 'entity_type', None) != EntityType.SUBAGENT, parameters=getattr(p, 'parameters', None), return_direct=getattr(p, 'return_direct', False), read_only=getattr(p, 'read_only', None), defer_source_publication=True, mutates=getattr(p, 'mutates', None), parallel_safe_override=getattr(p, 'parallel_safe', None)) for (name, p) in (self.primitives if primitives is None else primitives).items()}"
           ]
         },
         {
@@ -570,7 +528,7 @@
             "\"\"\"The AgentResult of Rust's run result (recorded for the push form of a stream driving it); its history is this runner's current and last history.\"\"\"",
             "history = _chat_messages(res.get(\"history\", []))",
             "self.current_history, self._last_current_history, self.last_history = list(history), list(history), list(history)",
-            "return _ish_core._record_result(self._agent_result(res.get(\"trace_id\"), res, history))"
+            "return self._agent_result(res.get(\"trace_id\"), res, history)"
           ]
         },
         {
@@ -594,6 +552,12 @@
         },
         {
           "glue": "Runner.stream_async"
+        },
+        {
+          "glue": "Runner._stream_to"
+        },
+        {
+          "glue": "Runner._stream_to_async"
         }
       ]
     }

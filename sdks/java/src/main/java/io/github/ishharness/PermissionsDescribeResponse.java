@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param defaultMode the default_mode member
+ * @param rules the rules member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PermissionsDescribeResponse(
     @JsonProperty("default_mode") @JsonInclude(JsonInclude.Include.ALWAYS) String defaultMode,
     @JsonProperty("rules") @JsonInclude(JsonInclude.Include.ALWAYS) List<PermissionsDescribeResponseRulesItem> rules
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultMode = defaultMode;
@@ -29,16 +42,35 @@ public record PermissionsDescribeResponse(
     private String defaultMode = "";
     private List<PermissionsDescribeResponseRulesItem> rules = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets defaultMode.
+     *
+     * @param value the default_mode member
+     * @return this builder
+     */
     public Builder defaultMode(String value) {
       this.defaultMode = value;
       return this;
     }
 
+    /**
+     * Sets rules.
+     *
+     * @param value the rules member
+     * @return this builder
+     */
     public Builder rules(List<PermissionsDescribeResponseRulesItem> value) {
       this.rules = value;
       return this;
     }
 
+    /**
+     * Builds the PermissionsDescribeResponse.
+     *
+     * @return the value
+     */
     public PermissionsDescribeResponse build() {
       return new PermissionsDescribeResponse(defaultMode, rules);
     }

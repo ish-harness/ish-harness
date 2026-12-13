@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param action the action member
+ * @param intentId the intent_id member
+ * @param resultJson the result_json member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceSideEffectPrepareResponse(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) PersistenceSideEffectPrepareResponseAction action,
     @JsonProperty("intent_id") @JsonInclude(JsonInclude.Include.ALWAYS) String intentId,
     @JsonProperty("result_json") @JsonInclude(JsonInclude.Include.NON_NULL) String resultJson
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -32,21 +46,46 @@ public record PersistenceSideEffectPrepareResponse(
     private String intentId = "";
     private String resultJson;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(PersistenceSideEffectPrepareResponseAction value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets intentId.
+     *
+     * @param value the intent_id member
+     * @return this builder
+     */
     public Builder intentId(String value) {
       this.intentId = value;
       return this;
     }
 
+    /**
+     * Sets resultJson.
+     *
+     * @param value the result_json member (optional)
+     * @return this builder
+     */
     public Builder resultJson(String value) {
       this.resultJson = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSideEffectPrepareResponse.
+     *
+     * @return the value
+     */
     public PersistenceSideEffectPrepareResponse build() {
       return new PersistenceSideEffectPrepareResponse(action, intentId, resultJson);
     }

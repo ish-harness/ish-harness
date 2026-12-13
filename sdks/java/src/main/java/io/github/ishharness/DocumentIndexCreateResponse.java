@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param fullReadChars the full_read_chars member (optional)
+ * @param handle the handle member
+ * @param maxOutputChars the max_output_chars member (optional)
+ * @param maxReadLines the max_read_lines member (optional)
+ * @param extra members the schema does not name
+ */
 public record DocumentIndexCreateResponse(
     @JsonProperty("full_read_chars") @JsonInclude(JsonInclude.Include.NON_NULL) Long fullReadChars,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -13,18 +21,30 @@ public record DocumentIndexCreateResponse(
     @JsonProperty("max_read_lines") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxReadLines,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.fullReadChars = fullReadChars;
@@ -43,31 +63,68 @@ public record DocumentIndexCreateResponse(
     private Long maxReadLines;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets fullReadChars.
+     *
+     * @param value the full_read_chars member (optional)
+     * @return this builder
+     */
     public Builder fullReadChars(Long value) {
       this.fullReadChars = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets maxOutputChars.
+     *
+     * @param value the max_output_chars member (optional)
+     * @return this builder
+     */
     public Builder maxOutputChars(Long value) {
       this.maxOutputChars = value;
       return this;
     }
 
+    /**
+     * Sets maxReadLines.
+     *
+     * @param value the max_read_lines member (optional)
+     * @return this builder
+     */
     public Builder maxReadLines(Long value) {
       this.maxReadLines = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the DocumentIndexCreateResponse.
+     *
+     * @return the value
+     */
     public DocumentIndexCreateResponse build() {
       return new DocumentIndexCreateResponse(fullReadChars, handle, maxOutputChars, maxReadLines, extra);
     }

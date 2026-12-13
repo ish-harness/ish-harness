@@ -16,33 +16,33 @@ internal static class ParityProbes
         new { tool_calls = new[] { new { id = "call_1", name, arguments } } };
 
     // A host model: the responses in order, then {"content":"done"}; records each request.
-    private static AgentRunRequest Scripted(List<JsonElement>? seen, params object[] responses)
+    private static AgentRequest Scripted(List<JsonElement>? seen, params object[] responses)
     {
         var calls = 0;
-        return new AgentRunRequest
+        return new AgentRequest
         {
             Model = new ModelConfig { Name = "parity-probe" }, UserPrompt = "go",
-            ModelCallback = (request, _) =>
+            ModelProvider = JsonModels.Json((request, _) =>
             {
                 if (seen is not null) lock (seen) seen.Add(request.Clone());
                 var call = Interlocked.Increment(ref calls) - 1;
                 return call < responses.Length ? responses[call] : new { content = "done" };
-            },
+            }),
         };
     }
 
-    private static AgentTool Echo(string name = "echo") =>
+    private static Tool Echo(string name = "echo") =>
         new() { Name = name, Description = "Echo a value", Parameters = ValueSchema, Execute = (_, _) => $"{name}:ok" };
 
-    private static AgentRunRequest EchoRequest() => Scripted(null, ToolCall("echo", new { value = "x" })) with { Tools = [Echo()] };
+    private static AgentRequest EchoRequest() => Scripted(null, ToolCall("echo", new { value = "x" })) with { Tools = [Echo()] };
 
     // The echo request whose tool arguments Rust sends through the data-plane policy (sanitize_literal_arguments), so a
     // policy call is consulted.
-    private static AgentRunRequest PolicyRequest() => EchoRequest() with { SanitizeLiteralArguments = true };
+    private static AgentRequest PolicyRequest() => EchoRequest() with { SanitizeLiteralArguments = true };
 
     private static string? Content(JsonElement result) => result.TryGetProperty("content", out var content) ? content.GetString() : null;
 
-    private static string? Type(JsonElement item) => item.GetProperty("event_type").GetString();
+    private static string? Type(StreamEvent item) => item.EventType;
 
     // The event name of an SSE frame (its `event:` line).
     private static string? FrameEvent(string frame) =>
@@ -69,11 +69,11 @@ internal static class ParityProbes
             types.Add(pulled);
             // stream_to: blocking callback
             var pushed = new List<string?>();
-            contents.Add(Content(onAgent ? agent().Stream(item => pushed.Add(Type(item))) : client.Stream(EchoRequest(), item => pushed.Add(Type(item)))));
+            contents.Add(Content(onAgent ? agent().StreamTo(item => pushed.Add(Type(item))) : client.StreamTo(EchoRequest(), item => pushed.Add(Type(item)))));
             types.Add(pushed);
             // stream_to_async: asynchronous callback
             pushed = [];
-            contents.Add(Content(await (onAgent ? agent().StreamAsync(item => pushed.Add(Type(item))) : client.StreamAsync(EchoRequest(), item => pushed.Add(Type(item))))));
+            contents.Add(Content(await (onAgent ? agent().StreamToAsync(item => pushed.Add(Type(item))) : client.StreamToAsync(EchoRequest(), item => pushed.Add(Type(item))))));
             types.Add(pushed);
             // stream_sse / stream_sse_async: pulls of frames
             types.Add([.. (onAgent ? agent().StreamSse() : client.StreamSse(EchoRequest())).Select(FrameEvent)]);
@@ -82,10 +82,10 @@ internal static class ParityProbes
             types.Add(pulled);
             // stream_sse_to / stream_sse_to_async: frames to a callback
             pushed = [];
-            contents.Add(Content(onAgent ? agent().StreamSse(frame => pushed.Add(FrameEvent(frame))) : client.StreamSse(EchoRequest(), frame => pushed.Add(FrameEvent(frame)))));
+            contents.Add(Content(onAgent ? agent().StreamSseTo(frame => pushed.Add(FrameEvent(frame))) : client.StreamSseTo(EchoRequest(), frame => pushed.Add(FrameEvent(frame)))));
             types.Add(pushed);
             pushed = [];
-            contents.Add(Content(await (onAgent ? agent().StreamSseAsync(frame => pushed.Add(FrameEvent(frame))) : client.StreamSseAsync(EchoRequest(), frame => pushed.Add(FrameEvent(frame))))));
+            contents.Add(Content(await (onAgent ? agent().StreamSseToAsync(frame => pushed.Add(FrameEvent(frame))) : client.StreamSseToAsync(EchoRequest(), frame => pushed.Add(FrameEvent(frame))))));
             types.Add(pushed);
         }
         var text = types.Select(list => string.Join(",", list)).ToList();
@@ -144,8 +144,8 @@ internal static class ParityProbes
     /// one at a time and as lists, on the Agent and on the request; the sorted tool names the model first sees.</summary>
     public static object RegistrationForms(IshClient client)
     {
-        var helper = new AgentSubagent { Name = "helper", Description = "Helps", Instructions = "Help." };
-        List<string?> Names(Func<AgentRunRequest, JsonElement> run)
+        var helper = new SubagentDefinition { Name = "helper", Description = "Helps", Instructions = "Help." };
+        List<string?> Names(Func<AgentRequest, JsonElement> run)
         {
             var seen = new List<JsonElement>();
             run(Scripted(seen));
@@ -167,6 +167,12 @@ internal static class ParityProbes
         };
     }
 
+    // A host persistence object whose end_trace answers synchronously.
+    private static readonly HostPersistence SyncTraceStore = new() { EndTrace = _ => { } };
+
+    // A host persistence object whose end_trace answers with a still-pending task.
+    private static readonly HostPersistence PendingTraceStore = new() { EndTraceAsync = async _ => await Later(null) };
+
     // A still-pending answer: completes after a short delay.
     private static async ValueTask<object?> Later(object? value)
     {
@@ -179,29 +185,33 @@ internal static class ParityProbes
     /// or the code of the error that ends it.</summary>
     public static async Task<object> HandlerForms(IshClient client)
     {
-        AgentRunRequest WithTool(bool sync, bool workflow, string name)
+        AgentRequest WithTool(bool sync, bool workflow, string name)
         {
-            var tool = new AgentTool { Name = name, Description = "Echo a value", Parameters = ValueSchema };
+            var tool = new Tool { Name = name, Description = "Echo a value", Parameters = ValueSchema };
             tool = sync ? tool with { Execute = (_, _) => "ok" } : tool with { ExecuteAsync = (_, _) => Later("ok") };
             var request = Scripted(null, ToolCall(name, new { value = "x" }));
             return workflow ? request with { Workflows = [tool] } : request with { Tools = [tool] };
         }
-        AgentRunRequest Subagent(bool sync)
+        AgentRequest Subagent(bool sync)
         {
-            var subagent = new AgentSubagent { Name = "helper", Description = "Helps" };
-            subagent = sync ? subagent with { HostExecute = (_, _) => "ok" } : subagent with { HostExecuteAsync = (_, _) => Later("ok") };
+            var subagent = sync ? new HostSubagent("helper", "Helps", (_, _, _) => "ok") : new HostSubagent("helper", "Helps", (_, _, _) => Later("ok"));
             return Scripted(null, ToolCall("task", new { subagent_name = "helper", prompt = "go" })) with { Subagents = [subagent] };
         }
-        AgentRunRequest Model(bool sync) => sync
+        AgentRequest Model(bool sync) => sync
             ? Scripted(null)
-            : Scripted(null) with { ModelCallback = null, ModelCallbackAsync = (_, _) => Later(new { content = "done" }) };
-        AgentRunRequest Lifecycle(bool sync) => sync
+            : Scripted(null) with { ModelProvider = JsonModels.JsonAsync((_, _) => Later(new { content = "done" })) };
+        AgentRequest Lifecycle(bool sync) => sync
             ? Scripted(null) with { Lifecycle = _ => null }
             : Scripted(null) with { LifecycleAsync = async _ => { await Task.Delay(10); return null; } };
-        var kinds = new (string Kind, Func<bool, AgentRunRequest> Request)[]
+        AgentRequest Persistence(bool sync) => Scripted(null) with
+        {
+            HostPersistence = sync ? SyncTraceStore : PendingTraceStore,
+        };
+        var kinds = new (string Kind, Func<bool, AgentRequest> Request)[]
         {
             ("tool", sync => WithTool(sync, false, "echo")), ("workflow", sync => WithTool(sync, true, "publish")),
             ("subagent", Subagent), ("model", Model), ("lifecycle", Lifecycle), ("policy", _ => PolicyRequest()),
+            ("persistence", Persistence),
         };
         Func<JsonElement, object?> decide = _ => true;
         Func<JsonElement, CancellationToken, ValueTask<object?>> evaluate = (_, _) => Later(true);

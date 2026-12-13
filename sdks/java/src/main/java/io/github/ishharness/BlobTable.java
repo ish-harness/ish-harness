@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust blob_table handle: the handle member of every request is filled by the facade and close releases it. */
 public final class BlobTable implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'data.blob.create' and owns the returned handle. A null req is an empty request. */
-  public BlobTable(Ops client, DataBlobCreateRequest req) {
+  public BlobTable(IshClient client, DataBlobCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'data.blob.create' with an empty request and owns the returned handle. */
-  public BlobTable(Ops client) {
+  public BlobTable(IshClient client) {
     this(client, (DataBlobCreateRequest) null);
   }
 
-  private BlobTable(Ops client, String handle) {
+  private BlobTable(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static BlobTable fromHandle(Ops client, String handle) {
+  public static BlobTable fromHandle(IshClient client, String handle) {
     return new BlobTable(client, handle);
   }
 
-  private static String open(Ops client, DataBlobCreateRequest source) {
+  private static String open(IshClient client, DataBlobCreateRequest source) {
     DataBlobCreateRequest request = source == null ? DataBlobCreateRequest.builder().build() : source;
     return Optional.ofNullable(client.dataBlobCreate(request).handle()).orElseThrow(() -> new IshException("data.blob.create returned no handle"));
   }
@@ -43,7 +43,7 @@ public final class BlobTable implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

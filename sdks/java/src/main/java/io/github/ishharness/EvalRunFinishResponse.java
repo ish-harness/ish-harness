@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param finished the finished member
+ * @param released the released member (optional)
+ * @param result the result member (optional)
+ * @param status the status member
+ * @param extra members the schema does not name
+ */
 public record EvalRunFinishResponse(
     @JsonProperty("finished") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean finished,
     @JsonProperty("released") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean released,
@@ -13,18 +21,30 @@ public record EvalRunFinishResponse(
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) EvalRunFinishResponseStatus status,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.finished = finished;
@@ -43,31 +63,68 @@ public record EvalRunFinishResponse(
     private EvalRunFinishResponseStatus status;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets finished.
+     *
+     * @param value the finished member
+     * @return this builder
+     */
     public Builder finished(Boolean value) {
       this.finished = value;
       return this;
     }
 
+    /**
+     * Sets released.
+     *
+     * @param value the released member (optional)
+     * @return this builder
+     */
     public Builder released(Boolean value) {
       this.released = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member (optional)
+     * @return this builder
+     */
     public Builder result(Map<String, Object> value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(EvalRunFinishResponseStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the EvalRunFinishResponse.
+     *
+     * @return the value
+     */
     public EvalRunFinishResponse build() {
       return new EvalRunFinishResponse(finished, released, result, status, extra);
     }

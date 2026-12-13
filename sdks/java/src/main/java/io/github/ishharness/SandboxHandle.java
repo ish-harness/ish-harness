@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned sandbox handle; close releases it in Rust (operation 'handle.close'). */
-public final class SandboxHandle implements AutoCloseable {
-  private final Ops client;
+final class SandboxHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  SandboxHandle(Ops client, String id) {
+  SandboxHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }
@@ -68,7 +68,7 @@ public final class SandboxHandle implements AutoCloseable {
   }
 
   /** Calls 'sandbox.process.execute' with this handle. */
-  public SandboxProcessExecuteResponse processExecute(SandboxProcessExecuteRequest req) {
+  public ProcessExecution processExecute(SandboxProcessExecuteRequest req) {
     return client.sandboxProcessExecute(req.toBuilder().handle(id).build());
   }
 

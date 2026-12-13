@@ -50,7 +50,7 @@ SDK_SOURCES: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
 # Their generated table is excluded from the search (it lists every operation), and
 # an operation counts as reachable when its generated constant is referenced.
 GENERATED_TABLES = {
-    "go": ("sdks/go/ish/ops_const_gen.go", r"Op"),
+    "go": ("sdks/go/ish/ops_const_gen.go", r"op"),
     "csharp": ("sdks/csharp/ish/OpNames.g.cs", r"Ops\."),
     "java": ("sdks/java/src/main/java/io/github/ishharness/OpNames.java", r"OpNames\."),
     "typescript": ("sdks/typescript/src/ops_gen.ts", r"_?Op\."),

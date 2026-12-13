@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned workflow.positions handle; close releases it in Rust (operation 'handle.close'). */
-public final class WorkflowPositionsHandle implements AutoCloseable {
-  private final Ops client;
+final class WorkflowPositionsHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  WorkflowPositionsHandle(Ops client, String id) {
+  WorkflowPositionsHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }

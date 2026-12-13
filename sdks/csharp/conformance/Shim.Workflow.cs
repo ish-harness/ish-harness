@@ -56,7 +56,7 @@ public sealed class DurableWorkflow : IDisposable
 
     public DurableWorkflow AddMapNode(string id, string handler, string itemsPath, string outputKey, int? maxConcurrency = null)
     {
-        _graph.AddMapFanOut(id, handler, node => node with { ItemsPath = itemsPath, OutputKey = outputKey, MaxConcurrency = maxConcurrency });
+        _graph.AddNode(new GraphNode { Id = id, Kind = GraphNodeKind.MapFanOut, Handler = handler, ItemsPath = itemsPath, OutputKey = outputKey, MaxConcurrency = maxConcurrency });
         return this;
     }
 

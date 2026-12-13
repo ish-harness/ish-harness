@@ -35,14 +35,14 @@ class PortFMutationTest {
   }
 
   private static void close(IshClient ish, String handle) {
-    ish.ops().handleClose(HandleCloseRequest.builder().handle(handle).build());
+    ish.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
   // ---------------------------------------------------------------------------------------------- OpsMutationAcks
 
   @Test
   void blobTableClearAcknowledged(@TempDir Path dir) {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("data.blob.create", req("directory", dir.toString())).path("handle").asText();
       String ref = ish.invoke("data.blob.store",
           req("handle", h, "text", "payload", "mime_type", "text/plain", "filename", "a.txt")).path("reference").asText();
@@ -56,7 +56,7 @@ class PortFMutationTest {
 
   @Test
   void metricsLifecycleRecorded() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("metrics.create", req()).path("handle").asText();
       ish.invoke("metrics.record_call", req("handle", h, "entity_type", "tool", "duration_ms", 12.5));
       ish.invoke("metrics.record_error", req("handle", h));
@@ -70,11 +70,11 @@ class PortFMutationTest {
 
   @Test
   void workflowRejectAcknowledged(@TempDir Path dir) throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      String h = ish.ops().persistenceCreate(
+    try (IshClient ish = new IshClient()) {
+      String h = ish.persistenceCreate(
           PersistenceCreateRequest.builder().path(dir.resolve("w.sqlite").toString()).build()).handle();
       AtomicInteger calls = new AtomicInteger();
-      var paused = ish.runWorkflowStepAsync(
+      var paused = HostSteps.run(ish, 
           WorkflowCallbackStepRunRequest.builder().handle(h).workflowId("ops-reject").stepName("reject_step")
               .stepKey("reject-key").input(Map.of("value", 1)).requiresApproval(true).retries(1L).backoffSeconds(0.0)
               .backoffFactor(2.0).build(),
@@ -82,7 +82,7 @@ class PortFMutationTest {
             calls.incrementAndGet();
             return CompletableFuture.completedFuture(JSON.createObjectNode().put("answer", 42));
           },
-          new WorkflowStepCancellationToken()).toCompletableFuture().get();
+          new IshClient.CancellationToken()).toCompletableFuture().get();
       String snapshotId = paused.snapshotId();
       assertNotNull(snapshotId);
       assertFalse(snapshotId.isBlank());
@@ -97,7 +97,7 @@ class PortFMutationTest {
 
   @Test
   void a2aAppendMessageReportsAppended() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("a2a.create", req()).path("handle").asText();
       JsonNode message = ish.invoke("a2a.message.create", req("handle", h, "sender", "planner", "recipient", "worker",
           "action", "ping", "payload", Map.of("n", 1), "correlation_id", "corr-1")).path("message");
@@ -111,7 +111,7 @@ class PortFMutationTest {
 
   @Test
   void contextPromptIsRustRendering() {
-    try (IshClient ish = IshClient.load(); ContextStore context = new ContextStore(ish.ops())) {
+    try (IshClient ish = new IshClient(); ContextStore context = new ContextStore(ish)) {
       context.set(ContextSetRequest.builder().key("alpha").value("one-value").build());
       String prompt = context.prompt();
       assertTrue(prompt.contains("alpha"), prompt);
@@ -138,7 +138,7 @@ class PortFMutationTest {
 
   @Test
   void objectTableCountsAndMembership() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("data.object.create", req()).path("handle").asText();
       assertEquals(0, count(ish, h));
       String ref = store(ish, h, "hello");
@@ -159,7 +159,7 @@ class PortFMutationTest {
 
   @Test
   void parseJsonlReturnsCases() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       JsonNode cases = ish.invoke("eval.parse_jsonl",
           req("text", "{\"input\":\"first prompt\"}\n{\"input\":\"second prompt\"}\n")).path("cases");
       assertEquals(2, cases.size());
@@ -170,7 +170,7 @@ class PortFMutationTest {
 
   @Test
   void publishBatchReturnsRustEvents() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("events.create", req()).path("handle").asText();
       JsonNode events = ish.invoke("events.publish_batch", req("handle", h, "source", "unit-source", "events", List.of(
           Map.of("topic", "alerts.one", "payload", Map.of("n", 1)),
@@ -199,7 +199,7 @@ class PortFMutationTest {
       exchange.close();
     });
     server.start();
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       JsonNode questions = parse(
           "[{\"type\":\"predicate\",\"name\":\"is_open\",\"instructions\":\"Open?\"},"
               + "{\"type\":\"choice\",\"name\":\"priority\",\"instructions\":\"Priority?\","
@@ -222,8 +222,8 @@ class PortFMutationTest {
 
   @Test
   void updateIntentStatusReturnsSequence(@TempDir Path dir) {
-    try (IshClient ish = IshClient.load()) {
-      String h = ish.ops().persistenceCreate(
+    try (IshClient ish = new IshClient()) {
+      String h = ish.persistenceCreate(
           PersistenceCreateRequest.builder().path(dir.resolve("i.sqlite").toString()).build()).handle();
       ObjectNode intent = req("intent_id", "intent-1", "step_id", "step-1", "idempotency_key", "key-1",
           "tool_name", "tool", "arguments_json", "{}", "capability_tier", "StableIdempotency",
@@ -241,7 +241,7 @@ class PortFMutationTest {
 
   @Test
   void skillAttachPromptCombinesPromptAndCatalog() {
-    try (IshClient ish = IshClient.load(); SkillCatalog skills = new SkillCatalog(ish.ops())) {
+    try (IshClient ish = new IshClient(); SkillCatalog skills = new SkillCatalog(ish)) {
       skills.register(SkillsRegisterRequest.builder().name("greeter").description("Says hello")
           .content("Say hello politely.").build());
       IshClient.AgentRequest request = new IshClient.AgentRequest("claude-x", "BASE-PROMPT", "hi")

@@ -7,28 +7,28 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust approval_session handle: the handle member of every request is filled by the facade and close releases it. */
 public final class ApprovalResumeSession implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'approval.resume.session.begin' and owns the returned handle. A null req is an empty request. */
-  public ApprovalResumeSession(Ops client, ApprovalResumeSessionBeginRequest req, PersistenceStore persistenceHandle) {
-    this(client, open(client, req, persistenceHandle));
+  public ApprovalResumeSession(IshClient client, ApprovalResumeSessionBeginRequest req, PersistenceStore persistence) {
+    this(client, open(client, req, persistence));
   }
 
-  private ApprovalResumeSession(Ops client, String handle) {
+  private ApprovalResumeSession(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static ApprovalResumeSession fromHandle(Ops client, String handle) {
+  public static ApprovalResumeSession fromHandle(IshClient client, String handle) {
     return new ApprovalResumeSession(client, handle);
   }
 
-  private static String open(Ops client, ApprovalResumeSessionBeginRequest source, PersistenceStore persistenceHandle) {
+  private static String open(IshClient client, ApprovalResumeSessionBeginRequest source, PersistenceStore persistence) {
     ApprovalResumeSessionBeginRequest request = source == null ? ApprovalResumeSessionBeginRequest.builder().build() : source;
-    request = request.toBuilder().persistenceHandle(persistenceHandle != null ? persistenceHandle.handle() : request.persistenceHandle()).build();
+    request = request.toBuilder().persistenceHandle(persistence != null ? persistence.handle() : request.persistenceHandle()).build();
     return client.approvalResumeSessionBegin(request).handle();
   }
 
@@ -39,7 +39,7 @@ public final class ApprovalResumeSession implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

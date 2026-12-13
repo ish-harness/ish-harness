@@ -7,24 +7,24 @@ namespace Ish.Harness.Tests;
 public static class LeftoversTests
 {
     // A scripted host model: the responses in order, then "done"; every request it sees is recorded.
-    private static AgentRunRequest Scripted(List<JsonElement> seen, params object[] responses)
+    private static AgentRequest Scripted(List<JsonElement> seen, params object[] responses)
     {
         var calls = 0;
-        return new AgentRunRequest
+        return new AgentRequest
         {
             Model = new ModelConfig { Name = "leftovers-test" },
-            ModelCallbackAsync = (request, _) =>
+            ModelProvider = JsonModels.JsonAsync((request, _) =>
             {
                 lock (seen) seen.Add(request.Clone());
                 var call = Interlocked.Increment(ref calls) - 1;
                 return ValueTask.FromResult<object?>(call < responses.Length ? responses[call] : new { content = "done" });
-            },
+            }),
         };
     }
 
     private static object Call(string tool, object arguments) => new { tool_calls = new[] { new { id = "call_1", name = tool, arguments } } };
 
-    private static AgentTool Tool(string name, Func<JsonElement, CancellationToken, ValueTask<object?>> execute) => new()
+    private static Tool Tool(string name, Func<JsonElement, CancellationToken, ValueTask<object?>> execute) => new()
     {
         Name = name, Description = name, ExecuteAsync = execute,
         Parameters = Check.Json("""{"type":"object","properties":{"value":{"type":"string"}}}"""),
@@ -88,14 +88,14 @@ public static class LeftoversTests
                 ["history_json"] = "[]", ["pending_actions_json"] = """[{"id":"call_1","name":"write","arguments":{}}]""",
             },
         });
-        var agent = new Agent(client, new AgentRunRequest { PersistenceHandle = store.Handle });
+        var agent = new Agent(client, new AgentRequest { PersistenceHandle = store.Handle });
         Check.That(agent.GetResumeClaim("snap") is null, "no claim before a resume");
         client.CloseHandle(client.ApprovalResumeSessionBegin(new ApprovalResumeSessionBeginRequest { PersistenceHandle = store.Handle, SnapshotId = "snap" }).Handle);
         Check.Equal("running", agent.GetResumeClaim("snap")?.Status, "an unfinished resume");
         Check.That(agent.ReconcileResume("snap", "retry", processStopped: true, safeToRetry: true), "reconciled");
         Check.Equal("retry_authorized", agent.GetResumeClaim("snap")?.Status, "after");
         Check.That(!agent.ReconcileResume("missing", "completed", processStopped: true), "a missing snapshot");
-        Check.Throws<IshException>(() => new Agent(client, new AgentRunRequest()).GetResumeClaim("snap"), "no store: Rust's handle error");
+        Check.Throws<IshException>(() => new Agent(client, new AgentRequest()).GetResumeClaim("snap"), "no store: Rust's handle error");
     }
 
     [Test]
@@ -108,7 +108,7 @@ public static class LeftoversTests
         });
         static string Name(string frame) => frame.Split('\n')[0];
         var sync = new List<string>();
-        Check.Equal("done", Make().StreamSse("go", sync.Add).GetProperty("content").GetString(), "the sync form returns the result");
+        Check.Equal("done", Make().StreamSseTo("go", sync.Add).GetProperty("content").GetString(), "the sync form returns the result");
         var later = new List<string>();
         await foreach (var frame in Make().StreamSseAsync("go")) later.Add(frame);
         Check.Equal("event: tool_start,event: tool_end,event: token,event: done", string.Join(",", sync.Select(Name)), "sync frames");
@@ -123,7 +123,7 @@ public static class LeftoversTests
         static object Decide(JsonElement request) => request.GetProperty("action").GetString() == "sanitize"
             ? new { allowed = true, sanitized_payload = request.GetProperty("payload").GetString()!.Replace("hunter2", "[REDACTED]", StringComparison.Ordinal) }
             : true;
-        AgentRunRequest Make(List<string> seen) => Scripted([], Call("echo", new { value = "password=hunter2" })) with
+        AgentRequest Make(List<string> seen) => Scripted([], Call("echo", new { value = "password=hunter2" })) with
         {
             UserPrompt = "go", SanitizeLiteralArguments = true,
             Tools = [Tool("echo", (args, _) =>
@@ -132,10 +132,10 @@ public static class LeftoversTests
                 return ValueTask.FromResult<object?>("echo:ok");
             })],
         };
-        using var policy = new DataPlanePolicy(client, null, Decide);
+        using var policy = new DataPlanePolicy(client, null).WithEngine(Decide);
         var syncArgs = new List<string>();
         var events = new List<string?>();
-        var result = client.StreamWithPolicy(Make(syncArgs), item => events.Add(item.GetProperty("event_type").GetString()), policy);
+        var result = client.StreamTo(Make(syncArgs) with { DataPolicyHandle = policy.Handle }, item => events.Add(item.EventType));
         Check.Equal("done", result.GetProperty("content").GetString(), "sync result");
         Check.Equal("password=[REDACTED]", string.Join(",", syncArgs), "sync sanitized");
         Check.Equal("tool_start,tool_end,token,done", string.Join(",", events), "sync events");

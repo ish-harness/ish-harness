@@ -40,16 +40,16 @@ func (s *script) model(_ context.Context, request map[string]any) (map[string]an
 	return next, nil
 }
 
-func (s *script) tool(name, description string) ish.AgentTool {
-	return ish.AgentTool{
-		Descriptor: ish.AgentRunRequestToolsItem{Name: name, Description: &description,
-			Parameters: map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}},
-		Execute: func(_ context.Context, arguments map[string]any) (any, error) {
+func (s *script) tool(name, description string) ish.Tool {
+	return ish.Tool{
+		Name: name, Description: &description,
+		Parameters: map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}},
+		Execute: ish.ToolFunc(func(_ context.Context, arguments map[string]any) (any, error) {
 			s.mu.Lock()
 			s.calls = append(s.calls, map[string]any{"name": name, "arguments": arguments})
 			s.mu.Unlock()
 			return name + ":ok", nil
-		},
+		}),
 	}
 }
 
@@ -76,7 +76,7 @@ func content(out *ish.AgentRunResponse) any {
 func rustMessage(err error) any {
 	var ishErr *ish.Error
 	if errors.As(err, &ishErr) {
-		return ishErr.Message
+		return ishErr.Error()
 	}
 	if err != nil {
 		return err.Error()
@@ -98,12 +98,12 @@ func agentWorkflows(c *ish.Client) any {
 	}
 	s := newScript(toolCall("publish", map[string]any{"value": "q3"}), map[string]any{"content": "published"})
 	prompt := "publish the report"
-	ag6 := ish.NewAgent(c)
-	out, runErr := ag6.Run(context.Background(), defaults(ag6, ish.AgentRequest{
-		Request:   ish.AgentRunRequest{UserPrompt: &prompt, LifecycleObservers: []ish.LifecycleObserver{observer}},
-		Tools:     []ish.AgentTool{s.tool("lookup", "Look a value up")},
-		Workflows: []ish.AgentTool{s.tool("publish", "Publish a report")},
-		Model:     s.model,
+	ag6 := ish.NewAgent(c, ish.AgentRequest{})
+	out, runErr := ag6.Run(context.Background(), defaults(c, ag6, ish.AgentRequest{
+		UserPrompt: &prompt, LifecycleObservers: []ish.LifecycleObserver{observer},
+		Tools:         []ish.Tool{s.tool("lookup", "Look a value up")},
+		Workflows:     []ish.Tool{s.tool("publish", "Publish a report")},
+		ModelProvider: mapModel(s.model),
 	}))
 	calls, _ := metrics.CallCounts()
 	names := []any{}
@@ -117,12 +117,12 @@ func agentWorkflows(c *ish.Client) any {
 	}
 	dup := newScript()
 	goPrompt := "go"
-	ag5 := ish.NewAgent(c)
-	_, dupErr := ag5.Run(context.Background(), defaults(ag5, ish.AgentRequest{
-		Request:   ish.AgentRunRequest{UserPrompt: &goPrompt},
-		Tools:     []ish.AgentTool{dup.tool("publish", "a tool")},
-		Workflows: []ish.AgentTool{dup.tool("publish", "a workflow")},
-		Model:     dup.model,
+	ag5 := ish.NewAgent(c, ish.AgentRequest{})
+	_, dupErr := ag5.Run(context.Background(), defaults(c, ag5, ish.AgentRequest{
+		UserPrompt:    &goPrompt,
+		Tools:         []ish.Tool{dup.tool("publish", "a tool")},
+		Workflows:     []ish.Tool{dup.tool("publish", "a workflow")},
+		ModelProvider: mapModel(dup.model),
 	}))
 	result := map[string]any{"content": content(out), "model_tool_names": names, "workflow_calls": s.calls,
 		"lifecycle_calls": calls, "duplicate_name_error": rustMessage(dupErr)}
@@ -146,7 +146,7 @@ func agentResumeClaim(c *ish.Client) any {
 		"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	agent := &ish.Agent{Client: c, PersistenceHandle: store.Handle}
+	agent := ish.NewAgent(c, ish.AgentRequest{PersistenceHandle: &store.Handle})
 	status := func(claim *ish.PersistenceSnapshotGetResumeClaimResponseClaim) any {
 		if claim == nil {
 			return nil
@@ -158,7 +158,7 @@ func agentResumeClaim(c *ish.Client) any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	_ = c.CloseHandle(session.Handle) // the process stopped mid-resume
+	_, _ = c.HandleClose(ish.HandleCloseRequest{Handle: session.Handle}) // the process stopped mid-resume
 	during, _ := agent.GetResumeClaim(snapshot)
 	retry := true
 	reconciled, _ := agent.ReconcileResume(snapshot, "retry", true, &retry)
@@ -196,13 +196,13 @@ func agentStreamPolicy(c *ish.Client) any {
 	prompt, sanitize := "go", true
 	events := []any{}
 	out, err := c.StreamWithPolicy(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt, SanitizeLiteralArguments: &sanitize},
-		Tools:   []ish.AgentTool{s.tool("echo", "Echo a value")},
-		Model:   s.model,
-	}, func(event map[string]any) error {
-		events = append(events, event["event_type"])
+		UserPrompt: &prompt, SanitizeLiteralArguments: &sanitize,
+		Tools:         []ish.Tool{s.tool("echo", "Echo a value")},
+		ModelProvider: mapModel(s.model),
+	}, ish.EventFunc(func(event ish.StreamEvent) error {
+		events = append(events, event.EventType)
 		return nil
-	}, policy)
+	}), ish.PolicyDecisionFunc(policy))
 	arguments := []any{}
 	for _, call := range s.calls {
 		arguments = append(arguments, asMap(asMap(call)["arguments"])["value"])
@@ -248,15 +248,15 @@ func agentSSE(c *ish.Client) any {
 		s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 		prompt := "go"
 		names := []any{}
-		ag4 := ish.NewAgent(c)
-		_, _ = ag4.StreamSSE(context.Background(), defaults(ag4, ish.AgentRequest{
-			Request: ish.AgentRunRequest{UserPrompt: &prompt},
-			Tools:   []ish.AgentTool{s.tool("echo", "Echo a value")},
-			Model:   s.model,
-		}), func(frame string) error {
+		ag4 := ish.NewAgent(c, ish.AgentRequest{})
+		_, _ = ag4.StreamSseTo(context.Background(), defaults(c, ag4, ish.AgentRequest{
+			UserPrompt:    &prompt,
+			Tools:         []ish.Tool{s.tool("echo", "Echo a value")},
+			ModelProvider: mapModel(s.model),
+		}), ish.FrameFunc(func(frame string) error {
 			names = append(names, frameEvent(frame))
 			return nil
-		})
+		}))
 		return names
 	}
 	first, second := frames(), frames()
@@ -279,28 +279,28 @@ func agentSSEForms(c *ish.Client) any {
 	request := func() (ish.AgentRequest, *script) {
 		s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 		prompt := "go"
-		return ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: &prompt},
-			Tools: []ish.AgentTool{s.tool("echo", "Echo a value")}, Model: s.model}, s
+		return ish.AgentRequest{UserPrompt: &prompt,
+			Tools: []ish.Tool{s.tool("echo", "Echo a value")}, ModelProvider: mapModel(s.model)}, s
 	}
-	ctx, agent := context.Background(), ish.NewAgent(c)
+	ctx, agent := context.Background(), ish.NewAgent(c, ish.AgentRequest{})
 	pushEvents, pullEvents := []any{}, []any{}
 	r, _ := request()
-	_, _ = agent.Stream(ctx, defaults(agent, r), func(event map[string]any) error {
-		pushEvents = append(pushEvents, event["event_type"])
+	_, _ = agent.StreamTo(ctx, defaults(c, agent, r), ish.EventFunc(func(event ish.StreamEvent) error {
+		pushEvents = append(pushEvents, event.EventType)
 		return nil
-	})
+	}))
 	r, _ = request()
-	for event := range agent.StreamEvents(ctx, defaults(agent, r)).All() {
-		pullEvents = append(pullEvents, event["event_type"])
+	for event := range agent.Stream(ctx, defaults(c, agent, r)).All() {
+		pullEvents = append(pullEvents, event.EventType)
 	}
 	pushFrames, pullFrames := []any{}, []any{}
 	r, _ = request()
-	_, _ = agent.StreamSSE(ctx, defaults(agent, r), func(frame string) error {
+	_, _ = agent.StreamSseTo(ctx, defaults(c, agent, r), ish.FrameFunc(func(frame string) error {
 		pushFrames = append(pushFrames, frameEvent(frame))
 		return nil
-	})
+	}))
 	r, _ = request()
-	for frame := range agent.StreamSSEEvents(ctx, defaults(agent, r)).All() {
+	for frame := range agent.StreamSse(ctx, defaults(c, agent, r)).All() {
 		pullFrames = append(pullFrames, frameEvent(frame))
 	}
 	same := func(a, b []any) bool {
@@ -318,11 +318,11 @@ func agentSSEForms(c *ish.Client) any {
 func agentHistory(c *ish.Client) any {
 	s := newScript(map[string]any{"content": "continued"})
 	prompt, question, answer := "and now?", "earlier question", "earlier answer"
-	ag3 := ish.NewAgent(c)
-	out, err := ag3.Run(context.Background(), defaults(ag3, ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt, History: []ish.AgentRunRequestHistoryItem{
-			{Role: "user", Content: &question}, {Role: "assistant", Content: &answer}}},
-		Model: s.model,
+	ag3 := ish.NewAgent(c, ish.AgentRequest{})
+	out, err := ag3.Run(context.Background(), defaults(c, ag3, ish.AgentRequest{
+		UserPrompt: &prompt, History: []ish.ChatMessage{
+			{Role: "user", Content: &question}, {Role: "assistant", Content: &answer}},
+		ModelProvider: mapModel(s.model),
 	}))
 	seen := []any{}
 	for _, m := range asSlice(s.firstRequest()["messages"]) {
@@ -347,16 +347,16 @@ var callForms = []string{"run", "run_async", "stream", "stream_async", "stream_s
 func callForm(c *ish.Client, form string) any {
 	s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 	prompt := "go"
-	r := ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: &prompt},
-		Tools: []ish.AgentTool{s.tool("echo", "Echo a value")}, Model: s.model}
-	ctx, agent := context.Background(), ish.NewAgent(c)
+	r := ish.AgentRequest{UserPrompt: &prompt,
+		Tools: []ish.Tool{s.tool("echo", "Echo a value")}, ModelProvider: mapModel(s.model)}
+	ctx, agent := context.Background(), ish.NewAgent(c, ish.AgentRequest{})
 	allow := func(map[string]any) (any, error) { return true, nil }
 	var mu sync.Mutex
 	items := []any{}
-	onEvent := func(event map[string]any) error {
+	onEvent := func(event ish.StreamEvent) error {
 		mu.Lock()
 		defer mu.Unlock()
-		items = append(items, event["event_type"])
+		items = append(items, event.EventType)
 		return nil
 	}
 	onFrame := func(frame string) error {
@@ -368,25 +368,25 @@ func callForm(c *ish.Client, form string) any {
 	var out *ish.AgentRunResponse
 	switch form {
 	case "run":
-		out, _ = agent.Run(ctx, defaults(agent, r))
+		out, _ = agent.Run(ctx, defaults(c, agent, r))
 	case "run_async":
-		out, _ = agent.RunAsync(ctx, defaults(agent, r)).Wait()
+		out, _ = agent.RunAsync(ctx, defaults(c, agent, r)).Wait()
 	case "run_with_policy":
-		out, _ = c.RunWithPolicy(ctx, r, allow)
+		out, _ = c.RunWithPolicy(ctx, r, ish.PolicyDecisionFunc(allow))
 	case "run_with_policy_async":
-		out, _ = c.RunWithPolicyAsync(ctx, r, allow).Wait()
+		out, _ = c.RunWithPolicyAsync(ctx, r, ish.PolicyDecisionFunc(allow)).Wait()
 	case "stream":
-		_, _ = agent.Stream(ctx, defaults(agent, r), onEvent)
+		_, _ = agent.StreamTo(ctx, defaults(c, agent, r), ish.EventFunc(onEvent))
 	case "stream_async":
-		_, _ = agent.StreamAsync(ctx, defaults(agent, r), onEvent).Wait()
+		_, _ = agent.StreamToAsync(ctx, defaults(c, agent, r), ish.EventFunc(onEvent)).Wait()
 	case "stream_sse":
-		_, _ = agent.StreamSSE(ctx, defaults(agent, r), onFrame)
+		_, _ = agent.StreamSseTo(ctx, defaults(c, agent, r), ish.FrameFunc(onFrame))
 	case "stream_sse_async":
-		_, _ = agent.StreamSSEAsync(ctx, defaults(agent, r), onFrame).Wait()
+		_, _ = agent.StreamSseToAsync(ctx, defaults(c, agent, r), ish.FrameFunc(onFrame)).Wait()
 	case "stream_with_policy":
-		_, _ = c.StreamWithPolicy(ctx, r, onEvent, allow)
+		_, _ = c.StreamWithPolicy(ctx, r, ish.EventFunc(onEvent), ish.PolicyDecisionFunc(allow))
 	case "stream_with_policy_async":
-		_, _ = c.StreamWithPolicyAsync(ctx, r, onEvent, allow).Wait()
+		_, _ = c.StreamWithPolicyAsync(ctx, r, ish.EventFunc(onEvent), ish.PolicyDecisionFunc(allow)).Wait()
 	}
 	if strings.HasPrefix(form, "run") {
 		return content(out)
@@ -412,19 +412,19 @@ func agentCallForms(c *ish.Client) any {
 		prompt := "go"
 		echo := s.tool("echo", "Echo a value")
 		execute := echo.Execute
-		echo.Execute, echo.ExecuteAsync = nil, func(ctx context.Context, arguments map[string]any) *ish.Future[any] {
+		echo.Execute = ish.AsyncToolFunc(func(ctx context.Context, arguments map[string]any) *ish.Future[any] {
 			return ish.Go(func() (any, error) {
 				time.Sleep(20 * time.Millisecond) // still pending when the handler returns
-				return execute(ctx, arguments)
+				return execute.HandleTool(ctx, arguments).Wait()
 			})
-		}
-		r := ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: &prompt}, Tools: []ish.AgentTool{echo}, Model: s.model}
+		})
+		r := ish.AgentRequest{UserPrompt: &prompt, Tools: []ish.Tool{echo}, ModelProvider: mapModel(s.model)}
 		if blocking {
-			ag2 := ish.NewAgent(c)
-			return ag2.Run(context.Background(), defaults(ag2, r))
+			ag2 := ish.NewAgent(c, ish.AgentRequest{})
+			return ag2.Run(context.Background(), defaults(c, ag2, r))
 		}
-		ag1 := ish.NewAgent(c)
-		return ag1.RunAsync(context.Background(), defaults(ag1, r)).Wait()
+		ag1 := ish.NewAgent(c, ish.AgentRequest{})
+		return ag1.RunAsync(context.Background(), defaults(c, ag1, r)).Wait()
 	}
 	_, rejected := asyncRun(true)
 	var code any
@@ -447,22 +447,25 @@ func agentRegistrationForms(c *ish.Client) any {
 	names := func(object, form string) []any {
 		s := newScript(map[string]any{"content": "done"})
 		prompt, instructions := "go", "Help."
-		tools := []ish.AgentTool{s.tool("echo", "Echo a value"), s.tool("lookup", "Look a value up")}
-		workflows := []ish.AgentTool{s.tool("publish", "Publish a report")}
-		helpers := []ish.AgentSubagent{{Name: "helper", Description: "Helps", Instructions: &instructions}}
-		agent := ish.NewAgent(c)
-		r := ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: &prompt}, Model: s.model}
-		target := &r
-		if object == "agent" {
-			target = &agent.Defaults
+		tools := []ish.Tool{s.tool("echo", "Echo a value"), s.tool("lookup", "Look a value up")}
+		workflows := []ish.Tool{s.tool("publish", "Publish a report")}
+		helper, err := ish.NewSubagentDefinition("helper", map[string]any{"description": "Helps", "instructions": instructions})
+		if err != nil {
+			panic(err)
 		}
-		if form == "single" {
-			target.AddTool(tools[0]).AddTool(tools[1]).AddWorkflow(workflows[0]).AddSubagent(helpers[0])
-		} else {
-			target.AddTools(tools).AddWorkflows(workflows).AddSubagents(helpers)
+		agent := ish.NewAgent(c, ish.AgentRequest{ModelProvider: mapModel(s.model)})
+		r := ish.AgentRequest{UserPrompt: &prompt, ModelProvider: mapModel(s.model)}
+		switch {
+		case object == "agent" && form == "single":
+			agent.AddTool(tools[0]).AddTool(tools[1]).AddWorkflow(workflows[0]).AddSubagent(helper)
+		case object == "agent":
+			agent.AddTools(tools).AddWorkflows(workflows).AddSubagents(helper)
+		case form == "single":
+			r.AddTool(tools[0]).AddTool(tools[1]).AddWorkflow(workflows[0]).AddSubagent(helper)
+		default:
+			r.AddTools(tools).AddWorkflows(workflows).AddSubagents(helper)
 		}
 		if object == "agent" {
-			agent.Defaults.Model = s.model
 			_, _ = agent.Run(context.Background(), prompt)
 		} else {
 			_, _ = c.Run(context.Background(), r)

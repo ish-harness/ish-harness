@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param description the description member (optional)
+ * @param details the details member (optional)
+ * @param id the id member (optional)
+ * @param name the name member (optional)
+ * @param notes the notes member (optional)
+ * @param status pending|in_progress|completed; other values normalize to pending.
+ * @param step the step member (optional)
+ * @param stepId the step_id member (optional)
+ * @param task the task member (optional)
+ * @param title the title member (optional)
+ * @param extra members the schema does not name
+ */
 public record PlanUpdateRequestStepsItem(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
     @JsonProperty("details") @JsonInclude(JsonInclude.Include.NON_NULL) String details,
@@ -19,18 +33,30 @@ public record PlanUpdateRequestStepsItem(
     @JsonProperty("title") @JsonInclude(JsonInclude.Include.NON_NULL) String title,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -61,61 +87,134 @@ public record PlanUpdateRequestStepsItem(
     private String title;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value the description member (optional)
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets details.
+     *
+     * @param value the details member (optional)
+     * @return this builder
+     */
     public Builder details(String value) {
       this.details = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member (optional)
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member (optional)
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets notes.
+     *
+     * @param value the notes member (optional)
+     * @return this builder
+     */
     public Builder notes(String value) {
       this.notes = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value pending|in_progress|completed; other values normalize to pending.
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets step.
+     *
+     * @param value the step member (optional)
+     * @return this builder
+     */
     public Builder step(String value) {
       this.step = value;
       return this;
     }
 
+    /**
+     * Sets stepId.
+     *
+     * @param value the step_id member (optional)
+     * @return this builder
+     */
     public Builder stepId(String value) {
       this.stepId = value;
       return this;
     }
 
+    /**
+     * Sets task.
+     *
+     * @param value the task member (optional)
+     * @return this builder
+     */
     public Builder task(String value) {
       this.task = value;
       return this;
     }
 
+    /**
+     * Sets title.
+     *
+     * @param value the title member (optional)
+     * @return this builder
+     */
     public Builder title(String value) {
       this.title = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the PlanUpdateRequestStepsItem.
+     *
+     * @return the value
+     */
     public PlanUpdateRequestStepsItem build() {
       return new PlanUpdateRequestStepsItem(description, details, id, name, notes, status, step, stepId, task, title, extra);
     }

@@ -53,19 +53,19 @@ class HostFeaturesTest {
 
   @Test
   void aCancellableModelProviderObservesTheRunsCancellation() throws Exception {
-    try (IshClient ish = IshClient.load(); IshClient.CancellationToken token = ish.newCancellationToken()) {
+    try (IshClient ish = new IshClient(); IshClient.CancellationToken token = ish.newCancellationToken()) {
       CountDownLatch entered = new CountDownLatch(1);
       AtomicReference<IshClient.CancellationToken> given = new AtomicReference<>();
       CountDownLatch done = new CountDownLatch(1);
       AtomicBoolean observed = new AtomicBoolean();
       var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(2)
-          .modelProvider((IshClient.CancellableHostModelProvider) (model, cancellation) -> {
+          .modelProvider(JsonModels.json((model, cancellation) -> {
             given.set(cancellation);
             entered.countDown();
             observed.set(awaitCancelled(cancellation));
             done.countDown();
             return MockModelSupport.finalAnswer("late");
-          });
+          }));
       cancelWhenEntered(entered, token);
       IshException error = assertThrows(IshException.class, () -> ish.run(request, token));
       // Rust stopped waiting for the pending request; the provider still finishes on its own thread.
@@ -79,30 +79,30 @@ class HostFeaturesTest {
 
   @Test
   void theOneArgumentModelProviderStillWorks() {
-    try (IshClient ish = IshClient.load()) {
-      var request = new IshClient.AgentRequest("m", "system", "prompt").modelProvider(model -> MockModelSupport.finalAnswer("plain"));
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("m", "system", "prompt").modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("plain")));
       assertEquals("plain", ish.run(request).path("content").asText());
     }
   }
 
   @Test
   void aReadOnlyCancellableToolIsInterruptedWhenTheRunIsCancelled() throws Exception {
-    try (IshClient ish = IshClient.load(); IshClient.CancellationToken token = ish.newCancellationToken()) {
+    try (IshClient ish = new IshClient(); IshClient.CancellationToken token = ish.newCancellationToken()) {
       CountDownLatch entered = new CountDownLatch(1);
       CountDownLatch released = new CountDownLatch(1);
       CountDownLatch saw = new CountDownLatch(1);
       AtomicBoolean observed = new AtomicBoolean();
       AtomicBoolean returned = new AtomicBoolean();
       var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3)
-          .addTool(IshClient.AgentTool.of("lookup", "Reads", objectSchema(), (IshClient.CancellableToolHandler) (arguments, cancellation) -> {
+          .addTool(new IshClient.Tool("lookup").description("Reads").parameters(objectSchema()).execute((IshClient.CancellableToolHandler) (arguments, cancellation) -> {
             entered.countDown();
             observed.set(awaitCancelled(cancellation));
             saw.countDown();
             released.await(10, TimeUnit.SECONDS); // keeps running after the cancellation: Rust must not wait for it
             returned.set(true);
             return "late";
-          }).options(new IshClient.AgentToolOptions().readOnly(true)));
-      request.modelProvider(model -> MockModelSupport.toolCall("lookup", Map.of()));
+          }).readOnly(true));
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.toolCall("lookup", Map.of())));
       cancelWhenEntered(entered, token);
       try {
         IshException error = assertThrows(IshException.class, () -> ish.run(request, token));
@@ -119,7 +119,7 @@ class HostFeaturesTest {
   // ---------------------------------------------------------------------------------------- host persistence
 
   /** Records every hook call as {hook, fields}. */
-  static final class Recorder implements IshClient.HostPersistence {
+  static final class Recorder {
     final List<Map<String, Object>> calls = new CopyOnWriteArrayList<>();
     final AtomicReference<IshClient.CancellationToken> cancelOnStart = new AtomicReference<>();
 
@@ -127,48 +127,37 @@ class HostFeaturesTest {
       return calls.stream().map(call -> (String) call.get("hook")).toList();
     }
 
-    @Override
-    public void startTrace(String traceId, String agentName, String inputPrompt, double startTime) {
-      calls.add(Map.of("hook", "start_trace", "trace_id", traceId, "agent_name", agentName, "input_prompt", inputPrompt, "start_time", startTime));
-    }
-
-    @Override
-    public JsonNode getSessionHistory(String sessionId) {
-      calls.add(Map.of("hook", "get_session_history", "session_id", sessionId));
-      return MAPPER.valueToTree(List.of(Map.of("role", "user", "content", "earlier"), Map.of("role", "assistant", "content", "before")));
-    }
-
-    @Override
-    public void logSpan(String traceId, String spanId, String parentSpanId, String entityType, String entityName, JsonNode inputPayload, JsonNode outputPayload) {
-      calls.add(Map.of("hook", "log_span", "trace_id", traceId, "span_id", spanId, "entity_type", entityType, "entity_name", entityName));
-    }
-
-    @Override
-    public void endTrace(String traceId, String outputResponse, Double endTime, Double durationMs, String error, String status) {
-      var call = new java.util.HashMap<String, Object>();
-      call.put("hook", "end_trace");
-      call.put("trace_id", traceId);
-      call.put("output_response", outputResponse);
-      call.put("duration_ms", durationMs);
-      call.put("error", error);
-      call.put("status", status);
-      calls.add(call);
-    }
-
-    @Override
-    public void saveSessionMessage(String sessionId, String role, String content, JsonNode toolCalls, String toolCallId, String name) {
-      calls.add(Map.of("hook", "save_session_message", "session_id", sessionId, "role", role, "content", content == null ? "" : content));
+    /** The persistence object whose hooks record into calls. */
+    IshClient.HostPersistence hooks() {
+      return new IshClient.HostPersistence(
+          request -> calls.add(Map.of("hook", "start_trace", "trace_id", request.traceId(), "agent_name", request.agentName(), "input_prompt", request.inputPrompt(), "start_time", request.startTime())),
+          request -> {
+            calls.add(Map.of("hook", "get_session_history", "session_id", request.sessionId()));
+            return MAPPER.valueToTree(List.of(Map.of("role", "user", "content", "earlier"), Map.of("role", "assistant", "content", "before")));
+          },
+          request -> calls.add(Map.of("hook", "log_span", "trace_id", request.traceId(), "span_id", request.spanId(), "entity_type", request.entityType().value(), "entity_name", request.entityName())),
+          request -> {
+            var call = new java.util.HashMap<String, Object>();
+            call.put("hook", "end_trace");
+            call.put("trace_id", request.traceId());
+            call.put("output_response", request.outputResponse());
+            call.put("duration_ms", request.durationMs());
+            call.put("error", request.error());
+            call.put("status", request.status());
+            calls.add(call);
+          },
+          request -> calls.add(Map.of("hook", "save_session_message", "session_id", request.sessionId(), "role", request.role(), "content", request.content() == null ? "" : request.content())));
     }
   }
 
   private static IshClient.AgentRequest persistenceRequest(Recorder recorder) {
     return new IshClient.AgentRequest("m", "s", "p").agentName("keeper").traceId("tr_java").sessionId("sess-1").maxTurns(3)
-        .addTool(IshClient.AgentTool.of("echo", "Echoes", objectSchema(), arguments -> "echoed")).hostPersistence(recorder);
+        .addTool(new IshClient.Tool("echo").description("Echoes").parameters(objectSchema()).execute(arguments -> "echoed")).hostPersistence(recorder.hooks());
   }
 
   @Test
   void hostPersistenceHooksRunInRustsOrderWithRustsSpanIds() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       Recorder recorder = new Recorder();
       var request = persistenceRequest(recorder);
       assertEquals(5, request.toJson().path("host_persistence").path("hooks").size(), "an object overriding every hook declares all five");
@@ -200,19 +189,14 @@ class HostFeaturesTest {
 
   @Test
   void onlyTheDeclaredHooksAreCalled() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> ended = new CopyOnWriteArrayList<>();
-      IshClient.HostPersistence endOnly = new IshClient.HostPersistence() {
-        @Override
-        public void endTrace(String traceId, String outputResponse, Double endTime, Double durationMs, String error, String status) {
-          ended.add(traceId);
-        }
-      };
+      IshClient.HostPersistence endOnly = new IshClient.HostPersistence(null, null, null, request -> ended.add(request.traceId()), null);
       var request = new IshClient.AgentRequest("m", "s", "p").agentName("keeper").traceId("tr_java").maxTurns(3).hostPersistence(endOnly);
       assertEquals("[\"end_trace\"]", request.toJson().path("host_persistence").path("hooks").toString());
       MockModelSupport.run(ish, request, turn -> MockModelSupport.finalAnswer("done"));
       assertEquals(List.of("tr_java"), ended);
-      var none = new IshClient.AgentRequest("m", "s", "p").maxTurns(3).hostPersistence(new IshClient.HostPersistence() {});
+      var none = new IshClient.AgentRequest("m", "s", "p").maxTurns(3).hostPersistence(new IshClient.HostPersistence(null, null, null, null, null));
       IshException refused = assertThrows(IshException.class, () -> MockModelSupport.run(ish, none, turn -> MockModelSupport.finalAnswer("never")));
       assertTrue(IshJson.message(refused).contains("declares no hooks"), refused.getMessage());
     }
@@ -220,13 +204,13 @@ class HostFeaturesTest {
 
   @Test
   void aStreamCancelledEarlyEndsTheTraceAsCancelled() {
-    try (IshClient ish = IshClient.load(); IshClient.CancellationToken token = ish.newCancellationToken()) {
+    try (IshClient ish = new IshClient(); IshClient.CancellationToken token = ish.newCancellationToken()) {
       Recorder recorder = new Recorder();
-      var request = persistenceRequest(recorder).modelProvider((IshClient.CancellableHostModelProvider) (model, cancellation) -> {
+      var request = persistenceRequest(recorder).modelProvider(JsonModels.json((model, cancellation) -> {
         cancellation.cancel();
         return MockModelSupport.finalAnswer("never used");
-      });
-      IshException error = assertThrows(IshException.class, () -> ish.stream(request, event -> {}, token));
+      }));
+      IshException error = assertThrows(IshException.class, () -> ish.streamTo(request, event -> {}, token));
       assertTrue(IshJson.message(error).toLowerCase().contains("cancel"), error.getMessage());
       var last = recorder.calls.get(recorder.calls.size() - 1);
       assertEquals("end_trace", last.get("hook"), recorder.hookNames().toString());
@@ -240,15 +224,15 @@ class HostFeaturesTest {
 
   @Test
   void rustRefusesDelegationCyclesAndRunsPastTheDepthLimit() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       AtomicReference<IshException> cycle = new AtomicReference<>();
       AtomicReference<IshException> depth = new AtomicReference<>();
       var request = new IshClient.AgentRequest("m", "system", "prompt").agentName("parent").maxDepth(1).maxTurns(3)
-          .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Reviews").hostExecute((arguments, token) -> {
+          .addSubagents(List.of(new IshClient.HostSubagent("reviewer", "", (String task, String context, IshClient.CancellationToken token) -> {
             // The nested runs carry the delegation Rust handed over (chain [parent], max_depth 1).
-            var back = new IshClient.AgentRequest("m", "s", "loop").agentName("parent").modelProvider(model -> MockModelSupport.finalAnswer("x"));
+            var back = new IshClient.AgentRequest("m", "s", "loop").agentName("parent").modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("x")));
             cycle.set(assertThrows(IshException.class, () -> ish.run(back)));
-            var deeper = new IshClient.AgentRequest("m", "s", "deeper").agentName("reviewer").modelProvider(model -> MockModelSupport.finalAnswer("x"));
+            var deeper = new IshClient.AgentRequest("m", "s", "deeper").agentName("reviewer").modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("x")));
             depth.set(assertThrows(IshException.class, () -> ish.run(deeper)));
             return "refused";
           })));
@@ -265,8 +249,8 @@ class HostFeaturesTest {
 
   @Test
   void mcpTransportAgentToolsLetRustCallTheMcpToolItself() {
-    try (IshClient ish = IshClient.load();
-        McpTransportHandle transport = ish.ops().mcpTransportStartStdioHandle(McpTransportStartStdioRequest.builder().command(PortEMcpTransportTest.peerCommand()).build())) {
+    try (IshClient ish = new IshClient();
+        McpTransportHandle transport = ish.mcpTransportStartStdioHandle(McpTransportStartStdioRequest.builder().command(PortEMcpTransportTest.peerCommand()).build())) {
       var tools = transport.agentTools().tools();
       assertEquals(1, tools.size());
       var echo = tools.get(0);
@@ -275,7 +259,7 @@ class HostFeaturesTest {
       assertEquals(transport.id(), echo.basePayload().get("handle"));
       assertEquals("call_tool", echo.basePayload().get("action"));
       assertEquals("params.arguments", echo.argumentsField());
-      var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3).operationTool(MAPPER.valueToTree(echo));
+      var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3).addTools(IshClient.Tool.fromDescriptors(MAPPER.createArrayNode().add(MAPPER.valueToTree(echo))));
       assertTrue(request.toJson().path("registered_tools").isEmpty(), "no host callback serves the MCP tool");
       var run = MockModelSupport.run(ish, request, turn -> turn == 0
           ? MockModelSupport.toolCall("echo", Map.of("value", 7))
@@ -287,24 +271,24 @@ class HostFeaturesTest {
 
   @Test
   void persistenceResolveCreatesReusesAndRefuses() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       Path dir = Files.createTempDirectory("ish-resolve");
       String db = dir.resolve("store.db").toString();
-      var created = ish.ops().persistenceResolve(PersistenceResolveRequest.builder().path(db).build());
+      var created = ish.persistenceResolve(PersistenceResolveRequest.builder().path(db).build());
       assertTrue(created.created());
       assertFalse(created.memory());
       assertEquals(db, created.dbPath());
-      var reused = ish.ops().persistenceResolve(PersistenceResolveRequest.builder().handle(created.handle()).build());
+      var reused = ish.persistenceResolve(PersistenceResolveRequest.builder().handle(created.handle()).build());
       assertFalse(reused.created());
       assertEquals(created.handle(), reused.handle());
-      var defaulted = ish.ops().persistenceResolve();
+      var defaulted = ish.persistenceResolve();
       assertTrue(defaulted.created());
       assertNotEquals(created.handle(), defaulted.handle());
       IshException refused = assertThrows(IshException.class,
-          () -> ish.ops().persistenceResolve(PersistenceResolveRequest.builder().path("postgresql://localhost/db").build()));
+          () -> ish.persistenceResolve(PersistenceResolveRequest.builder().path("postgresql://localhost/db").build()));
       assertTrue(refused.getMessage().toLowerCase().contains("not implemented"), refused.getMessage());
-      ish.ops().closeHandle(created.handle());
-      ish.ops().closeHandle(defaulted.handle());
+      ish.closeHandle(created.handle());
+      ish.closeHandle(defaulted.handle());
     }
   }
 }

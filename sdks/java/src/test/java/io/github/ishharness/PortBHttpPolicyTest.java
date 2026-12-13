@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 class PortBHttpPolicyTest {
   @Test
   void httpServerPolicyUsesSharedRustBindAndRequestChecks() {
-    try (var ish = IshClient.load()) {
-      var policy = new HttpServerPolicy(ish.ops());
+    try (var ish = new IshClient()) {
+      var policy = new HttpServerPolicy(ish);
       assertEquals(15.0, policy.validateBind().requestTimeoutSeconds());
       assertEquals(0.1, policy.validateBind(ServerValidateBindRequest.builder().requestTimeoutSeconds(-5.0).build()).requestTimeoutSeconds());
       assertEquals(0.1, policy.validateBind(ServerValidateBindRequest.builder().requestTimeoutSeconds(0.05).build()).requestTimeoutSeconds());
@@ -53,8 +53,8 @@ class PortBHttpPolicyTest {
 
   @Test
   void agentHttpServerRustRouteSecurityAndHealthPolicy() {
-    try (var ish = IshClient.load()) {
-      var policy = new HttpServerPolicy(ish.ops());
+    try (var ish = new IshClient()) {
+      var policy = new HttpServerPolicy(ish);
       // Without the bearer token the request is refused with 401 (the server answered 401 to /health).
       var denied = policy.validateRequest(ServerValidateRequestRequest.builder().authToken("server-secret")
           .hasContentLength(false).maxBodyBytes(1_048_576L).build());
@@ -79,8 +79,8 @@ class PortBHttpPolicyTest {
 
   @Test
   void agentHttpServerPropagatesRustWebhookValidationFailure() {
-    try (var ish = IshClient.load()) {
-      var policy = new HttpServerPolicy(ish.ops());
+    try (var ish = new IshClient()) {
+      var policy = new HttpServerPolicy(ish);
       var error = assertThrows(IshException.class,
           () -> policy.notifyWebhook(ServerNotifyWebhookRequest.builder().url("   ").timeoutSeconds(1.0)
               .action(Map.of("name", "protected_tool")).build()));
@@ -93,8 +93,8 @@ class PortBHttpPolicyTest {
 
   @Test
   void agentHttpServerStreamFramesAreSharedRustSseRecords() {
-    try (var ish = IshClient.load()) {
-      var policy = new HttpServerPolicy(ish.ops());
+    try (var ish = new IshClient()) {
+      var policy = new HttpServerPolicy(ish);
       var plan = policy.streamPlan(ServerStreamPlanRequest.builder().format(ServerStreamPlanRequestFormat.SSE).build());
       assertEquals(200L, plan.status());
       assertEquals(ServerStreamPlanResponseContentType.TEXT_EVENT_STREAM, plan.contentType());
@@ -111,8 +111,8 @@ class PortBHttpPolicyTest {
 
   @Test
   void agentHttpServerRustPlansTimeoutAndBodyLimitResponses() {
-    try (var ish = IshClient.load()) {
-      var policy = new HttpServerPolicy(ish.ops());
+    try (var ish = new IshClient()) {
+      var policy = new HttpServerPolicy(ish);
       var timeout = policy.responsePlan(ServerResponsePlanRequest.builder().outcome(ServerResponsePlanRequestOutcome.TIMEOUT).build());
       assertEquals(408L, timeout.status());
       assertEquals("Request Timeout", timeout.reasonPhrase());
@@ -126,8 +126,8 @@ class PortBHttpPolicyTest {
 
   @Test
   void agentHttpServerUsesRustPolicyForTransferFraming() {
-    try (var ish = IshClient.load()) {
-      var policy = new HttpServerPolicy(ish.ops());
+    try (var ish = new IshClient()) {
+      var policy = new HttpServerPolicy(ish);
       var chunked = policy.validateRequest(ServerValidateRequestRequest.builder().transferEncoding("chunked").maxBodyBytes(1_048_576L).build());
       assertEquals(true, chunked.allowed());
       assertEquals(200L, chunked.status());

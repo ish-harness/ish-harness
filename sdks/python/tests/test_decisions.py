@@ -1,6 +1,6 @@
 import json
 
-from ish.decisions import DecisionsClient
+from ish.decisions import DecisionsClient, DecisionsClientDefaults
 
 
 def test_decisions_client_leaves_provider_and_model_defaults_to_rust(monkeypatch):
@@ -30,7 +30,7 @@ def test_decisions_client_forwards_explicit_provider_and_model(monkeypatch):
 
     monkeypatch.setattr("ish._kernel.call_json", invoke)
 
-    DecisionsClient.with_defaults(provider="anthropic", model="custom-model").decide("choose", [])
+    DecisionsClient(defaults=DecisionsClientDefaults(provider="anthropic", model="custom-model")).decide("choose", [])
 
     assert captured["provider"] == "anthropic"
     assert captured["model"] == "custom-model"

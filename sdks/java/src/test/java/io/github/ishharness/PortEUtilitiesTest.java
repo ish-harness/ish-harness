@@ -23,7 +23,7 @@ class PortEUtilitiesTest {
   void environmentFingerprintDetectsFileDrift() throws Exception {
     Path directory = Files.createTempDirectory("ish-fingerprint-");
     Path file = directory.resolve("source.txt");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       Files.writeString(file, "before");
       JsonNode fingerprint = call(ish, OpNames.ENV_FINGERPRINT, Map.of("base_dir", directory.toString()));
       assertTrue(fingerprint.path("file_hashes").has("source.txt"));
@@ -42,7 +42,7 @@ class PortEUtilitiesTest {
 
   @Test
   void secretInputPathsAreResolvedFromSchemaByRust() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode schema = MAPPER.readTree(
           "{\"type\":\"object\",\"properties\":{\"account\":{\"type\":\"object\",\"properties\":{\"token\":{\"type\":\"string\",\"x-ish-secret-input\":true}}}}}");
       assertTrue(call(ish, OpNames.TOOL_ACCEPTS_SECRET_PATH,
@@ -54,7 +54,7 @@ class PortEUtilitiesTest {
 
   @Test
   void traceContextParseFormatAndDeriveChild() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
       assertEquals("0123456789abcdef0123456789abcdef",
           call(ish, OpNames.TRACE_CONTEXT_PARSE, Map.of("traceparent", traceparent)).path("traceparent").path("trace_id").asText());
@@ -69,7 +69,7 @@ class PortEUtilitiesTest {
 
   @Test
   void aguiEventIsValidatedAndEncodedAsSse() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode validated = call(ish, OpNames.AGUI_EVENT_VALIDATE,
           Map.of("event_type", "thought", "data", "Analyzing query requirements...", "timestamp", 1.25));
       assertEquals(1.25, validated.path("timestamp").asDouble());
@@ -86,7 +86,7 @@ class PortEUtilitiesTest {
 
   @Test
   void otelSpanProjectionAndIdGenerationAndModelCapabilities() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       assertEquals("0123456789abcdef0123456789abcdef",
           call(ish, OpNames.OTEL_BUILD_SPAN,
               Map.of("trace_id", "0123456789abcdef0123456789abcdef", "span_id", "0123456789abcdef")).path("traceId").asText());
@@ -99,8 +99,8 @@ class PortEUtilitiesTest {
 
   @Test
   void evaluationConcurrencyIsNormalizedByRust() {
-    try (var ish = IshClient.load()) {
-      var evaluation = new EvaluationClient(ish.ops());
+    try (var ish = new IshClient()) {
+      var evaluation = new EvaluationClient(ish);
       assertEquals(4L, evaluation.normalizeConcurrency());
       assertEquals(1L, call(ish, OpNames.EVAL_NORMALIZE_CONCURRENCY, Map.of("concurrency", 0)).path("concurrency").asLong());
       assertEquals(3L, call(ish, OpNames.EVAL_NORMALIZE_CONCURRENCY, Map.of("concurrency", 3)).path("concurrency").asLong());
@@ -113,7 +113,7 @@ class PortEUtilitiesTest {
 
   @Test
   void evaluationCaseArtifactDiffReplayAndPersistedRunsRoundTrip() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode evalResult = call(ish, OpNames.EVAL_CASE, Map.of("content", "status: ready", "history", List.of(),
           "duration_ms", 4, "total_tokens", 8, "total_cost_usd", 0, "expected_output_contains", "ready"));
       assertTrue(evalResult.path("passed").asBoolean());
@@ -144,7 +144,7 @@ class PortEUtilitiesTest {
   void evaluationRunPrepareClaimPreventsDuplicateRunAcrossHandles() throws Exception {
     Path directory = Files.createTempDirectory("ish-eval-claim-");
     Path database = directory.resolve("runs.sqlite");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       Map<String, Object> open = Map.of("path", database.toString(), "mode", "DiskSync");
       String first = call(ish, OpNames.PERSISTENCE_CREATE, open).path("handle").asText();
       String second = call(ish, OpNames.PERSISTENCE_CREATE, open).path("handle").asText();

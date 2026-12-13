@@ -117,9 +117,8 @@ func TestEveryCatalogueCodeHasItsTypedError(t *testing.T) {
 		for name, member := range entry.Details {
 			details[name] = sampleDetail(member.Type)
 		}
-		encoded, _ := json.Marshal(details)
 		cause := errors.New("host cause")
-		var err error = &ish.Error{Message: "failed: " + code, Code: code, Details: encoded, Cause: cause}
+		var err error = ish.NewError("failed: "+code, code, details, cause)
 		if !errors.Is(err, want.sentinel) || !errors.Is(err, cause) {
 			t.Fatalf("%s: errors.Is must match %v and the cause", code, want.sentinel)
 		}
@@ -128,8 +127,11 @@ func TestEveryCatalogueCodeHasItsTypedError(t *testing.T) {
 			t.Fatalf("%s: errors.As must fill %T", code, want.view)
 		}
 		view := target.Elem().Elem()
-		if view.FieldByName("Err").Interface().(*ish.Error) != err {
-			t.Fatalf("%s: the view's Err is the *Error", code)
+		if errors.Unwrap(target.Elem().Interface().(error)) != err {
+			t.Fatalf("%s: the view unwraps to the *Error", code)
+		}
+		if ishErr := err.(*ish.Error); ishErr.CallbackID() != 42 || ishErr.CallbackKind() != "tool" || ishErr.CallbackName() != "lookup" {
+			t.Fatalf("%s: callback members not read from the *Error", code)
 		}
 		if view.FieldByName("CallbackID").Uint() != 42 || view.FieldByName("CallbackKind").String() != "tool" || view.FieldByName("CallbackName").String() != "lookup" {
 			t.Fatalf("%s: callback members not read: %+v", code, view.Interface())
@@ -166,15 +168,16 @@ func approvalRun(t *testing.T, c *ish.Client) error {
 	prompt, yes := "write it", true
 	tool := objectTool("write_file")
 	tool.RequiresApproval = &yes
+	tool.Execute = ish.ToolFunc(func(context.Context, map[string]any) (any, error) {
+		t.Error("a tool that requires approval must not run before approval")
+		return nil, nil
+	})
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt, InitialSourceData: map[string]string{"doc": "contents"}},
-		Tools: []ish.AgentTool{{Descriptor: tool, Execute: func(context.Context, map[string]any) (any, error) {
-			t.Error("a tool that requires approval must not run before approval")
-			return nil, nil
-		}}},
-		Model: func(context.Context, map[string]any) (map[string]any, error) {
+		UserPrompt: &prompt, InitialSourceData: map[string]string{"doc": "contents"},
+		Tools: []ish.Tool{tool},
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 			return modelReply("", toolCall("c1", "write_file", map[string]any{"path": "a.txt"})), nil
-		},
+		}),
 	})
 	return err
 }
@@ -187,7 +190,7 @@ func TestAgentApprovalRequiredErrorCarriesAllSixFields(t *testing.T) {
 		t.Fatalf("want an approval_required *Error, got %#v", err)
 	}
 	var ishErr *ish.Error
-	if !errors.As(err, &ishErr) || ishErr.Code != "approval_required" || approval.Err != ishErr {
+	if !errors.As(err, &ishErr) || ishErr.Code != "approval_required" || approval.Unwrap() != error(ishErr) {
 		t.Fatalf("the concrete error stays *ish.Error: %#v", err)
 	}
 	if approval.Reason == "" || approval.SnapshotID == "" || approval.Error() != "Approval required: "+approval.Reason {
@@ -211,16 +214,16 @@ func TestAgentBudgetExceededIsTyped(t *testing.T) {
 	c := open(t)
 	prompt, limit := "spend", int64(1)
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt, MaxTotalTokens: &limit, OnBudgetExceeded: ptr(ish.AgentRunRequestOnBudgetExceededRaise)},
-		Model: func(context.Context, map[string]any) (map[string]any, error) {
+		UserPrompt: &prompt, MaxTotalTokens: &limit, OnBudgetExceeded: ptr(ish.AgentRunRequestOnBudgetExceededRaise),
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 			return map[string]any{"content": "done", "tool_calls": []any{}, "prompt_tokens": 50, "completion_tokens": 50}, nil
-		},
+		}),
 	})
 	var budget *ish.BudgetExceededError
 	if !errors.Is(err, ish.ErrBudgetExceeded) || !errors.As(err, &budget) {
 		t.Fatalf("want budget_exceeded, got %#v", err)
 	}
-	if budget.TotalTokens < 100 || budget.Reason == "" || budget.Err.Cause != nil {
+	if budget.TotalTokens < 100 || budget.Reason == "" || errors.Unwrap(budget.Unwrap()) != nil {
 		t.Fatalf("budget details: %+v", budget)
 	}
 }
@@ -230,12 +233,12 @@ func TestFailedModelCallbackIsTheCause(t *testing.T) {
 	c := open(t)
 	prompt := "go"
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt},
-		Model:   func(context.Context, map[string]any) (map[string]any, error) { return nil, &hostTypedError{code: 3} },
+		UserPrompt:    &prompt,
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return nil, &hostTypedError{code: 3} }),
 	})
 	var ishErr *ish.Error
 	var typed *hostTypedError
-	if !errors.As(err, &ishErr) || !errors.As(err, &typed) || typed.code != 3 || ishErr.Cause != error(typed) {
+	if !errors.As(err, &ishErr) || !errors.As(err, &typed) || typed.code != 3 || ishErr.Unwrap() != error(typed) {
 		t.Fatalf("want an *ish.Error whose Cause is the model's error, got %#v", err)
 	}
 	var view *ish.ModelFailureError
@@ -251,18 +254,18 @@ func TestRecoveredToolErrorIsNotAttached(t *testing.T) {
 	recovered := errors.New("recovered tool failure")
 	turn := 0
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt},
-		Tools:   []ish.AgentTool{{Descriptor: objectTool("flaky"), Execute: func(context.Context, map[string]any) (any, error) { return nil, recovered }}},
-		Model: func(context.Context, map[string]any) (map[string]any, error) {
+		UserPrompt: &prompt,
+		Tools:      []ish.Tool{{Name: "flaky", Parameters: objectSchema(), Execute: ish.ToolFunc(func(context.Context, map[string]any) (any, error) { return nil, recovered })}},
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("1", "flaky", map[string]any{})), nil
 			}
 			return nil, errHostSentinel
-		},
+		}),
 	})
 	var ishErr *ish.Error
-	if !errors.As(err, &ishErr) || ishErr.Cause != errHostSentinel || errors.Is(err, recovered) {
+	if !errors.As(err, &ishErr) || ishErr.Unwrap() != errHostSentinel || errors.Is(err, recovered) {
 		t.Fatalf("want exactly the model's error as Cause, got %#v", err)
 	}
 }
@@ -284,9 +287,9 @@ func TestSideEffectCauseIsExactlyTheFailingCallback(t *testing.T) {
 	run := func(id string, failure error) error {
 		req := ish.TransactionalSideEffectRunRequest{IntentId: id, StepId: "step", IdempotencyKey: id + "-key", ToolName: "charge",
 			Arguments: map[string]any{"amount": 7}, CapabilityTier: ish.TransactionalSideEffectRunRequestCapabilityTierStableIdempotency}
-		_, err := effects.Execute(context.Background(), req, func(context.Context, any) (any, error) {
+		_, err := effects.Execute(context.Background(), req, ish.ExecutorFunc(func(context.Context, any) (any, error) {
 			return nil, failure
-		}, nil)
+		}), nil)
 		return err
 	}
 	if err := run("first", earlier); !errors.Is(err, earlier) {
@@ -294,7 +297,7 @@ func TestSideEffectCauseIsExactlyTheFailingCallback(t *testing.T) {
 	}
 	err = run("second", errHostSentinel)
 	var ishErr *ish.Error
-	if !errors.As(err, &ishErr) || ishErr.Cause != errHostSentinel || errors.Is(err, earlier) {
+	if !errors.As(err, &ishErr) || ishErr.Unwrap() != errHostSentinel || errors.Is(err, earlier) {
 		t.Fatalf("want an *ish.Error whose Cause is exactly the second execute error, got %#v", err)
 	}
 	var view *ish.HostCallbackFailedError
@@ -313,9 +316,9 @@ func TestStepAndEndpointCauseIsExactlyTheHostError(t *testing.T) {
 	defer store.Close()
 	g := ish.NewWorkflowGraphBuilder().Entry("a").AddStep("a", "fails").AddEdge("a", "END").Build()
 	_, err = c.WorkflowGraphRunHandlers(context.Background(), ish.WorkflowGraphRunRequest{Graph: g, Handle: store.Handle, WorkflowId: "graph-exact", InitialState: map[string]any{}},
-		map[string]ish.StepHandler{"fails": func(context.Context, string, any) (any, error) { return nil, errHostSentinel }}, nil)
+		map[string]ish.StepHandler{"fails": ish.StepFunc(func(context.Context, string, any) (any, error) { return nil, errHostSentinel })}, nil)
 	var ishErr *ish.Error
-	if !errors.As(err, &ishErr) || ishErr.Cause != errHostSentinel {
+	if !errors.As(err, &ishErr) || ishErr.Unwrap() != errHostSentinel {
 		t.Fatalf("graph step: want Cause == host error, got %#v", err)
 	}
 	router, err := ish.NewA2ARouter(c, ish.A2aCreateRequest{})
@@ -324,7 +327,7 @@ func TestStepAndEndpointCauseIsExactlyTheHostError(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = router.Close() })
 	endpointErr := &hostTypedError{code: 9}
-	if err := router.RegisterEndpoint("bad", func(context.Context, map[string]any) (any, error) { return nil, endpointErr }); err != nil {
+	if err := router.RegisterEndpoint("bad", ish.HostFunc(func(context.Context, map[string]any) (any, error) { return nil, endpointErr })); err != nil {
 		t.Fatal(err)
 	}
 	message, err := router.CreateMessage(ish.A2aMessageCreateRequest{Sender: ptr("c"), Recipient: ptr("bad"), Action: ptr("a")})
@@ -333,7 +336,7 @@ func TestStepAndEndpointCauseIsExactlyTheHostError(t *testing.T) {
 	}
 	_, err = router.Send(context.Background(), message)
 	var typed *hostTypedError
-	if !errors.As(err, &ishErr) || ishErr.Cause != error(endpointErr) || !errors.As(err, &typed) || typed != endpointErr {
+	if !errors.As(err, &ishErr) || ishErr.Unwrap() != error(endpointErr) || !errors.As(err, &typed) || typed != endpointErr {
 		t.Fatalf("A2A endpoint: want Cause == host error, got %#v", err)
 	}
 }
@@ -342,8 +345,8 @@ func TestDefaultTraceIDIsRustTrID(t *testing.T) {
 	c := open(t)
 	prompt := "hi"
 	res, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt},
-		Model:   func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil },
+		UserPrompt:    &prompt,
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil }),
 	})
 	if err != nil {
 		t.Fatal(err)

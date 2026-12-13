@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param heading empty/absent returns the outline
+ * @param index the index member (optional)
+ * @param key the key member
+ * @param maxDepth the max_depth member (optional)
+ */
 public record ContextSectionRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("heading") @JsonInclude(JsonInclude.Include.NON_NULL) String heading,
@@ -13,12 +21,20 @@ public record ContextSectionRequest(
     @JsonProperty("key") @JsonInclude(JsonInclude.Include.ALWAYS) String key,
     @JsonProperty("max_depth") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxDepth
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -37,31 +53,68 @@ public record ContextSectionRequest(
     private String key = "";
     private Long maxDepth;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets heading.
+     *
+     * @param value empty/absent returns the outline
+     * @return this builder
+     */
     public Builder heading(String value) {
       this.heading = value;
       return this;
     }
 
+    /**
+     * Sets index.
+     *
+     * @param value the index member (optional)
+     * @return this builder
+     */
     public Builder index(Long value) {
       this.index = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets maxDepth.
+     *
+     * @param value the max_depth member (optional)
+     * @return this builder
+     */
     public Builder maxDepth(Long value) {
       this.maxDepth = value;
       return this;
     }
 
+    /**
+     * Builds the ContextSectionRequest.
+     *
+     * @return the value
+     */
     public ContextSectionRequest build() {
       return new ContextSectionRequest(handle, heading, index, key, maxDepth);
     }

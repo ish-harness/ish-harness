@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param childSpanId the child_span_id member
+ * @param traceparent the traceparent member
+ * @param tracestate the tracestate member (optional)
+ */
 public record TraceContextChildRequest(
     @JsonProperty("child_span_id") @JsonInclude(JsonInclude.Include.ALWAYS) String childSpanId,
     @JsonProperty("traceparent") @JsonInclude(JsonInclude.Include.ALWAYS) String traceparent,
     @JsonProperty("tracestate") @JsonInclude(JsonInclude.Include.NON_NULL) String tracestate
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.childSpanId = childSpanId;
@@ -31,21 +45,46 @@ public record TraceContextChildRequest(
     private String traceparent = "";
     private String tracestate;
 
+    private Builder() {}
+
+    /**
+     * Sets childSpanId.
+     *
+     * @param value the child_span_id member
+     * @return this builder
+     */
     public Builder childSpanId(String value) {
       this.childSpanId = value;
       return this;
     }
 
+    /**
+     * Sets traceparent.
+     *
+     * @param value the traceparent member
+     * @return this builder
+     */
     public Builder traceparent(String value) {
       this.traceparent = value;
       return this;
     }
 
+    /**
+     * Sets tracestate.
+     *
+     * @param value the tracestate member (optional)
+     * @return this builder
+     */
     public Builder tracestate(String value) {
       this.tracestate = value;
       return this;
     }
 
+    /**
+     * Builds the TraceContextChildRequest.
+     *
+     * @return the value
+     */
     public TraceContextChildRequest build() {
       return new TraceContextChildRequest(childSpanId, traceparent, tracestate);
     }

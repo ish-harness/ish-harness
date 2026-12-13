@@ -7,7 +7,7 @@
    of check_glue.py: non-blank lines that are not comments or documentation);
 4. a kernel spells an operation name from sdks/c/abi/operations.json (kernels stay operation-agnostic).
 
-The kernels are the only hand-written SDK sources: sdks/go/kernel, sdks/csharp/kernel, the Java Kernel.java and Cancellation.java,
+The kernels are the only hand-written SDK sources: sdks/go/internal/kernel, sdks/csharp/kernel, the Java Kernel.java and Cancellation.java,
 sdks/python/src/ish/_kernel.py and sdks/typescript/src/kernel.ts. Everything else under sdks/go/{ish,native},
 sdks/csharp/{ish,native}, the Java sources, sdks/python/src/ish and sdks/typescript/src is generated.
 """
@@ -34,7 +34,7 @@ PY = ROOT / "sdks/python/src/ish"
 # (asyncio, Node), which sets the cap; Go, C# and Java kernels are under 150.
 KERNEL_CAP = 183
 KERNELS = {
-    "go": lambda: sorted(p for p in (GO / "kernel").glob("*") if p.suffix in (".go", ".c", ".h")),
+    "go": lambda: sorted(p for p in (GO / "internal" / "kernel").glob("*") if p.suffix in (".go", ".c", ".h")),
     "csharp": lambda: sorted((CS / "kernel").glob("*.cs")),
     # The Java kernel files sit in the SDK package itself.
     "java": lambda: [JAVA_GEN / "Kernel.java", JAVA_GEN / "Cancellation.java"],

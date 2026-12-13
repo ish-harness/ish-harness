@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param attributes the attributes member
+ * @param endTimeUnixNano the endTimeUnixNano member (optional)
+ * @param kind the kind member (optional)
+ * @param name the name member
+ * @param parentSpanId the parentSpanId member (optional)
+ * @param spanId the spanId member
+ * @param startTimeUnixNano the startTimeUnixNano member (optional)
+ * @param status the status member
+ * @param traceId the traceId member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record OtelLifecycleSpanResponse(
     @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.ALWAYS) List<Object> attributes,
@@ -18,12 +30,20 @@ public record OtelLifecycleSpanResponse(
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> status,
     @JsonProperty("traceId") @JsonInclude(JsonInclude.Include.ALWAYS) String traceId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.attributes = attributes;
@@ -50,51 +70,112 @@ public record OtelLifecycleSpanResponse(
     private Map<String, Object> status = Map.of();
     private String traceId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets attributes.
+     *
+     * @param value the attributes member
+     * @return this builder
+     */
     public Builder attributes(List<Object> value) {
       this.attributes = value;
       return this;
     }
 
+    /**
+     * Sets endTimeUnixNano.
+     *
+     * @param value the endTimeUnixNano member (optional)
+     * @return this builder
+     */
     public Builder endTimeUnixNano(String value) {
       this.endTimeUnixNano = value;
       return this;
     }
 
+    /**
+     * Sets kind.
+     *
+     * @param value the kind member (optional)
+     * @return this builder
+     */
     public Builder kind(Long value) {
       this.kind = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets parentSpanId.
+     *
+     * @param value the parentSpanId member (optional)
+     * @return this builder
+     */
     public Builder parentSpanId(String value) {
       this.parentSpanId = value;
       return this;
     }
 
+    /**
+     * Sets spanId.
+     *
+     * @param value the spanId member
+     * @return this builder
+     */
     public Builder spanId(String value) {
       this.spanId = value;
       return this;
     }
 
+    /**
+     * Sets startTimeUnixNano.
+     *
+     * @param value the startTimeUnixNano member (optional)
+     * @return this builder
+     */
     public Builder startTimeUnixNano(String value) {
       this.startTimeUnixNano = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(Map<String, Object> value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the traceId member
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Builds the OtelLifecycleSpanResponse.
+     *
+     * @return the value
+     */
     public OtelLifecycleSpanResponse build() {
       return new OtelLifecycleSpanResponse(attributes, endTimeUnixNano, kind, name, parentSpanId, spanId, startTimeUnixNano, status, traceId);
     }

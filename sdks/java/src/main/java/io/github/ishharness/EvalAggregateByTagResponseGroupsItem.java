@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param aggregate the aggregate member
+ * @param caseIds the case_ids member
+ * @param tag the tag member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalAggregateByTagResponseGroupsItem(
     @JsonProperty("aggregate") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> aggregate,
     @JsonProperty("case_ids") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> caseIds,
     @JsonProperty("tag") @JsonInclude(JsonInclude.Include.ALWAYS) String tag
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.aggregate = aggregate;
@@ -32,21 +46,46 @@ public record EvalAggregateByTagResponseGroupsItem(
     private List<String> caseIds = List.of();
     private String tag = "";
 
+    private Builder() {}
+
+    /**
+     * Sets aggregate.
+     *
+     * @param value the aggregate member
+     * @return this builder
+     */
     public Builder aggregate(Map<String, Object> value) {
       this.aggregate = value;
       return this;
     }
 
+    /**
+     * Sets caseIds.
+     *
+     * @param value the case_ids member
+     * @return this builder
+     */
     public Builder caseIds(List<String> value) {
       this.caseIds = value;
       return this;
     }
 
+    /**
+     * Sets tag.
+     *
+     * @param value the tag member
+     * @return this builder
+     */
     public Builder tag(String value) {
       this.tag = value;
       return this;
     }
 
+    /**
+     * Builds the EvalAggregateByTagResponseGroupsItem.
+     *
+     * @return the value
+     */
     public EvalAggregateByTagResponseGroupsItem build() {
       return new EvalAggregateByTagResponseGroupsItem(aggregate, caseIds, tag);
     }

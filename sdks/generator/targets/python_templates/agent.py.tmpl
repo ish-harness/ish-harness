@@ -7,7 +7,7 @@ import inspect as _inspect
 import itertools as _itertools
 import threading as _threading
 
-_HANDLER_POLICY, _HANDLER_LIFECYCLE, _HANDLER_MODEL, _HANDLER_TOOL_STAGES, _HANDLER_DRAFT = 1, 2, 4, 8, 16
+_HANDLER_POLICY, _HANDLER_LIFECYCLE, _HANDLER_MODEL, _HANDLER_TOOL_STAGES, _HANDLER_DRAFT, _HANDLER_EVENT = 1, 2, 4, 8, 16, 32
 
 
 class NativeCancellationToken:
@@ -169,49 +169,6 @@ def _refuse_awaitable(value):
     return value
 
 
-# The results of the agent runs a push-form stream (stream_to, stream_sse_to, ...) drives, as Runner records them; the
-# stream's own run ends last.
-_stream_results = _contextvars.ContextVar("ish_stream_results", default=None)
-
-
-def _record_result(result):
-    """`result`, recorded for the push-form stream this run serves, if any."""
-    sink = _stream_results.get()
-    if sink is not None:
-        sink.append(result)
-    return result
-
-
-def _drain(events, on_event):
-    """The blocking push form of a pull stream: `on_event(item)` for each item of `events` (a failing consumer closes
-    the stream, which stops the run), then the result of the run that stream drove."""
-    sink = []
-    token = _stream_results.set(sink)
-    try:
-        for event in events:
-            on_event(event)
-    finally:
-        _stream_results.reset(token)
-        events.close()
-    return sink[-1]
-
-
-async def _drain_async(events, on_event):
-    """The asynchronous push form of an async pull stream: `on_event(item)` for each item, awaited when it returns an
-    awaitable; then the result of the run that stream drove."""
-    sink = []
-    token = _stream_results.set(sink)
-    try:
-        async for event in events:
-            answer = on_event(event)
-            if _inspect.isawaitable(answer):
-                await answer
-    finally:
-        _stream_results.reset(token)
-        await events.aclose()
-    return sink[-1]
-
-
 def _run_fields(run):
     """The agent.run fields a run form takes as keywords: its parameters but the prompt and the cancellation."""
     return [name for name in _inspect.signature(run).parameters if name not in ("self", "prompt", "cancellation")]
@@ -252,34 +209,36 @@ def _probe(owner, name, convert, default=None):
         return default
 
 
+def _host_model(model, field):
+    """`model` when it is a HostModelProvider; another host model object is refused (a model configuration is not one)."""
+    if model is not None and not _is_host_model(model) and _model_config(model) is None:
+        raise TypeError(f"{field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)")
+    return model
+
+
+def _is_host_model(model):
+    from .integrations.models import HostModelProvider
+
+    return isinstance(model, HostModelProvider)
+
+
 def _model_handler(model, loop=None):
+    """Serves Rust's model requests with a HostModelProvider; a streaming request (Rust's "stream": true) gets the
+    ModelChunks that send its partial output (ish_ffi_callback_chunk)."""
+    from .integrations.models import HostModelRequest, _model_chunks
+
     def generate(_name, args):
-        request = json.loads(args)
-        rid = _kernel.request_id()
-        kwargs = {"tools": request.get("tools", []), **({"on_chunk": lambda text: _kernel.chunk(rid, text)} if request.get("stream") else {})}
-        from .primitives.types import ChatMessage
-
-        messages = []
-        for item in request.get("messages", []):
-            try:
-                messages.append(ChatMessage(**item))
-            except Exception:
-                messages.append(item)
-        if getattr(model, "__ish_host_model_provider__", False):
-            from .integrations.models import HostModelRequest
-
-            response = _await_value(loop=loop, value=model.generate(HostModelRequest(messages=messages, tools=kwargs["tools"], output_schema=request.get("output_schema"), options=request.get("options") or {})))
-        elif hasattr(model, "_generate_sync"):
-            response = model._generate_sync(messages, **kwargs)
-        elif hasattr(model, "generate"):
-            response = _await_value(model.generate(messages, **kwargs), loop)
-        elif callable(model):
-            response = _await_value(model(messages), loop)
-        else:
-            raise TypeError("Model object is not callable and has no generate method")
-        return json.dumps(_model_response(response), default=lambda _value: None)
+        request = HostModelRequest(json.loads(args))  # the schema's DTO reads the messages as ChatMessage values
+        chunks = _model_chunks(_kernel.request_id()) if request.pop("stream", None) else None
+        request.options = request.options or {}
+        return json.dumps(_model_response(_await_value(model._serve(request, chunks), loop)), default=lambda _value: None)
 
     return generate
+
+
+def _model_chunk(rid, text):
+    """Passes one chunk of the answer to the streaming model request `rid` of Rust (ish_ffi_callback_chunk)."""
+    _kernel.chunk(rid, text)
 
 
 # ---- tools ------------------------------------------------------------------------------------------------------
@@ -309,7 +268,7 @@ def _tool_record(tool, staged):
     approval = getattr(tool, "is_approval_required", None)
     secret_inputs = _data(getattr(tool, "secret_inputs", None))
     return {"name": getattr(tool, "name", None), "description": getattr(tool, "description", None), "staged": staged,
-            "openai_tool": _probe(tool, "to_openai_tool", _object), "parameters_schema": _object(_attr(tool, "parameters_schema")),
+            "openai_tool": _probe(tool, "to_openai_tool", _object), "parameters_schema": _object(_attr(tool, "parameters")),
             "requires_approval": bool(approval() if callable(approval) else getattr(tool, "requires_approval", False)),
             "secret_inputs": None if secret_inputs is None else list(secret_inputs),
             "unfoldable": _data(_attr(tool, "unfoldable", "x_ish_unfoldable")),
@@ -441,79 +400,12 @@ def _host_hooks(host):
 
 
 def _persistence_handler(host, loop=None):
-    """`__ish_host_persistence` {hook, ...fields}: the host object's hook (sync or async), called with Rust's fields as
-    keywords (as every other SDK's hook takes them one by one); its result as JSON."""
+    """`__ish_host_persistence` {hook, ...fields}: the host object's hook (blocking or `async def`), called with the
+    `HostPersistenceRequest` Rust sent; its result as JSON."""
+    from ish.dto import HostPersistenceRequest
 
     def serve(_name, args):
         fields = json.loads(args)
-        hook = fields.pop("hook")
-        return json.dumps(_plain(_await_value(getattr(host, hook)(**fields), loop)))
+        return json.dumps(_plain(_await_value(getattr(host, fields["hook"])(HostPersistenceRequest(fields)), loop)))
 
     return serve
-
-
-# ---- streams (agent.stream.open / next / close) ------------------------------------------------------------------
-
-
-class _RunStream:
-    """One agent run over Rust's pull stream: `start(stream_handle)` (the blocking native run, in a worker thread from
-    the first pull; Rust starts the run at that pull) returns the run's data. `next()` is Rust's next events, verbatim,
-    or None once the run ended (`result` is then its data; its failure is raised). `close(failure)` stops early: Rust
-    cancels the run (with `failure`, a consumer error, the run ends with stream_handler_failed), the stream is drained
-    and the run awaited; a cancelled run is not raised, a consumer failure raises the run's StreamHandlerFailedError
-    with that error as its cause."""
-
-    def __init__(self, start):
-        self.handle, self.start, self.thread, self.outcome, self.result = _call("agent.stream.open", {})["stream"], start, None, (None, None), None
-        self.context = _contextvars.copy_context()  # the run's host callbacks see the caller's context
-
-    def _run(self):
-        try:
-            self.outcome = (self.context.run(self.start, self.handle), None)
-        except BaseException as error:  # noqa: BLE001  (raised by the consumer's thread)
-            self.outcome = (None, error)
-
-    def next(self):
-        if self.thread is None:
-            self.thread = _threading.Thread(target=self._run, daemon=True, name="ish-stream-run")
-            self.thread.start()
-        page = _call("agent.stream.next", {"stream": self.handle})
-        if page["events"] or not page["done"]:
-            return page["events"]
-        self.result = self._end()
-        return None
-
-    def _end(self):
-        if self.thread is not None:
-            self.thread.join()
-        handle, self.handle = self.handle, None
-        _call("handle.close", {"handle": handle})
-        result, error = self.outcome
-        if error is not None:
-            raise error
-        return result
-
-    def close(self, failure=None):
-        if self.handle is None:  # the run already ended
-            return
-        _call("agent.stream.close", _drop({"stream": self.handle, "failure": failure and {"type": type(failure).__name__, "message": str(failure)}}))
-        while self.thread is not None and not _call("agent.stream.next", {"stream": self.handle})["done"]:
-            pass
-        try:
-            self._end()
-        except IshError as error:
-            if failure is not None:
-                raise error from failure
-            if error.code != "stream_cancelled":
-                raise
-
-    def run(self, on_event):
-        """The push form: `on_event(event)` for each event; a failing consumer closes the stream with its failure."""
-        while (events := self.next()) is not None:
-            for event in events:
-                try:
-                    on_event(event)
-                except Exception as failure:  # noqa: BLE001
-                    self.close(failure)
-                    raise
-        return self.result

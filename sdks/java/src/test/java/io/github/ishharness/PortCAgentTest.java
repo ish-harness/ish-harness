@@ -58,17 +58,15 @@ class PortCAgentTest {
 
   private static IshClient.AgentRequest request(HttpServer server, String name, String user) {
     return new IshClient.AgentRequest(name, "Be concise.", user)
-        .provider("openai_chat")
-        .apiKey("test")
-        .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
-        .modelOptions(Map.of("retry_attempts", 0));
+        .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", name)
+            .put("api_key", "test").put("base_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1").put("retry_attempts", 0));
   }
 
   @Test
   void agentEnforcesTokenBudgetThroughSharedRustPolicy() throws Exception {
     var server = server(body -> chatReply("over budget").getBytes(StandardCharsets.UTF_8), 200);
-    try (var ish = IshClient.load()) {
-      var request = request(server, "budget-test", "Exceed the token budget.").maxTokens(0).onBudgetExceeded("raise");
+    try (var ish = new IshClient()) {
+      var request = request(server, "budget-test", "Exceed the token budget.").maxTotalTokens(0).onBudgetExceeded("raise");
       var error = assertThrows(IshException.class, () -> ish.run(request));
       assertTrue(error.getMessage().contains("Token budget of 0 exceeded"), error.getMessage());
     } finally {
@@ -83,7 +81,7 @@ class PortCAgentTest {
       observedTurns.add(body.path("messages").deepCopy());
       return chatReply("threshold check complete").getBytes(StandardCharsets.UTF_8);
     }, 200);
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       ArrayNode history = MAPPER.createArrayNode()
           .add(MAPPER.createObjectNode().put("role", "system").put("content", "System anchor"))
           .add(MAPPER.createObjectNode().put("role", "user").put("content", "Root objective"))
@@ -108,7 +106,7 @@ class PortCAgentTest {
       observedMessages.set(body.path("messages").deepCopy());
       return chatReply("Final compacted response.").getBytes(StandardCharsets.UTF_8);
     }, 200);
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       ArrayNode history = MAPPER.createArrayNode();
       history.add(MAPPER.createObjectNode().put("role", "system").put("content", "System instruction anchor"));
       history.add(MAPPER.createObjectNode().put("role", "user").put("content", "Turn 1: Root objective"));
@@ -145,24 +143,21 @@ class PortCAgentTest {
     JsonNode traceContext = MAPPER.createObjectNode().put("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01");
     JsonNode initialSource = MAPPER.createObjectNode().put("lookup", "cached source");
     JsonNode approvedAction = MAPPER.createObjectNode().put("name", "lookup").set("arguments", MAPPER.createObjectNode());
+    var modelNode = MAPPER.createObjectNode()
+        .put("provider", "openai_responses").put("name", "gpt-4o-mini").put("timeout", 42).put("store", true)
+        .put("stream_options_include_usage", true).put("anthropic_prompt_caching", true)
+        .put("prompt_cost_per_million_tokens", 1.25).put("completion_cost_per_million_tokens", 2.5)
+        .put("cached_prompt_cost_per_million_tokens", 0.2).put("cache_write_cost_per_million_tokens", 0.4);
+    modelNode.set("extra_headers", MAPPER.createObjectNode().put("X-Request-Tag", "sdk-parity"));
+    modelNode.set("extra_body", MAPPER.createObjectNode().put("metadata", "test"));
+    modelNode.set("cost_rate_provenance", MAPPER.createObjectNode().put("source", "provider").put("revision", "test").put("expires_at_unix", 1_800_000_000.0));
     JsonNode request = new IshClient.AgentRequest("gpt-4o-mini", "Be concise", "Hello")
         .agentName("reviewer")
         .preset("nano")
         .sovereign(true)
         .speculativeDraftModel(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "gpt-4o-mini"))
         .speculativeGate("read_only")
-        .provider("openai_responses")
-        .modelTimeout(42)
-        .store(true)
-        .extraHeaders(MAPPER.createObjectNode().put("X-Request-Tag", "sdk-parity"))
-        .extraBody(MAPPER.createObjectNode().put("metadata", "test"))
-        .streamOptionsIncludeUsage(true)
-        .anthropicPromptCaching(true)
-        .modelPromptCostPerMillionTokens(1.25)
-        .modelCompletionCostPerMillionTokens(2.5)
-        .modelCachedPromptCostPerMillionTokens(0.2)
-        .modelCacheWriteCostPerMillionTokens(0.4)
-        .modelCostRateProvenance(MAPPER.createObjectNode().put("source", "provider").put("revision", "test").put("expires_at_unix", 1_800_000_000.0))
+        .model(modelNode)
         .maxTurns(7)
         .maxUnfoldedCalls(24)
         .onBudgetExceeded("raise")
@@ -172,13 +167,13 @@ class PortCAgentTest {
         .cachedPromptCostPerMillionTokens(0.4)
         .cacheWriteCostPerMillionTokens(5.0)
         .costRateProvenance(MAPPER.createObjectNode().put("source", "test-pricing").put("revision", "2026-11").put("expires_at_unix", 1_800_000_000.0))
-        .addTool(IshClient.AgentTool.of("fanout", "Fan out values", schema, (IshClient.ToolHandler) arguments -> "ok").options(new IshClient.AgentToolOptions()
+        .addTool(new IshClient.Tool("fanout").description("Fan out values").parameters(schema).execute((IshClient.ToolHandler) arguments -> "ok")
                 .unfoldable(true).unfoldStrategy("zip").readOnly(false).mutates(true).returnDirect(true)
                 .exposedToModel(false).requiresApproval(true).secretInputs(List.of("credentials.token"))
-                .rawHandles(true).parallelSafe(false)))
+                .rawHandles(true).parallelSafe(false))
         .autoVirtualize(true)
         .virtualizeThreshold(700)
-        .contextOffload(1024, "offload-test", 80)
+        .contextOffload(MAPPER.createObjectNode().put("max_bytes", 1024).put("offload_dir", "offload-test").put("preview_chars", 80))
         .tombstoneObservations(true)
         .tombstoneThreshold(160)
         .structuredOutputSchema(schema)
@@ -207,14 +202,13 @@ class PortCAgentTest {
         .knownSecrets(List.of("secret-value"))
         .approvedActions(List.of(approvedAction))
         .guardrails(MAPPER.createObjectNode())
-        .addTool(IshClient.AgentTool.ofAsync("lookup", "Look up a value", schema,
-            (IshClient.AsyncToolHandler) arguments -> java.util.concurrent.CompletableFuture.completedFuture(arguments.path("key").asText())).options(new IshClient.AgentToolOptions().readOnly(true).parallelSafe(true)))
-        .operationTool(new IshClient.AgentOperationTool("hash", "crypto.sha256")
+        .addTool(new IshClient.Tool("lookup").description("Look up a value").parameters(schema).executeAsync((IshClient.AsyncToolHandler) arguments -> java.util.concurrent.CompletableFuture.completedFuture(arguments.path("key").asText())).readOnly(true).parallelSafe(true))
+        .addTool(new IshClient.Tool("hash").operation("crypto.sha256")
             .description("Hash text in Rust")
             .parameters(schema)
             .resultTextField("sha256")
             .basePayload(MAPPER.createObjectNode())
-            .options(new IshClient.AgentToolOptions().readOnly(true).mutates(false).parallelSafe(true)))
+            .readOnly(true).mutates(false).parallelSafe(true))
         .toJson();
 
     JsonNode model = request.path("model");
@@ -307,14 +301,14 @@ class PortCAgentTest {
   @Test
   void agentRequestShapeIsAcceptedByRustAbiValidation() {
     // The old ABI-shape test never asked Rust; this checks the same request shape against Rust's own schema.
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode schema = MAPPER.createObjectNode().put("type", "object");
       JsonNode payload = new IshClient.AgentRequest("gpt-4o-mini", "Be concise", "Hello")
-          .provider("openai_responses").maxTurns(7).maxUnfoldedCalls(24).onBudgetExceeded("raise")
+          .model(MAPPER.createObjectNode().put("provider", "openai_responses").put("model", "gpt-4o-mini")).maxTurns(7).maxUnfoldedCalls(24).onBudgetExceeded("raise")
           .contextCompaction(true).compactionTurnThreshold(12)
-          .addTool(IshClient.AgentTool.of("fanout", "Fan out values", schema, (IshClient.ToolHandler) arguments -> "ok").options(new IshClient.AgentToolOptions().readOnly(false).mutates(true).parallelSafe(false)))
+          .addTool(new IshClient.Tool("fanout").description("Fan out values").parameters(schema).execute((IshClient.ToolHandler) arguments -> "ok").readOnly(false).mutates(true).parallelSafe(false))
           .toJson();
-      var validation = ish.ops().abiValidate(AbiValidateRequest.builder().operation("agent.run").payload(payload).build());
+      var validation = ish.abiValidate(AbiValidateRequest.builder().operation("agent.run").payload(payload).build());
       assertTrue(validation.valid(), String.valueOf(validation));
     }
   }
@@ -326,7 +320,7 @@ class PortCAgentTest {
       modelCalls.incrementAndGet();
       return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"unexpected\"}}]}".getBytes(StandardCharsets.UTF_8);
     }, 200);
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = request(server, "lifecycle-failure-model", "This request must stop before the model call.")
           .lifecycle(event -> {
             if (event.path("event").asText().equals("before_model")) throw new IllegalStateException("before_model observer failed");
@@ -347,7 +341,7 @@ class PortCAgentTest {
       modelCalls.incrementAndGet();
       return "provider request failed".getBytes(StandardCharsets.UTF_8);
     }, 500);
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = request(server, "lifecycle-error-model", "Exercise model-error observer handling.")
           .lifecycle(event -> {
             String name = event.path("event").asText();

@@ -8,6 +8,11 @@
 //! (`ish_ffi_pump_route`), queue here until the blocked host thread takes them with
 //! `ish_ffi_pump_next` and answers each request as usual (`ish_ffi_callback_complete` or
 //! `ish_ffi_callback_fail`). The pumped call's final `__ish_done` notice ends the loop.
+//!
+//! The host's next `ish_ffi_pump_next` acknowledges the stream event it took last: its handler is
+//! done. Rust pulls the stream's next event (or its end) only then, so the run settles only after
+//! the host handled its last event, and a handler that fails on it (closing the stream with that
+//! failure) still decides the run's outcome.
 
 use super::c_api::ish_ffi_spawn_completion;
 use super::IshCompletionCallback;
@@ -25,28 +30,41 @@ use std::sync::{Arc, OnceLock};
 type Item = (Value, Option<(IshCompletionCallback, usize)>);
 
 #[derive(Default)]
+struct Queue {
+    items: VecDeque<Item>,
+    /// The host took a stream event and has not acknowledged it yet (its next `ish_ffi_pump_next`).
+    held: bool,
+}
+
+#[derive(Default)]
 struct Pump {
-    queue: Mutex<VecDeque<Item>>,
-    /// Signalled when an item is queued or taken, and on release.
+    queue: Mutex<Queue>,
+    /// Signalled when an item is queued, taken or acknowledged, and on release.
     ready: Condvar,
     released: AtomicBool,
 }
 
 impl Pump {
     fn push(&self, item: Item) {
-        self.queue.lock().push_back(item);
+        self.queue.lock().items.push_back(item);
         self.ready.notify_all();
     }
 }
 
-/// Pull the agent stream `handle` for pump `id` one event at a time: the next event is pulled only
-/// once the host took the previous one, so the stream's own bounded buffer keeps the back-pressure.
+/// Pull the agent stream `handle` for pump `id` one event at a time: the next event (or the end) is
+/// pulled only once the host took the previous one and acknowledged it, so the stream's own bounded
+/// buffer keeps the back-pressure and the run waits for the handler of its last event.
 /// Ends when the stream is done or the pump is released.
 fn forward_stream(pump: Arc<Pump>, handle: String) {
     std::thread::spawn(move || loop {
         {
             let mut queue = pump.queue.lock();
-            while queue.iter().any(|(item, _)| item.get("event").is_some()) {
+            while queue.held
+                || queue
+                    .items
+                    .iter()
+                    .any(|(item, _)| item.get("event").is_some())
+            {
                 if pump.released.load(Ordering::Acquire) {
                     return;
                 }
@@ -60,9 +78,10 @@ fn forward_stream(pump: Arc<Pump>, handle: String) {
             return;
         };
         for event in page["events"].as_array().into_iter().flatten() {
-            pump.push((json!({"event": event.to_string()}), None));
+            pump.push((json!({"event": event.to_string(), "stream": handle}), None));
         }
         if page["done"].as_bool() != Some(false) {
+            super::stream::reach_end(&handle);
             return;
         }
     });
@@ -115,7 +134,7 @@ pub(crate) fn routed(
         return false;
     };
     pump.push((
-        json!({"id": id, "name": name, "args": args}),
+        json!({"id": id, "name": name, "args": args, "routed": true}),
         Some((notify, user)),
     ));
     true
@@ -211,19 +230,32 @@ pub extern "C" fn ish_ffi_pump_route(
 
 /// Block until pump `pump` has a notification and return it as JSON: `{"id","name","args"}` for a
 /// completion notification (id 0: a notice such as `__ish_cancel` or the pumped call's
-/// `__ish_done`, whose args is its response envelope) or `{"event"}` for a stream event. Free it
-/// with `ish_ffi_free`. NULL for an unknown pump.
+/// `__ish_done`, whose args is its response envelope; `"routed": true` when a session routed to the
+/// pump sent it) or `{"event"}` for a stream event. Calling it again acknowledges the stream event
+/// it returned last (the host handled it): only then does Rust pull the stream's next event or its
+/// end. Free it with `ish_ffi_free`. NULL for an unknown pump, or once the pump is released.
 #[no_mangle]
 pub extern "C" fn ish_ffi_pump_next(pump_id: u64) -> *mut c_char {
     let Some(pump) = pump(pump_id) else {
         return std::ptr::null_mut();
     };
     let mut queue = pump.queue.lock();
-    while queue.is_empty() {
+    queue.held = false;
+    pump.ready.notify_all();
+    while queue.items.is_empty() {
+        if pump.released.load(Ordering::Acquire) {
+            return std::ptr::null_mut();
+        }
         pump.ready.wait(&mut queue);
     }
-    let (item, _) = queue.pop_front().expect("non-empty queue");
+    let (item, _) = queue.items.pop_front().expect("non-empty queue");
+    queue.held = item.get("event").is_some();
     pump.ready.notify_all();
+    drop(queue);
+    // The host takes a stream event: it is the stream's current event (`agent.stream.event`).
+    if let (Some(handle), Some(event)) = (item["stream"].as_str(), item["event"].as_str()) {
+        super::stream::take_current(handle, serde_json::from_str(event).ok());
+    }
     CString::new(item.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
@@ -235,13 +267,17 @@ pub extern "C" fn ish_ffi_pump_release(pump_id: u64) -> i32 {
     let Some(pump) = registry.pumps.lock().remove(&pump_id) else {
         return 5;
     };
-    pump.released.store(true, Ordering::Release);
-    pump.ready.notify_all();
+    {
+        // Under the queue lock, so a waiter cannot miss it between its check and its wait.
+        let _queue = pump.queue.lock();
+        pump.released.store(true, Ordering::Release);
+        pump.ready.notify_all();
+    }
     registry
         .routes
         .lock()
         .retain(|_, target| *target != pump_id);
-    let left: Vec<Item> = pump.queue.lock().drain(..).collect();
+    let left: Vec<Item> = pump.queue.lock().items.drain(..).collect();
     for (item, source) in left {
         let Some((notify, user)) = source else {
             continue;
@@ -325,6 +361,72 @@ mod tests {
     }
 
     #[test]
+    fn a_pumped_run_settles_only_after_the_host_acknowledged_its_last_event() {
+        use crate::ffi::stream;
+        use std::time::Duration;
+        let open = || {
+            stream::dispatch("agent.stream.open", &json!({}))
+                .unwrap()
+                .unwrap()["stream"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let run_ending_after = |handle: &str, events: &[Value]| {
+            let (stream, run) = stream::attach(handle, None).unwrap();
+            let events = events.to_vec();
+            let ender = std::thread::spawn(move || {
+                stream.wait_started();
+                for event in events {
+                    stream.push(event);
+                }
+                stream.finish_and_wait_drained();
+            });
+            (ender, run)
+        };
+
+        // The host fails on the last event: the run is still waiting, so the failure decides it.
+        let pump_id = ish_ffi_pump_create();
+        let handle = open();
+        let (ender, run) = run_ending_after(&handle, &[json!({"n": 1})]);
+        forward_stream(super::pump(pump_id).unwrap(), handle.clone());
+        assert_eq!(next(pump_id)["event"], json!({"n": 1}).to_string());
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            !ender.is_finished(),
+            "the run settled while the host held its last event"
+        );
+        stream::dispatch(
+            "agent.stream.close",
+            &json!({"stream": handle, "failure": {"type": "Error", "message": "last"}}),
+        )
+        .unwrap()
+        .unwrap();
+        ender.join().unwrap();
+        assert_eq!(run.failure.lock().as_deref(), Some("last"));
+        assert_eq!(ish_ffi_pump_release(pump_id), 0);
+
+        // The host handles every event: its next pull acknowledges each one, and only the
+        // acknowledgement of the last lets the run settle.
+        let pump_id = ish_ffi_pump_create();
+        let handle = open();
+        let (ender, run) = run_ending_after(&handle, &[json!({"n": 1}), json!({"n": 2})]);
+        forward_stream(super::pump(pump_id).unwrap(), handle.clone());
+        assert_eq!(next(pump_id)["event"], json!({"n": 1}).to_string());
+        assert_eq!(next(pump_id)["event"], json!({"n": 2}).to_string());
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(
+            !ender.is_finished(),
+            "the run settled while the host held its last event"
+        );
+        let host = std::thread::spawn(move || ish_ffi_pump_next(pump_id).is_null());
+        ender.join().unwrap();
+        assert!(run.failure.lock().is_none());
+        assert_eq!(ish_ffi_pump_release(pump_id), 0);
+        assert!(host.join().unwrap(), "a released pump answers NULL");
+    }
+
+    #[test]
     fn a_routed_session_queues_its_requests_until_release() {
         let pump = ish_ffi_pump_create();
         assert_eq!(ish_ffi_pump_route(pump, Some(never), 77 as *mut c_void), 0);
@@ -335,6 +437,7 @@ mod tests {
             (request["id"].as_u64(), request["name"].as_str()),
             (Some(9), Some("__ish_storage"))
         );
+        assert_eq!(request["routed"], json!(true));
         assert_eq!(ish_ffi_pump_release(pump), 0);
         assert!(!routed(never, 77, 10, "__ish_storage", "{}"));
     }

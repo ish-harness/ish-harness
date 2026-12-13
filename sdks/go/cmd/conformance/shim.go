@@ -22,7 +22,7 @@ func errUnsupported(what string) error {
 type IshClient struct{ c *ish.Client }
 
 func newClient() (*IshClient, error) {
-	c, err := ish.Open("")
+	c, err := ish.NewClient("")
 	if err != nil {
 		return nil, err
 	}
@@ -87,31 +87,71 @@ type AgentRunRequest struct {
 }
 
 func (r AgentRunRequest) toSDK() ish.AgentRequest {
-	out := ish.AgentRequest{PolicyDecision: r.PolicyDecision, Lifecycle: r.Lifecycle, Model: r.ModelCallback,
-		Request: ish.AgentRunRequest{Model: r.Model, ReasoningEffort: r.ReasoningEffort, Extra: r.AdditionalProperties}}
+	out := ish.AgentRequest{Lifecycle: r.Lifecycle, ModelProvider: mapModel(r.ModelCallback),
+		Model: r.Model, ReasoningEffort: r.ReasoningEffort, Extra: r.AdditionalProperties}
+	if r.PolicyDecision != nil { // a nil func in the handler interface would be a policy engine that cannot answer
+		out.PolicyEngine = ish.PolicyDecisionFunc(r.PolicyDecision)
+	}
 	if r.AgentName != "" {
-		out.Request.AgentName = &r.AgentName
+		out.AgentName = &r.AgentName
 	}
 	for _, t := range r.Tools {
-		out.Tools = append(out.Tools, ish.AgentTool{Execute: t.Execute,
-			Descriptor: ish.AgentRunRequestToolsItem{Name: t.Name, Extra: t.AdditionalProperties}})
+		tool := ish.Tool{Name: t.Name, Extra: t.AdditionalProperties}
+		if t.Execute != nil { // a Rust operation tool has no host executor
+			tool.Execute = ish.ToolFunc(t.Execute)
+		}
+		out.Tools = append(out.Tools, tool)
 	}
 	for _, s := range r.Subagents {
-		out.Subagents = append(out.Subagents, ish.AgentSubagent{Name: s.Name, Description: s.Description,
-			ReturnDirect: s.ReturnDirect, RequiresApproval: s.RequiresApproval, Execute: s.HostExecute})
+		// the upstream executor sees the invocation Rust passed: the subagent, its prompt and context, the delegation
+		name, execute := s.Name, s.HostExecute
+		host, err := ish.NewHostSubagent(name, s.Description, ish.HostSubagentFunc(func(ctx context.Context, task string, taskContext *string) (any, error) {
+			args := map[string]any{"subagent_name": name, "prompt": task, "context": nil}
+			if taskContext != nil {
+				args["context"] = *taskContext
+			}
+			if d := ish.DelegationFromContext(ctx); d != nil {
+				args["delegation"] = d
+			}
+			return execute(ctx, args)
+		}), map[string]any{})
+		if err != nil {
+			panic(err)
+		}
+		host.ReturnDirect, host.RequiresApproval = s.ReturnDirect, s.RequiresApproval
+		out.AddSubagent(host)
 	}
 	return out
 }
 
 func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]any, error) {
-	return decodeRun(c.c.RunRaw(ctx, req.toSDK()))
+	return decodeRunResponse(c.c.Run(ctx, req.toSDK()))
 }
 
 func (c *IshClient) Stream(ctx context.Context, req AgentRunRequest, onEvent func(map[string]any)) (map[string]any, error) {
-	return decodeRun(c.c.StreamRaw(ctx, req.toSDK(), func(event map[string]any) error {
-		onEvent(event)
+	return decodeRunResponse(c.c.StreamTo(ctx, req.toSDK(), ish.EventFunc(func(event ish.StreamEvent) error {
+		raw, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		var asMap map[string]any
+		if err := json.Unmarshal(raw, &asMap); err != nil {
+			return err
+		}
+		onEvent(asMap)
 		return nil
-	}))
+	})))
+}
+
+func decodeRunResponse(resp *ish.AgentRunResponse, err error) (map[string]any, error) {
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		return nil, err
+	}
+	return decodeRun(raw, nil)
 }
 
 func decodeRun(raw json.RawMessage, err error) (map[string]any, error) {
@@ -133,7 +173,7 @@ func decodeRun(raw json.RawMessage, err error) (map[string]any, error) {
 func ref[T any](v T) *T { return &v }
 
 // entryMap presents a generated context entry the way the runner reads it.
-func entryMap(e *ish.ContextGetResponseEntry) (map[string]any, bool) {
+func entryMap(e *ish.ContextEntry) (map[string]any, bool) {
 	if e == nil {
 		return nil, false
 	}

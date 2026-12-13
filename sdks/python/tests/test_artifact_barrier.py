@@ -1,4 +1,5 @@
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, host_of, with_request, MockModel
 import os
 import pytest
 from ish import Agent, tool, ModelResponse, ToolCall, PersistenceStore
@@ -13,13 +14,13 @@ async def test_artifact_barrier_disabled_terminates_immediately(tmp_path):
         ]
     )
 
-    agent = Agent(
-        name="test_agent",
-        model=mock_model,
+    agent = Agent(request=AgentRequest(
+        agent_name="test_agent",
+        model_provider=host_model(mock_model),
         artifact_barrier=False,
         expected_artifacts=[target_file],
-        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
-    )
+        persistence_handle=PersistenceStore(path=str(tmp_path / "test.db")),
+    ))
 
     result = await agent.run_async("Please write the file.")
     assert result.content == "Done without writing file."
@@ -31,7 +32,7 @@ async def test_artifact_barrier_disabled_terminates_immediately(tmp_path):
 @pytest.mark.asyncio
 async def test_artifact_barrier_passes_when_artifact_already_exists(tmp_path):
     target_file = str(tmp_path / "receipt.txt")
-    with open(target_file, "w") as f:
+    with open(target_file, "w", encoding="utf-8", newline="") as f:
         f.write("existing content")
 
     mock_model = MockModel(
@@ -40,13 +41,13 @@ async def test_artifact_barrier_passes_when_artifact_already_exists(tmp_path):
         ]
     )
 
-    agent = Agent(
-        name="test_agent",
-        model=mock_model,
+    agent = Agent(request=AgentRequest(
+        agent_name="test_agent",
+        model_provider=host_model(mock_model),
         artifact_barrier=True,
         expected_artifacts=[target_file],
-        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
-    )
+        persistence_handle=PersistenceStore(path=str(tmp_path / "test.db")),
+    ))
 
     result = await agent.run_async("Finalize the task.")
     assert result.content == "I completed the report."
@@ -63,7 +64,7 @@ async def test_artifact_barrier_self_heals_missing_artifact(tmp_path):
     @tool(name='write_manifest', description='Write content to manifest.json.')
     def write_manifest(content: str) -> str:
         """Write content to manifest.json."""
-        with open(target_file, "w") as f:
+        with open(target_file, "w", encoding="utf-8", newline="") as f:
             f.write(content)
         return "written"
 
@@ -85,14 +86,14 @@ async def test_artifact_barrier_self_heals_missing_artifact(tmp_path):
         ]
     )
 
-    agent = Agent(
-        name="writer_agent",
-        model=mock_model,
+    agent = Agent(request=AgentRequest(
+        agent_name="writer_agent",
+        model_provider=host_model(mock_model),
         tools=[write_manifest],
         artifact_barrier=True,
         expected_artifacts=[target_file],
-        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
-    )
+        persistence_handle=PersistenceStore(path=str(tmp_path / "test.db")),
+    ))
 
     result = await agent.run_async("Generate the manifest.")
     assert os.path.exists(target_file)
@@ -120,14 +121,14 @@ async def test_artifact_barrier_bounded_retries_prevent_infinite_loop(tmp_path):
         ]
     )
 
-    agent = Agent(
-        name="stubborn_agent",
-        model=mock_model,
+    agent = Agent(request=AgentRequest(
+        agent_name="stubborn_agent",
+        model_provider=host_model(mock_model),
         artifact_barrier=True,
         expected_artifacts=[missing_file],
         max_artifact_retries=2,
-        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
-    )
+        persistence_handle=PersistenceStore(path=str(tmp_path / "test.db")),
+    ))
 
     result = await agent.run_async("Write uncreated.txt")
     assert result.content == "Turn 2: Final stubborn response."
@@ -148,7 +149,7 @@ async def test_artifact_barrier_per_run_override(tmp_path):
 
     @tool(name='create_log', description='Test helper for create_log.')
     def create_log(msg: str) -> str:
-        with open(dynamic_file, "w") as f:
+        with open(dynamic_file, "w", encoding="utf-8", newline="") as f:
             f.write(msg)
         return "created"
 
@@ -166,19 +167,15 @@ async def test_artifact_barrier_per_run_override(tmp_path):
     )
 
     # Agent initialized without barrier, but enabled dynamically in run()
-    agent = Agent(
-        name="override_agent",
-        model=mock_model,
+    agent = Agent(request=AgentRequest(
+        agent_name="override_agent",
+        model_provider=host_model(mock_model),
         tools=[create_log],
         artifact_barrier=False,
-        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
-    )
+        persistence_handle=PersistenceStore(path=str(tmp_path / "test.db")),
+    ))
 
-    result = await agent.run_async(
-        "Run task",
-        expected_artifacts=[dynamic_file],
-        artifact_barrier=True,
-    )
+    result = await with_request(agent, expected_artifacts=[dynamic_file], artifact_barrier=True).run_async("Run task")
     assert os.path.exists(dynamic_file)
     assert result.content == "Finished with log."
 
@@ -189,7 +186,7 @@ async def test_artifact_barrier_streaming_support(tmp_path):
 
     @tool(name='save_csv', description='Test helper for save_csv.')
     def save_csv(content: str) -> str:
-        with open(stream_file, "w") as f:
+        with open(stream_file, "w", encoding="utf-8", newline="") as f:
             f.write(content)
         return "saved"
 
@@ -204,19 +201,19 @@ async def test_artifact_barrier_streaming_support(tmp_path):
         ]
     )
 
-    agent = Agent(
-        name="stream_agent",
-        model=mock_model,
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="stream_agent",
+        model_provider=host_model(mock_model),
         tools=[save_csv],
         artifact_barrier=True,
         expected_artifacts=[stream_file],
-        persistence=PersistenceStore(path=str(tmp_path / "test.db")),
-    )
+        persistence_handle=PersistenceStore(path=str(tmp_path / "test.db")),
+    )))
 
     events = []
     async for ev in agent.stream_async("Stream with artifact"):
         events.append(ev)
 
     assert os.path.exists(stream_file)
-    final_content = agent.last_history[-1].content
+    final_content = agent.runner.last_history[-1].content
     assert final_content == "Stream ended with file."

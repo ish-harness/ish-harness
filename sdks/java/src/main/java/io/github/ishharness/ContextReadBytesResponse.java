@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param slice null when key is missing or offset is out of range
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextReadBytesResponse(
     @JsonProperty("slice") @JsonInclude(JsonInclude.Include.ALWAYS) ContextReadBytesResponseSlice slice
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.slice = slice;
@@ -26,11 +38,24 @@ public record ContextReadBytesResponse(
   public static final class Builder {
     private ContextReadBytesResponseSlice slice;
 
+    private Builder() {}
+
+    /**
+     * Sets slice.
+     *
+     * @param value null when key is missing or offset is out of range
+     * @return this builder
+     */
     public Builder slice(ContextReadBytesResponseSlice value) {
       this.slice = value;
       return this;
     }
 
+    /**
+     * Builds the ContextReadBytesResponse.
+     *
+     * @return the value
+     */
     public ContextReadBytesResponse build() {
       return new ContextReadBytesResponse(slice);
     }

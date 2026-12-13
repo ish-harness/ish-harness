@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param args the args member (optional)
+ * @param env the env member (optional)
+ * @param fuelLimit the fuel_limit member (optional)
+ * @param moduleB64 the module_b64 member
+ * @param profile the profile member (optional)
+ * @param stdinB64 the stdin_b64 member (optional)
+ */
 public record SandboxWasmExecuteRequest(
     @JsonProperty("args") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> args,
     @JsonProperty("env") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, String> env,
@@ -14,24 +23,20 @@ public record SandboxWasmExecuteRequest(
     @JsonProperty("profile") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> profile,
     @JsonProperty("stdin_b64") @JsonInclude(JsonInclude.Include.NON_NULL) String stdinB64
 ) {
-  /** The bytes of {@code moduleB64} (standard base64 on the wire). */
-  @JsonIgnore
-  public byte[] moduleBytes() {
-    return Base64.getDecoder().decode(moduleB64);
-  }
-
-  /** The bytes of {@code stdinB64} (standard base64 on the wire). */
-  @JsonIgnore
-  public byte[] stdinBytes() {
-    return stdinB64 == null ? null : Base64.getDecoder().decode(stdinB64);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.args = args;
@@ -52,48 +57,79 @@ public record SandboxWasmExecuteRequest(
     private Map<String, Object> profile;
     private String stdinB64;
 
+    private Builder() {}
+
+    /**
+     * Sets args.
+     *
+     * @param value the args member (optional)
+     * @return this builder
+     */
     public Builder args(List<String> value) {
       this.args = value;
       return this;
     }
 
+    /**
+     * Sets env.
+     *
+     * @param value the env member (optional)
+     * @return this builder
+     */
     public Builder env(Map<String, String> value) {
       this.env = value;
       return this;
     }
 
+    /**
+     * Sets fuelLimit.
+     *
+     * @param value the fuel_limit member (optional)
+     * @return this builder
+     */
     public Builder fuelLimit(Long value) {
       this.fuelLimit = value;
       return this;
     }
 
+    /**
+     * Sets moduleB64.
+     *
+     * @param value the module_b64 member
+     * @return this builder
+     */
     public Builder moduleB64(String value) {
       this.moduleB64 = value;
       return this;
     }
 
+    /**
+     * Sets profile.
+     *
+     * @param value the profile member (optional)
+     * @return this builder
+     */
     public Builder profile(Map<String, Object> value) {
       this.profile = value;
       return this;
     }
 
+    /**
+     * Sets stdinB64.
+     *
+     * @param value the stdin_b64 member (optional)
+     * @return this builder
+     */
     public Builder stdinB64(String value) {
       this.stdinB64 = value;
       return this;
     }
 
-    /** Sets {@code moduleB64} from bytes. */
-    public Builder moduleBytes(byte[] value) {
-      this.moduleB64 = value == null ? null : Base64.getEncoder().encodeToString(value);
-      return this;
-    }
-
-    /** Sets {@code stdinB64} from bytes. */
-    public Builder stdinBytes(byte[] value) {
-      this.stdinB64 = value == null ? null : Base64.getEncoder().encodeToString(value);
-      return this;
-    }
-
+    /**
+     * Builds the SandboxWasmExecuteRequest.
+     *
+     * @return the value
+     */
     public SandboxWasmExecuteRequest build() {
       return new SandboxWasmExecuteRequest(args, env, fuelLimit, moduleB64, profile, stdinB64);
     }

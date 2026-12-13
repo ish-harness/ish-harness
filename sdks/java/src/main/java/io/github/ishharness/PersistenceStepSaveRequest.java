@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param createdAt Unix seconds; defaults to now
+ * @param durationMs the duration_ms member (optional)
+ * @param error the error member (optional)
+ * @param handle Persistence (WAL) handle from persistence.create
+ * @param input the input member (optional)
+ * @param output the output member (optional)
+ * @param snapshotId Generated when omitted
+ * @param status the status member (optional)
+ * @param stepKey the step_key member (optional)
+ * @param stepName the step_name member (optional)
+ * @param workflowId the workflow_id member (optional)
+ */
 public record PersistenceStepSaveRequest(
     @JsonProperty("created_at") @JsonInclude(JsonInclude.Include.NON_NULL) Double createdAt,
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Double durationMs,
@@ -19,18 +33,20 @@ public record PersistenceStepSaveRequest(
     @JsonProperty("step_name") @JsonInclude(JsonInclude.Include.NON_NULL) String stepName,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.NON_NULL) String workflowId
 ) {
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return durationMs == null ? null : java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.createdAt = createdAt;
@@ -61,67 +77,134 @@ public record PersistenceStepSaveRequest(
     private String stepName;
     private String workflowId;
 
+    private Builder() {}
+
+    /**
+     * Sets createdAt.
+     *
+     * @param value Unix seconds; defaults to now
+     * @return this builder
+     */
     public Builder createdAt(Double value) {
       this.createdAt = value;
       return this;
     }
 
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member (optional)
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence (WAL) handle from persistence.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets input.
+     *
+     * @param value the input member (optional)
+     * @return this builder
+     */
     public Builder input(Object value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member (optional)
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value Generated when omitted
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member (optional)
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value the step_key member (optional)
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member (optional)
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member (optional)
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
-    /** Sets {@code durationMs} from a Duration. */
-    public Builder duration(java.time.Duration value) {
-      this.durationMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Builds the PersistenceStepSaveRequest.
+     *
+     * @return the value
+     */
     public PersistenceStepSaveRequest build() {
       return new PersistenceStepSaveRequest(createdAt, durationMs, error, handle, input, output, snapshotId, status, stepKey, stepName, workflowId);
     }

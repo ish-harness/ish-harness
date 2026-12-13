@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param basePayload the base_payload member
+ * @param description the description member
+ * @param mutates the mutates member
+ * @param name the name member
+ * @param operation the operation member
+ * @param parallelSafe the parallel_safe member
+ * @param parameters the parameters member
+ * @param readOnly the read_only member
+ * @param resultTextField the result_text_field member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record MemoryAgentToolsResponseToolsItem(
     @JsonProperty("base_payload") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> basePayload,
@@ -18,12 +30,20 @@ public record MemoryAgentToolsResponseToolsItem(
     @JsonProperty("read_only") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean readOnly,
     @JsonProperty("result_text_field") @JsonInclude(JsonInclude.Include.NON_NULL) String resultTextField
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.basePayload = basePayload;
@@ -50,51 +70,112 @@ public record MemoryAgentToolsResponseToolsItem(
     private Boolean readOnly;
     private String resultTextField;
 
+    private Builder() {}
+
+    /**
+     * Sets basePayload.
+     *
+     * @param value the base_payload member
+     * @return this builder
+     */
     public Builder basePayload(Map<String, Object> value) {
       this.basePayload = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value the description member
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets mutates.
+     *
+     * @param value the mutates member
+     * @return this builder
+     */
     public Builder mutates(Boolean value) {
       this.mutates = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value the operation member
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets parallelSafe.
+     *
+     * @param value the parallel_safe member
+     * @return this builder
+     */
     public Builder parallelSafe(Boolean value) {
       this.parallelSafe = value;
       return this;
     }
 
+    /**
+     * Sets parameters.
+     *
+     * @param value the parameters member
+     * @return this builder
+     */
     public Builder parameters(Map<String, Object> value) {
       this.parameters = value;
       return this;
     }
 
+    /**
+     * Sets readOnly.
+     *
+     * @param value the read_only member
+     * @return this builder
+     */
     public Builder readOnly(Boolean value) {
       this.readOnly = value;
       return this;
     }
 
+    /**
+     * Sets resultTextField.
+     *
+     * @param value the result_text_field member (optional)
+     * @return this builder
+     */
     public Builder resultTextField(String value) {
       this.resultTextField = value;
       return this;
     }
 
+    /**
+     * Builds the MemoryAgentToolsResponseToolsItem.
+     *
+     * @return the value
+     */
     public MemoryAgentToolsResponseToolsItem build() {
       return new MemoryAgentToolsResponseToolsItem(basePayload, description, mutates, name, operation, parallelSafe, parameters, readOnly, resultTextField);
     }

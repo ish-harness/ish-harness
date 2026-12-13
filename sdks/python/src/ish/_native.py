@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 
 ENV = "ISH_NATIVE_LIBRARY"
-ABI_MAJOR, ABI_MINOR = 1, 118
+ABI_MAJOR, ABI_MINOR = 2, 0
 FILE = {"darwin": "libish_core.dylib", "win32": "ish_core.dll"}.get(sys.platform, "libish_core.so")
 
 
@@ -89,18 +89,8 @@ def _same(a, b):
         return False
 
 
-class IshError(RuntimeError):
-    """An `{"ok":false}` envelope from Rust: Rust's message verbatim, `code`, `details`."""
-
-    __str__ = Exception.__str__  # the message verbatim (a KeyError subclass would quote it)
-
-    def __init__(self, message, code=None, details=None):
-        super().__init__(message)
-        self.code, self.details = code, {} if details is None else details
-
-
-# The typed error of each catalogue code (filled by the generated `ish.errors`); any other failure is an IshError.
-ERRORS: dict = {}
+# The SDK's base error and the typed error class of each catalogue code: the generated public `ish.errors`.
+from .errors import IshError, _ERRORS as ERRORS  # noqa: E402
 
 
 class Settled(BaseException):
@@ -111,8 +101,9 @@ class Settled(BaseException):
 def error(envelope, cause=None):
     """The typed error of a failure envelope, chained to `cause` (the host error that failed the call, if any)."""
     code, details, cls = envelope.get("code"), envelope.get("details"), ERRORS.get(envelope.get("code"))
-    raised = IshError(envelope["error"], code, details) if cls is None else cls(envelope["error"], details)
-    raised.code, raised.__cause__ = code, None if isinstance(cause, Settled) else cause
+    cause = None if isinstance(cause, Settled) else cause
+    raised = IshError(envelope["error"], code, details, cause) if cls is None else cls(envelope["error"], details, cause)
+    raised.code = code
     return raised
 
 
@@ -173,6 +164,8 @@ PROTOTYPES = {
     "ish_ffi_agent_stream_with_tools_cancelable": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p]),
     "ish_ffi_async_jobs_open_fleet": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p]),
     "ish_ffi_async_jobs_open_fleet_completion": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_uint32]),
+    "ish_ffi_host_callback_open": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p]),
+    "ish_ffi_host_callback_open_completion": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_uint32]),
     "ish_ffi_http_server_open": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p]),
     "ish_ffi_http_server_open_completion": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_uint32]),
     "ish_ffi_call_with_handlers": (OWNED, [Text, C.c_void_p, C.c_void_p, C.c_void_p, C.c_void_p]),
@@ -203,6 +196,7 @@ PROTOTYPES = {
 ROLES = {
     "ish_ffi_workflow_sequence_run_completion": ('notify', 'user_data', 'token', 'callback_timeout_ms'),
     "ish_ffi_async_jobs_open_fleet_completion": ('notify', 'user_data', 'callback_timeout_ms'),
+    "ish_ffi_host_callback_open_completion": ('notify', 'user_data', 'callback_timeout_ms'),
     "ish_ffi_http_server_open_completion": ('notify', 'user_data', 'callback_timeout_ms'),
     "ish_ffi_call_with_completion_handlers": ('notify', 'user_data', 'token'),
     "ish_ffi_agent_run_completion": ('notify', 'user_data', 'token', 'callback_timeout_ms'),

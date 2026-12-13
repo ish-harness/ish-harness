@@ -7,15 +7,15 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle. */
 public final class DecisionsClient {
-  private final Ops client;
+  private final IshClient client;
   private final DecisionsClientDefaults defaults;
 
-  public DecisionsClient(Ops client) {
+  public DecisionsClient(IshClient client) {
     this(client, DecisionsClientDefaults.builder().build());
   }
 
   /** Request members this facade fills in when a request leaves them unset. */
-  public DecisionsClient(Ops client, DecisionsClientDefaults defaults) {
+  public DecisionsClient(IshClient client, DecisionsClientDefaults defaults) {
     this.client = client;
     this.defaults = defaults == null ? DecisionsClientDefaults.builder().build() : defaults;
   }

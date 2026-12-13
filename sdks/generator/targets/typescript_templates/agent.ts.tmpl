@@ -1,24 +1,25 @@
 // Agent-run adapter: host tool/model/policy/lifecycle callback dispatchers, the reserved host-subagent and
-// host-persistence tools, AbortSignal bridging, the ambient delegation of a running host subagent, and the loops over
-// Rust's pull stream (agent.stream.*) behind Agent.stream and IshClient's streams (synchronous, and asynchronous with a
-// policy). Requests, results, events and every decision are Rust's; this module only calls host objects.
+// host-persistence tools, AbortSignal bridging, the ambient delegation of a running host subagent, the host-served events
+// of a push stream (`__ish_event`) and the Rust pump of a blocking pull stream. Requests, results, events, the stream's
+// state and every decision are Rust's; this module only calls host objects.
 import { AsyncLocalStorage } from "node:async_hooks";
 import type {
-  AgentOptions,
+  AgentRequest,
   DataPlanePolicyEngine,
   HostModelProvider,
   HostPersistence,
+  HostPersistenceRequest,
   HostModelRequest,
   JsonObject,
   JsonValue,
   LifecycleContext,
   LifecycleRequest,
-  StreamEvent,
-  ToolDefinition,
 } from "../index.js";
+import { StreamEvent, Tool, type AgentResult } from "../index.js";
+
+export const streamEventOf = (json: unknown): StreamEvent => Object.assign(new StreamEvent(), json);
 import type { NativeAgentAddon } from "../generated/native.js";
-import { envelope, report, type Handlers } from "../kernel.js";
-import { Op } from "../ops_gen.js";
+import type { Handlers } from "../kernel.js";
 import { mapResult, parseJson, stringifyJson } from "./storage.js";
 
 /** One signal for a host callback: the run's, and the kernel's per-request one (aborted when Rust abandons the request). */
@@ -28,60 +29,57 @@ function callSignal(run?: AbortSignal, request?: AbortSignal): AbortSignal | und
 
 const delegation = new AsyncLocalStorage<JsonObject>();
 
-/** The delegation state (Rust's delegation object) in this async context, set by a host subagent call or
- * withDelegation; a nested run passes it on unchanged. */
-export const delegationFromContext = (): JsonObject | undefined => delegation.getStore();
-
-/** Runs fn with delegation in its async context: agent runs started there forward it to Rust, which enforces the depth
- * and cycle rules. */
-export const withDelegation = <T>(value: JsonObject, fn: () => T): T => delegation.run(value, fn);
+/** The ambient delegation (Rust's delegation object) of this async context, and a setter returning its restorer. */
+export const ambientDelegation = (): JsonObject | undefined => delegation.getStore();
+export const enterDelegation = (value: JsonObject | undefined): (() => void) => { const previous = delegation.getStore(); delegation.enterWith(value as JsonObject); return () => delegation.enterWith(previous as JsonObject); };
 
 /** The reserved tool Rust calls for each host subagent invocation. The selected subagent runs with the delegation it
  * received as the ambient one, so Rust can bound the depth and detect cycles of nested runs. */
 export function hostSubagentTool(
   invoke: (name: string, task: string, context: string | undefined, signal?: AbortSignal) => unknown,
-): ToolDefinition {
+): Tool {
   const execute = (arguments_: JsonValue, signal?: AbortSignal): unknown => {
     const call = arguments_ as JsonObject, context = call["context"] as string | null | undefined;
     const run = () => invoke(String(call["{{agent_run.host_subagent.selected_by}}"]), String(call["prompt"]), context ?? undefined, signal);
     return delegation.run(call["delegation"] as JsonObject, run);
   };
-  return { name: "{{agent_run.host_subagent}}", execute };
+  return new Tool({ name: "{{agent_run.host_subagent}}", execute });
 }
 
 const PERSISTENCE_METHODS: Record<string, string> = { {{agent_run.host_persistence.methods}} };
 
 /** The method of `persistence` serving `hook`: its camelCase name (startTrace). */
-function persistenceMethod(persistence: HostPersistence, hook: string): ((fields: JsonObject) => unknown) | undefined {
+function persistenceMethod(persistence: HostPersistence, hook: string): ((request: HostPersistenceRequest) => unknown) | undefined {
   const method = (persistence as unknown as Record<string, unknown>)[PERSISTENCE_METHODS[hook]!];
-  return typeof method === "function" ? (method as (fields: JsonObject) => unknown).bind(persistence) : undefined;
+  return typeof method === "function" ? (method as (request: HostPersistenceRequest) => unknown).bind(persistence) : undefined;
 }
 
 /** The agent.run field declaring the hooks `persistence` implements, and the reserved tool Rust calls for each hook
  * (with the hook's fields; the JSON result is returned to Rust). */
-export function hostPersistenceTool(persistence: HostPersistence): [JsonObject, ToolDefinition] {
+export function hostPersistenceTool(persistence: HostPersistence): [JsonObject, Tool] {
   const hooks = Object.keys(PERSISTENCE_METHODS).filter((hook) => persistenceMethod(persistence, hook));
-  const execute = (arguments_: JsonValue): string | Promise<string> => { // Rust calls only the declared hooks
-    const { ["{{agent_run.host_persistence.selected_by}}"]: hook, ...fields } = arguments_ as JsonObject;
-    return mapResult(persistenceMethod(persistence, String(hook))!(fields), (value) => stringifyJson((value ?? null) as JsonValue));
-  };
-  return [{ "{{agent_run.host_persistence.declared_in}}": { hooks } }, { name: "{{agent_run.host_persistence}}", execute }];
+  const execute = (arguments_: JsonValue): string | Promise<string> => // Rust calls only the declared hooks
+    mapResult(persistenceMethod(persistence, String((arguments_ as JsonObject)["{{agent_run.host_persistence.selected_by}}"]))!(arguments_ as unknown as HostPersistenceRequest), (value) => stringifyJson((value ?? null) as JsonValue));
+  return [{ "{{agent_run.host_persistence.declared_in}}": { hooks } }, new Tool({ name: "{{agent_run.host_persistence}}", execute })];
 }
 
 /** A planned agent call: Rust's request JSON and the host objects serving its callbacks. */
 export interface PlannedRun {
   request: JsonObject;
-  tools: Map<string, ToolDefinition>;
+  tools: Map<string, Tool>;
   hostModel?: HostModelProvider | undefined;
   draftModel?: HostModelProvider | undefined;
 }
 
-/** The host options of a run that are not part of its request: its lifecycle hook and its policy. */
-export interface RunOptions { lifecycle?: AgentOptions["lifecycle"] | undefined; policy_engine?: DataPlanePolicyEngine | undefined }
+/** The host options of a run that are not part of its request: its lifecycle hook, its policy and the consumer of its
+ * events (a push stream: Rust hands it each event, `__ish_event`, and a failing one ends the run with stream_handler_failed). */
+export interface RunOptions {
+  lifecycle?: AgentRequest["lifecycle"] | undefined; policy_engine?: DataPlanePolicyEngine | undefined; on_event?: ((event: StreamEvent) => unknown) | undefined;
+}
 
 /** One host tool call (`{name, arguments}`): Rust calls only the tools listed in registered_tools and owns the error for
  * any other name. */
-function executeTool(tools: Map<string, ToolDefinition>, invocationJson: string, signal?: AbortSignal): unknown {
+function executeTool(tools: Map<string, Tool>, invocationJson: string, signal?: AbortSignal): unknown {
   const invocation = parseJson(invocationJson) as { name: string; arguments: JsonValue };
   return tools.get(invocation.name)!.execute!(invocation.arguments, signal);
 }
@@ -89,20 +87,29 @@ function executeTool(tools: Map<string, ToolDefinition>, invocationJson: string,
 const toolText = (value: unknown): string => (typeof value === "string" ? value : stringifyJson((value ?? null) as JsonValue));
 const jsonText = (value: unknown): string => stringifyJson((value ?? null) as JsonValue);
 
-/** The handler serving a host model (`__ish_model`, `__ish_draft_model`), or none. */
+/** How each HostModelProvider answers one model request: Rust's request, the request's signal, and the id of a
+ * streaming request, whose partial output its ModelChunks send (set by HostModelProvider's constructor and `of`). */
+export const hostModels = new WeakMap<HostModelProvider, (request: HostModelRequest, signal?: AbortSignal, chunkRequest?: bigint | number | string) => unknown>();
+
+/** The handler serving a host model (`__ish_model`, `__ish_draft_model`), or none: a streaming request (Rust's
+ * `"stream": true`) sends its partial output with ish_ffi_callback_chunk. */
 const modelHandler = (provider: HostModelProvider | undefined, signal?: AbortSignal): Handlers["model"] =>
-  provider && ((request, abort) => mapResult(provider.generate(parseJson(request) as HostModelRequest, callSignal(signal, abort)), jsonText));
+  provider && ((json, abort, id) => {
+    const request = parseJson(json) as HostModelRequest & { stream?: boolean };
+    return mapResult(hostModels.get(provider)!(request, callSignal(signal, abort), request.stream ? id : undefined), jsonText);
+  });
 
 /** The host handlers of one run, the same for its blocking and asynchronous forms: each answers with its handler's value,
  * or with the pending promise its handler returned (awaited by an asynchronous run; a blocking run's kernel rejects it
  * and Rust ends the call with async_handler_in_sync_call). `signal` is the run's own (asynchronous forms). */
-export function runHandlers({ tools, hostModel, draftModel }: PlannedRun, { lifecycle, policy_engine: policy }: RunOptions,
+export function runHandlers({ tools, hostModel, draftModel }: PlannedRun, { lifecycle, policy_engine: policy, on_event: onEvent }: RunOptions,
   signal?: AbortSignal): Handlers {
   const decide = policy && ((request: string) => mapResult(policy(parseJson(request) as JsonObject), jsonText));
   const handlers: Handlers = {
     tool: (request, abort) => mapResult(executeTool(tools, request, callSignal(signal, abort)), toolText),
     model: modelHandler(hostModel, signal), draft: modelHandler(draftModel, signal), policy: decide, policy_async: decide,
     lifecycle: lifecycle && ((request) => mapResult(lifecycle(parseJson(request) as LifecycleRequest), jsonText)),
+    on_event: onEvent && ((event) => mapResult(onEvent(streamEventOf(parseJson(event))), () => "null")),
   };
   return Object.fromEntries(Object.entries(handlers).filter(([, handler]) => handler !== undefined)) as Handlers;
 }
@@ -118,99 +125,44 @@ export function runAsync(addon: NativeAgentAddon, planned: PlannedRun, options: 
   return addon.runAgentAsync(stringifyJson(planned.request), runHandlers(planned, options, signal), signal);
 }
 
-/** The blocking pull stream (Agent.stream, IshClient.stream). Lazy: the first iteration plans the run, opens Rust's stream
- * and starts the run through a Rust pump, which hands this thread each event as Rust queues it and serves the run's
- * callbacks in between. Leaving early closes the stream and runs the pump to its end (the run's cancellation is not
- * raised); a run failure is raised after the events before it. The generator returns the run's result JSON. */
-export function* streamEvents(addon: NativeAgentAddon, prepare: () => PlannedRun, options: RunOptions,
-  token?: bigint): Generator<StreamEvent, string> {
-  const planned = prepare();
-  const call = <T>(operation: string, payload: JsonObject): T => envelope(addon.invokeJson(operation, stringifyJson(payload))) as T;
-  const { stream } = call<{ stream: string }>(Op.AgentStreamOpen, {});
-  let done = false;
-  const items = addon.streamAgentEvents(stringifyJson({ ...planned.request, stream_handle: stream }), runHandlers(planned, options), token);
-  const step = (): IteratorResult<string, string> => { try { return items.next(); } catch (error) { done = true; throw error; } };
-  try {
-    let next = step();
-    for (; !next.done; next = step()) yield parseJson(next.value) as StreamEvent;
-    done = true;
-    return next.value;
-  } finally {
-    if (!done) {
-      call(Op.AgentStreamClose, { stream });
-      try { while (!items.next().done); } catch (error) { if ((error as { code?: unknown }).code !== "stream_cancelled") throw error; }
+/**
+ * An agent stream pulled asynchronously: `next()` resolves with the next item (undefined once the stream has ended),
+ * `items()` is the same items as an AsyncIterable and `result()` resolves with the run's result. Pull one item at a time.
+ */
+export abstract class AsyncStream<T> implements AsyncIterable<T> {
+  /** The next item (agent.stream.advance), or undefined when the stream has ended. */
+  abstract next(): Promise<T | undefined>;
+
+  /** The run's result (agent.stream.result): undefined before the end and after an early stop; rejects with the run's failure. */
+  abstract result(): Promise<AgentResult | undefined>;
+
+  /** Stops the run early (agent.stream.close) and waits for it. */
+  abstract close(): Promise<void>;
+
+  /** The items; the stream is closed when the loop is left early, and the run's failure is thrown at the end. */
+  async *items(): AsyncGenerator<T> {
+    let ended = false;
+    try {
+      for (let item = await this.next(); item !== undefined; item = await this.next()) yield item;
+      ended = true;
+    } finally {
+      if (!ended) await this.close();
     }
-    call(Op.HandleClose, { handle: stream });
+    await this.result();
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return this.items();
   }
 }
 
-/** The asynchronous callback stream (streamToAsync, streamWithPolicyAsync): each event of the run `start` begins with Rust's pull stream, in Rust's order, to
- * onEvent; resolves with the run's result. */
-export async function streamAsync(call: <T>(operation: string, payload: JsonObject) => Promise<T>,
-  start: (stream: string) => Promise<string>, onEvent: (event: StreamEvent) => void): Promise<JsonObject> {
-  let result = "null";
-  for await (const event of pullStream(call, () => (stream) => start(stream).then((text) => (result = text)))) onEvent(event);
-  return parseJson(result) as JsonObject;
-}
-
-type Page = { events: StreamEvent[]; done: boolean };
-
-/** Agent.stream: a loop over Rust's pull stream. Lazy: the first iteration plans the run (`prepare`), opens the stream and
- * starts the run with it (Rust starts it at the first pull); every pull runs off the event loop. Events are Rust's JSON.
- * Leaving early closes the stream, pulls until it is done and awaits the run, whose cancellation is not raised; a run
- * failure is raised after the buffered events. */
-export async function* pullStream(
-  call: <T>(operation: string, payload: JsonObject) => Promise<T>,
-  prepare: () => (stream: string) => Promise<unknown>,
-): AsyncGenerator<StreamEvent> {
-  const start = prepare();
-  const { stream } = await call<{ stream: string }>(Op.AgentStreamOpen, {});
-  let running: Promise<unknown> | undefined, done = false;
+/** The Rust pump of a blocking pull stream's run (`planned` names the stream, stream_handle): each step serves the run's
+ * host callbacks on this thread and takes the next event, which Rust makes the stream's current one. The run's outcome is
+ * Rust's (agent.stream.result), so the pump's own end is not raised here. */
+export function* pumpStream(addon: NativeAgentAddon, planned: PlannedRun, options: RunOptions, token?: bigint): Generator<string, void> {
   try {
-    running = start(stream);
-    running.catch(() => undefined);
-    while (!done) {
-      const page = await call<Page>(Op.AgentStreamNext, { stream });
-      done = page.done;
-      yield* page.events;
-    }
-    await running;
-  } finally {
-    if (!done) {
-      await call(Op.AgentStreamClose, { stream });
-      while (!(await call<Page>(Op.AgentStreamNext, { stream })).done);
-      await running?.catch((error: unknown) => { if ((error as { code?: unknown }).code !== "stream_cancelled") throw error; });
-    }
-    await call(Op.HandleClose, { handle: stream });
+    yield* addon.streamAgentEvents(stringifyJson(planned.request), runHandlers(planned, options), token);
+  } catch {
+    // recorded on the stream
   }
-}
-
-/** The blocking callback stream (streamTo, streamWithPolicy): Rust pulls the run's agent stream for this thread (a Rust
- * pump), which serves the run's callbacks in between; a failing onEvent closes the stream with its failure report and is
- * the cause of the run's error (stream_handler_failed). */
-export function streamSync(addon: NativeAgentAddon, planned: PlannedRun, onEvent: (event: StreamEvent) => void, options: RunOptions,
-  token?: bigint): JsonObject {
-  const call = <T>(operation: string, payload: JsonObject): T => envelope(addon.invokeJson(operation, stringifyJson(payload))) as T;
-  const { stream } = call<{ stream: string }>(Op.AgentStreamOpen, {});
-  const consumer: { failed: boolean; error?: unknown } = { failed: false };
-  const deliver = (json: string): void => {
-    if (consumer.failed) return;
-    try { onEvent(parseJson(json) as StreamEvent); } catch (error) {
-      Object.assign(consumer, { failed: true, error });
-      call(Op.AgentStreamClose, { stream, failure: parseJson(report(error)) as JsonObject });
-    }
-  };
-  let result: JsonObject;
-  try {
-    result = parseJson(addon.runAgentSync(stringifyJson({ ...planned.request, stream_handle: stream }),
-      { ...runHandlers(planned, options), event: deliver }, token)) as JsonObject;
-  } catch (error) {
-    throw consumer.failed && error instanceof Error
-      ? Object.defineProperty(error, "cause", { value: consumer.error, configurable: true }) : error;
-  } finally {
-    call(Op.HandleClose, { handle: stream });
-  }
-  // A run that had already ended when onEvent failed keeps its success: the handler's error is still the call's.
-  if (consumer.failed) throw consumer.error;
-  return result;
 }

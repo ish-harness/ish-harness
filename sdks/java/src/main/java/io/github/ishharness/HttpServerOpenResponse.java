@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param handle The server handle of the http_server.* operations.
+ * @param handlerDeadlineMs The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none).
+ * @param handlerTimeoutMs Resolved hard handler timeout; 0 means none.
+ * @param host The interface http_server.start binds.
+ * @param keepaliveSeconds the keepalive_seconds member
+ * @param maxBodyBytes The effective request body limit.
+ * @param port The port http_server.start binds (0: a free port).
+ * @param publicBaseUrl the public_base_url member
+ * @param requestTimeoutSeconds the request_timeout_seconds member
+ * @param webhookUrl the webhook_url member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record HttpServerOpenResponse(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -19,36 +32,20 @@ public record HttpServerOpenResponse(
     @JsonProperty("request_timeout_seconds") @JsonInclude(JsonInclude.Include.ALWAYS) Double requestTimeoutSeconds,
     @JsonProperty("webhook_url") @JsonInclude(JsonInclude.Include.ALWAYS) String webhookUrl
 ) {
-  /** {@code handlerDeadlineMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration handlerDeadlineDuration() {
-    return java.time.Duration.ofMillis(handlerDeadlineMs);
-  }
-
-  /** {@code handlerTimeoutMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration handlerTimeoutDuration() {
-    return java.time.Duration.ofMillis(handlerTimeoutMs);
-  }
-
-  /** {@code keepaliveSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration keepaliveDuration() {
-    return java.time.Duration.ofNanos((long) (keepaliveSeconds * 1e9));
-  }
-
-  /** {@code requestTimeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration requestTimeoutDuration() {
-    return java.time.Duration.ofNanos((long) (requestTimeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -77,56 +74,123 @@ public record HttpServerOpenResponse(
     private Double requestTimeoutSeconds;
     private String webhookUrl = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value The server handle of the http_server.* operations.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets handlerDeadlineMs.
+     *
+     * @param value The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none).
+     * @return this builder
+     */
     public Builder handlerDeadlineMs(Long value) {
       this.handlerDeadlineMs = value;
       return this;
     }
 
+    /**
+     * Sets handlerTimeoutMs.
+     *
+     * @param value Resolved hard handler timeout; 0 means none.
+     * @return this builder
+     */
     public Builder handlerTimeoutMs(Long value) {
       this.handlerTimeoutMs = value;
       return this;
     }
 
+    /**
+     * Sets host.
+     *
+     * @param value The interface http_server.start binds.
+     * @return this builder
+     */
     public Builder host(String value) {
       this.host = value;
       return this;
     }
 
+    /**
+     * Sets keepaliveSeconds.
+     *
+     * @param value the keepalive_seconds member
+     * @return this builder
+     */
     public Builder keepaliveSeconds(Double value) {
       this.keepaliveSeconds = value;
       return this;
     }
 
+    /**
+     * Sets maxBodyBytes.
+     *
+     * @param value The effective request body limit.
+     * @return this builder
+     */
     public Builder maxBodyBytes(Long value) {
       this.maxBodyBytes = value;
       return this;
     }
 
+    /**
+     * Sets port.
+     *
+     * @param value The port http_server.start binds (0: a free port).
+     * @return this builder
+     */
     public Builder port(Long value) {
       this.port = value;
       return this;
     }
 
+    /**
+     * Sets publicBaseUrl.
+     *
+     * @param value the public_base_url member
+     * @return this builder
+     */
     public Builder publicBaseUrl(String value) {
       this.publicBaseUrl = value;
       return this;
     }
 
+    /**
+     * Sets requestTimeoutSeconds.
+     *
+     * @param value the request_timeout_seconds member
+     * @return this builder
+     */
     public Builder requestTimeoutSeconds(Double value) {
       this.requestTimeoutSeconds = value;
       return this;
     }
 
+    /**
+     * Sets webhookUrl.
+     *
+     * @param value the webhook_url member
+     * @return this builder
+     */
     public Builder webhookUrl(String value) {
       this.webhookUrl = value;
       return this;
     }
 
+    /**
+     * Builds the HttpServerOpenResponse.
+     *
+     * @return the value
+     */
     public HttpServerOpenResponse build() {
       return new HttpServerOpenResponse(handle, handlerDeadlineMs, handlerTimeoutMs, host, keepaliveSeconds, maxBodyBytes, port, publicBaseUrl, requestTimeoutSeconds, webhookUrl);
     }

@@ -31,7 +31,7 @@ def published_readmes() -> list[str]:
     paths = ["README.md", "sdks/README.md"]
     for sdk in ("c", "csharp", "go", "java", "python", "typescript"):
         paths.append(f"sdks/{sdk}/README.md")
-    paths += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "crates").glob("*/README.md"))
+    paths += sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "crates").glob("*/README.md"))
     return paths
 
 

@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param apiKey The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.
+ * @param baseUrl the base_url member
+ * @param model the model member
+ * @param extra members the schema does not name
+ */
 public record ModelProviderNormalizeResponse(
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.ALWAYS) String apiKey,
     @JsonProperty("base_url") @JsonInclude(JsonInclude.Include.ALWAYS) String baseUrl,
     @JsonProperty("model") @JsonInclude(JsonInclude.Include.ALWAYS) String model,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.apiKey = apiKey;
@@ -40,26 +59,57 @@ public record ModelProviderNormalizeResponse(
     private String model = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets apiKey.
+     *
+     * @param value The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets baseUrl.
+     *
+     * @param value the base_url member
+     * @return this builder
+     */
     public Builder baseUrl(String value) {
       this.baseUrl = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member
+     * @return this builder
+     */
     public Builder model(String value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ModelProviderNormalizeResponse.
+     *
+     * @return the value
+     */
     public ModelProviderNormalizeResponse build() {
       return new ModelProviderNormalizeResponse(apiKey, baseUrl, model, extra);
     }

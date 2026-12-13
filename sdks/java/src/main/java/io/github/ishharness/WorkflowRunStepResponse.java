@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param error the error member (optional)
+ * @param output Step output or null
+ * @param snapshotId the snapshot_id member
+ * @param status the status member
+ * @param extra members the schema does not name
+ */
 public record WorkflowRunStepResponse(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
     @JsonProperty("output") @JsonInclude(JsonInclude.Include.ALWAYS) Object output,
@@ -13,18 +21,30 @@ public record WorkflowRunStepResponse(
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) String status,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -43,31 +63,68 @@ public record WorkflowRunStepResponse(
     private String status = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value Step output or null
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowRunStepResponse.
+     *
+     * @return the value
+     */
     public WorkflowRunStepResponse build() {
       return new WorkflowRunStepResponse(error, output, snapshotId, status, extra);
     }

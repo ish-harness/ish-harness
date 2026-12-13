@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param entityTypes the entity_types member (optional)
+ * @param events the events member (optional)
+ * @param handle the handle member
+ * @param kind the kind member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record LifecycleObserver(
     @JsonProperty("entity_types") @JsonInclude(JsonInclude.Include.NON_NULL) List<LifecycleObserverEntityTypesItem> entityTypes,
@@ -13,12 +20,20 @@ public record LifecycleObserver(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("kind") @JsonInclude(JsonInclude.Include.ALWAYS) LifecycleObserverKind kind
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.entityTypes = entityTypes;
@@ -35,26 +50,57 @@ public record LifecycleObserver(
     private String handle = "";
     private LifecycleObserverKind kind;
 
+    private Builder() {}
+
+    /**
+     * Sets entityTypes.
+     *
+     * @param value the entity_types member (optional)
+     * @return this builder
+     */
     public Builder entityTypes(List<LifecycleObserverEntityTypesItem> value) {
       this.entityTypes = value;
       return this;
     }
 
+    /**
+     * Sets events.
+     *
+     * @param value the events member (optional)
+     * @return this builder
+     */
     public Builder events(List<LifecycleObserverEventsItem> value) {
       this.events = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets kind.
+     *
+     * @param value the kind member
+     * @return this builder
+     */
     public Builder kind(LifecycleObserverKind value) {
       this.kind = value;
       return this;
     }
 
+    /**
+     * Builds the LifecycleObserver.
+     *
+     * @return the value
+     */
     public LifecycleObserver build() {
       return new LifecycleObserver(entityTypes, events, handle, kind);
     }

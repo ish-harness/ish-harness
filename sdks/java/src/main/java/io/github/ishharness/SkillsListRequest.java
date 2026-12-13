@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Handle returned by the matching create operation.
+ * @param records Also return `records`: the listed skills as {name, description, content, directory} records.
+ */
 public record SkillsListRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("records") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean records
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record SkillsListRequest(
     private String handle = "";
     private Boolean records;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Handle returned by the matching create operation.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets records.
+     *
+     * @param value Also return `records`: the listed skills as {name, description, content, directory} records.
+     * @return this builder
+     */
     public Builder records(Boolean value) {
       this.records = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsListRequest.
+     *
+     * @return the value
+     */
     public SkillsListRequest build() {
       return new SkillsListRequest(handle, records);
     }

@@ -12,10 +12,10 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-// Tests of AgentRequest.Persistence: the host persistence object whose hooks Rust calls through the reserved
+// Tests of AgentRequest.HostPersistence: the host persistence object whose hooks Rust calls through the reserved
 // __ish_host_persistence tool callback (Rust decides order, span ids, failures and the cancelled trace).
 
-// recordingPersistence implements every hook interface and records the calls.
+// recordingPersistence records the calls of every hook.
 type recordingPersistence struct {
 	mu      sync.Mutex
 	calls   []ish.HostPersistenceRequest
@@ -35,20 +35,17 @@ func (p *recordingPersistence) record(ctx context.Context, call ish.HostPersiste
 	return nil
 }
 
-func (p *recordingPersistence) StartTrace(ctx context.Context, c ish.HostPersistenceRequest) error {
-	return p.record(ctx, c)
-}
-func (p *recordingPersistence) GetSessionHistory(ctx context.Context, c ish.HostPersistenceRequest) ([]map[string]any, error) {
-	return p.history, p.record(ctx, c)
-}
-func (p *recordingPersistence) LogSpan(ctx context.Context, c ish.HostPersistenceRequest) error {
-	return p.record(ctx, c)
-}
-func (p *recordingPersistence) EndTrace(ctx context.Context, c ish.HostPersistenceRequest) error {
-	return p.record(ctx, c)
-}
-func (p *recordingPersistence) SaveSessionMessage(ctx context.Context, c ish.HostPersistenceRequest) error {
-	return p.record(ctx, c)
+// object is the persistence object with every hook recording into p.
+func (p *recordingPersistence) object() ish.HostPersistence {
+	return ish.HostPersistence{
+		StartTrace: p.record,
+		GetSessionHistory: func(ctx context.Context, c ish.HostPersistenceRequest) ([]map[string]any, error) {
+			return p.history, p.record(ctx, c)
+		},
+		LogSpan:            p.record,
+		EndTrace:           p.record,
+		SaveSessionMessage: p.record,
+	}
 }
 
 func (p *recordingPersistence) hooks() []string {
@@ -61,22 +58,22 @@ func (p *recordingPersistence) hooks() []string {
 	return out
 }
 
-// endOnly implements a single hook.
+// endOnly is a persistence object with a single hook.
 type endOnly struct{ ends int }
 
-func (e *endOnly) EndTrace(context.Context, ish.HostPersistenceRequest) error { e.ends++; return nil }
+func (e *endOnly) object() ish.HostPersistence {
+	return ish.HostPersistence{EndTrace: func(context.Context, ish.HostPersistenceRequest) error { e.ends++; return nil }}
+}
 
 func persistenceRequest(p any) (ish.AgentRequest, *[]string) {
 	var modelRequests []string
 	turn := 0
 	return ish.AgentRequest{
-		Request: ish.AgentRunRequest{
-			AgentName: ptr("keeper"), SystemPrompt: ptr("s"), UserPrompt: ptr("p"),
-			TraceId: ptr("tr_go"), SessionId: ptr("sess-1"),
-			History: []ish.AgentRunRequestHistoryItem{{Role: "user", Content: ptr("caller turn")}},
-		},
-		Tools: []ish.AgentTool{{Descriptor: objectTool("echo"), Execute: func(context.Context, map[string]any) (any, error) { return "echoed", nil }}},
-		Model: func(_ context.Context, req map[string]any) (map[string]any, error) {
+		AgentName: ptr("keeper"), SystemPrompt: ptr("s"), UserPrompt: ptr("p"),
+		TraceId: ptr("tr_go"), SessionId: ptr("sess-1"),
+		History: []ish.ChatMessage{{Role: "user", Content: ptr("caller turn")}},
+		Tools:   []ish.Tool{{Name: "echo", Parameters: objectSchema(), Execute: ish.ToolFunc(func(context.Context, map[string]any) (any, error) { return "echoed", nil })}},
+		ModelProvider: mapModel(func(_ context.Context, req map[string]any) (map[string]any, error) {
 			raw, _ := json.Marshal(req)
 			modelRequests = append(modelRequests, string(raw))
 			turn++
@@ -84,15 +81,15 @@ func persistenceRequest(p any) (ish.AgentRequest, *[]string) {
 				return modelReply("", toolCall("c1", "echo", map[string]any{})), nil
 			}
 			return modelReply("finished"), nil
-		},
-		Persistence: p,
+		}),
+		HostPersistence: p,
 	}, &modelRequests
 }
 
 func TestHostPersistenceHooksRunInRustOrderWithRustSpanIds(t *testing.T) {
 	c := open(t)
 	p := &recordingPersistence{history: []map[string]any{{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "before"}}}
-	req, modelRequests := persistenceRequest(p)
+	req, modelRequests := persistenceRequest(p.object())
 	res, err := c.Run(context.Background(), req)
 	if err != nil || res.Content != "finished" {
 		t.Fatalf("res=%+v err=%v", res, err)
@@ -142,7 +139,7 @@ func TestHostPersistenceHooksRunInRustOrderWithRustSpanIds(t *testing.T) {
 func TestHostPersistenceDeclaresOnlyImplementedHooks(t *testing.T) {
 	c := open(t)
 	e := &endOnly{}
-	req, _ := persistenceRequest(e)
+	req, _ := persistenceRequest(e.object())
 	if _, err := c.Run(context.Background(), req); err != nil || e.ends != 1 {
 		t.Fatalf("ends=%d err=%v", e.ends, err)
 	}
@@ -151,10 +148,10 @@ func TestHostPersistenceDeclaresOnlyImplementedHooks(t *testing.T) {
 	if _, err := c.Run(context.Background(), req); err == nil || !strings.Contains(err.Error(), "declares no hooks") {
 		t.Fatalf("no hooks: %v", err)
 	}
-	req, _ = persistenceRequest(e)
-	req.Request.HostPersistence = true
+	req, _ = persistenceRequest(e.object())
+	req.PersistenceHandle = ptr("pers_conflict")
 	if _, err := c.Run(context.Background(), req); err == nil {
-		t.Fatal("Persistence and Request.HostPersistence together must be refused")
+		t.Fatal("HostPersistence and PersistenceHandle together must be refused")
 	}
 }
 
@@ -162,13 +159,13 @@ func TestHostPersistenceHookFailuresFollowRust(t *testing.T) {
 	c := open(t)
 	// start_trace and end_trace failures are ignored by Rust; the other hooks fail the run with the host's error.
 	for _, hook := range []ish.HostPersistenceRequestHook{ish.HostPersistenceRequestHookStartTrace, ish.HostPersistenceRequestHookEndTrace} {
-		req, _ := persistenceRequest(&recordingPersistence{failOn: hook})
+		req, _ := persistenceRequest((&recordingPersistence{failOn: hook}).object())
 		if _, err := c.Run(context.Background(), req); err != nil {
 			t.Fatalf("%s: %v", hook, err)
 		}
 	}
 	for _, hook := range []ish.HostPersistenceRequestHook{ish.HostPersistenceRequestHookGetSessionHistory, ish.HostPersistenceRequestHookLogSpan, ish.HostPersistenceRequestHookSaveSessionMessage} {
-		req, _ := persistenceRequest(&recordingPersistence{failOn: hook})
+		req, _ := persistenceRequest((&recordingPersistence{failOn: hook}).object())
 		if _, err := c.Run(context.Background(), req); err == nil || !strings.Contains(err.Error(), "disk full") {
 			t.Fatalf("%s: %v", hook, err)
 		}
@@ -179,8 +176,8 @@ func TestHostPersistenceHookFailuresFollowRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	req, _ := persistenceRequest(&recordingPersistence{})
-	req.Request.PersistenceHandle = &store.Handle
+	req, _ := persistenceRequest((&recordingPersistence{}).object())
+	req.PersistenceHandle = &store.Handle
 	if _, err := c.Run(context.Background(), req); err == nil || !strings.Contains(err.Error(), "persistence_handle") {
 		t.Fatalf("persistence_handle: %v", err)
 	}
@@ -189,15 +186,15 @@ func TestHostPersistenceHookFailuresFollowRust(t *testing.T) {
 func TestHostPersistenceCancelledStreamEndsTraceAsCancelled(t *testing.T) {
 	c := open(t)
 	p := &recordingPersistence{}
-	req, _ := persistenceRequest(p)
+	req, _ := persistenceRequest(p.object())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	req.Model = func(ctx context.Context, _ map[string]any) (map[string]any, error) {
+	req.ModelProvider = mapModel(func(ctx context.Context, _ map[string]any) (map[string]any, error) {
 		cancel()
 		<-ctx.Done()
 		return nil, ctx.Err()
-	}
-	if _, err := c.Stream(ctx, req, func(map[string]any) error { return nil }); err == nil {
+	})
+	if _, err := c.StreamTo(ctx, req, ish.EventFunc(func(ish.StreamEvent) error { return nil })); err == nil {
 		t.Fatal("a cancelled stream must fail")
 	}
 	hooks := p.hooks()

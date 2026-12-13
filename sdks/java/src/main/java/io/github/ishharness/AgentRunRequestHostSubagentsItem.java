@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param description the description member (optional)
+ * @param name the name member
+ * @param requiresApproval Any child that requires approval makes the whole `task` tool require approval.
+ * @param returnDirect Return the child's result as the final answer. Applies when exactly one host subagent is declared.
+ */
 public record AgentRunRequestHostSubagentsItem(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonProperty("requires_approval") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean requiresApproval,
     @JsonProperty("return_direct") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean returnDirect
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -34,26 +49,57 @@ public record AgentRunRequestHostSubagentsItem(
     private Boolean requiresApproval;
     private Boolean returnDirect;
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value the description member (optional)
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets requiresApproval.
+     *
+     * @param value Any child that requires approval makes the whole `task` tool require approval.
+     * @return this builder
+     */
     public Builder requiresApproval(Boolean value) {
       this.requiresApproval = value;
       return this;
     }
 
+    /**
+     * Sets returnDirect.
+     *
+     * @param value Return the child's result as the final answer. Applies when exactly one host subagent is declared.
+     * @return this builder
+     */
     public Builder returnDirect(Boolean value) {
       this.returnDirect = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunRequestHostSubagentsItem.
+     *
+     * @return the value
+     */
     public AgentRunRequestHostSubagentsItem build() {
       return new AgentRunRequestHostSubagentsItem(description, name, requiresApproval, returnDirect);
     }

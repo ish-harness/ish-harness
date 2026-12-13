@@ -7,39 +7,39 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust mcp_transport handle: the handle member of every request is filled by the facade and close releases it. */
 public final class McpClient implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final McpTransportStartResponseTransport transport;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'mcp.transport.start' and owns the returned handle. A null req is an empty request. */
-  public McpClient(Ops client, McpTransportStartRequest req) {
+  public McpClient(IshClient client, McpTransportStartRequest req) {
     this(client, open(client, req));
   }
 
-  private McpClient(Ops client, McpTransportStartResponse created) {
+  private McpClient(IshClient client, McpTransportStartResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.transport = created.transport();
   }
 
   /** Calls Rust operation 'mcp.transport.start' with an empty request and owns the returned handle. */
-  public McpClient(Ops client) {
+  public McpClient(IshClient client) {
     this(client, (McpTransportStartRequest) null);
   }
 
-  private McpClient(Ops client, String handle) {
+  private McpClient(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.transport = null;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static McpClient fromHandle(Ops client, String handle) {
+  public static McpClient fromHandle(IshClient client, String handle) {
     return new McpClient(client, handle);
   }
 
-  private static McpTransportStartResponse open(Ops client, McpTransportStartRequest source) {
+  private static McpTransportStartResponse open(IshClient client, McpTransportStartRequest source) {
     McpTransportStartRequest request = source == null ? McpTransportStartRequest.builder().build() : source;
     return client.mcpTransportStart(request);
   }
@@ -51,7 +51,7 @@ public final class McpClient implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

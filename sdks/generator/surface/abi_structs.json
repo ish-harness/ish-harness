@@ -1,0 +1,31 @@
+{
+ "description": "Canonical value types of surface.json that are exactly the object schema of a Rust operation payload: the named type every SDK declares for that schema (one schema, one name, one authority). Keys are the names the schema namer would give the struct (<Operation><Request|Response>, then <Parent><Property>[Item]); values are the canonical (PascalCase) surface type names.",
+ "structs": {
+  "AbiValidateResponse": "AbiValidation",
+  "AgentRunRequestHistoryItem": "ChatMessage",
+  "AgentRunRequestHistoryItemToolCallsItem": "ToolCall",
+  "AsyncFleetGetResponseJob": "AsyncJob",
+  "ContextGetResponseEntry": "ContextEntry",
+  "ControlPlaneStartResponse": "ControlPlaneStartResult",
+  "ControlPlaneStatusResponse": "ControlPlaneStatus",
+  "ControlPlaneStopResponse": "ControlPlaneStopResult",
+  "DataPolicyCreateRequestRulesItem": "RegisterAccessRule",
+  "DataPolicyNormalizeCallbackResultResponse": "PolicyDecision",
+  "EnvFingerprintResponse": "EnvironmentFingerprint",
+  "EvalSuiteRequestCasesItem": "EvalArtifactCase",
+  "MemorySearchResponseResultsItem": "MemoryEntry",
+  "PermissionsCreateRequestRulesItem": "PermissionRule",
+  "PersistenceIntentSaveRequestIntent": "SideEffectIntent",
+  "SandboxProcessExecuteResponse": "ProcessExecution",
+  "ServerRouteResponse": "HttpRoutePlan",
+  "SkillsActivateResponse": "SkillActivation",
+  "SkillsAddSearchPathResponse": "SkillLoadResult"
+ },
+ "enums": {
+  "EventsMailboxSendRequestMessageClass": "MessageClass",
+  "LifecycleContextEntityType": "EntityType",
+  "LifecycleRequestEvent": "LifecycleEvent",
+  "PersistenceIntentSaveRequestIntentCapabilityTier": "SideEffectCapabilityTier",
+  "PersistenceIntentSaveRequestIntentStatus": "SideEffectStatus"
+ }
+}

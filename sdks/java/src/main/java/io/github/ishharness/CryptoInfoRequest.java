@@ -5,23 +5,40 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param payloadBytes Echoed in the response
+ * @param extra members the schema does not name
+ */
 public record CryptoInfoRequest(
     @JsonProperty("payload_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long payloadBytes,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.payloadBytes = payloadBytes;
@@ -34,16 +51,35 @@ public record CryptoInfoRequest(
     private Long payloadBytes;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets payloadBytes.
+     *
+     * @param value Echoed in the response
+     * @return this builder
+     */
     public Builder payloadBytes(Long value) {
       this.payloadBytes = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the CryptoInfoRequest.
+     *
+     * @return the value
+     */
     public CryptoInfoRequest build() {
       return new CryptoInfoRequest(payloadBytes, extra);
     }

@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) async_handler_in_sync_call (crates/ish-core/schemas/error-codes.json). A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers. */
+/** The failure of error code(s) async_handler_in_sync_call (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers. */
 public final class AsyncHandlerInSyncCallException extends IshException {
   private static final long serialVersionUID = 1L;
 

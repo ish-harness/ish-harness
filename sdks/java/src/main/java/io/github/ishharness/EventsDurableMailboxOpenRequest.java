@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param maxMessageBytes the max_message_bytes member (optional)
+ * @param maxQueueBytes the max_queue_bytes member (optional)
+ * @param maxQueueMessages the max_queue_messages member (optional)
+ * @param maxTenantBacklogBytes the max_tenant_backlog_bytes member (optional)
+ * @param path Filesystem path to the persistent SQLite mailbox.
+ * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+ * @param tenantId Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox.
+ */
 public record EventsDurableMailboxOpenRequest(
     @JsonProperty("max_message_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxMessageBytes,
     @JsonProperty("max_queue_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxQueueBytes,
@@ -15,12 +25,20 @@ public record EventsDurableMailboxOpenRequest(
     @JsonProperty("sqlite_synchronous") @JsonInclude(JsonInclude.Include.NON_NULL) String sqliteSynchronous,
     @JsonProperty("tenant_id") @JsonInclude(JsonInclude.Include.NON_NULL) String tenantId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxMessageBytes = maxMessageBytes;
@@ -43,41 +61,90 @@ public record EventsDurableMailboxOpenRequest(
     private String sqliteSynchronous;
     private String tenantId;
 
+    private Builder() {}
+
+    /**
+     * Sets maxMessageBytes.
+     *
+     * @param value the max_message_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxMessageBytes(Long value) {
       this.maxMessageBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxQueueBytes.
+     *
+     * @param value the max_queue_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxQueueBytes(Long value) {
       this.maxQueueBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxQueueMessages.
+     *
+     * @param value the max_queue_messages member (optional)
+     * @return this builder
+     */
     public Builder maxQueueMessages(Long value) {
       this.maxQueueMessages = value;
       return this;
     }
 
+    /**
+     * Sets maxTenantBacklogBytes.
+     *
+     * @param value the max_tenant_backlog_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxTenantBacklogBytes(Long value) {
       this.maxTenantBacklogBytes = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value Filesystem path to the persistent SQLite mailbox.
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Sets sqliteSynchronous.
+     *
+     * @param value SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+     * @return this builder
+     */
     public Builder sqliteSynchronous(String value) {
       this.sqliteSynchronous = value;
       return this;
     }
 
+    /**
+     * Sets tenantId.
+     *
+     * @param value Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox.
+     * @return this builder
+     */
     public Builder tenantId(String value) {
       this.tenantId = value;
       return this;
     }
 
+    /**
+     * Builds the EventsDurableMailboxOpenRequest.
+     *
+     * @return the value
+     */
     public EventsDurableMailboxOpenRequest build() {
       return new EventsDurableMailboxOpenRequest(maxMessageBytes, maxQueueBytes, maxQueueMessages, maxTenantBacklogBytes, path, sqliteSynchronous, tenantId);
     }

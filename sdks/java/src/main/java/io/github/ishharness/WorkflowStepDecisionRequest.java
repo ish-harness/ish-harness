@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param input Current step input
+ * @param requiresApproval the requires_approval member (optional)
+ * @param status Stored step status (completed, approved, running, uncertain, interrupted, ...)
+ * @param storedInput Stored step input
+ * @param storedOutput Stored step output
+ */
 public record WorkflowStepDecisionRequest(
     @JsonProperty("input") @JsonInclude(JsonInclude.Include.NON_NULL) Object input,
     @JsonProperty("requires_approval") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean requiresApproval,
@@ -13,12 +21,20 @@ public record WorkflowStepDecisionRequest(
     @JsonProperty("stored_input") @JsonInclude(JsonInclude.Include.NON_NULL) Object storedInput,
     @JsonProperty("stored_output") @JsonInclude(JsonInclude.Include.NON_NULL) Object storedOutput
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.input = input;
@@ -37,31 +53,68 @@ public record WorkflowStepDecisionRequest(
     private Object storedInput;
     private Object storedOutput;
 
+    private Builder() {}
+
+    /**
+     * Sets input.
+     *
+     * @param value Current step input
+     * @return this builder
+     */
     public Builder input(Object value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets requiresApproval.
+     *
+     * @param value the requires_approval member (optional)
+     * @return this builder
+     */
     public Builder requiresApproval(Boolean value) {
       this.requiresApproval = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value Stored step status (completed, approved, running, uncertain, interrupted, ...)
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets storedInput.
+     *
+     * @param value Stored step input
+     * @return this builder
+     */
     public Builder storedInput(Object value) {
       this.storedInput = value;
       return this;
     }
 
+    /**
+     * Sets storedOutput.
+     *
+     * @param value Stored step output
+     * @return this builder
+     */
     public Builder storedOutput(Object value) {
       this.storedOutput = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowStepDecisionRequest.
+     *
+     * @return the value
+     */
     public WorkflowStepDecisionRequest build() {
       return new WorkflowStepDecisionRequest(input, requiresApproval, status, storedInput, storedOutput);
     }

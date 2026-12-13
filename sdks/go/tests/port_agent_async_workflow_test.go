@@ -36,24 +36,24 @@ func ptRequest(t *testing.T, request map[string]any) ish.AgentRunRequest {
 	return out
 }
 
-// ptModel adapts a test model (request map in, reply map out) to ish.ModelFunc.
-func ptModel(fn func(map[string]any) (map[string]any, error)) ish.ModelFunc {
-	return func(_ context.Context, req map[string]any) (map[string]any, error) { return fn(req) }
+// ptModel adapts a test model (request map in, reply map out) to a host model.
+func ptModel(fn func(map[string]any) (map[string]any, error)) *ish.HostModelProvider {
+	return mapModel(func(_ context.Context, req map[string]any) (map[string]any, error) { return fn(req) })
 }
 
 // TestEvalProtocolsHttpServerMetricsAndHostModelAgent (host model agent part).
 func TestPortAgentRunWithHostModelToolAndLifecycleCallbacks(t *testing.T) {
 	c := open(t)
 	calls, lifecycle := 0, 0
-	raw, err := c.RunRaw(context.Background(), ish.AgentRequest{
-		Request: ptRequest(t, map[string]any{"agent_name": "go-host-model", "system_prompt": "Use tools.", "user_prompt": "Compute 21*2"}),
-		Tools: []ish.AgentTool{{
-			Descriptor: ish.AgentRunRequestToolsItem{Name: "double", Description: ptr("Double a number"),
-				Parameters: map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}}},
-			Execute: func(_ context.Context, args map[string]any) (any, error) { return int64(num(t, args["n"])) * 2, nil },
+	res, err := c.Run(context.Background(), ish.AgentRequest{
+		AgentName: ptr("go-host-model"), UserPrompt: ptr("Compute 21*2"), Extra: map[string]any{"system_prompt": "Use tools."},
+		Tools: []ish.Tool{{
+			Name: "double", Description: ptr("Double a number"),
+			Parameters: map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}},
+			Execute:    ish.ToolFunc(func(_ context.Context, args map[string]any) (any, error) { return int64(num(t, args["n"])) * 2, nil }),
 		}},
 		Lifecycle: func(context.Context, map[string]any) (any, bool, error) { lifecycle++; return nil, false, nil },
-		Model: ptModel(func(map[string]any) (map[string]any, error) {
+		ModelProvider: ptModel(func(map[string]any) (map[string]any, error) {
 			calls++
 			if calls == 1 {
 				return map[string]any{
@@ -68,8 +68,7 @@ func TestPortAgentRunWithHostModelToolAndLifecycleCallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent run with host model callback failed: %v", err)
 	}
-	res := ptObject(t, raw)
-	if res["content"] != "42" || num(t, res["tool_calls_count"]) != 1 {
+	if res.Content != "42" || res.ToolCallsCount != 1 {
 		t.Fatalf("agent run with host model callback failed: res=%+v", res)
 	}
 	// Stronger than the old test: the callbacks were actually driven by Rust.
@@ -82,16 +81,16 @@ func TestPortAgentRunWithHostModelToolAndLifecycleCallbacks(t *testing.T) {
 func TestPortAgentStreamDeliversEventsToHost(t *testing.T) {
 	c := open(t)
 	events := 0
-	raw, err := c.StreamRaw(context.Background(), ish.AgentRequest{
-		Request: ptRequest(t, map[string]any{"agent_name": "go-stream", "user_prompt": "hi"}),
-		Model: ptModel(func(map[string]any) (map[string]any, error) {
+	res, err := c.StreamTo(context.Background(), ish.AgentRequest{
+		AgentName: ptr("go-stream"), UserPrompt: ptr("hi"),
+		ModelProvider: ptModel(func(map[string]any) (map[string]any, error) {
 			return map[string]any{"content": "done", "tool_calls": []any{}, "prompt_tokens": 1, "completion_tokens": 1}, nil
 		}),
-	}, func(map[string]any) error { events++; return nil })
+	}, ish.EventFunc(func(ish.StreamEvent) error { events++; return nil }))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res := ptObject(t, raw); res["content"] != "done" || events == 0 {
+	if res.Content != "done" || events == 0 {
 		t.Fatalf("stream result=%+v events=%d", res, events)
 	}
 }
@@ -103,26 +102,26 @@ func TestPortAgentRunHostPolicyDecisionIsAppliedByRust(t *testing.T) {
 	c := open(t)
 	asked, calls := 0, 0
 	var seen []string
-	raw, err := c.RunRaw(context.Background(), ish.AgentRequest{
-		Request: ptRequest(t, map[string]any{"agent_name": "go-policy", "user_prompt": "do it", "sanitize_literal_arguments": true}),
-		Tools: []ish.AgentTool{{
-			Descriptor: ish.AgentRunRequestToolsItem{Name: "echo", Description: ptr("d"),
-				Parameters: map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}}},
-			Execute: func(_ context.Context, args map[string]any) (any, error) {
+	res, err := c.Run(context.Background(), ish.AgentRequest{
+		AgentName: ptr("go-policy"), UserPrompt: ptr("do it"), SanitizeLiteralArguments: ptr(true),
+		Tools: []ish.Tool{{
+			Name: "echo", Description: ptr("d"),
+			Parameters: map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}},
+			Execute: ish.ToolFunc(func(_ context.Context, args map[string]any) (any, error) {
 				text, _ := args["text"].(string)
 				seen = append(seen, text)
 				return "ok", nil
-			},
+			}),
 		}},
-		PolicyDecision: func(req map[string]any) (any, error) {
+		PolicyEngine: ish.PolicyDecisionFunc(func(req map[string]any) (any, error) {
 			asked++
 			if req["action"] == "sanitize" {
 				payload, _ := req["payload"].(string)
 				return map[string]any{"allowed": true, "sanitized_payload": strings.ReplaceAll(payload, "password=hunter2", "password=[REDACTED_PASSWORD]")}, nil
 			}
 			return map[string]any{"allowed": true}, nil
-		},
-		Model: ptModel(func(map[string]any) (map[string]any, error) {
+		}),
+		ModelProvider: ptModel(func(map[string]any) (map[string]any, error) {
 			calls++
 			if calls == 1 {
 				return map[string]any{
@@ -137,7 +136,7 @@ func TestPortAgentRunHostPolicyDecisionIsAppliedByRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	if asked == 0 {
-		t.Fatalf("Rust never asked the host policy: raw=%s", raw)
+		t.Fatalf("Rust never asked the host policy: res=%+v", res)
 	}
 	if len(seen) != 1 || seen[0] != "password=[REDACTED_PASSWORD]" {
 		t.Fatalf("tool did not receive the host-sanitized arguments: %q", seen)
@@ -147,23 +146,23 @@ func TestPortAgentRunHostPolicyDecisionIsAppliedByRust(t *testing.T) {
 // TestAgentContainsModelAndToolCallbackPanics. The kernel words the failure "<request> callback panicked: <value>".
 func TestPortAgentContainsModelAndToolCallbackPanics(t *testing.T) {
 	c := open(t)
-	_, err := c.RunRaw(context.Background(), ish.AgentRequest{
-		Request: ptRequest(t, map[string]any{"agent_name": "go-model-panic", "user_prompt": "trigger model"}),
-		Model:   ptModel(func(map[string]any) (map[string]any, error) { panic("model callback boom") }),
+	_, err := c.Run(context.Background(), ish.AgentRequest{
+		AgentName: ptr("go-model-panic"), UserPrompt: ptr("trigger model"),
+		ModelProvider: ptModel(func(map[string]any) (map[string]any, error) { panic("model callback boom") }),
 	})
 	if err == nil || !strings.Contains(err.Error(), "callback panicked: model callback boom") {
 		t.Fatalf("model callback panic did not become an SDK error: %v", err)
 	}
 
 	var seen []string
-	_, err = c.RunRaw(context.Background(), ish.AgentRequest{
-		Request: ptRequest(t, map[string]any{"agent_name": "go-tool-panic", "user_prompt": "trigger tool"}),
-		Tools: []ish.AgentTool{{
-			Descriptor: ish.AgentRunRequestToolsItem{Name: "explode", Description: ptr("panic in host callback"),
-				Parameters: map[string]any{"type": "object", "properties": map[string]any{}}},
-			Execute: func(context.Context, map[string]any) (any, error) { panic("tool callback boom") },
+	_, err = c.Run(context.Background(), ish.AgentRequest{
+		AgentName: ptr("go-tool-panic"), UserPrompt: ptr("trigger tool"),
+		Tools: []ish.Tool{{
+			Name: "explode", Description: ptr("panic in host callback"),
+			Parameters: map[string]any{"type": "object", "properties": map[string]any{}},
+			Execute:    ish.ToolFunc(func(context.Context, map[string]any) (any, error) { panic("tool callback boom") }),
 		}},
-		Model: ptModel(func(req map[string]any) (map[string]any, error) {
+		ModelProvider: ptModel(func(req map[string]any) (map[string]any, error) {
 			messages, _ := req["messages"].([]any)
 			for _, m := range messages {
 				if msg, _ := m.(map[string]any); msg["role"] == "tool" {
@@ -194,9 +193,13 @@ func TestPortDuplicateToolValidationIsOwnedByRust(t *testing.T) {
 		{"name": "lookup", "parameters": map[string]any{"type": "object"}},
 	}
 	modelCalls := 0
-	_, err := c.RunRaw(context.Background(), ish.AgentRequest{
-		Request: ptRequest(t, map[string]any{"agent_name": "go-dup", "user_prompt": "u", "tools": tools}),
-		Model: ptModel(func(map[string]any) (map[string]any, error) {
+	_, err := c.Run(context.Background(), ish.AgentRequest{
+		AgentName: ptr("go-dup"), UserPrompt: ptr("u"),
+		Tools: []ish.Tool{
+			{Name: "lookup", Parameters: map[string]any{"type": "object"}},
+			{Name: "lookup", Parameters: map[string]any{"type": "object"}},
+		},
+		ModelProvider: ptModel(func(map[string]any) (map[string]any, error) {
 			modelCalls++
 			return map[string]any{"content": "c", "tool_calls": []any{}, "prompt_tokens": 1, "completion_tokens": 1}, nil
 		}),
@@ -247,7 +250,7 @@ func ptStr(p *string) string {
 func TestPortAsyncJobCallbackResultUsesRustTerminalTransitions(t *testing.T) {
 	c := open(t)
 	store := ptAsyncJobs(t, c, "")
-	defer c.CloseHandle(store)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: store})
 
 	jobID := ptLaunch(t, c, store, "finish")
 	if result, err := c.AsyncJobsCallbackResult(ish.AsyncJobsCallbackResultRequest{Handle: store, JobId: jobID, Result: ptr("done"), Cancelled: ptr(false)}); err != nil || result.Status != "completed" {
@@ -279,7 +282,7 @@ func TestPortAsyncJobCallbackResultUsesRustTerminalTransitions(t *testing.T) {
 func TestPortAsyncJobStoreUnclaimedTransitionsAndList(t *testing.T) {
 	c := open(t)
 	store := ptAsyncJobs(t, c, "")
-	defer c.CloseHandle(store)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: store})
 	a := ptLaunch(t, c, store, "alpha")
 	b := ptLaunch(t, c, store, "beta")
 	updated, err := c.AsyncJobsUpdate(ish.AsyncJobsUpdateRequest{Handle: store, JobId: &a, Message: ptr("focus")})
@@ -314,7 +317,7 @@ func TestPortAsyncJobStoreUnclaimedTransitionsAndList(t *testing.T) {
 func TestPortAsyncJobStoreClaimedLifecycle(t *testing.T) {
 	c := open(t)
 	store := ptAsyncJobs(t, c, filepath.Join(t.TempDir(), "jobs.sqlite"))
-	defer c.CloseHandle(store)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: store})
 	for _, prompt := range []string{"one", "two", "three", "four", "five"} {
 		ptLaunch(t, c, store, prompt)
 	}
@@ -372,11 +375,11 @@ func TestPortAsyncJobStoreReconcilesInterruptedJobs(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "jobs.sqlite")
 	store := ptAsyncJobs(t, c, db)
 	id := ptLaunch(t, c, store, "maybe did external work")
-	if err := c.CloseHandle(store); err != nil {
+	if _, err := c.HandleClose(ish.HandleCloseRequest{Handle: store}); err != nil {
 		t.Fatal(err)
 	}
 	reopened := ptAsyncJobs(t, c, db)
-	defer c.CloseHandle(reopened)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: reopened})
 	recovered, err := c.AsyncJobsGet(ish.AsyncJobsGetRequest{Handle: reopened, JobId: &id})
 	if err != nil || recovered.Job == nil || recovered.Job.Status != "interrupted" {
 		t.Fatalf("recovered=%+v err=%v", recovered, err)
@@ -397,7 +400,7 @@ func TestPortAsyncJobStoreReconcilesInterruptedJobs(t *testing.T) {
 func TestPortAsyncJobStoreCancelMarksJobCancelled(t *testing.T) {
 	c := open(t)
 	store := ptAsyncJobs(t, c, "")
-	defer c.CloseHandle(store)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: store})
 	id := ptLaunch(t, c, store, "gamma")
 	cancelled, err := c.AsyncJobsCancel(ish.AsyncJobsCancelRequest{Handle: store, JobId: &id})
 	if err != nil || cancelled.Job.Status != "cancelled" {
@@ -526,7 +529,7 @@ func TestPortDurableWorkflowRunStepAndReconcileClaim(t *testing.T) {
 
 	_, err = c.WorkflowCallbackStepRunHandler(context.Background(), ish.WorkflowCallbackStepRunRequest{
 		Handle: store.Handle, WorkflowId: "wf-coverage", StepName: "charge", StepKey: "charge-1", Input: map[string]any{"amount": 7},
-	}, func(context.Context, any) (any, error) { return nil, errors.New("boom") })
+	}, ish.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("boom") }))
 	if err == nil {
 		t.Fatal("expected host step failure")
 	}
@@ -613,27 +616,15 @@ func TestPortTransactionalSideEffectUsesRustRunnerForReplayAndStatusRecovery(t *
 		raw, err := c.TransactionalSideEffectRun(ctx, ish.TransactionalSideEffectRunRequest{
 			Handle: store.Handle, IntentId: req.intentID, StepId: "step", IdempotencyKey: req.key,
 			ToolName: req.tool, CapabilityTier: ish.TransactionalSideEffectRunRequestCapabilityTier(req.tier), Arguments: req.arguments,
-		}, ish.Handlers{"*": func(_ context.Context, name, argumentsJSON string) (string, error) {
-			var args map[string]any
-			_ = json.Unmarshal([]byte(argumentsJSON), &args)
-			var value any
-			var err error
-			switch {
-			case name == "__ish_status_lookup" && status == nil:
-				err = errors.New("Status lookup required but not provided")
-			case name == "__ish_status_lookup":
-				value, err = status()
-			case name != req.tool:
-				err = errors.New("unexpected side-effect callback '" + name + "'")
-			default:
-				value, err = execute(args)
-			}
-			if err != nil {
-				return "", err
-			}
-			out, err := json.Marshal(value)
-			return string(out), err
-		}})
+		}, hostHandlers(t, map[string]ish.HostHandler{
+			"__ish_status_lookup": ish.HostFunc(func(context.Context, map[string]any) (any, error) {
+				if status == nil {
+					return nil, errors.New("Status lookup required but not provided")
+				}
+				return status()
+			}),
+			req.tool: ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) { return execute(args) }),
+		}))
 		if err != nil {
 			return nil, err
 		}
@@ -659,10 +650,10 @@ func TestPortTransactionalSideEffectUsesRustRunnerForReplayAndStatusRecovery(t *
 
 	seed := func(intentID, key string) sideEffect {
 		t.Helper()
-		if _, err := store.SaveIntent(ish.PersistenceIntentSaveRequest{Intent: ish.PersistenceIntentSaveRequestIntent{
+		if _, err := store.SaveIntent(ish.PersistenceIntentSaveRequest{Intent: ish.SideEffectIntent{
 			IntentId: intentID, StepId: "step", IdempotencyKey: key, ToolName: "transfer", ArgumentsJson: "{}",
-			CapabilityTier: ptr(ish.PersistenceIntentSaveRequestIntentCapabilityTier("StatusLookup")),
-			Status:         ptr(ish.PersistenceIntentSaveRequestIntentStatus("PendingIntent")),
+			CapabilityTier: ptr(ish.SideEffectCapabilityTier("StatusLookup")),
+			Status:         ptr(ish.SideEffectStatus("PendingIntent")),
 		}}); err != nil {
 			t.Fatal(err)
 		}

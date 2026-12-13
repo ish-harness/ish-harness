@@ -17,9 +17,9 @@ import (
 // decisions and native-helper assertions in sdks/go/{ish,ops_coverage_security,ops_coverage_eval_events,
 // ops_mutation_security}_test.go. See sdks/generator/TEST_PORT_LEDGER.md.
 
-func ptEventBus(t *testing.T, c *ish.Client, req ish.EventsCreateRequest) *ish.EventsHandle {
+func ptEventBus(t *testing.T, c *ish.Client, req ish.EventsCreateRequest) *rawHandle {
 	t.Helper()
-	bus, _, err := c.EventsCreateHandle(req)
+	bus, _, err := handleOf(c)(c.EventsCreate(req))
 	if err != nil {
 		t.Fatalf("events.create failed: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestPortEventBusUsesRustOperations(t *testing.T) {
 	if res, err := c.EventsUnsubscribe(ish.EventsUnsubscribeRequest{Subscription: subscribed.Subscription}); err != nil || !res.Unsubscribed {
 		t.Fatalf("Unsubscribe failed: %+v %v", res, err)
 	}
-	if _, err := bus.ClearFailures(ish.EventsClearFailuresRequest{}); err != nil {
+	if _, err := bus.c.EventsClearFailures(ish.EventsClearFailuresRequest{Handle: bus.ID}); err != nil {
 		t.Fatalf("ClearDeliveryFailures failed: %v", err)
 	}
 }
@@ -65,7 +65,7 @@ func TestPortEventBusUsesRustOperations(t *testing.T) {
 func TestPortEventBusToolActionFailuresAndClearHistory(t *testing.T) {
 	c := open(t)
 	bus := ptEventBus(t, c, ish.EventsCreateRequest{})
-	action, err := bus.ToolAction(ish.EventsToolActionRequest{Name: "publish_event", Arguments: map[string]any{"topic": "task.done", "message": "ok"}})
+	action, err := bus.c.EventsToolAction(ish.EventsToolActionRequest{Handle: bus.ID, Name: "publish_event", Arguments: map[string]any{"topic": "task.done", "message": "ok"}})
 	if err != nil || action.Text != "Published to task.done" {
 		t.Fatalf("tool text=%+v err=%v", action, err)
 	}
@@ -73,7 +73,7 @@ func TestPortEventBusToolActionFailuresAndClearHistory(t *testing.T) {
 	if err != nil || len(history.Events) != 1 || history.Events[0].Topic == nil || *history.Events[0].Topic != "task.done" {
 		t.Fatalf("history=%+v err=%v", history, err)
 	}
-	failures, err := bus.Failures(ish.EventsFailuresRequest{})
+	failures, err := bus.c.EventsFailures(ish.EventsFailuresRequest{Handle: bus.ID})
 	if err != nil || len(failures.Failures) != 0 {
 		t.Fatalf("failures=%+v err=%v", failures, err)
 	}
@@ -117,7 +117,7 @@ func TestPortEventsPublishAndMailboxSend(t *testing.T) {
 		t.Fatalf("batch=%+v", b)
 	}
 
-	mb, _, err := c.EventsMailboxCreateHandle(ish.EventsMailboxCreateRequest{})
+	mb, _, err := handleOf(c)(c.EventsMailboxCreate(ish.EventsMailboxCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,23 +133,23 @@ func TestPortEventsPublishAndMailboxSend(t *testing.T) {
 // TestCoverageDurableMailboxLifecycle
 func TestPortDurableMailboxLifecycle(t *testing.T) {
 	c := open(t)
-	mailbox, _, err := c.EventsDurableMailboxOpenHandle(ish.EventsDurableMailboxOpenRequest{Path: filepath.Join(t.TempDir(), "mailbox.sqlite")})
+	mailbox, _, err := handleOf(c)(c.EventsDurableMailboxOpen(ish.EventsDurableMailboxOpenRequest{Path: filepath.Join(t.TempDir(), "mailbox.sqlite")}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := mailbox.Send(ish.EventsDurableMailboxSendRequest{Topic: "topic.a", Payload: map[string]any{"n": 1}})
+	first, err := mailbox.c.EventsDurableMailboxSend(ish.EventsDurableMailboxSendRequest{Handle: mailbox.ID, Topic: "topic.a", Payload: map[string]any{"n": 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := mailbox.Send(ish.EventsDurableMailboxSendRequest{Topic: "topic.b", Payload: map[string]any{"n": 2}})
+	second, err := mailbox.c.EventsDurableMailboxSend(ish.EventsDurableMailboxSendRequest{Handle: mailbox.ID, Topic: "topic.b", Payload: map[string]any{"n": 2}})
 	if err != nil || second.Sequence != first.Sequence+1 {
 		t.Fatalf("sequences %+v %+v err=%v", first, second, err)
 	}
-	stats, err := mailbox.Stats(ish.EventsDurableMailboxStatsRequest{})
+	stats, err := mailbox.c.EventsDurableMailboxStats(ish.EventsDurableMailboxStatsRequest{Handle: mailbox.ID})
 	if err != nil || stats.Len != 2 {
 		t.Fatalf("stats=%+v err=%v", stats, err)
 	}
-	claimed, err := mailbox.Claim(ish.EventsDurableMailboxClaimRequest{LeaseSeconds: ptr(30.0)})
+	claimed, err := mailbox.c.EventsDurableMailboxClaim(ish.EventsDurableMailboxClaimRequest{Handle: mailbox.ID, LeaseSeconds: ptr(30.0)})
 	if err != nil || claimed.Claim == nil {
 		t.Fatalf("claim=%+v err=%v", claimed, err)
 	}
@@ -157,24 +157,24 @@ func TestPortDurableMailboxLifecycle(t *testing.T) {
 	if message.Topic != "topic.a" || message.Seq != first.Sequence {
 		t.Fatalf("claimed message=%+v", message)
 	}
-	if acked, err := mailbox.Ack(ish.EventsDurableMailboxAckRequest{Seq: first.Sequence, LeaseToken: "wrong-token"}); err != nil || acked.Acknowledged {
+	if acked, err := mailbox.c.EventsDurableMailboxAck(ish.EventsDurableMailboxAckRequest{Handle: mailbox.ID, Seq: first.Sequence, LeaseToken: "wrong-token"}); err != nil || acked.Acknowledged {
 		t.Fatalf("wrong lease token acked=%+v err=%v", acked, err)
 	}
-	if acked, err := mailbox.Ack(ish.EventsDurableMailboxAckRequest{Seq: first.Sequence, LeaseToken: claimed.Claim.LeaseToken}); err != nil || !acked.Acknowledged {
+	if acked, err := mailbox.c.EventsDurableMailboxAck(ish.EventsDurableMailboxAckRequest{Handle: mailbox.ID, Seq: first.Sequence, LeaseToken: claimed.Claim.LeaseToken}); err != nil || !acked.Acknowledged {
 		t.Fatalf("acked=%+v err=%v", acked, err)
 	}
-	popped, err := mailbox.Pop(ish.EventsDurableMailboxPopRequest{})
+	popped, err := mailbox.c.EventsDurableMailboxPop(ish.EventsDurableMailboxPopRequest{Handle: mailbox.ID})
 	if err != nil || popped.Message == nil || popped.Message["topic"] != "topic.b" {
 		t.Fatalf("popped=%+v err=%v", popped, err)
 	}
-	if empty, err := mailbox.Pop(ish.EventsDurableMailboxPopRequest{}); err != nil || empty.Message != nil {
+	if empty, err := mailbox.c.EventsDurableMailboxPop(ish.EventsDurableMailboxPopRequest{Handle: mailbox.ID}); err != nil || empty.Message != nil {
 		t.Fatalf("mailbox should be empty: %+v err=%v", empty, err)
 	}
 	// The old DurableMailbox.Close called events.durable_mailbox.close (not handle.close).
 	if closed, err := c.EventsDurableMailboxClose(ish.EventsDurableMailboxCloseRequest{Handle: mailbox.ID}); err != nil || !closed.Closed {
 		t.Fatalf("close=%+v err=%v", closed, err)
 	}
-	if _, err := mailbox.Stats(ish.EventsDurableMailboxStatsRequest{}); err == nil {
+	if _, err := mailbox.c.EventsDurableMailboxStats(ish.EventsDurableMailboxStatsRequest{Handle: mailbox.ID}); err == nil {
 		t.Fatal("closed mailbox handle must be rejected by Rust")
 	}
 }
@@ -182,24 +182,24 @@ func TestPortDurableMailboxLifecycle(t *testing.T) {
 // TestMutationMetricsVoidRecordersReachRust + the Metrics part of TestEvalProtocolsHttpServerMetricsAndHostModelAgent.
 func TestPortMetricsRecordersReachRust(t *testing.T) {
 	c := open(t)
-	m, _, err := c.MetricsCreateHandle(ish.MetricsCreateRequest{})
+	m, _, err := handleOf(c)(c.MetricsCreate(ish.MetricsCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	if _, err := m.RecordCall(ish.MetricsRecordCallRequest{EntityType: ptr("model"), DurationMs: ptr(12.0)}); err != nil {
+	if _, err := m.c.MetricsRecordCall(ish.MetricsRecordCallRequest{Handle: m.ID, EntityType: ptr("model"), DurationMs: ptr(12.0)}); err != nil {
 		t.Fatal(err)
 	}
-	if snap, err := m.Snapshot(ish.MetricsSnapshotRequest{}); err != nil || num(t, snap.Calls["model"]) != 1 {
+	if snap, err := m.c.MetricsSnapshot(ish.MetricsSnapshotRequest{Handle: m.ID}); err != nil || num(t, snap.Calls["model"]) != 1 {
 		t.Fatalf("Metrics.Snapshot unexpected: %+v err=%v", snap, err)
 	}
-	if res, err := m.RecordError(ish.MetricsRecordErrorRequest{}); err != nil || !res.Recorded {
+	if res, err := m.c.MetricsRecordError(ish.MetricsRecordErrorRequest{Handle: m.ID}); err != nil || !res.Recorded {
 		t.Fatalf("record_error=%+v err=%v", res, err)
 	}
-	if res, err := m.OnLifecycle(ish.MetricsOnLifecycleRequest{Request: map[string]any{"event": "x"}}); err != nil || !res.Recorded {
+	if res, err := m.c.MetricsOnLifecycle(ish.MetricsOnLifecycleRequest{Handle: m.ID, Request: map[string]any{"event": "x"}}); err != nil || !res.Recorded {
 		t.Fatalf("on_lifecycle=%+v err=%v", res, err)
 	}
-	snap, err := m.Snapshot(ish.MetricsSnapshotRequest{})
+	snap, err := m.c.MetricsSnapshot(ish.MetricsSnapshotRequest{Handle: m.ID})
 	if err != nil || snap.Errors != 1 || num(t, snap.Calls["model"]) != 1 {
 		t.Fatalf("snapshot=%+v err=%v", snap, err)
 	}
@@ -208,20 +208,20 @@ func TestPortMetricsRecordersReachRust(t *testing.T) {
 // TestCoverageGuardrailCreateAndCheck
 func TestPortGuardrailCreateAndCheck(t *testing.T) {
 	c := open(t)
-	checker, _, err := c.GuardrailCreateHandle(ish.GuardrailCreateRequest{DeniedCommands: []string{"rm -rf"}, BlockedKeywords: []string{"classified"}})
+	checker, _, err := handleOf(c)(c.GuardrailCreate(ish.GuardrailCreateRequest{DeniedCommands: []string{"rm -rf"}, BlockedKeywords: []string{"classified"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer checker.Close()
-	res, err := checker.Check(ish.GuardrailCheckRequest{Payload: "please run rm -rf /"})
+	res, err := checker.c.GuardrailCheck(ish.GuardrailCheckRequest{Handle: checker.ID, Payload: "please run rm -rf /"})
 	if err != nil || res.Violation == nil || res.Violation.Type != "PermissionError" || !strings.Contains(res.Violation.Message, "rm -rf") {
 		t.Fatalf("command violation=%+v err=%v", res, err)
 	}
-	res, err = checker.Check(ish.GuardrailCheckRequest{Payload: "this is classified"})
+	res, err = checker.c.GuardrailCheck(ish.GuardrailCheckRequest{Handle: checker.ID, Payload: "this is classified"})
 	if err != nil || res.Violation == nil || res.Violation.Type != "ValueError" {
 		t.Fatalf("keyword violation=%+v err=%v", res, err)
 	}
-	res, err = checker.Check(ish.GuardrailCheckRequest{Payload: "list the files"})
+	res, err = checker.c.GuardrailCheck(ish.GuardrailCheckRequest{Handle: checker.ID, Payload: "list the files"})
 	if err != nil || res.Violation != nil {
 		t.Fatalf("benign payload violation=%+v err=%v", res, err)
 	}
@@ -230,26 +230,26 @@ func TestPortGuardrailCreateAndCheck(t *testing.T) {
 // TestCoverageSecretMaskerRustOwnsMaskUnmaskAndRevoke
 func TestPortSecretMaskerRustOwnsMaskUnmaskAndRevoke(t *testing.T) {
 	c := open(t)
-	masker, _, err := c.SecurityMaskerCreateHandle(ish.SecurityMaskerCreateRequest{})
+	masker, _, err := handleOf(c)(c.SecurityMaskerCreate(ish.SecurityMaskerCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer masker.Close()
-	registered, err := masker.Register(ish.SecurityMaskerRegisterRequest{Secret: ptr("hunter2-secret")})
+	registered, err := masker.c.SecurityMaskerRegister(ish.SecurityMaskerRegisterRequest{Handle: masker.ID, Secret: ptr("hunter2-secret")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := registered.Reference
-	masked, err := masker.Mask(ish.SecurityMaskerMaskRequest{Text: ptr("pw is hunter2-secret ok")})
+	masked, err := masker.c.SecurityMaskerMask(ish.SecurityMaskerMaskRequest{Handle: masker.ID, Text: ptr("pw is hunter2-secret ok")})
 	if err != nil || masked.Text != "pw is "+token+" ok" {
 		t.Fatalf("masked=%+v token=%q err=%v", masked, token, err)
 	}
-	unmasked, err := masker.Unmask(ish.SecurityMaskerUnmaskRequest{Text: ptr("use " + token)})
+	unmasked, err := masker.c.SecurityMaskerUnmask(ish.SecurityMaskerUnmaskRequest{Handle: masker.ID, Text: ptr("use " + token)})
 	if err != nil || unmasked.Text != "use hunter2-secret" {
 		t.Fatalf("unmasked=%+v err=%v", unmasked, err)
 	}
 
-	capability, err := masker.RegisterCapability(ish.SecurityMaskerRegisterCapabilityRequest{
+	capability, err := masker.c.SecurityMaskerRegisterCapability(ish.SecurityMaskerRegisterCapabilityRequest{Handle: masker.ID,
 		Secret: ptr("cap-secret-value"), CallingPrincipal: ptr("agent-a"),
 		AllowedTargets: []string{"deploy"}, AllowedArgumentPaths: []string{"payload.token"},
 	})
@@ -257,12 +257,12 @@ func TestPortSecretMaskerRustOwnsMaskUnmaskAndRevoke(t *testing.T) {
 		t.Fatalf("capability=%+v err=%v", capability, err)
 	}
 	nestedReq := func(key, principal string) ish.SecurityMaskerUnmaskNestedRequest {
-		return ish.SecurityMaskerUnmaskNestedRequest{
+		return ish.SecurityMaskerUnmaskNestedRequest{Handle: masker.ID,
 			Value: map[string]any{key: capability.Reference}, Principal: ptr(principal),
 			TargetTool: ptr("deploy"), ArgumentPath: ptr("payload"), FailClosed: ptr(true),
 		}
 	}
-	raw, err := masker.UnmaskNested(nestedReq("token", "agent-a"))
+	raw, err := masker.c.SecurityMaskerUnmaskNested(nestedReq("token", "agent-a"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,23 +270,23 @@ func TestPortSecretMaskerRustOwnsMaskUnmaskAndRevoke(t *testing.T) {
 	if err := json.Unmarshal(*raw, &nested); err != nil || nested["token"] != "cap-secret-value" {
 		t.Fatalf("nested=%s err=%v", *raw, err)
 	}
-	if _, err := masker.UnmaskNested(nestedReq("token", "agent-b")); err == nil || !strings.Contains(err.Error(), "not authorized") {
+	if _, err := masker.c.SecurityMaskerUnmaskNested(nestedReq("token", "agent-b")); err == nil || !strings.Contains(err.Error(), "not authorized") {
 		t.Fatalf("Rust must reject an unauthorized principal, got %v", err)
 	}
-	if _, err := masker.UnmaskNested(nestedReq("other", "agent-a")); err == nil {
+	if _, err := masker.c.SecurityMaskerUnmaskNested(nestedReq("other", "agent-a")); err == nil {
 		t.Fatal("Rust must reject a disallowed argument path")
 	}
 
-	if valid, err := masker.Valid(ish.SecurityMaskerValidRequest{Token: &token}); err != nil || !valid.Valid {
+	if valid, err := masker.c.SecurityMaskerValid(ish.SecurityMaskerValidRequest{Handle: masker.ID, Token: &token}); err != nil || !valid.Valid {
 		t.Fatalf("valid=%+v err=%v", valid, err)
 	}
-	if revoked, err := masker.Revoke(ish.SecurityMaskerRevokeRequest{Token: &token}); err != nil || !revoked.Revoked {
+	if revoked, err := masker.c.SecurityMaskerRevoke(ish.SecurityMaskerRevokeRequest{Handle: masker.ID, Token: &token}); err != nil || !revoked.Revoked {
 		t.Fatalf("revoked=%+v err=%v", revoked, err)
 	}
-	if valid, err := masker.Valid(ish.SecurityMaskerValidRequest{Token: &token}); err != nil || valid.Valid {
+	if valid, err := masker.c.SecurityMaskerValid(ish.SecurityMaskerValidRequest{Handle: masker.ID, Token: &token}); err != nil || valid.Valid {
 		t.Fatalf("valid after revoke=%+v err=%v", valid, err)
 	}
-	if revoked, err := masker.Revoke(ish.SecurityMaskerRevokeRequest{Token: ptr("[SECRET:ffffff]")}); err != nil || revoked.Revoked {
+	if revoked, err := masker.c.SecurityMaskerRevoke(ish.SecurityMaskerRevokeRequest{Handle: masker.ID, Token: ptr("[SECRET:ffffff]")}); err != nil || revoked.Revoked {
 		t.Fatalf("unknown token revoked=%+v err=%v", revoked, err)
 	}
 }
@@ -385,23 +385,23 @@ func TestPortOtelProjectionSpanAndExporter(t *testing.T) {
 		t.Fatalf("span=%+v err=%v", span, err)
 	}
 
-	exporter, _, err := c.OtelExporterCreateHandle(ish.OtelExporterCreateRequest{
+	exporter, _, err := handleOf(c)(c.OtelExporterCreate(ish.OtelExporterCreateRequest{
 		ExportToMemory: ptr(true), Disabled: ptr(false), Genai: ptr(false), ServiceName: ptr("svc"),
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer exporter.Close()
-	if spans, err := exporter.Spans(ish.OtelExporterSpansRequest{}); err != nil || spans.Spans == nil || len(spans.Spans) != 0 {
+	if spans, err := exporter.c.OtelExporterSpans(ish.OtelExporterSpansRequest{Handle: exporter.ID}); err != nil || spans.Spans == nil || len(spans.Spans) != 0 {
 		t.Fatalf("spans before lifecycle=%+v err=%v", spans, err)
 	}
-	if _, err := exporter.OnLifecycle(ish.OtelExporterOnLifecycleRequest{Request: map[string]any{"event": "after_tool", "context": map[string]any{
+	if _, err := exporter.c.OtelExporterOnLifecycle(ish.OtelExporterOnLifecycleRequest{Handle: exporter.ID, Request: map[string]any{"event": "after_tool", "context": map[string]any{
 		"trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef",
 		"entity_type": "tool", "entity_name": "lookup", "duration_ms": 5,
 	}}}); err != nil {
 		t.Fatal(err)
 	}
-	spans, err := exporter.Spans(ish.OtelExporterSpansRequest{})
+	spans, err := exporter.c.OtelExporterSpans(ish.OtelExporterSpansRequest{Handle: exporter.ID})
 	if err != nil || len(spans.Spans) != 1 {
 		t.Fatalf("spans=%+v err=%v", spans, err)
 	}
@@ -414,12 +414,12 @@ func TestPortOtelProjectionSpanAndExporter(t *testing.T) {
 // TestMutationPlanUpdateReturnsRustMarkdown
 func TestPortPlanUpdateReturnsRustMarkdown(t *testing.T) {
 	c := open(t)
-	plan, _, err := c.PlanCreateHandle(ish.PlanCreateRequest{})
+	plan, _, err := handleOf(c)(c.PlanCreate(ish.PlanCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer plan.Close()
-	md, err := plan.Update(ish.PlanUpdateRequest{Steps: []ish.PlanUpdateRequestStepsItem{
+	md, err := plan.c.PlanUpdate(ish.PlanUpdateRequest{Handle: plan.ID, Steps: []ish.PlanUpdateRequestStepsItem{
 		{Id: ptr("s1"), Title: ptr("Do thing"), Status: ptr("pending")}, {Id: ptr("s2"), Title: ptr("Other"), Status: ptr("done")},
 	}})
 	want := "- [ ] **#s1**: Do thing [PENDING]\n- [ ] **#s2**: Other [PENDING]"
@@ -485,24 +485,24 @@ func TestEventsHandlePollAndUnsubscribeAreScopedToTheBus(t *testing.T) {
 	c := open(t)
 	bus := ptEventBus(t, c, ish.EventsCreateRequest{})
 	other := ptEventBus(t, c, ish.EventsCreateRequest{})
-	sub, err := bus.Subscribe(ish.EventsSubscribeRequest{})
+	sub, err := bus.c.EventsSubscribe(ish.EventsSubscribeRequest{Handle: bus.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bus.Publish(ish.EventsPublishRequest{Topic: ptr("t"), Payload: 1}); err != nil {
+	if _, err := bus.c.EventsPublish(ish.EventsPublishRequest{Handle: bus.ID, Topic: ptr("t"), Payload: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Poll(ish.EventsPollRequest{Subscription: sub.Subscription}); err == nil || !strings.Contains(err.Error(), "does not belong") {
+	if _, err := other.c.EventsPoll(ish.EventsPollRequest{Handle: &other.ID, Subscription: sub.Subscription}); err == nil || !strings.Contains(err.Error(), "does not belong") {
 		t.Fatalf("another bus polled the subscription: %v", err)
 	}
-	polled, err := bus.Poll(ish.EventsPollRequest{Subscription: sub.Subscription})
+	polled, err := bus.c.EventsPoll(ish.EventsPollRequest{Handle: &bus.ID, Subscription: sub.Subscription})
 	if err != nil || len(polled.Messages) != 1 {
 		t.Fatalf("poll: %+v err=%v", polled, err)
 	}
-	if _, err := other.Unsubscribe(ish.EventsUnsubscribeRequest{Subscription: sub.Subscription}); err == nil {
+	if _, err := other.c.EventsUnsubscribe(ish.EventsUnsubscribeRequest{Handle: &other.ID, Subscription: sub.Subscription}); err == nil {
 		t.Fatal("another bus unsubscribed the subscription")
 	}
-	gone, err := bus.Unsubscribe(ish.EventsUnsubscribeRequest{Subscription: sub.Subscription})
+	gone, err := bus.c.EventsUnsubscribe(ish.EventsUnsubscribeRequest{Handle: &bus.ID, Subscription: sub.Subscription})
 	if err != nil || !gone.Unsubscribed {
 		t.Fatalf("unsubscribe: %+v err=%v", gone, err)
 	}

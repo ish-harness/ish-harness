@@ -10,6 +10,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent, IshClient, toolSchemaFromSignature } from "../dist/index.js";
+import { hostModel } from "./fixtures/host-model.mjs";
+
+const sharedClient = new IshClient();
+// The agent with `options` over its own (Agent calls take no per-call options; the agent's options are its request).
+function withAgentOptions(agent, options) {
+  return new Agent(sharedClient, { ...agent.request, ...options });
+}
 
 const PACKAGE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const reply = (content, calls = []) => ({ content, tool_calls: calls, prompt_tokens: 1, completion_tokens: 1 });
@@ -38,25 +45,25 @@ async function modelServer(t) {
 }
 
 test("32 concurrent runs with a 300 ms host model run in parallel, not four at a time", async () => {
-  const agent = new Agent();
-  await agent.runAsync("warm", { model: slowModel(1) });
+  const agent = new Agent(sharedClient);
+  await withAgentOptions(agent, { model_provider: hostModel(slowModel(1)) }).runAsync("warm");
   const started = Date.now();
-  const results = await Promise.all(Array.from({ length: 32 }, () => agent.runAsync("x", { model: slowModel(300) })));
+  const results = await Promise.all(Array.from({ length: 32 }, () => withAgentOptions(agent, { model_provider: hostModel(slowModel(300)) }).runAsync("x")));
   const elapsed = Date.now() - started;
   assert.ok(results.every((r) => r.content === "ok"));
   assert.ok(elapsed < 900, `32 runs took ${elapsed} ms (a 4-thread pool takes ~2400 ms)`);
 });
 
 test("async tools using fs and dns complete while 8 runs are in flight", async () => {
-  const agent = new Agent();
+  const agent = new Agent(sharedClient);
   const watchdog = setTimeout(() => assert.fail("thread-pool starvation: fs/dns tools never completed"), 20000);
   try {
-    const fsRuns = Array.from({ length: 8 }, () => agent.runAsync("x", {
-      model: callsOnce("read"), tools: [tool("read", async () => String((await readFile(fileURLToPath(import.meta.url), "utf8")).length))],
-    }));
-    const dnsRuns = Array.from({ length: 8 }, () => agent.runAsync("x", {
-      model: callsOnce("resolve"), tools: [tool("resolve", async () => (await lookup("localhost")).address)],
-    }));
+    const fsRuns = Array.from({ length: 8 }, () => withAgentOptions(agent, {
+      model_provider: hostModel(callsOnce("read")), tools: [tool("read", async () => String((await readFile(fileURLToPath(import.meta.url), "utf8")).length))],
+    }).runAsync("x"));
+    const dnsRuns = Array.from({ length: 8 }, () => withAgentOptions(agent, {
+      model_provider: hostModel(callsOnce("resolve")), tools: [tool("resolve", async () => (await lookup("localhost")).address)],
+    }).runAsync("x"));
     const results = await Promise.all([...fsRuns, ...dnsRuns]);
     assert.ok(results.every((r) => r.content.startsWith("done:")), JSON.stringify(results.map((r) => r.content)));
   } finally {
@@ -65,11 +72,11 @@ test("async tools using fs and dns complete while 8 runs are in flight", async (
 });
 
 test("a nested Agent.run inside a tool completes with 8 concurrent outer runs", async () => {
-  const agent = new Agent();
-  const inner = tool("inner", async () => (await agent.runAsync("in", { model: slowModel(20) })).content);
+  const agent = new Agent(sharedClient);
+  const inner = tool("inner", async () => (await withAgentOptions(agent, { model_provider: hostModel(slowModel(20)) }).runAsync("in")).content);
   const watchdog = setTimeout(() => assert.fail("nested runs deadlocked"), 20000);
   try {
-    const results = await Promise.all(Array.from({ length: 8 }, () => agent.runAsync("x", { model: callsOnce("inner"), tools: [inner] })));
+    const results = await Promise.all(Array.from({ length: 8 }, () => withAgentOptions(agent, { model_provider: hostModel(callsOnce("inner")), tools: [inner] }).runAsync("x")));
     assert.deepEqual(results.map((r) => r.content), Array(8).fill("done:ok"));
   } finally {
     clearTimeout(watchdog);
@@ -78,8 +85,8 @@ test("a nested Agent.run inside a tool completes with 8 concurrent outer runs", 
 
 test("a synchronous stream completes while 8 async runs are in flight", async (t) => {
   const model = await modelServer(t);
-  const agent = new Agent();
-  const runs = Array.from({ length: 8 }, () => agent.runAsync("x", { model: slowModel(200) }));
+  const agent = new Agent(sharedClient);
+  const runs = Array.from({ length: 8 }, () => withAgentOptions(agent, { model_provider: hostModel(slowModel(200)) }).runAsync("x"));
   await new Promise((r) => setTimeout(r, 20));
   const events = [];
   const result = new IshClient().streamTo({ prompt: "hi", model }, (event) => events.push(event.event_type));
@@ -90,14 +97,14 @@ test("a synchronous stream completes while 8 async runs are in flight", async (t
 
 test("cancellation-token misuse throws instead of reaching native code", () => {
   const ish = new IshClient();
-  assert.throws(() => ish.cancel(123456789n), /^Error: Unknown or released cancellation token$/);
-  assert.throws(() => ish.cancel(0n), /^Error: Invalid cancellation token$/);
-  assert.throws(() => ish.cancel(5), /Unknown or released cancellation token/);
+  assert.throws(() => ish.cancelCancellationToken(123456789n), /^Error: Unknown or released cancellation token$/);
+  assert.throws(() => ish.cancelCancellationToken(0n), /^Error: Invalid cancellation token$/);
+  assert.throws(() => ish.cancelCancellationToken(5), /Unknown or released cancellation token/);
   const token = ish.createCancellationToken();
   assert.equal(typeof token, "bigint");
-  ish.cancel(token);
+  ish.cancelCancellationToken(token);
   ish.freeCancellationToken(token);
-  assert.throws(() => ish.cancel(token), /Unknown or released cancellation token/);
+  assert.throws(() => ish.cancelCancellationToken(token), /Unknown or released cancellation token/);
   assert.throws(() => ish.freeCancellationToken(token), /Unknown or already released cancellation token/);
   assert.throws(() => ish.streamTo({ prompt: "x" }, () => {}, token), /Unknown or released cancellation token/);
 });
@@ -106,7 +113,7 @@ test("errors from the host worker keep their code and details", async (t) => {
   const model = await modelServer(t);
   const ish = new IshClient();
   const token = ish.createCancellationToken();
-  ish.cancel(token);
+  ish.cancelCancellationToken(token);
   try {
     assert.throws(() => ish.streamTo({ prompt: "hi", model }, () => {}, token), (error) => error.code === "stream_cancelled");
   } finally {
@@ -119,7 +126,7 @@ test("errors from the host worker keep their code and details", async (t) => {
 test("a failing lifecycle hook fails the run with the hook's message and a code", async () => {
   const model = callsOnce("echo");
   await assert.rejects(
-    new Agent().runAsync("x", { model, tools: [tool("echo", () => "e")], lifecycle: (request) => { if (request.event === "before_tool") throw new Error("life no"); } }),
+    new Agent(sharedClient, { model_provider: hostModel(model), tools: [tool("echo", () => "e")], lifecycle: (request) => { if (request.event === "before_tool") throw new Error("life no"); } }).runAsync("x"),
     (error) => error.message === "life no" && error.code === "lifecycle_hook_failed" && error.details?.message === "life no",
   );
 });
@@ -130,13 +137,13 @@ test("toolSchemaFromSignature derives the schema in Rust and explicit values win
     { name: "city", kind: "POSITIONAL_OR_KEYWORD", annotation: { type: "str" }, has_default: false },
     { name: "days", kind: "POSITIONAL_OR_KEYWORD", annotation: { type: "int" }, has_default: true, default: 3 },
   ] };
-  assert.deepEqual(toolSchemaFromSignature(ish, fn), {
+  assert.deepEqual(toolSchemaFromSignature({ function: fn }), {
     name: "get_weather", description: "Get weather for a city.",
     parameters_schema: { type: "object", properties: { city: { type: "string" }, days: { type: "integer", default: 3 } }, required: ["city"] },
   });
-  const explicit = { name: "w", description: "d", parametersSchema: { type: "object", properties: {} } };
-  assert.deepEqual(toolSchemaFromSignature(ish, fn, explicit), { name: "w", description: "d", parameters_schema: { type: "object", properties: {} } });
-  assert.deepEqual(toolSchemaFromSignature(ish, null, { name: "x" }), { name: "x", description: null, parameters_schema: null });
+  const explicit = { name: "w", description: "d", parameters_schema: { type: "object", properties: {} } };
+  assert.deepEqual(toolSchemaFromSignature({ function: fn, ...explicit }), { name: "w", description: "d", parameters_schema: { type: "object", properties: {} } });
+  assert.deepEqual(toolSchemaFromSignature({ name: "x" }), { name: "x", description: null, parameters_schema: null });
 });
 
 /** Run `script` (ESM) in a child with `args` before it; returns its stdout or fails with its output. */

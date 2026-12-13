@@ -5,24 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param leaseSeconds the lease_seconds member
+ * @param workerId the worker_id member
+ */
 public record AsyncJobsClaimRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("lease_seconds") @JsonInclude(JsonInclude.Include.ALWAYS) Double leaseSeconds,
     @JsonProperty("worker_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workerId
 ) {
-  /** {@code leaseSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration leaseDuration() {
-    return java.time.Duration.ofNanos((long) (leaseSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -37,27 +45,46 @@ public record AsyncJobsClaimRequest(
     private Double leaseSeconds;
     private String workerId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets leaseSeconds.
+     *
+     * @param value the lease_seconds member
+     * @return this builder
+     */
     public Builder leaseSeconds(Double value) {
       this.leaseSeconds = value;
       return this;
     }
 
+    /**
+     * Sets workerId.
+     *
+     * @param value the worker_id member
+     * @return this builder
+     */
     public Builder workerId(String value) {
       this.workerId = value;
       return this;
     }
 
-    /** Sets {@code leaseSeconds} from a Duration. */
-    public Builder leaseDuration(java.time.Duration value) {
-      this.leaseSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the AsyncJobsClaimRequest.
+     *
+     * @return the value
+     */
     public AsyncJobsClaimRequest build() {
       return new AsyncJobsClaimRequest(handle, leaseSeconds, workerId);
     }

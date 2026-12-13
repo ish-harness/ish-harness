@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param call The public name of the refused blocking call, for example Agent.run.
+ */
 public record HostBlockingCallInAsyncContextRequest(
     @JsonProperty("call") @JsonInclude(JsonInclude.Include.ALWAYS) String call
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.call = call;
@@ -25,11 +37,24 @@ public record HostBlockingCallInAsyncContextRequest(
   public static final class Builder {
     private String call = "";
 
+    private Builder() {}
+
+    /**
+     * Sets call.
+     *
+     * @param value The public name of the refused blocking call, for example Agent.run.
+     * @return this builder
+     */
     public Builder call(String value) {
       this.call = value;
       return this;
     }
 
+    /**
+     * Builds the HostBlockingCallInAsyncContextRequest.
+     *
+     * @return the value
+     */
     public HostBlockingCallInAsyncContextRequest build() {
       return new HostBlockingCallInAsyncContextRequest(call);
     }

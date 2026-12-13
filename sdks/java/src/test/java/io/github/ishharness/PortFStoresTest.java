@@ -27,12 +27,12 @@ class PortFStoresTest {
   }
 
   private static void close(IshClient ish, String handle) {
-    ish.ops().handleClose(HandleCloseRequest.builder().handle(handle).build());
+    ish.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
   @Test
   void a2aRouterClearAndUnregisterEndpoint() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("a2a.create", req()).path("handle").asText();
       ish.invoke("a2a.endpoint.register", req("handle", h, "name", "worker"));
       JsonNode message = ish.invoke("a2a.message.create",
@@ -52,7 +52,7 @@ class PortFStoresTest {
 
   @Test
   void contextListAndClear() {
-    try (IshClient ish = IshClient.load(); ContextStore context = new ContextStore(ish.ops())) {
+    try (IshClient ish = new IshClient(); ContextStore context = new ContextStore(ish)) {
       context.set(ContextSetRequest.builder().key("alpha").value("one").build());
       context.set(ContextSetRequest.builder().key("beta").value("two").build());
       assertEquals(2, context.list().size());
@@ -63,7 +63,7 @@ class PortFStoresTest {
 
   @Test
   void blobDeleteRemovesStoredReference(@TempDir Path dir) {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("data.blob.create", req("directory", dir.toString())).path("handle").asText();
       String ref = ish.invoke("data.blob.store",
           req("handle", h, "text", "payload", "mime_type", "text/plain", "filename", "a.txt")).path("reference").asText();
@@ -78,7 +78,7 @@ class PortFStoresTest {
 
   @Test
   void eventBusToolActionHistoryAndDiagnostics() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("events.create", req()).path("handle").asText();
       String text = ish.invoke("events.tool_action", req("handle", h, "name", "publish_event",
           "arguments", Map.of("topic", "alerts.warning", "message", "High temp"), "agent_name", "agent_a"))
@@ -96,7 +96,7 @@ class PortFStoresTest {
 
   @Test
   void cycleDetectorRecordsEventsAndHistory() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("cycle_detector.create", req("max_repeated_calls", 2, "window_size", 10)).path("handle").asText();
       JsonNode first = ish.invoke("cycle_detector.record_event",
           req("handle", h, "tool_name", "search", "payload_json", "{\"q\":\"x\"}"));
@@ -110,7 +110,7 @@ class PortFStoresTest {
 
   @Test
   void skillCatalogListsRegisteredSkills() {
-    try (IshClient ish = IshClient.load(); SkillCatalog skills = new SkillCatalog(ish.ops())) {
+    try (IshClient ish = new IshClient(); SkillCatalog skills = new SkillCatalog(ish)) {
       skills.register(SkillsRegisterRequest.builder().name("greeter").description("Says hello")
           .content("Say hello politely.").build());
       List<List<String>> listed = skills.list();
@@ -122,7 +122,7 @@ class PortFStoresTest {
 
   @Test
   void permissionsCheckToolCallIsRustDecision() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String h = ish.invoke("permissions.create", req("default_mode", "deny", "rules",
           List.of(Map.of("paths", List.of("/tmp/*"), "operations", List.of("read"), "mode", "allow")))).path("handle").asText();
       JsonNode allowed = ish.invoke("permissions.check_tool_call",
@@ -137,7 +137,7 @@ class PortFStoresTest {
 
   @Test
   void securitySanitizeAndUnmask() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String sanitized = ish.invoke("security.sanitize",
           req("payload", "token=abc123def456ghi789", "mask_secrets", true, "mask_pii", false)).path("sanitized").asText();
       assertFalse(sanitized.isBlank());
@@ -165,7 +165,7 @@ class PortFStoresTest {
       exchange.close();
     });
     server.start();
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       JsonNode result = ish.invoke("remote_agent.run", req(
           "url", "http://127.0.0.1:" + server.getAddress().getPort() + "/agent///", "prompt", "run it")).path("result");
       assertEquals("done", result.path("content").asText());

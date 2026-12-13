@@ -28,6 +28,8 @@ OUTPUT = HERE / "public-api-surface.json"
 
 
 def run(command: list[str], *, cwd: Path = ROOT) -> str:
+    # Windows installs npm as npm.cmd, which CreateProcess finds only by its full path.
+    command = [shutil.which(command[0]) or command[0], *command[1:]]
     result = subprocess.run(command, cwd=cwd, capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"command failed: {command!r}\n{result.stdout}\n{result.stderr}")
@@ -257,7 +259,9 @@ for (const declaration of source.statements) {
       name: member.name?.getText(source) ?? "<call-signature>",
       signature: member.getText(source), kind: ts.SyntaxKind[member.kind], parameters: parameters(member)
     }));
-    rows.push({module: "ish", type: name, members});
+    // An interface and a class of one name are one declaration-merged type: one row carrying both member lists.
+    const merged = rows.find(row => row.type === name && row.module === "ish");
+    if (merged) merged.members.push(...members); else rows.push({module: "ish", type: name, members});
   } else {
     rows.push({module: "ish", type: null, name, signature: declaration.getText(source), kind: ts.SyntaxKind[declaration.kind], parameters: parameters(declaration)});
   }
@@ -338,6 +342,161 @@ def main() -> None:
         mapping_path.write_text(json.dumps({"schema_version": 1, "items": {}}, indent=2) + "\n")
     mapping = json.loads(mapping_path.read_text()).get("items", {})
     current_ids = {item["id"] for item in api_items}
+    # Operation wrappers and their generated request/response value types are
+    # mechanically named from the ABI manifest.  Derive their ownership map
+    # from that same authority instead of requiring a second hand-maintained
+    # entry whenever the canonical generator exposes a new operation.
+    operation_names = json.loads((ROOT / "sdks/c/abi/operations.json").read_text())["operations"]
+
+    # a surface value type that is exactly one operation payload schema (sdks/generator/surface/abi_structs.json) is owned
+    # by that operation under the name the schema namer derives
+    canonical_owner = {re.sub(r"[^a-z0-9]", "", canonical.lower()): re.sub(r"[^a-z0-9]", "", derived.lower())
+                       for derived, canonical in (lambda doc: {**doc["structs"], **doc.get("enums", {})})(json.loads(
+                           (ROOT / "sdks/generator/surface/abi_structs.json").read_text())).items()}
+
+    # a surface value type no operation payload spells exactly (sdks/generator/surface/value_types.json) is owned by the
+    # operation its `operations` entry names, together with its $defs and the enums abi_structs.json names under it
+    value_types = json.loads((ROOT / "sdks/generator/surface/value_types.json").read_text())
+    value_owner = {}
+    for vname, op in value_types["operations"].items():
+        for name in [vname, *value_types["structs"][vname].get("$defs", {})]:
+            value_owner[re.sub(r"[^a-z0-9]", "", name.lower())] = op
+            for derived, canonical in json.loads((ROOT / "sdks/generator/surface/abi_structs.json").read_text()).get("enums", {}).items():
+                if derived.startswith(name) and derived[len(name):][:1].isupper():
+                    value_owner[re.sub(r"[^a-z0-9]", "", canonical.lower())] = op
+
+    function_owner = {re.sub(r"[^a-z0-9]", "", fn["name"].lower()): fn["op"] for fn in json.loads(
+        (ROOT / "sdks/generator/surface/functions.json").read_text())["functions"]}
+    function_owner = {name: op or "abi.generic-operation-invocation" for name, op in function_owner.items()}
+
+    def operation_for(item: dict) -> str | None:
+        normalized = lambda value: re.sub(r"[^a-z0-9]", "", (value or "").lower())
+        member = normalized(item.get("name"))
+        if member.endswith("async"):
+            member = member.removesuffix("async")
+        if normalized(item.get("type")) in value_owner:
+            return value_owner[normalized(item.get("type"))]
+        owner = canonical_owner.get(normalized(item.get("type")), normalized(item.get("type")))
+        if not item.get("type") and member in function_owner:  # a stateless module function (sdks/generator/surface/functions.json)
+            return function_owner[member]
+        matches = []
+        for operation in operation_names:
+            stem = normalized(operation)
+            value_type = owner.startswith(stem + "request") or owner.startswith(stem + "response")
+            if member == stem or value_type:
+                matches.append(operation)
+        return matches[0] if len(matches) == 1 else None
+
+    module_constants = {re.sub(r"[^a-z0-9]", "", c["name"].lower()) for c in json.loads(
+        (ROOT / "sdks/generator/surface/functions.json").read_text())["constants"]}
+    # Host-callback families written by the shared emitters (sdks/generator/targets/callbacks.py, module_items.py): every SDK
+    # declares them; Rust calls into them (or, for the sandbox tool set, they hold the handle Rust's tools are bound to).
+    host_families = {
+        **dict.fromkeys(["hostmodelprovider", "modelprovider", "asyncmodelprovider", "modelchunks", "hostmodelhandler"], (
+            "host.model-provider-callbacks",
+            "Host-model callback adapter declaration (sdks/generator/targets/callbacks.py): Rust's agent loop sends each model "
+            "request (__ish_model, __ish_draft_model) to the host model and receives its ModelResponse; streaming chunks go back "
+            "through ish_ffi_callback_chunk.",
+            "Host callback exceptions or invalid response data are returned through the shared Rust agent/model error path.",
+            "Calls the host model when Rust requests a model turn; no Rust call of its own.")),
+        **dict.fromkeys(["sandboxtoolset", "filesystemtools"], (
+            "host.sandbox-filesystem-process-adapters",
+            "Rust's filesystem tool set (operation sandbox.tools) bound to a sandbox handle (sdks/generator/targets/module_items.py); "
+            "the tool set owns, and closes, a sandbox it opened for a path.",
+            "Rust's sandbox.tools errors surface through the SDK's typed native error; a sandbox opened for the call is closed first.",
+            "Opens a LocalSandbox for a path (closed with the tool set), and binds Rust operation tools to the sandbox handle.")),
+    }
+    family_operations = {"sandboxtoolset": "sandbox.tools", "filesystemtools": "sandbox.tools"}  # the Rust operation each calls
+
+    def host_family(item: dict) -> dict | None:
+        norm = lambda v: re.sub(r"[^a-z0-9]", "", (v or "").lower())
+        owner = norm(item.get("type")) or norm(item.get("name"))
+        if owner in host_families:
+            contract, reason, errors, effects = host_families[owner]
+            record = {"classification": "host-specific", "contract_ids": [], "host_contract_ids": [contract],
+                      "reason": reason, "error_behavior": errors, "side_effects": effects}
+            if owner in family_operations:
+                record["rust_capability"] = family_operations[owner]
+            return record
+        return None
+
+    inferred = []
+    for item in api_items:
+        if item["id"] in mapping:
+            continue
+        declared = re.search(r"\bconst (\w+)", item.get("signature") or "") if item.get("name") == "<anonymous>" else None
+        if not item.get("type") and re.sub(r"[^a-z0-9]", "", (declared.group(1) if declared else item.get("name") or "").lower()) in module_constants:
+            mapping[item["id"]] = {  # a module constant (sdks/generator/surface/functions.json `constants`): a value the SDK states
+                "classification": "host-specific", "contract_ids": [], "host_contract_ids": ["host.dto-and-builder-bindings"],
+                "reason": "module constant stated by the SDK (sdks/generator/surface/functions.json constants).",
+                "error_behavior": "None: reading a constant cannot fail.", "side_effects": "None: a constant value."}
+            inferred.append(item["id"])
+            continue
+        norm = lambda v: re.sub(r"[^a-z0-9]", "", (v or "").lower())
+        if norm(item.get("name")) in {"withdelegation", "delegationfromcontext", "delegationscope"} or norm(item.get("type")) == "delegationscope":
+            mapping[item["id"]] = {  # the language-native ambient scope of the delegation Rust's subagent dispatch reads
+                "classification": "host-specific", "contract_ids": [], "host_contract_ids": ["host.skill-and-context-convenience-adapters"],
+                "reason": "Language-native ambient scope (Go context, contextvars, AsyncLocalStorage, AsyncLocal, ThreadLocal) carrying the delegation Rust's subagent dispatch reads.",
+                "error_behavior": "Standard language host behaviour; no Rust call.",
+                "side_effects": "Sets or reads the ambient delegation for the current task; no Rust call."}
+            inferred.append(item["id"])
+            continue
+        family = host_family(item)
+        if family is not None:
+            mapping[item["id"]] = family
+            inferred.append(item["id"])
+            continue
+        operation = operation_for(item)
+        if operation is None:
+            continue
+        value = item.get("kind") in {"type", "constructor", "field"}
+        mapping[item["id"]] = {
+            "classification": "portable",
+            "contract_ids": ["abi.generic-operation-invoke"],
+            "error_behavior": (
+                "Rust validates the operation request this type carries; its errors surface through the SDK's typed native error."
+                if value else
+                "Rust operation errors surface through the SDK's typed native error; a failing host handler surfaces as the SDK's host-callback error."
+            ),
+            "host_contract_ids": [],
+            "rust_capability": operation,
+            "side_effects": (
+                "None: a typed request or response value of a Rust operation; building or reading it calls nothing."
+                if value else
+                "Calls the Rust operation (with the host handlers Rust dispatches to, for a host-handler operation); effects are those the operation defines."
+            ),
+        }
+        inferred.append(item["id"])
+    # A declaration no rule above names takes the mapping of the declaration it stands for: a member of a mapped type
+    # takes its type's (the type owns the member's Rust path), and otherwise the same declaration in the other SDK, when
+    # exactly one is mapped (the canonical surface is one feature set: sdks/generator/surface/surface.json).
+    def twin_key(item: dict) -> tuple:
+        norm = lambda v: re.sub(r"[^a-z0-9]", "", (v or "").lower())
+        name = norm(item.get("name"))
+        return norm(item.get("type")), name.removesuffix("async") if name != "async" else name, item.get("type") is None
+    changed = True
+    while changed:  # a type mapped by its twin maps its members on the next pass
+        changed = False
+        type_records = {(item["sdk"], item["type"]): mapping[item["id"]] for item in api_items
+                        if item.get("kind") == "type" and item.get("type") and item["id"] in mapping}
+        twins: dict = {}
+        for item in api_items:  # the definition, not a re-export of it
+            if item["id"] in mapping and item.get("name") != "<call-signature>" and not str(item.get("kind")).endswith("-export"):
+                twins.setdefault((item["sdk"], twin_key(item)), []).append(mapping[item["id"]])
+        for item in api_items:
+            if item["id"] in mapping:
+                continue
+            record = type_records.get((item["sdk"], item.get("type"))) if item.get("kind") != "type" else None
+            if record is None:
+                others = [r for (sdk, key), rs in twins.items() if sdk != item["sdk"] and key == twin_key(item) for r in rs]
+                if item.get("name") == "<call-signature>":  # a TypeScript constructor stands for the other SDK's constructor
+                    others = [r for (sdk, key), rs in twins.items() if sdk != item["sdk"]
+                              and key in {(twin_key(item)[0], "init", False), (twin_key(item)[0], "new", False)} for r in rs]
+                record = others[0] if len({json.dumps(r, sort_keys=True) for r in others}) == 1 else None
+            if record is not None:
+                mapping[item["id"]] = dict(record)
+                inferred.append(item["id"])
+                changed = True
     legacy_targets = {}
     for item in api_items:
         legacy_targets.setdefault(item["legacy_id"], []).append(item["id"])
@@ -372,13 +531,28 @@ def main() -> None:
             if len(candidates) == 1 and candidates[0] not in mapping:
                 mapping[candidates[0]] = mapping.pop(old_id)
                 migrated.append((old_id, candidates[0]))
+        # A declaration that moved module (same SDK, type, kind, name and signature) keeps its mapping.
+        current_by_identity = {}
+        for item in api_items:
+            key = (item["sdk"], item.get("type") or "", item["kind"], item["name"], re.sub(r" at 0x[0-9a-fA-F]+", "", item["signature"]))
+            current_by_identity.setdefault(key, []).append(item["id"])
+        for old_id in set(mapping) - current_ids:
+            old_item = old_by_id.get(old_id)
+            if old_item is None:
+                continue
+            key = (old_item["sdk"], old_item.get("type") or "", old_item["kind"], old_item["name"],
+                   re.sub(r" at 0x[0-9a-fA-F]+", "", old_item["signature"]))
+            candidates = current_by_identity.get(key, [])
+            if len(candidates) == 1 and candidates[0] not in mapping:
+                mapping[candidates[0]] = mapping.pop(old_id)
+                migrated.append((old_id, candidates[0]))
     # Deleted public declarations no longer need classification entries. This
     # is important when removing an entire SDK feature family: retaining those
     # rows makes the checked-in map impossible to regenerate after removal.
     stale_ids = set(mapping) - current_ids
     for stale_id in stale_ids:
         mapping.pop(stale_id, None)
-    if migrated or stale_ids:
+    if inferred or migrated or stale_ids:
         mapping_path.write_text(json.dumps({"schema_version": 1, "items": mapping}, indent=2, ensure_ascii=False) + "\n")
     capabilities = json.loads((HERE / "capabilities.json").read_text())
     contracts = {item["id"] for item in capabilities["portable_contracts"]}

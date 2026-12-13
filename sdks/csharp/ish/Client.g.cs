@@ -22,8 +22,15 @@ public partial class IshException : Exception
         type = error.GetType().Name, message = error.Message, code = (error as IshException)?.Code, details = (error as IshException)?.Details,
     }, Compact);
 
-    /// <summary>Creates a failure; innerException is a host-callback or decoding failure, when that is what stopped the call.</summary>
-    public IshException(string message, string? responseJson = null, Exception? innerException = null) : base(message, innerException) =>
+    /// <summary>Creates the error a host raises: message, code, details (any JSON value, serialized) and the exception
+    /// that caused it (InnerException). The kernel reports code and details to Rust.</summary>
+    public IshException(string message, string? code = null, object? details = null, Exception? cause = null)
+        : this(message, null, cause, code!, details)
+    {
+    }
+
+    // A failure; innerException is a host-callback or decoding failure, when that is what stopped the call.
+    internal IshException(string message, string? responseJson, Exception? innerException) : base(message, innerException) =>
         ResponseJson = responseJson;
 
     // A failed envelope's error: Rust's error text verbatim (no SDK text), code and details.
@@ -34,7 +41,7 @@ public partial class IshException : Exception
     }
 
     // A typed error a host constructs: its type's code and the details (serialized to JSON).
-    private protected IshException(string message, string? responseJson, Exception? innerException, string code, object? details) : base(message, innerException)
+    private protected IshException(string message, string? responseJson, Exception? innerException, string? code, object? details) : base(message, innerException)
     {
         ResponseJson = responseJson;
         Code = code;
@@ -47,8 +54,8 @@ public partial class IshException : Exception
     /// <summary>The envelope's "details" member.</summary>
     public JsonElement? Details { get; init; }
 
-    /// <summary>The raw envelope, when there was one.</summary>
-    public string? ResponseJson { get; }
+    // The raw envelope, when there was one (diagnostics).
+    internal string? ResponseJson { get; }
 
     /// <summary>The id of the failed host callback (see host_callback_failed)</summary>
     public long? CallbackId => DetailInteger("callback_id");
@@ -96,10 +103,10 @@ public sealed partial class IshClient : IDisposable
     /// lookup, the same in every ISH SDK: the explicit path (loaded as given); else ISH_NATIVE_LIBRARY, which must name an
     /// existing file; else the library bundled next to the application; else the platform file name for the system
     /// loader. One library is loaded per process: a later path naming another file fails.</summary>
-    public IshClient(string? nativeLibraryPath = null) => K = new KernelClient(nativeLibraryPath);
+    public IshClient(string? libraryPath = null) => K = new KernelClient(libraryPath);
 
     /// <summary>The lowest ABI minor version this SDK was generated against; older libraries lack operations it calls.</summary>
-    public const uint MinAbiMinor = 118;
+    internal const uint MinAbiMinor = 0;
 
     /// <summary>The loaded library's encoded ABI version.</summary>
     public uint AbiVersion => K.Lib.AbiVersion();
@@ -145,7 +152,7 @@ public sealed partial class IshClient : IDisposable
             throw IshException.FromEnvelope(envelope, Encoding.UTF8.GetString(raw), IshException.CauseOf(envelope, failures));
         }
         if (!envelope.TryGetProperty("data", out var data))
-            throw new IshException("successful envelope without data", Encoding.UTF8.GetString(raw));
+            throw new IshException("successful envelope without data", Encoding.UTF8.GetString(raw), null);
         return data;
     }
 
@@ -181,5 +188,5 @@ public sealed partial class IshClient : IDisposable
     }
 
     /// <summary>Releases a Rust handle ('handle.close').</summary>
-    public void CloseHandle(string id) => Invoke(Ops.HandleClose, new Dictionary<string, object?> { ["handle"] = id });
+    internal void CloseHandle(string id) => Invoke(Ops.HandleClose, new Dictionary<string, object?> { ["handle"] = id });
 }

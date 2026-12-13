@@ -260,7 +260,7 @@ def render(spec):
 
     import native_library  # noqa: PLC0415  (the library lookup every SDK shares)
 
-    library = native_library.python(BANNER, spec.ops_doc["abi_version"]["minor"],
+    library = native_library.python(BANNER, spec.abi_major, spec.ops_doc["abi_version"]["minor"],
                                     native_library.python_prototypes(spec.header_text))
     return {TARGET_FILE: Emitter(spec).render(), "_native.py": library, **python_api.render(spec),
             **python_client.render(spec), **python_facades.render(spec), **python_types.render(spec)}

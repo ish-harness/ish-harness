@@ -5,4 +5,4 @@ from ish._ops_gen import Op
 import json
 from typing import Any
 from ish import _ish_core
-from ish.facades import DecisionsClient
+from ish.facades import DecisionsClient, DecisionsClientDefaults

@@ -38,8 +38,8 @@ class PortFPersistenceTest {
 
   @Test
   void approvalInspectAndReconcileResumeFollowRustClaimState(@TempDir Path dir) {
-    try (IshClient ish = IshClient.load()) {
-      String handle = ish.ops().persistenceCreate(
+    try (IshClient ish = new IshClient()) {
+      String handle = ish.persistenceCreate(
           PersistenceCreateRequest.builder().path(dir.resolve("p.sqlite").toString()).build()).handle();
       IshException missing = assertThrows(IshException.class, () -> ish.invoke("approval.resume.inspect",
           JSON.createObjectNode().put("handle", handle).put("snapshot_id", "snap_absent")));
@@ -65,7 +65,7 @@ class PortFPersistenceTest {
       // A running claim whose process has stopped may be authorized for retry.
       assertTrue(reconcileResume(ish, handle, "snap_inspect", "retry", true, true));
       assertEquals("snap_inspect", begun.path("plan").path("snapshot_id").asText());
-      ish.ops().handleClose(HandleCloseRequest.builder().handle(handle).build());
+      ish.handleClose(HandleCloseRequest.builder().handle(handle).build());
     }
   }
 
@@ -86,13 +86,13 @@ class PortFPersistenceTest {
 
   @Test
   void workflowReconcileClaimResolvesUncertainHostStep(@TempDir Path dir) throws Exception {
-    WorkflowStepCancellationToken cancellation = new WorkflowStepCancellationToken();
+    IshClient.CancellationToken cancellation = new IshClient.CancellationToken();
     CountDownLatch started = new CountDownLatch(1);
-    try (IshClient ish = IshClient.load()) {
-      String handle = ish.ops().persistenceCreate(
+    try (IshClient ish = new IshClient()) {
+      String handle = ish.persistenceCreate(
           PersistenceCreateRequest.builder().path(dir.resolve("w.sqlite").toString()).build()).handle();
       CompletableFuture<JsonNode> pending = new CompletableFuture<>();
-      var running = ish.runWorkflowStepAsync(
+      var running = HostSteps.run(ish, 
           WorkflowCallbackStepRunRequest.builder().handle(handle).workflowId("ops-reconcile").stepName("work")
               .stepKey("reconcile-key").input(java.util.Map.of("value", 1)).retries(0L).build(),
           (input, token) -> {
@@ -114,7 +114,7 @@ class PortFPersistenceTest {
 
       reconcileClaim(ish, handle, "completed", java.util.Map.of("value", 2), true, false);
       assertNotEquals("uncertain", firstClaimStatus(ish, handle));
-      ish.ops().handleClose(HandleCloseRequest.builder().handle(handle).build());
+      ish.handleClose(HandleCloseRequest.builder().handle(handle).build());
     }
   }
 }

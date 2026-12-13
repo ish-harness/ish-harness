@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param errorMessage the error_message member (optional)
+ * @param errorType the error_type member (optional)
+ * @param exitCode the exit_code member (optional)
+ * @param stderr the stderr member (optional)
+ * @param stdout the stdout member (optional)
+ * @param style the style member (optional)
+ * @param timedOut the timed_out member (optional)
+ * @param timeoutSeconds the timeout_seconds member (optional)
+ * @param extra members the schema does not name
+ */
 public record SandboxProcessFormatRequest(
     @JsonProperty("error_message") @JsonInclude(JsonInclude.Include.NON_NULL) String errorMessage,
     @JsonProperty("error_type") @JsonInclude(JsonInclude.Include.NON_NULL) String errorType,
@@ -17,24 +29,30 @@ public record SandboxProcessFormatRequest(
     @JsonProperty("timeout_seconds") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeoutSeconds,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code timeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeoutSeconds == null ? null : java.time.Duration.ofNanos((long) (timeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.errorMessage = errorMessage;
@@ -61,57 +79,112 @@ public record SandboxProcessFormatRequest(
     private Double timeoutSeconds;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets errorMessage.
+     *
+     * @param value the error_message member (optional)
+     * @return this builder
+     */
     public Builder errorMessage(String value) {
       this.errorMessage = value;
       return this;
     }
 
+    /**
+     * Sets errorType.
+     *
+     * @param value the error_type member (optional)
+     * @return this builder
+     */
     public Builder errorType(String value) {
       this.errorType = value;
       return this;
     }
 
+    /**
+     * Sets exitCode.
+     *
+     * @param value the exit_code member (optional)
+     * @return this builder
+     */
     public Builder exitCode(Long value) {
       this.exitCode = value;
       return this;
     }
 
+    /**
+     * Sets stderr.
+     *
+     * @param value the stderr member (optional)
+     * @return this builder
+     */
     public Builder stderr(String value) {
       this.stderr = value;
       return this;
     }
 
+    /**
+     * Sets stdout.
+     *
+     * @param value the stdout member (optional)
+     * @return this builder
+     */
     public Builder stdout(String value) {
       this.stdout = value;
       return this;
     }
 
+    /**
+     * Sets style.
+     *
+     * @param value the style member (optional)
+     * @return this builder
+     */
     public Builder style(String value) {
       this.style = value;
       return this;
     }
 
+    /**
+     * Sets timedOut.
+     *
+     * @param value the timed_out member (optional)
+     * @return this builder
+     */
     public Builder timedOut(Boolean value) {
       this.timedOut = value;
       return this;
     }
 
+    /**
+     * Sets timeoutSeconds.
+     *
+     * @param value the timeout_seconds member (optional)
+     * @return this builder
+     */
     public Builder timeoutSeconds(Double value) {
       this.timeoutSeconds = value;
       return this;
     }
 
-    /** Sets {@code timeoutSeconds} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeoutSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxProcessFormatRequest.
+     *
+     * @return the value
+     */
     public SandboxProcessFormatRequest build() {
       return new SandboxProcessFormatRequest(errorMessage, errorType, exitCode, stderr, stdout, style, timedOut, timeoutSeconds, extra);
     }

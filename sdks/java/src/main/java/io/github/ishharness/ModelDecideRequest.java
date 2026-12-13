@@ -5,7 +5,25 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param anthropicVersion the anthropic_version member (optional)
+ * @param apiKey the api_key member (optional)
+ * @param baseUrl the base_url member (optional)
+ * @param connectTimeout TCP connect timeout in seconds; omitted/null keeps the Rust default (15).
+ * @param extraHeaders Header name to string value.
+ * @param input the input member
+ * @param maxTokens the max_tokens member (optional)
+ * @param model the model member (optional)
+ * @param provider the provider member (optional)
+ * @param questions the questions member
+ * @param retryAttempts Clamped to 10.
+ * @param retryBackoffBase First retry delay in seconds; omitted/null keeps the Rust default (0.5).
+ * @param retryBackoffMax Longest retry delay in seconds; omitted/null keeps the Rust default (60).
+ * @param temperature the temperature member (optional)
+ * @param timeout Seconds; clamped to 0.1..86400.
+ */
 public record ModelDecideRequest(
     @JsonProperty("anthropic_version") @JsonInclude(JsonInclude.Include.NON_NULL) String anthropicVersion,
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.NON_NULL) String apiKey,
@@ -23,24 +41,20 @@ public record ModelDecideRequest(
     @JsonProperty("temperature") @JsonInclude(JsonInclude.Include.NON_NULL) Double temperature,
     @JsonProperty("timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeout
 ) {
-  /** {@code connectTimeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration connectTimeoutDuration() {
-    return connectTimeout == null ? null : java.time.Duration.ofNanos((long) (connectTimeout * 1e9));
-  }
-
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.anthropicVersion = anthropicVersion;
@@ -79,93 +93,178 @@ public record ModelDecideRequest(
     private Double temperature;
     private Double timeout;
 
+    private Builder() {}
+
+    /**
+     * Sets anthropicVersion.
+     *
+     * @param value the anthropic_version member (optional)
+     * @return this builder
+     */
     public Builder anthropicVersion(String value) {
       this.anthropicVersion = value;
       return this;
     }
 
+    /**
+     * Sets apiKey.
+     *
+     * @param value the api_key member (optional)
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets baseUrl.
+     *
+     * @param value the base_url member (optional)
+     * @return this builder
+     */
     public Builder baseUrl(String value) {
       this.baseUrl = value;
       return this;
     }
 
+    /**
+     * Sets connectTimeout.
+     *
+     * @param value TCP connect timeout in seconds; omitted/null keeps the Rust default (15).
+     * @return this builder
+     */
     public Builder connectTimeout(Double value) {
       this.connectTimeout = value;
       return this;
     }
 
+    /**
+     * Sets extraHeaders.
+     *
+     * @param value Header name to string value.
+     * @return this builder
+     */
     public Builder extraHeaders(Map<String, Object> value) {
       this.extraHeaders = value;
       return this;
     }
 
+    /**
+     * Sets input.
+     *
+     * @param value the input member
+     * @return this builder
+     */
     public Builder input(String value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets maxTokens.
+     *
+     * @param value the max_tokens member (optional)
+     * @return this builder
+     */
     public Builder maxTokens(Long value) {
       this.maxTokens = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member (optional)
+     * @return this builder
+     */
     public Builder model(String value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member (optional)
+     * @return this builder
+     */
     public Builder provider(String value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Sets questions.
+     *
+     * @param value the questions member
+     * @return this builder
+     */
     public Builder questions(List<ModelDecideRequestQuestionsItem> value) {
       this.questions = value;
       return this;
     }
 
+    /**
+     * Sets retryAttempts.
+     *
+     * @param value Clamped to 10.
+     * @return this builder
+     */
     public Builder retryAttempts(Long value) {
       this.retryAttempts = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffBase.
+     *
+     * @param value First retry delay in seconds; omitted/null keeps the Rust default (0.5).
+     * @return this builder
+     */
     public Builder retryBackoffBase(Double value) {
       this.retryBackoffBase = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffMax.
+     *
+     * @param value Longest retry delay in seconds; omitted/null keeps the Rust default (60).
+     * @return this builder
+     */
     public Builder retryBackoffMax(Double value) {
       this.retryBackoffMax = value;
       return this;
     }
 
+    /**
+     * Sets temperature.
+     *
+     * @param value the temperature member (optional)
+     * @return this builder
+     */
     public Builder temperature(Double value) {
       this.temperature = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value Seconds; clamped to 0.1..86400.
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
-    /** Sets {@code connectTimeout} from a Duration. */
-    public Builder connectTimeoutDuration(java.time.Duration value) {
-      this.connectTimeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the ModelDecideRequest.
+     *
+     * @return the value
+     */
     public ModelDecideRequest build() {
       return new ModelDecideRequest(anthropicVersion, apiKey, baseUrl, connectTimeout, extraHeaders, input, maxTokens, model, provider, questions, retryAttempts, retryBackoffBase, retryBackoffMax, temperature, timeout);
     }

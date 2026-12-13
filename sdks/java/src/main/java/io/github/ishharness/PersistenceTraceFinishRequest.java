@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param endTime Unix seconds; defaults to now
+ * @param handle Persistence (WAL) handle from persistence.create
+ * @param status the status member (optional)
+ * @param traceId the trace_id member (optional)
+ */
 public record PersistenceTraceFinishRequest(
     @JsonProperty("end_time") @JsonInclude(JsonInclude.Include.NON_NULL) Double endTime,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.NON_NULL) String status,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.NON_NULL) String traceId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.endTime = endTime;
@@ -34,26 +49,57 @@ public record PersistenceTraceFinishRequest(
     private String status;
     private String traceId;
 
+    private Builder() {}
+
+    /**
+     * Sets endTime.
+     *
+     * @param value Unix seconds; defaults to now
+     * @return this builder
+     */
     public Builder endTime(Double value) {
       this.endTime = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence (WAL) handle from persistence.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member (optional)
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member (optional)
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceTraceFinishRequest.
+     *
+     * @return the value
+     */
     public PersistenceTraceFinishRequest build() {
       return new PersistenceTraceFinishRequest(endTime, handle, status, traceId);
     }

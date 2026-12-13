@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param arguments Arguments passed to the callback as JSON. Defaults to null.
+ * @param capabilityTier What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted.
+ * @param handle Persistence handle that stores the intent.
+ * @param idempotencyKey the idempotency_key member
+ * @param intentId the intent_id member
+ * @param registeredHandlers Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before any persistence change if tool_name is not listed. Omit it when the host answers every name.
+ * @param stepId the step_id member
+ * @param toolName Name passed to the callback.
+ */
 public record TransactionalSideEffectRunRequest(
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.NON_NULL) Object arguments,
     @JsonProperty("capability_tier") @JsonInclude(JsonInclude.Include.ALWAYS) TransactionalSideEffectRunRequestCapabilityTier capabilityTier,
@@ -16,12 +27,20 @@ public record TransactionalSideEffectRunRequest(
     @JsonProperty("step_id") @JsonInclude(JsonInclude.Include.ALWAYS) String stepId,
     @JsonProperty("tool_name") @JsonInclude(JsonInclude.Include.ALWAYS) String toolName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.arguments = arguments;
@@ -46,46 +65,101 @@ public record TransactionalSideEffectRunRequest(
     private String stepId = "";
     private String toolName = "";
 
+    private Builder() {}
+
+    /**
+     * Sets arguments.
+     *
+     * @param value Arguments passed to the callback as JSON. Defaults to null.
+     * @return this builder
+     */
     public Builder arguments(Object value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets capabilityTier.
+     *
+     * @param value What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted.
+     * @return this builder
+     */
     public Builder capabilityTier(TransactionalSideEffectRunRequestCapabilityTier value) {
       this.capabilityTier = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence handle that stores the intent.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets idempotencyKey.
+     *
+     * @param value the idempotency_key member
+     * @return this builder
+     */
     public Builder idempotencyKey(String value) {
       this.idempotencyKey = value;
       return this;
     }
 
+    /**
+     * Sets intentId.
+     *
+     * @param value the intent_id member
+     * @return this builder
+     */
     public Builder intentId(String value) {
       this.intentId = value;
       return this;
     }
 
+    /**
+     * Sets registeredHandlers.
+     *
+     * @param value Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before any persistence change if tool_name is not listed. Omit it when the host answers every name.
+     * @return this builder
+     */
     public Builder registeredHandlers(List<String> value) {
       this.registeredHandlers = value;
       return this;
     }
 
+    /**
+     * Sets stepId.
+     *
+     * @param value the step_id member
+     * @return this builder
+     */
     public Builder stepId(String value) {
       this.stepId = value;
       return this;
     }
 
+    /**
+     * Sets toolName.
+     *
+     * @param value Name passed to the callback.
+     * @return this builder
+     */
     public Builder toolName(String value) {
       this.toolName = value;
       return this;
     }
 
+    /**
+     * Builds the TransactionalSideEffectRunRequest.
+     *
+     * @return the value
+     */
     public TransactionalSideEffectRunRequest build() {
       return new TransactionalSideEffectRunRequest(arguments, capabilityTier, handle, idempotencyKey, intentId, registeredHandlers, stepId, toolName);
     }

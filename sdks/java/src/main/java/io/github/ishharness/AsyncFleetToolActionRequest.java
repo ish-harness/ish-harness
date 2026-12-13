@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param arguments The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses for the descriptors of async_fleet.tool_definitions.
+ * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+ * @param toolName launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent.
+ * @param extra members the schema does not name
+ */
 public record AsyncFleetToolActionRequest(
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> arguments,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("tool_name") @JsonInclude(JsonInclude.Include.ALWAYS) String toolName,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.arguments = arguments;
@@ -40,26 +59,57 @@ public record AsyncFleetToolActionRequest(
     private String toolName = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets arguments.
+     *
+     * @param value The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses for the descriptors of async_fleet.tool_definitions.
+     * @return this builder
+     */
     public Builder arguments(Map<String, Object> value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets toolName.
+     *
+     * @param value launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent.
+     * @return this builder
+     */
     public Builder toolName(String value) {
       this.toolName = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetToolActionRequest.
+     *
+     * @return the value
+     */
     public AsyncFleetToolActionRequest build() {
       return new AsyncFleetToolActionRequest(arguments, handle, toolName, extra);
     }

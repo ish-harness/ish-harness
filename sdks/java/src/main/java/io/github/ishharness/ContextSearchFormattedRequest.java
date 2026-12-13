@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param key the key member
+ * @param maxMatches the max_matches member (optional)
+ * @param query the query member
+ * @param useRegex the use_regex member (optional)
+ */
 public record ContextSearchFormattedRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("key") @JsonInclude(JsonInclude.Include.ALWAYS) String key,
@@ -13,12 +21,20 @@ public record ContextSearchFormattedRequest(
     @JsonProperty("query") @JsonInclude(JsonInclude.Include.ALWAYS) String query,
     @JsonProperty("use_regex") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean useRegex
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -37,31 +53,68 @@ public record ContextSearchFormattedRequest(
     private String query = "";
     private Boolean useRegex;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets maxMatches.
+     *
+     * @param value the max_matches member (optional)
+     * @return this builder
+     */
     public Builder maxMatches(Long value) {
       this.maxMatches = value;
       return this;
     }
 
+    /**
+     * Sets query.
+     *
+     * @param value the query member
+     * @return this builder
+     */
     public Builder query(String value) {
       this.query = value;
       return this;
     }
 
+    /**
+     * Sets useRegex.
+     *
+     * @param value the use_regex member (optional)
+     * @return this builder
+     */
     public Builder useRegex(Boolean value) {
       this.useRegex = value;
       return this;
     }
 
+    /**
+     * Builds the ContextSearchFormattedRequest.
+     *
+     * @return the value
+     */
     public ContextSearchFormattedRequest build() {
       return new ContextSearchFormattedRequest(handle, key, maxMatches, query, useRegex);
     }

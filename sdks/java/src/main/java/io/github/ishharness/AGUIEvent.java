@@ -7,19 +7,19 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle; the constructor's request members fill requests that leave them unset. */
 public final class AGUIEvent {
-  private final Ops client;
+  private final IshClient client;
   private final AguiEventValidateRequestEventType eventType;
   private final Object data;
   private final Double timestamp;
 
-  public AGUIEvent(Ops client, AguiEventValidateRequestEventType eventType, Object data, Double timestamp) {
+  public AGUIEvent(IshClient client, AguiEventValidateRequestEventType eventType, Object data, Double timestamp) {
     this.client = Objects.requireNonNull(client, "client");
     this.eventType = eventType;
     this.data = data;
     this.timestamp = timestamp;
   }
 
-  public AGUIEvent(Ops client, AguiEventValidateRequestEventType eventType) {
+  public AGUIEvent(IshClient client, AguiEventValidateRequestEventType eventType) {
     this(client, eventType, (Object) null, (Double) null);
   }
 

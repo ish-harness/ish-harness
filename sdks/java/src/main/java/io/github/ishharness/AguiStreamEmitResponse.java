@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param timestamp the timestamp member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AguiStreamEmitResponse(
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.ALWAYS) Double timestamp
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.timestamp = timestamp;
@@ -26,11 +38,24 @@ public record AguiStreamEmitResponse(
   public static final class Builder {
     private Double timestamp;
 
+    private Builder() {}
+
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Builds the AguiStreamEmitResponse.
+     *
+     * @return the value
+     */
     public AguiStreamEmitResponse build() {
       return new AguiStreamEmitResponse(timestamp);
     }

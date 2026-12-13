@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param action What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
+ * @param cancelCallback True when the job was running and the host handler was asked to stop.
+ * @param job The affected job, when there is one.
+ * @param text The user-facing message, as the fleet tool result.
+ * @param extra members the schema does not name
+ */
 public record AsyncFleetCancelResponse(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) AsyncFleetCancelResponseAction action,
     @JsonProperty("cancel_callback") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean cancelCallback,
@@ -13,18 +21,30 @@ public record AsyncFleetCancelResponse(
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -43,31 +63,68 @@ public record AsyncFleetCancelResponse(
     private String text = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
+     * @return this builder
+     */
     public Builder action(AsyncFleetCancelResponseAction value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets cancelCallback.
+     *
+     * @param value True when the job was running and the host handler was asked to stop.
+     * @return this builder
+     */
     public Builder cancelCallback(Boolean value) {
       this.cancelCallback = value;
       return this;
     }
 
+    /**
+     * Sets job.
+     *
+     * @param value The affected job, when there is one.
+     * @return this builder
+     */
     public Builder job(Map<String, Object> value) {
       this.job = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value The user-facing message, as the fleet tool result.
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetCancelResponse.
+     *
+     * @return the value
+     */
     public AsyncFleetCancelResponse build() {
       return new AsyncFleetCancelResponse(action, cancelCallback, job, text, extra);
     }

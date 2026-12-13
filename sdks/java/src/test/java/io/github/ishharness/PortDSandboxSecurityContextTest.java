@@ -25,7 +25,7 @@ class PortDSandboxSecurityContextTest {
   @Test
   void sandboxFileToolsAndProcessExecutionAreServedByRustTest() throws Exception {
     Path directory = Files.createTempDirectory("ish-native-sandbox-");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var created = ish.invoke("sandbox.create", payload("root_dir", directory.toString()));
       String handle = created.path("handle").asText();
       String kernelBackend = created.path("kernel_isolation_backend").isNull() ? null : created.path("kernel_isolation_backend").asText(null);
@@ -67,7 +67,7 @@ class PortDSandboxSecurityContextTest {
   @Test
   void sandboxFacadeAgentToolListIsServedByRustTest() throws Exception {
     Path directory = Files.createTempDirectory("ish-native-sandbox-tools-");
-    try (var ish = IshClient.load(); var sandbox = new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir(directory.toString()).build())) {
+    try (var ish = new IshClient(); var sandbox = new Sandbox(ish, SandboxCreateRequest.builder().rootDir(directory.toString()).build())) {
       JsonNode tools = ish.invoke("sandbox.tools", payload());
       List<String> names = new java.util.ArrayList<>();
       tools.path("tools").forEach(tool -> names.add(tool.path("name").asText()));
@@ -81,7 +81,7 @@ class PortDSandboxSecurityContextTest {
 
   @Test
   void permissionsAndDataPolicyChecksAreServedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String permissions = ish.invoke("permissions.create", payload("rules", List.of(payload("paths", List.of("/tmp/*"), "operations", List.of("read"), "mode", "allow")),
           "default_mode", "deny")).path("handle").asText();
       assertTrue(ish.invoke("permissions.check", payload("handle", permissions, "operation", "read", "path", "/tmp/item")).path("allowed").asBoolean());
@@ -96,7 +96,7 @@ class PortDSandboxSecurityContextTest {
 
   @Test
   void secretMaskerCapabilityTokensAreScopedAndRevocableByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var info = ish.invoke("security.masker.create", payload("known_secrets", List.of("known-secret-value")));
       String masker = info.path("handle").asText();
       assertFalse(ish.invoke("security.masker.mask", payload("handle", masker, "text", "known-secret-value")).path("text").asText().contains("known-secret-value"));
@@ -126,7 +126,7 @@ class PortDSandboxSecurityContextTest {
 
   @Test
   void evaluationCaseArtifactDiffReplayAndPersistenceAreServedByRustTest() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       assertEquals(4, ish.invoke("eval.normalize_concurrency", payload()).path("concurrency").asInt());
       assertEquals(1, ish.invoke("eval.normalize_concurrency", payload("concurrency", 0)).path("concurrency").asInt());
       assertEquals(3, ish.invoke("eval.normalize_concurrency", payload("concurrency", 3)).path("concurrency").asInt());
@@ -158,7 +158,7 @@ class PortDSandboxSecurityContextTest {
 
   @Test
   void contextStoreDocumentToolsAndLineEditsAreServedByRustTest() {
-    try (var ish = IshClient.load(); var context = new ContextStore(ish.ops())) {
+    try (var ish = new IshClient(); var context = new ContextStore(ish)) {
       Map<String, Object> config = Map.of("service", Map.of("name", "catalog-api", "port", 8123));
       context.set(ContextSetRequest.builder().key("service-config").value(config).build());
       assertTrue(context.has(ContextHasRequest.builder().key("service-config").build()));

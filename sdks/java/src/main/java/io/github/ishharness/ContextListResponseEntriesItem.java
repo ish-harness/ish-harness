@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param author the author member
+ * @param description the description member
+ * @param key the key member
+ * @param revision the revision member
+ * @param timestamp the timestamp member
+ * @param value the value member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextListResponseEntriesItem(
     @JsonProperty("author") @JsonInclude(JsonInclude.Include.ALWAYS) String author,
@@ -15,12 +24,20 @@ public record ContextListResponseEntriesItem(
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.ALWAYS) Double timestamp,
     @JsonProperty("value") @JsonInclude(JsonInclude.Include.ALWAYS) Object value
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.author = author;
@@ -41,36 +58,79 @@ public record ContextListResponseEntriesItem(
     private Double timestamp;
     private Object value;
 
+    private Builder() {}
+
+    /**
+     * Sets author.
+     *
+     * @param value the author member
+     * @return this builder
+     */
     public Builder author(String value) {
       this.author = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value the description member
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets revision.
+     *
+     * @param value the revision member
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Sets value.
+     *
+     * @param value the value member
+     * @return this builder
+     */
     public Builder value(Object value) {
       this.value = value;
       return this;
     }
 
+    /**
+     * Builds the ContextListResponseEntriesItem.
+     *
+     * @return the value
+     */
     public ContextListResponseEntriesItem build() {
       return new ContextListResponseEntriesItem(author, description, key, revision, timestamp, value);
     }

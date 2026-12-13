@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param chain the chain member
+ * @param depth the depth member
+ * @param enforce When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and Rust's text, as agent.run reports it; default false (the decision is returned).
+ * @param maxDepth the max_depth member
+ * @param targetAgent the target_agent member
+ */
 public record SubagentGuardCheckRequest(
     @JsonProperty("chain") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> chain,
     @JsonProperty("depth") @JsonInclude(JsonInclude.Include.ALWAYS) Long depth,
@@ -13,12 +21,20 @@ public record SubagentGuardCheckRequest(
     @JsonProperty("max_depth") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxDepth,
     @JsonProperty("target_agent") @JsonInclude(JsonInclude.Include.ALWAYS) String targetAgent
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.chain = chain;
@@ -37,31 +53,68 @@ public record SubagentGuardCheckRequest(
     private Long maxDepth;
     private String targetAgent = "";
 
+    private Builder() {}
+
+    /**
+     * Sets chain.
+     *
+     * @param value the chain member
+     * @return this builder
+     */
     public Builder chain(List<String> value) {
       this.chain = value;
       return this;
     }
 
+    /**
+     * Sets depth.
+     *
+     * @param value the depth member
+     * @return this builder
+     */
     public Builder depth(Long value) {
       this.depth = value;
       return this;
     }
 
+    /**
+     * Sets enforce.
+     *
+     * @param value When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and Rust's text, as agent.run reports it; default false (the decision is returned).
+     * @return this builder
+     */
     public Builder enforce(Boolean value) {
       this.enforce = value;
       return this;
     }
 
+    /**
+     * Sets maxDepth.
+     *
+     * @param value the max_depth member
+     * @return this builder
+     */
     public Builder maxDepth(Long value) {
       this.maxDepth = value;
       return this;
     }
 
+    /**
+     * Sets targetAgent.
+     *
+     * @param value the target_agent member
+     * @return this builder
+     */
     public Builder targetAgent(String value) {
       this.targetAgent = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentGuardCheckRequest.
+     *
+     * @return the value
+     */
     public SubagentGuardCheckRequest build() {
       return new SubagentGuardCheckRequest(chain, depth, enforce, maxDepth, targetAgent);
     }

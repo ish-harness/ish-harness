@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned guardrail handle; close releases it in Rust (operation 'handle.close'). */
-public final class GuardrailHandle implements AutoCloseable {
-  private final Ops client;
+final class GuardrailHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  GuardrailHandle(Ops client, String id) {
+  GuardrailHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }

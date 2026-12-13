@@ -6,13 +6,4 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from ish import _ish_core
 from ish.primitives.base import Tool, tool
-
-
-class MessageClass:
-    BEST_EFFORT_TELEMETRY = "BestEffortTelemetry"
-    ORDINARY_NOTIFICATIONS = "OrdinaryNotifications"
-    WORKFLOW_STATE_TRANSITIONS = "WorkflowStateTransitions"
-    DURABLE_MAILBOX_MESSAGES = "DurableMailboxMessages"
-
-
 from ish.facades import BoundedMailbox, DurableMailbox, EventBus

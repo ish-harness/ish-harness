@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param hostSubagents the host_subagents member (optional)
+ * @param includeDescription the include_description member (optional)
+ * @param standalone Build a named task tool from exactly one host subagent descriptor.
+ * @param subagents the subagents member (optional)
+ * @param unknownName the unknown_name member (optional)
+ */
 public record SubagentTaskSchemaRequest(
     @JsonProperty("host_subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<SubagentTaskSchemaRequestHostSubagentsItem> hostSubagents,
     @JsonProperty("include_description") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean includeDescription,
@@ -13,12 +21,20 @@ public record SubagentTaskSchemaRequest(
     @JsonProperty("subagents") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, String> subagents,
     @JsonProperty("unknown_name") @JsonInclude(JsonInclude.Include.NON_NULL) String unknownName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.hostSubagents = hostSubagents;
@@ -37,31 +53,68 @@ public record SubagentTaskSchemaRequest(
     private Map<String, String> subagents;
     private String unknownName;
 
+    private Builder() {}
+
+    /**
+     * Sets hostSubagents.
+     *
+     * @param value the host_subagents member (optional)
+     * @return this builder
+     */
     public Builder hostSubagents(List<SubagentTaskSchemaRequestHostSubagentsItem> value) {
       this.hostSubagents = value;
       return this;
     }
 
+    /**
+     * Sets includeDescription.
+     *
+     * @param value the include_description member (optional)
+     * @return this builder
+     */
     public Builder includeDescription(Boolean value) {
       this.includeDescription = value;
       return this;
     }
 
+    /**
+     * Sets standalone.
+     *
+     * @param value Build a named task tool from exactly one host subagent descriptor.
+     * @return this builder
+     */
     public Builder standalone(Boolean value) {
       this.standalone = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value the subagents member (optional)
+     * @return this builder
+     */
     public Builder subagents(Map<String, String> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Sets unknownName.
+     *
+     * @param value the unknown_name member (optional)
+     * @return this builder
+     */
     public Builder unknownName(String value) {
       this.unknownName = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskSchemaRequest.
+     *
+     * @return the value
+     */
     public SubagentTaskSchemaRequest build() {
       return new SubagentTaskSchemaRequest(hostSubagents, includeDescription, standalone, subagents, unknownName);
     }

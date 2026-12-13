@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param content the content member
+ * @param endLine the end_line member
+ * @param hasMore the has_more member
+ * @param key the key member
+ * @param revision the revision member
+ * @param startLine the start_line member
+ * @param totalLines the total_lines member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextReadLinesResponseSlice(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.ALWAYS) String content,
@@ -16,12 +26,20 @@ public record ContextReadLinesResponseSlice(
     @JsonProperty("start_line") @JsonInclude(JsonInclude.Include.ALWAYS) Long startLine,
     @JsonProperty("total_lines") @JsonInclude(JsonInclude.Include.ALWAYS) Long totalLines
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -44,41 +62,90 @@ public record ContextReadLinesResponseSlice(
     private Long startLine;
     private Long totalLines;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets endLine.
+     *
+     * @param value the end_line member
+     * @return this builder
+     */
     public Builder endLine(Long value) {
       this.endLine = value;
       return this;
     }
 
+    /**
+     * Sets hasMore.
+     *
+     * @param value the has_more member
+     * @return this builder
+     */
     public Builder hasMore(Boolean value) {
       this.hasMore = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets revision.
+     *
+     * @param value the revision member
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Sets startLine.
+     *
+     * @param value the start_line member
+     * @return this builder
+     */
     public Builder startLine(Long value) {
       this.startLine = value;
       return this;
     }
 
+    /**
+     * Sets totalLines.
+     *
+     * @param value the total_lines member
+     * @return this builder
+     */
     public Builder totalLines(Long value) {
       this.totalLines = value;
       return this;
     }
 
+    /**
+     * Builds the ContextReadLinesResponseSlice.
+     *
+     * @return the value
+     */
     public ContextReadLinesResponseSlice build() {
       return new ContextReadLinesResponseSlice(content, endLine, hasMore, key, revision, startLine, totalLines);
     }

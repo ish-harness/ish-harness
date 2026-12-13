@@ -23,7 +23,7 @@ class PortDProtocolsTest {
 
   @Test
   void aguiEventSseEncodingAndTimestampsComeFromRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var data = MAPPER.getNodeFactory().textNode("Analyzing query requirements...");
       double timestamp = ish.invoke("agui.event.validate", payload("event_type", "thought", "data", data, "timestamp", 1.25)).path("timestamp").asDouble();
       assertEquals(1.25, timestamp);
@@ -37,7 +37,7 @@ class PortDProtocolsTest {
 
   @Test
   void mcpClientRequestAndServerCompletionSemanticsComeFromRustTest() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode request = ish.invoke("mcp.client.request", payload("id", 7, "method", "tools/list", "params", payload()));
       assertEquals("tools/list", request.path("method").asText());
       JsonNode id = request.path("id");
@@ -61,7 +61,7 @@ class PortDProtocolsTest {
 
   @Test
   void mcpClientCatalogPagingComesFromRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode page = ish.invoke("mcp.client.catalog_page", payload("kind", "tools",
           "result", payload("tools", List.of(payload("name", "lookup")), "nextCursor", "cursor-1")));
       assertEquals("cursor-1", page.path("next_cursor").asText(), page.toString());
@@ -71,7 +71,7 @@ class PortDProtocolsTest {
 
   @Test
   void mcpServerDispatchServesToolsListFromTheSuppliedCatalogTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var tool = payload("name", "increment", "description", "", "inputSchema", payload("type", "object"));
       JsonNode response = ish.invoke("mcp.server.dispatch", payload(
           "request", payload("jsonrpc", "2.0", "id", 26, "method", "tools/list"),
@@ -84,7 +84,7 @@ class PortDProtocolsTest {
 
   @Test
   void a2aRouterRecordsRoutedMessagesInRustHistoryTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String router = ish.invoke("a2a.create", payload()).path("handle").asText();
       ish.invoke("a2a.endpoint.register", payload("handle", router, "name", "worker"));
       JsonNode message = ish.invoke("a2a.message.create", payload("handle", router, "sender", "client", "recipient", "worker",
@@ -100,7 +100,7 @@ class PortDProtocolsTest {
 
   @Test
   void acpSessionLifecycleAndPromptTurnAreStateMachinedInRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String acp = ish.invoke("acp.create", payload()).path("handle").asText();
       JsonNode initialize = ish.invoke("acp.handle_rpc", payload("handle", acp, "request", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"));
       assertTrue(initialize.path("response").path("result").path("capabilities").path("sessions").asBoolean(), initialize.toString());

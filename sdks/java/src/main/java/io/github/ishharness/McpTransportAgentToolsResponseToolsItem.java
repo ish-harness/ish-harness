@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param argumentsField the arguments_field member
+ * @param basePayload the base_payload member
+ * @param description The tool's description, or 'MCP tool &lt;name&gt;' when it has none.
+ * @param name the name member
+ * @param operation the operation member
+ * @param outputSchema The tool's outputSchema, when it declares one.
+ * @param parameters The tool's inputSchema.
+ * @param resultTextField the result_text_field member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record McpTransportAgentToolsResponseToolsItem(
     @JsonProperty("arguments_field") @JsonInclude(JsonInclude.Include.ALWAYS) String argumentsField,
@@ -17,12 +28,20 @@ public record McpTransportAgentToolsResponseToolsItem(
     @JsonProperty("parameters") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> parameters,
     @JsonProperty("result_text_field") @JsonInclude(JsonInclude.Include.ALWAYS) String resultTextField
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.argumentsField = argumentsField;
@@ -47,46 +66,101 @@ public record McpTransportAgentToolsResponseToolsItem(
     private Map<String, Object> parameters = Map.of();
     private String resultTextField = "";
 
+    private Builder() {}
+
+    /**
+     * Sets argumentsField.
+     *
+     * @param value the arguments_field member
+     * @return this builder
+     */
     public Builder argumentsField(String value) {
       this.argumentsField = value;
       return this;
     }
 
+    /**
+     * Sets basePayload.
+     *
+     * @param value the base_payload member
+     * @return this builder
+     */
     public Builder basePayload(Map<String, Object> value) {
       this.basePayload = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value The tool's description, or 'MCP tool &lt;name&gt;' when it has none.
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value the operation member
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets outputSchema.
+     *
+     * @param value The tool's outputSchema, when it declares one.
+     * @return this builder
+     */
     public Builder outputSchema(Map<String, Object> value) {
       this.outputSchema = value;
       return this;
     }
 
+    /**
+     * Sets parameters.
+     *
+     * @param value The tool's inputSchema.
+     * @return this builder
+     */
     public Builder parameters(Map<String, Object> value) {
       this.parameters = value;
       return this;
     }
 
+    /**
+     * Sets resultTextField.
+     *
+     * @param value the result_text_field member
+     * @return this builder
+     */
     public Builder resultTextField(String value) {
       this.resultTextField = value;
       return this;
     }
 
+    /**
+     * Builds the McpTransportAgentToolsResponseToolsItem.
+     *
+     * @return the value
+     */
     public McpTransportAgentToolsResponseToolsItem build() {
       return new McpTransportAgentToolsResponseToolsItem(argumentsField, basePayload, description, name, operation, outputSchema, parameters, resultTextField);
     }

@@ -10,10 +10,10 @@ namespace Ish.Harness.Native;
 public sealed unsafe class NativeLib : IDisposable
 {
     /// <summary>The ABI major version recorded in sdks/c/abi/operations.json.</summary>
-    public const uint AbiMajor = 1;
+    public const uint AbiMajor = 2;
 
     /// <summary>The first ABI minor that has every operation and host-callback behaviour this SDK uses.</summary>
-    public const uint AbiMinor = 118;
+    public const uint AbiMinor = 0;
 
     /// <summary>Receives every completion request and notice (user, id, name, args JSON). It is installed by the kernel, must return at once and must not throw.</summary>
     public static Action<nint, ulong, string, string>? Notify;
@@ -30,6 +30,7 @@ public sealed unsafe class NativeLib : IDisposable
     private readonly delegate* unmanaged[Cdecl]<ulong, int> _cancellation_token_cancel_id;
     private readonly delegate* unmanaged[Cdecl]<ulong, int> _cancellation_token_release;
     private readonly delegate* unmanaged[Cdecl]<byte*, nint, nint, uint, byte*> _async_jobs_open_fleet_completion;
+    private readonly delegate* unmanaged[Cdecl]<byte*, nint, nint, uint, byte*> _host_callback_open_completion;
     private readonly delegate* unmanaged[Cdecl]<byte*, nint, nint, uint, byte*> _http_server_open_completion;
     private readonly delegate* unmanaged[Cdecl]<byte*, nint, nint, nint, byte*> _call_with_completion_handlers;
     private readonly delegate* unmanaged[Cdecl]<byte*, nint, nint, nint, uint, uint, byte*> _agent_run_completion_v2;
@@ -40,6 +41,7 @@ public sealed unsafe class NativeLib : IDisposable
     private readonly delegate* unmanaged[Cdecl]<ulong, byte*, int> _callback_complete;
     private readonly delegate* unmanaged[Cdecl]<ulong, byte*, int> _callback_fail;
     private readonly delegate* unmanaged[Cdecl]<ulong, int> _callback_reject_async;
+    private readonly delegate* unmanaged[Cdecl]<ulong, byte*, int> _callback_chunk;
 
     /// <summary>Loads the library at path and binds the ish.h symbols the SDK calls.</summary>
     public NativeLib(string path)
@@ -58,6 +60,7 @@ public sealed unsafe class NativeLib : IDisposable
             _cancellation_token_cancel_id = (delegate* unmanaged[Cdecl]<ulong, int>)NativeLibrary.GetExport(_library, "ish_ffi_cancellation_token_cancel_id");
             _cancellation_token_release = (delegate* unmanaged[Cdecl]<ulong, int>)NativeLibrary.GetExport(_library, "ish_ffi_cancellation_token_release");
             _async_jobs_open_fleet_completion = (delegate* unmanaged[Cdecl]<byte*, nint, nint, uint, byte*>)NativeLibrary.GetExport(_library, "ish_ffi_async_jobs_open_fleet_completion");
+            _host_callback_open_completion = (delegate* unmanaged[Cdecl]<byte*, nint, nint, uint, byte*>)NativeLibrary.GetExport(_library, "ish_ffi_host_callback_open_completion");
             _http_server_open_completion = (delegate* unmanaged[Cdecl]<byte*, nint, nint, uint, byte*>)NativeLibrary.GetExport(_library, "ish_ffi_http_server_open_completion");
             _call_with_completion_handlers = (delegate* unmanaged[Cdecl]<byte*, nint, nint, nint, byte*>)NativeLibrary.GetExport(_library, "ish_ffi_call_with_completion_handlers");
             _agent_run_completion_v2 = (delegate* unmanaged[Cdecl]<byte*, nint, nint, nint, uint, uint, byte*>)NativeLibrary.GetExport(_library, "ish_ffi_agent_run_completion_v2");
@@ -68,6 +71,7 @@ public sealed unsafe class NativeLib : IDisposable
             _callback_complete = (delegate* unmanaged[Cdecl]<ulong, byte*, int>)NativeLibrary.GetExport(_library, "ish_ffi_callback_complete");
             _callback_fail = (delegate* unmanaged[Cdecl]<ulong, byte*, int>)NativeLibrary.GetExport(_library, "ish_ffi_callback_fail");
             _callback_reject_async = (delegate* unmanaged[Cdecl]<ulong, int>)NativeLibrary.GetExport(_library, "ish_ffi_callback_reject_async");
+            _callback_chunk = (delegate* unmanaged[Cdecl]<ulong, byte*, int>)NativeLibrary.GetExport(_library, "ish_ffi_callback_chunk");
         }
         catch
         {
@@ -160,6 +164,13 @@ public sealed unsafe class NativeLib : IDisposable
             return Take(_async_jobs_open_fleet_completion(s0, (nint)(delegate* unmanaged[Cdecl]<ulong, byte*, byte*, void*, void>)&CbNotify, user, callbackTimeoutMs));
     }
 
+    /// <summary>Wraps ish_ffi_host_callback_open_completion.</summary>
+    public byte[] HostCallbackOpenCompletion(byte[] optionsJson, nint user, uint callbackTimeoutMs)
+    {
+        fixed (byte* s0 = Z(optionsJson))
+            return Take(_host_callback_open_completion(s0, (nint)(delegate* unmanaged[Cdecl]<ulong, byte*, byte*, void*, void>)&CbNotify, user, callbackTimeoutMs));
+    }
+
     /// <summary>Wraps ish_ffi_http_server_open_completion.</summary>
     public byte[] HttpServerOpenCompletion(byte[] optionsJson, nint user, uint callbackTimeoutMs)
     {
@@ -227,6 +238,13 @@ public sealed unsafe class NativeLib : IDisposable
     public int CallbackRejectAsync(ulong id)
     {
         return _callback_reject_async(id);
+    }
+
+    /// <summary>Wraps ish_ffi_callback_chunk.</summary>
+    public int CallbackChunk(byte[] text, ulong id)
+    {
+        fixed (byte* s1 = Z(text))
+            return _callback_chunk(id, s1);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

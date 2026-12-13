@@ -9,7 +9,7 @@ using System.Text.Json.Serialization.Metadata;
 namespace Ish.Harness;
 
 /// <summary>JSON encoding shared by every generated type.</summary>
-public static class IshJson
+internal static class IshJson
 {
     /// <summary>Unset optional members are omitted per property, enums travel as their schema strings (an unset or
     /// unknown enum value is refused), and a member Rust omits decodes to its default.</summary>
@@ -35,7 +35,7 @@ public static class IshJson
 
 /// <summary>Writes a non-finite double as the bare JSON token NaN, Infinity or -Infinity, so Rust (not the SDK) rejects the
 /// payload (invalid_argument). Integers travel as their exact JSON text (JsonElement keeps it).</summary>
-public sealed class NonFiniteDouble : JsonConverter<double>
+internal sealed class NonFiniteDouble : JsonConverter<double>
 {
     /// <inheritdoc/>
     public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDouble();

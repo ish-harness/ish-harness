@@ -30,13 +30,13 @@ class UnifiedContractTest {
 
   // One host tool and a scripted host model: call 1 asks for the tool, call 2 answers "done".
   private static IshClient.AgentRequest request(IshClient.CancellableToolHandler tool, AtomicInteger calls) {
-    return new IshClient.AgentRequest("go").addTool(IshClient.AgentTool.of("lookup", "probe tool", parameters(), tool)).modelProvider(model -> {
+    return new IshClient.AgentRequest("go").addTool(new IshClient.Tool("lookup").description("probe tool").parameters(parameters()).execute(tool)).modelProvider(JsonModels.json(model -> {
       ObjectNode response = MAPPER.createObjectNode();
       if (calls.getAndIncrement() == 0) response.putArray("tool_calls").addObject().put("id", "call_1").put("name", "lookup")
           .putObject("arguments").put("value", "x");
       else response.put("content", "done");
       return response;
-    });
+    }));
   }
 
   // ------------------------------------------------------------------------------------------ errors (C1, C2)
@@ -65,7 +65,7 @@ class UnifiedContractTest {
 
   @Test
   void aMissingBlobRaisesBlobNotFoundWithRustsText() {
-    try (Ops ops = new Ops()) {
+    try (IshClient ops = new IshClient()) {
       String blob = ops.dataBlobCreate().handle();
       try {
         var error = assertThrows(BlobNotFoundException.class,
@@ -82,7 +82,7 @@ class UnifiedContractTest {
 
   @Test
   void aHostToolApprovalPausesTheRunWithRustsTextAndTheHostErrorAsCause() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var thrown = new ApprovalRequiredException("needs sign-off", MAPPER.createObjectNode().put("reason", "needs sign-off"));
       var error = assertThrows(ApprovalRequiredException.class, () -> ish.run(request((arguments, token) -> {
         throw thrown;
@@ -95,7 +95,7 @@ class UnifiedContractTest {
 
   @Test
   void raiseModeFailsWithHostCallbackFailedWhoseCauseIsTheHostError() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var thrown = new IllegalStateException("conformance tool failure");
       var error = assertThrows(HostCallbackFailedException.class, () -> ish.run(request((arguments, token) -> {
         throw thrown;
@@ -108,18 +108,18 @@ class UnifiedContractTest {
 
   @Test
   void reportModeShowsTheModelRustsToolErrorText() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<JsonNode> seen = new ArrayList<>();
       AtomicInteger calls = new AtomicInteger();
-      var request = new IshClient.AgentRequest("go").addTool(IshClient.AgentTool.of("lookup", "probe tool", parameters(), (arguments, token) -> {
+      var request = new IshClient.AgentRequest("go").addTool(new IshClient.Tool("lookup").description("probe tool").parameters(parameters()).execute((arguments, token) -> {
         throw new IllegalStateException("conformance tool failure");
-      })).modelProvider(model -> {
+      })).modelProvider(JsonModels.json(model -> {
         seen.add(model);
         ObjectNode response = MAPPER.createObjectNode();
         if (calls.getAndIncrement() == 0) response.putArray("tool_calls").addObject().put("id", "c").put("name", "lookup").putObject("arguments");
         else response.put("content", "done");
         return response;
-      });
+      }));
       assertEquals("done", ish.run(request).path("content").asText());
       assertTrue(seen.get(1).toString().contains("Error executing tool 'lookup': conformance tool failure"), seen.get(1).toString());
     }
@@ -129,13 +129,13 @@ class UnifiedContractTest {
 
   @Test
   void theStreamIsLazyVerbatimAndEndsWithTheRunResult() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       AtomicInteger calls = new AtomicInteger();
       List<String> types = new ArrayList<>();
       try (IshClient.AgentStream stream = ish.stream(request((arguments, token) -> "found", calls))) {
         Thread.sleep(100);
         assertEquals(0, calls.get(), "the run starts at the first pull");
-        for (JsonNode event : stream) types.add(event.path("event_type").asText());
+        for (StreamEvent event : stream) types.add(event.eventType());
         assertEquals("done", stream.result().path("content").asText());
       }
       assertEquals(List.of("tool_start", "tool_end", "token", "done"), types);
@@ -144,7 +144,7 @@ class UnifiedContractTest {
 
   @Test
   void anEarlyStopClosesTheRustStreamAndRaisesNothing() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       AtomicBoolean finished = new AtomicBoolean();
       IshClient.AgentStream stream = ish.stream(request((arguments, token) -> {
         Thread.sleep(200);
@@ -153,16 +153,16 @@ class UnifiedContractTest {
       }, new AtomicInteger()));
       assertNotNull(stream.next());
       stream.close();
-      assertFalse(stream.hasNext());
+      assertFalse(stream.next());
       assertNull(stream.result(), "a stopped run has no result");
     }
   }
 
   @Test
   void aConsumerFailureClosesTheStreamAndIsTheCauseOfStreamHandlerFailed() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var failure = new IllegalStateException("consumer broke");
-      var error = assertThrows(StreamHandlerFailedException.class, () -> ish.stream(request((arguments, token) -> "found", new AtomicInteger()),
+      var error = assertThrows(StreamHandlerFailedException.class, () -> ish.streamTo(request((arguments, token) -> "found", new AtomicInteger()),
           event -> {
             throw failure;
           }));
@@ -175,7 +175,7 @@ class UnifiedContractTest {
 
   @Test
   void aPreCancelledTokenFailsWithStreamCancelled() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var token = new IshClient.CancellationToken();
       token.cancel();
       var error = assertThrows(CancelledException.class, () -> ish.run(request((arguments, own) -> "found", new AtomicInteger()), token));
@@ -185,7 +185,7 @@ class UnifiedContractTest {
 
   @Test
   void aCancelReachesTheRunningHostToolAndUsesOneCode() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var token = new IshClient.CancellationToken();
       CountDownLatch started = new CountDownLatch(1);
       AtomicBoolean saw = new AtomicBoolean();
@@ -213,7 +213,7 @@ class UnifiedContractTest {
 
   @Test
   void cancellingTheAsyncFutureStopsRustBeforeTheFutureCompletes() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       CountDownLatch started = new CountDownLatch(1);
       AtomicBoolean toolEnded = new AtomicBoolean();
       CompletableFuture<JsonNode> future = ish.runAsync(request((arguments, own) -> {
@@ -239,7 +239,7 @@ class UnifiedContractTest {
 
   @Test
   void aWaitingPollEndsWithStreamCancelledWhenItsCancellationFires() throws Exception {
-    try (Ops ops = new Ops()) {
+    try (IshClient ops = new IshClient()) {
       String bus = ops.eventsCreate().handle();
       try {
         String subscription = ops.eventsSubscribe(EventsSubscribeRequest.builder().handle(bus).build()).subscription();
@@ -267,7 +267,7 @@ class UnifiedContractTest {
 
   @Test
   void bigIntegersSurviveAndNonFiniteNumbersAreRejectedByRust() {
-    try (Ops ops = new Ops()) {
+    try (IshClient ops = new IshClient()) {
       String bus = ops.eventsCreate().handle();
       try {
         String subscription = ops.eventsSubscribe(EventsSubscribeRequest.builder().handle(bus).build()).subscription();

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+ * @param uri the uri member
+ */
 public record McpTransportReadResourceRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("uri") @JsonInclude(JsonInclude.Include.ALWAYS) String uri
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record McpTransportReadResourceRequest(
     private String handle = "";
     private String uri = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets uri.
+     *
+     * @param value the uri member
+     * @return this builder
+     */
     public Builder uri(String value) {
       this.uri = value;
       return this;
     }
 
+    /**
+     * Builds the McpTransportReadResourceRequest.
+     *
+     * @return the value
+     */
     public McpTransportReadResourceRequest build() {
       return new McpTransportReadResourceRequest(handle, uri);
     }

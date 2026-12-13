@@ -20,7 +20,7 @@ class LeftoverSurfaceTest {
     return schema;
   }
 
-  private static IshClient.HostModelProvider script(List<JsonNode> seen, String tool, Map<String, Object> arguments, String answer) {
+  private static JsonModels.Handler script(List<JsonNode> seen, String tool, Map<String, Object> arguments, String answer) {
     AtomicInteger calls = new AtomicInteger();
     return model -> {
       seen.add(model);
@@ -30,10 +30,11 @@ class LeftoverSurfaceTest {
 
   @Test
   void reasoningEffortReachesTheHostModelOverTheModelsOwn() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<JsonNode> seen = new CopyOnWriteArrayList<>();
-      var request = new IshClient.AgentRequest("go").modelReasoningEffort("low").reasoningEffort("high")
-          .modelProvider(script(seen, null, Map.of(), "ok"));
+      var request = new IshClient.AgentRequest("go")
+          .model(IshJson.MAPPER.createObjectNode().put("reasoning_effort", "low")).reasoningEffort("high")
+          .modelProvider(JsonModels.json(script(seen, null, Map.of(), "ok")));
       assertEquals("high", request.toJson().path("reasoning_effort").asText());
       assertEquals("ok", ish.run(request).path("content").asText());
       assertEquals("high", seen.get(0).path("options").path("reasoning_effort").asText(), seen.get(0).toString());
@@ -42,16 +43,16 @@ class LeftoverSurfaceTest {
 
   @Test
   void workflowsAreSentApartFromToolsAndServedByName() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<JsonNode> seen = new CopyOnWriteArrayList<>();
       List<String> served = new CopyOnWriteArrayList<>();
       var request = new IshClient.AgentRequest("publish the report")
-          .addTool(IshClient.AgentTool.of("lookup", "Look a value up", parameters(), arguments -> "lookup:ok"))
-          .addWorkflow(IshClient.AgentTool.of("publish", "Publish a report", parameters(), arguments -> {
+          .addTool(new IshClient.Tool("lookup").description("Look a value up").parameters(parameters()).execute(arguments -> "lookup:ok"))
+          .addWorkflow(new IshClient.Tool("publish").description("Publish a report").parameters(parameters()).execute(arguments -> {
             served.add(arguments.path("value").asText());
             return "publish:ok";
           }))
-          .modelProvider(script(seen, "publish", Map.of("value", "q3"), "published"));
+          .modelProvider(JsonModels.json(script(seen, "publish", Map.of("value", "q3"), "published")));
       ObjectNode payload = request.toJson();
       assertEquals("publish", payload.path("workflows").get(0).path("name").asText());
       assertEquals(1, payload.path("tools").size());
@@ -59,8 +60,8 @@ class LeftoverSurfaceTest {
       assertEquals("published", ish.run(request).path("content").asText());
       assertEquals(List.of("q3"), served);
 
-      var clash = new IshClient.AgentRequest("go").addTool(IshClient.AgentTool.of("publish", "a tool", parameters(), arguments -> "x"))
-          .addWorkflow(IshClient.AgentTool.of("publish", "a workflow", parameters(), arguments -> "y")).modelProvider(model -> MockModelSupport.finalAnswer("no"));
+      var clash = new IshClient.AgentRequest("go").addTool(new IshClient.Tool("publish").description("a tool").parameters(parameters()).execute(arguments -> "x"))
+          .addWorkflow(new IshClient.Tool("publish").description("a workflow").parameters(parameters()).execute(arguments -> "y")).modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("no")));
       IshException error = assertThrows(IshException.class, () -> ish.run(clash));
       assertTrue(error.getMessage().contains("Duplicate tool name: publish"), error.getMessage());
     }
@@ -68,13 +69,14 @@ class LeftoverSurfaceTest {
 
   @Test
   void historyReachesTheModelBeforeThePrompt() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<JsonNode> seen = new CopyOnWriteArrayList<>();
       var history = IshJson.MAPPER.createArrayNode();
       history.addObject().put("role", "user").put("content", "earlier question");
       history.addObject().put("role", "assistant").put("content", "earlier answer");
-      var request = new IshClient.AgentRequest("unused").history(history).modelProvider(script(seen, null, Map.of(), "continued"));
-      try (Agent agent = new Agent(ish, request)) {
+      var request = new IshClient.AgentRequest("unused").history(history).modelProvider(JsonModels.json(script(seen, null, Map.of(), "continued")));
+      {
+        Agent agent = new Agent(ish, request);
         assertEquals("continued", agent.run("and now?").path("content").asText());
       }
       List<String> contents = new ArrayList<>();
@@ -85,18 +87,21 @@ class LeftoverSurfaceTest {
 
   @Test
   void streamSseWithATokenMatchesTheAsyncForm() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> sync = new ArrayList<>();
       List<String> async = new CopyOnWriteArrayList<>();
-      var request = new IshClient.AgentRequest("go").addTool(IshClient.AgentTool.of("echo", "Echo", parameters(), arguments -> "echo:ok"));
-      try (Agent first = new Agent(ish, request.modelProvider(script(new ArrayList<>(), "echo", Map.of("value", "x"), "done")));
-           var token = new IshClient.CancellationToken()) {
-        assertEquals("done", first.streamSse("go", sync::add, token).path("content").asText());
+      var request = new IshClient.AgentRequest("go").addTool(new IshClient.Tool("echo").description("Echo").parameters(parameters()).execute(arguments -> "echo:ok"));
+      {
+        Agent first = new Agent(ish, request.modelProvider(JsonModels.json(script(new ArrayList<>(), "echo", Map.of("value", "x"), "done"))));
+        try (var token = new IshClient.CancellationToken()) {
+        assertEquals("done", first.streamSseTo("go", sync::add, token).path("content").asText());
       }
-      var again = new IshClient.AgentRequest("go").addTool(IshClient.AgentTool.of("echo", "Echo", parameters(), arguments -> "echo:ok"))
-          .modelProvider(script(new ArrayList<>(), "echo", Map.of("value", "x"), "done"));
-      try (Agent second = new Agent(ish, again)) {
-        assertEquals("done", second.streamSseAsync("go", async::add, new IshClient.CancellationToken()).toCompletableFuture().get()
+      }
+      var again = new IshClient.AgentRequest("go").addTool(new IshClient.Tool("echo").description("Echo").parameters(parameters()).execute(arguments -> "echo:ok"))
+          .modelProvider(JsonModels.json(script(new ArrayList<>(), "echo", Map.of("value", "x"), "done")));
+      {
+        Agent second = new Agent(ish, again);
+        assertEquals("done", second.streamSseToAsync("go", async::add, new IshClient.CancellationToken()).toCompletableFuture().get()
             .path("content").asText());
       }
       assertEquals(names(sync), names(async));
@@ -110,13 +115,15 @@ class LeftoverSurfaceTest {
 
   @Test
   void resumeClaimAndReconcileUseTheAgentsPersistenceHandle() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       String store = ish.invoke(OpNames.PERSISTENCE_CREATE, IshJson.MAPPER.createObjectNode().put("mode", "Memory")).path("handle").asText();
-      try (Agent agent = new Agent(ish, new IshClient.AgentRequest("go").persistenceHandle(store))) {
+      {
+        Agent agent = new Agent(ish, new IshClient.AgentRequest("go").persistenceHandle(store));
         assertNull(agent.getResumeClaim("snap_none"));
         assertFalse(agent.reconcileResume("snap_none", "completed", true));
       }
-      try (Agent without = new Agent(ish, new IshClient.AgentRequest("go"))) {
+      {
+        Agent without = new Agent(ish, new IshClient.AgentRequest("go"));
         assertThrows(IshException.class, () -> without.getResumeClaim("snap_none"));
       }
     }
@@ -124,26 +131,26 @@ class LeftoverSurfaceTest {
 
   @Test
   void streamWithPolicySanitizesInBothForms() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       for (boolean async : new boolean[] {false, true}) {
         List<String> arguments = new CopyOnWriteArrayList<>();
         List<String> events = new CopyOnWriteArrayList<>();
         var request = new IshClient.AgentRequest("go").sanitizeLiteralArguments(true)
-            .addTool(IshClient.AgentTool.of("echo", "Echo", parameters(), args -> { arguments.add(args.path("value").asText()); return "echo:ok"; }))
-            .modelProvider(script(new ArrayList<>(), "echo", Map.of("value", "password=hunter2"), "done"));
-        var engine = new DataPlanePolicyEngine(ish, policy -> policy.path("action").asText().equals("sanitize")
+            .addTool(new IshClient.Tool("echo").description("Echo").parameters(parameters()).execute(args -> { arguments.add(args.path("value").asText()); return "echo:ok"; }))
+            .modelProvider(JsonModels.json(script(new ArrayList<>(), "echo", Map.of("value", "password=hunter2"), "done")));
+        var engine = new DataPlanePolicy(ish, null).withEngine(policy -> policy.path("action").asText().equals("sanitize")
             ? Map.of("allowed", true, "sanitized_payload", policy.path("payload").asText().replace("hunter2", "[X]")) : true);
         JsonNode result = async
-            ? ish.streamWithPolicyAsync(request, event -> events.add(event.path("event_type").asText()), engine).get()
-            : ish.streamWithPolicy(request, event -> events.add(event.path("event_type").asText()), engine);
+            ? ish.streamToAsync(request.dataPolicyHandle(engine.handle()), event -> events.add(event.eventType())).get()
+            : ish.streamTo(request.dataPolicyHandle(engine.handle()), event -> events.add(event.eventType()));
         engine.close();
         assertEquals("done", result.path("content").asText());
         assertEquals(List.of("password=[X]"), arguments);
         assertEquals(List.of("tool_start", "tool_end", "token", "done"), events);
       }
-      var plain = new IshClient.AgentRequest("go").modelProvider(model -> MockModelSupport.finalAnswer("done"));
+      var plain = new IshClient.AgentRequest("go").modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("done")));
       List<String> events = new ArrayList<>();
-      assertEquals("done", ish.streamWithPolicy(plain, event -> events.add(event.path("event_type").asText()), (IshClient.PolicyEvaluator) policy -> true)
+      assertEquals("done", ish.streamWithPolicy(plain, event -> events.add(event.eventType()), (IshClient.PolicyEvaluator) policy -> true)
           .path("content").asText());
       assertEquals(List.of("token", "done"), events);
     }

@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param maxMessageBytes the max_message_bytes member
+ * @param maxQueueBytes the max_queue_bytes member
+ * @param maxQueueMessages the max_queue_messages member
+ * @param maxTenantBacklogBytes the max_tenant_backlog_bytes member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsMailboxStatsResponseQuota(
     @JsonProperty("max_message_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxMessageBytes,
@@ -13,12 +20,20 @@ public record EventsMailboxStatsResponseQuota(
     @JsonProperty("max_queue_messages") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxQueueMessages,
     @JsonProperty("max_tenant_backlog_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxTenantBacklogBytes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxMessageBytes = maxMessageBytes;
@@ -35,26 +50,57 @@ public record EventsMailboxStatsResponseQuota(
     private Long maxQueueMessages;
     private Long maxTenantBacklogBytes;
 
+    private Builder() {}
+
+    /**
+     * Sets maxMessageBytes.
+     *
+     * @param value the max_message_bytes member
+     * @return this builder
+     */
     public Builder maxMessageBytes(Long value) {
       this.maxMessageBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxQueueBytes.
+     *
+     * @param value the max_queue_bytes member
+     * @return this builder
+     */
     public Builder maxQueueBytes(Long value) {
       this.maxQueueBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxQueueMessages.
+     *
+     * @param value the max_queue_messages member
+     * @return this builder
+     */
     public Builder maxQueueMessages(Long value) {
       this.maxQueueMessages = value;
       return this;
     }
 
+    /**
+     * Sets maxTenantBacklogBytes.
+     *
+     * @param value the max_tenant_backlog_bytes member
+     * @return this builder
+     */
     public Builder maxTenantBacklogBytes(Long value) {
       this.maxTenantBacklogBytes = value;
       return this;
     }
 
+    /**
+     * Builds the EventsMailboxStatsResponseQuota.
+     *
+     * @return the value
+     */
     public EventsMailboxStatsResponseQuota build() {
       return new EventsMailboxStatsResponseQuota(maxMessageBytes, maxQueueBytes, maxQueueMessages, maxTenantBacklogBytes);
     }

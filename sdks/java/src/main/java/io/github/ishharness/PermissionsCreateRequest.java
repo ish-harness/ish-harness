@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param defaultMode Blank also means allow
+ * @param rules the rules member (optional)
+ */
 public record PermissionsCreateRequest(
     @JsonProperty("default_mode") @JsonInclude(JsonInclude.Include.NON_NULL) String defaultMode,
-    @JsonProperty("rules") @JsonInclude(JsonInclude.Include.NON_NULL) List<PermissionsCreateRequestRulesItem> rules
+    @JsonProperty("rules") @JsonInclude(JsonInclude.Include.NON_NULL) List<PermissionRule> rules
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultMode = defaultMode;
@@ -26,18 +39,37 @@ public record PermissionsCreateRequest(
   /** Builder of {@link PermissionsCreateRequest}. */
   public static final class Builder {
     private String defaultMode;
-    private List<PermissionsCreateRequestRulesItem> rules;
+    private List<PermissionRule> rules;
 
+    private Builder() {}
+
+    /**
+     * Sets defaultMode.
+     *
+     * @param value Blank also means allow
+     * @return this builder
+     */
     public Builder defaultMode(String value) {
       this.defaultMode = value;
       return this;
     }
 
-    public Builder rules(List<PermissionsCreateRequestRulesItem> value) {
+    /**
+     * Sets rules.
+     *
+     * @param value the rules member (optional)
+     * @return this builder
+     */
+    public Builder rules(List<PermissionRule> value) {
       this.rules = value;
       return this;
     }
 
+    /**
+     * Builds the PermissionsCreateRequest.
+     *
+     * @return the value
+     */
     public PermissionsCreateRequest build() {
       return new PermissionsCreateRequest(defaultMode, rules);
     }

@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param content the content member
+ * @param hasMore the has_more member
+ * @param key the key member
+ * @param limit the limit member
+ * @param offset the offset member
+ * @param revision the revision member
+ * @param totalBytes the total_bytes member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextReadBytesResponseSlice(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.ALWAYS) String content,
@@ -16,12 +26,20 @@ public record ContextReadBytesResponseSlice(
     @JsonProperty("revision") @JsonInclude(JsonInclude.Include.ALWAYS) Long revision,
     @JsonProperty("total_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long totalBytes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -44,41 +62,90 @@ public record ContextReadBytesResponseSlice(
     private Long revision;
     private Long totalBytes;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets hasMore.
+     *
+     * @param value the has_more member
+     * @return this builder
+     */
     public Builder hasMore(Boolean value) {
       this.hasMore = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets limit.
+     *
+     * @param value the limit member
+     * @return this builder
+     */
     public Builder limit(Long value) {
       this.limit = value;
       return this;
     }
 
+    /**
+     * Sets offset.
+     *
+     * @param value the offset member
+     * @return this builder
+     */
     public Builder offset(Long value) {
       this.offset = value;
       return this;
     }
 
+    /**
+     * Sets revision.
+     *
+     * @param value the revision member
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Sets totalBytes.
+     *
+     * @param value the total_bytes member
+     * @return this builder
+     */
     public Builder totalBytes(Long value) {
       this.totalBytes = value;
       return this;
     }
 
+    /**
+     * Builds the ContextReadBytesResponseSlice.
+     *
+     * @return the value
+     */
     public ContextReadBytesResponseSlice build() {
       return new ContextReadBytesResponseSlice(content, hasMore, key, limit, offset, revision, totalBytes);
     }

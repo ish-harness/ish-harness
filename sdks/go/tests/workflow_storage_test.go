@@ -155,8 +155,9 @@ func TestConditionBuildersAndGraphBuilder(t *testing.T) {
 	if got, want := string(encoded), `{"all":[{"op":"gte","path":"score","value":1},{"not":{"op":"exists","path":"error"}}]}`; got != want {
 		t.Fatalf("condition JSON = %s, want %s", got, want)
 	}
-	b := ish.NewWorkflowGraphBuilder().Entry("start").AddStep("start", "review",
-		ish.NodeWithRequiresApproval(true), ish.NodeWithMaxVisits(3), ish.NodeWithCompensate("undo_review"))
+	step, approval, visits, undo := ish.GraphNodeKindStep, true, int64(3), "undo_review"
+	b := ish.NewWorkflowGraphBuilder().Entry("start").AddNode(ish.GraphNode{Id: "start", Kind: &step, Handler: "review",
+		RequiresApproval: &approval, MaxVisits: &visits, Compensate: &undo})
 	graph := b.Build()
 	if graph.CompensateOnFailure != nil {
 		t.Fatal("default compensation flag should be left to Rust")
@@ -185,7 +186,8 @@ func TestInvalidHandlerValidationComesFromRust(t *testing.T) {
 	if _, err := c.WorkflowGraphValidate(ish.WorkflowGraphValidateRequest{Graph: g}); err == nil {
 		t.Fatal("an empty handler must be rejected by the Rust schema/validation")
 	}
-	m := ish.NewWorkflowGraphBuilder().Entry("map").AddMapFanOut("map", "", ish.NodeWithItemsPath("items"), ish.NodeWithOutputKey("results"), ish.NodeWithMaxConcurrency(2)).Build()
+	mapKind, items, results, concurrency := ish.GraphNodeKindMapFanOut, "items", "results", int64(2)
+	m := ish.NewWorkflowGraphBuilder().Entry("map").AddNode(ish.GraphNode{Id: "map", Kind: &mapKind, ItemsPath: &items, OutputKey: &results, MaxConcurrency: &concurrency}).Build()
 	if _, err := c.WorkflowGraphValidate(ish.WorkflowGraphValidateRequest{Graph: m}); err == nil {
 		t.Fatal("a map step without a handler must be rejected by Rust")
 	}
@@ -201,7 +203,7 @@ func TestUnregisteredHandlerFailsBeforeRunning(t *testing.T) {
 	g := ish.NewWorkflowGraphBuilder().Entry("a").AddStep("a", "known").AddStep("b", "missing").AddEdge("a", "b").AddEdge("b", "END").Build()
 	var ran atomic.Int32
 	_, err = c.WorkflowGraphRunHandlers(context.Background(), ish.WorkflowGraphRunRequest{Graph: g, Handle: store.Handle, WorkflowId: "unreg", InitialState: map[string]any{}},
-		map[string]ish.StepHandler{"known": func(context.Context, string, any) (any, error) { ran.Add(1); return map[string]any{}, nil }}, nil)
+		map[string]ish.StepHandler{"known": ish.StepFunc(func(context.Context, string, any) (any, error) { ran.Add(1); return map[string]any{}, nil })}, nil)
 	if err == nil || !strings.Contains(err.Error(), "no callback registered for workflow step 'missing'") {
 		t.Fatalf("want Rust's missing-handler error, got %v", err)
 	}
@@ -234,11 +236,12 @@ func TestDurableWorkflowRunsRustRoutingAndConnectorWAL(t *testing.T) {
 	}
 	defer store.Close()
 	lt := ish.ConditionLt("score", 1.0)
+	stepKind, mapKind, items, mapped, concurrency, join := ish.GraphNodeKindStep, ish.GraphNodeKindMapFanOut, "items", "mapped", int64(2), true
 	g := ish.NewWorkflowGraphBuilder().Entry("start").MaxSteps(24).
 		AddStep("start", "noop").
-		AddMapFanOut("map", "map_item", ish.NodeWithItemsPath("items"), ish.NodeWithOutputKey("mapped"), ish.NodeWithMaxConcurrency(2)).
+		AddNode(ish.GraphNode{Id: "map", Kind: &mapKind, Handler: "map_item", ItemsPath: &items, OutputKey: &mapped, MaxConcurrency: &concurrency}).
 		AddStep("fork", "noop").AddStep("branch_a", "branch_a").AddStep("branch_b", "branch_b").
-		AddStep("join", "noop", ish.NodeWithJoin(true)).AddStep("draft", "increment").AddStep("verify", "noop").
+		AddNode(ish.GraphNode{Id: "join", Kind: &stepKind, Handler: "noop", Join: &join}).AddStep("draft", "increment").AddStep("verify", "noop").
 		AddEdge("start", "map").AddEdge("map", "fork").AddParallelEdge("fork", "branch_a", "branch_b").
 		AddEdge("branch_a", "join").AddEdge("branch_b", "join").AddEdge("join", "draft").AddEdge("draft", "verify").
 		SetConditionalEdge("verify", ish.ConditionalEdges{Branches: []ish.ConditionalBranch{{When: lt, To: "draft"}}, Default: "END"}).
@@ -248,20 +251,20 @@ func TestDurableWorkflowRunsRustRoutingAndConnectorWAL(t *testing.T) {
 	}
 	var calls atomic.Int32
 	handlers := map[string]ish.StepHandler{
-		"noop": func(context.Context, string, any) (any, error) { calls.Add(1); return map[string]any{}, nil },
-		"map_item": func(_ context.Context, _ string, in any) (any, error) {
+		"noop": ish.StepFunc(func(context.Context, string, any) (any, error) { calls.Add(1); return map[string]any{}, nil }),
+		"map_item": ish.StepFunc(func(_ context.Context, _ string, in any) (any, error) {
 			calls.Add(1)
 			return map[string]any{"seen": in.(map[string]any)["item"]}, nil
-		},
-		"branch_a": func(context.Context, string, any) (any, error) {
+		}),
+		"branch_a": ish.StepFunc(func(context.Context, string, any) (any, error) {
 			calls.Add(1)
 			return map[string]any{"ordered": []any{"a"}, "sum": 1}, nil
-		},
-		"branch_b": func(context.Context, string, any) (any, error) {
+		}),
+		"branch_b": ish.StepFunc(func(context.Context, string, any) (any, error) {
 			calls.Add(1)
 			return map[string]any{"ordered": []any{"b"}, "sum": 2}, nil
-		},
-		"increment": func(_ context.Context, _ string, in any) (any, error) {
+		}),
+		"increment": ish.StepFunc(func(_ context.Context, _ string, in any) (any, error) {
 			calls.Add(1)
 			s, ok := in.(map[string]any)
 			if !ok {
@@ -272,7 +275,7 @@ func TestDurableWorkflowRunsRustRoutingAndConnectorWAL(t *testing.T) {
 				return nil, nerr
 			}
 			return map[string]any{"score": score + 0.5}, nil
-		},
+		}),
 	}
 	out, err := c.WorkflowGraphRunHandlers(context.Background(), ish.WorkflowGraphRunRequest{Graph: g, Handle: store.Handle, WorkflowId: "go-durable-fanout",
 		InitialState: map[string]any{"items": []any{0, 1, 2}, "score": 0.0}}, handlers, nil)
@@ -339,11 +342,11 @@ func TestWorkflowAdapterUsesRustStepStateMachine(t *testing.T) {
 	executions := 0
 	run := func(context.Context, any) (any, error) { executions++; return map[string]any{"answer": 42}, nil }
 	req := ish.WorkflowCallbackStepRunRequest{Handle: store.Handle, WorkflowId: "go-adapter", StepName: "work", StepKey: "fixed", Input: map[string]any{"value": 1}}
-	first, err := c.WorkflowCallbackStepRunHandler(context.Background(), req, run)
+	first, err := c.WorkflowCallbackStepRunHandler(context.Background(), req, ish.ExecutorFunc(run))
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := c.WorkflowCallbackStepRunHandler(context.Background(), req, run)
+	second, err := c.WorkflowCallbackStepRunHandler(context.Background(), req, ish.ExecutorFunc(run))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,11 +369,11 @@ func TestWorkflowHostStepCancellationInterruptsRetryDelayAndPersistsFailure(t *t
 	_, err = c.WorkflowCallbackStepRunHandler(ctx, ish.WorkflowCallbackStepRunRequest{
 		Handle: store.Handle, WorkflowId: "go-cancel-retry", StepName: "work", StepKey: "cancel-retry", Input: map[string]any{"value": 1},
 		Retries: ptr(int64(3)), BackoffSeconds: ptr(10.0),
-	}, func(context.Context, any) (any, error) {
+	}, ish.ExecutorFunc(func(context.Context, any) (any, error) {
 		executions++
 		cancel()
 		return nil, errors.New("transient callback failure")
-	})
+	}))
 	if err == nil {
 		t.Fatal("expected Rust callback-step runner to report the cancelled failed attempt")
 	}

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * typed handle methods and facade methods, not every operation. Hand-written test. */
 class MutationTest {
   /** Probe name to (operation it exercises, probe). */
-  private record Probe(String operation, Function<Ops, Object> body) {}
+  private record Probe(String operation, Function<IshClient, Object> body) {}
 
   private static final Map<String, Probe> PROBES = new LinkedHashMap<>();
 
@@ -65,7 +65,7 @@ class MutationTest {
 
   /** Child JVM entry point: prints the probe's result as JSON. */
   public static void main(String[] args) {
-    try (Ops ops = new Ops()) {
+    try (IshClient ops = new IshClient()) {
       System.out.println("RESULT=" + IshJson.text(PROBES.get(args[0]).body().apply(ops)));
     }
   }

@@ -4,7 +4,10 @@ crates/ish-core/schemas/operation-schemas.json); see sdks/generator/targets/pyth
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Mapping
+
+from ish._ops_gen import Op
 
 
 class _Dto(dict):
@@ -23,37 +26,60 @@ class _Dto(dict):
     @classmethod
     def _key(cls, name: str) -> str:
         key = cls._aliases.get(name, name)
-        if name.startswith("_") or name not in _annotations(cls):
+        if name.startswith("_") or name == "extra" or name not in _annotations(cls):
             raise AttributeError(f"{cls.__name__} has no field {name!r}")
         return key
 
-    def __getattr__(self, name: str) -> Any:
-        key = type(self)._key(name)
-        value = self.get(key)
-        if key in self._nested:
-            return _object(self._nested[key], value)
-        if key in self._lists:
-            return _array(self._lists[key], value)
-        return value
+    def _known(self) -> set[str]:
+        return {self._aliases.get(n, n) for n in _annotations(type(self)) if n != "extra"}
 
-    def __setattr__(self, name: str, value: Any) -> None:
+    def __getattr__(self, name: str) -> Any:
+        if name == "extra" and "extra" in _annotations(type(self)):
+            return {k: v for k, v in self.items() if k not in self._known()}
         key = type(self)._key(name)
+        return _coerce(self, key, self.get(key))
+
+    def _set_extra(self, value: Any) -> None:
+        for k in [k for k in self if k not in self._known()]:
+            del self[k]
+        self.update(value or {})
+
+    def _set_field(self, key: str, value: Any) -> None:
         if value is None:
             self.pop(key, None)
         else:
             self[key] = value
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "extra" and "extra" in _annotations(type(self)):
+            self._set_extra(value)
+            return
+        self._set_field(type(self)._key(name), value)
+
     def __repr__(self) -> str:
         return f"{type(self).__name__}({dict.__repr__(self)})"
 
 
+def _coerce(obj: _Dto, key: str, value: Any) -> Any:
+    if key in obj._nested:
+        return _object(obj._nested[key], value)
+    return _array(obj._lists[key], value) if key in obj._lists else value
+
+
+def _enum_value(cls: type, value: Any) -> Any:
+    return cls(value) if isinstance(value, str) and value in cls._value2member_map_ else value
+
+
 def _object(kind: str, value: Any) -> Any:
-    """A field typed as the named class: a dict value as that class, any other value as it is."""
-    return globals()[kind](value) if isinstance(value, dict) else value
+    """A field typed as the named class: a dict value as that class, an enum value as that member, any other value as it is."""
+    cls = globals()[kind]
+    if issubclass(cls, _Dto):
+        return cls(value) if isinstance(value, dict) else value
+    return _enum_value(cls, value) if issubclass(cls, StrEnum) else value
 
 
 def _array(kind: str, value: Any) -> Any:
-    """A field typed as a list of the named class: each dict item as that class."""
+    """A field typed as a list of the named class: each item as that class."""
     return [_object(kind, item) for item in value] if isinstance(value, list) else value
 
 
@@ -64,145 +90,906 @@ def _annotations(cls: type) -> dict[str, Any]:
     return names
 
 
-class ConditionAll(_Dto):
-    """The ConditionAll object of the Rust operation schemas."""
+class A2aMessageRouteResponseStatus(StrEnum):
+    """The values of A2aMessageRouteResponseStatus (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    all: list[Any] | None
-
-
-class ConditionAny(_Dto):
-    """The ConditionAny object of the Rust operation schemas."""
-
-    __slots__ = ()
-    any: list[Any] | None
+    DISPATCHED = 'dispatched'
+    UNKNOWN_RECIPIENT = 'unknown_recipient'
+    HISTORY_FULL = 'history_full'
 
 
-class ConditionCompare(_Dto):
-    """Compares the state value at a dotted path with a literal."""
+class A2aMessageSendResponseStatus(StrEnum):
+    """The values of A2aMessageSendResponseStatus (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    op: str | None
-    path: str | None
-    #: Literal to compare with; an absent value is the same as null.
-    value: Any
+    DISPATCHED = 'dispatched'
+    UNKNOWN_RECIPIENT = 'unknown_recipient'
+    HISTORY_FULL = 'history_full'
 
 
-class ConditionNot(_Dto):
-    """The ConditionNot object of the Rust operation schemas."""
+class AgentRunRequestOnBudgetExceeded(StrEnum):
+    """The values of AgentRunRequestOnBudgetExceeded (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    _aliases = {'not_': 'not'}
-    not_: Any
-
-
-class ConditionUnary(_Dto):
-    """Tests the state value at a dotted path without a literal."""
-
-    __slots__ = ()
-    op: str | None
-    path: str | None
+    RAISE = 'raise'
+    SUMMARIZE_AND_EXIT = 'summarize_and_exit'
 
 
-class ConditionalBranch(_Dto):
-    """The ConditionalBranch object of the Rust operation schemas."""
+class AgentRunRequestToolErrors(StrEnum):
+    """The values of AgentRunRequestToolErrors (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    when: Any
-    to: str | None
-
-
-class ConditionalEdges(_Dto):
-    """First matching branch wins; default is taken when none match."""
-
-    __slots__ = ()
-    _lists = {'branches': 'ConditionalBranch'}
-    branches: list[ConditionalBranch] | None
-    default: str | None
+    REPORT = 'report'
+    RAISE = 'raise'
 
 
-class GraphNode(_Dto):
-    """The GraphNode object of the Rust operation schemas."""
+class AgentRunRequestToolsItemUnfoldStrategy(StrEnum):
+    """The values of AgentRunRequestToolsItemUnfoldStrategy (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    id: str | None
-    kind: str | None
-    #: Host handler name Rust calls for this node.
-    handler: str | None
-    #: State key that receives a map_fan_out result.
-    output_key: str | None
-    #: Dotted state path of the items a map_fan_out node maps over.
-    items_path: str | None
-    max_concurrency: int | None
-    max_visits: int | None
-    requires_approval: bool | None
-    #: Handler name called to undo this node when compensate_on_failure is set.
-    compensate: str | None
-    #: Marks the join node of a parallel fan-out.
-    join: bool | None
+    ZIP = 'zip'
+    CARTESIAN_PRODUCT = 'cartesian_product'
 
 
-class LifecycleObserver(_Dto):
-    """A Rust-owned lifecycle observer (a metrics or OpenTelemetry exporter handle) that agent.run feeds lifecycle events; metrics.observer and otel.exporter.observer return it."""
+class AgentRunRequestWorkflowsItemUnfoldStrategy(StrEnum):
+    """The values of AgentRunRequestWorkflowsItemUnfoldStrategy (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    kind: str | None
-    handle: str | None
-    events: list[Any] | None
-    entity_types: list[Any] | None
+    ZIP = 'zip'
+    CARTESIAN_PRODUCT = 'cartesian_product'
 
 
-class ModelConfig(_Dto):
-    """An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider."""
+class AguiEventSseRequestEventType(StrEnum):
+    """The values of AguiEventSseRequestEventType (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
-    connect_timeout: float | None
-    #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
-    retry_backoff_base: float | None
-    #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
-    retry_backoff_max: float | None
-    #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
-    sse_max_line_bytes: int | None
-    provider: str | None
-    name: str | None
-    base_url: str | None
-    api_key: str | None
-    temperature: float | None
-    retry_attempts: int | None
-    prompt_cost_per_million_tokens: float | None
-    completion_cost_per_million_tokens: float | None
-    cached_prompt_cost_per_million_tokens: float | None
-    cache_write_cost_per_million_tokens: float | None
-    anthropic_prompt_caching: bool | None
-    extra_headers: dict[str, Any] | None
-    extra_body: dict[str, Any] | None
-    stream_options_include_usage: bool | None
-    cost_rate_provenance: dict[str, Any] | None
-    providers: list[Any] | None
-    #: Output token limit sent to the provider.
-    max_output_tokens: int | None
-    #: Provider reasoning effort (for example low, medium, high).
-    reasoning_effort: str | None
-    #: Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120.
-    timeout: float | None
-    #: Ask the provider to store the response (Responses API).
-    store: bool | None
+    THOUGHT = 'thought'
+    TOKEN = 'token'
+    TOOL_CALL = 'tool_call'
+    TOOL_RESULT = 'tool_result'
+    TODOS_UPDATED = 'todos_updated'
+    SUBAGENT_EVENT = 'subagent_event'
+    APPROVAL_REQUIRED = 'approval_required'
+    WIDGET = 'widget'
+    STATUS = 'status'
+    DONE = 'done'
 
 
-class WorkflowGraph(_Dto):
-    """Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it."""
+class AguiEventValidateRequestEventType(StrEnum):
+    """The values of AguiEventValidateRequestEventType (a string the Rust schema restricts to these)."""
 
-    __slots__ = ()
-    _lists = {'nodes': 'GraphNode'}
-    entry: str | None
-    max_steps: int | None
-    nodes: list[GraphNode] | None
-    edges: dict[str, Any] | None
-    conditional_edges: dict[str, Any] | None
-    parallel_edges: dict[str, Any] | None
-    reducers: dict[str, Any] | None
-    compensate_on_failure: bool | None
+    THOUGHT = 'thought'
+    TOKEN = 'token'
+    TOOL_CALL = 'tool_call'
+    TOOL_RESULT = 'tool_result'
+    TODOS_UPDATED = 'todos_updated'
+    SUBAGENT_EVENT = 'subagent_event'
+    APPROVAL_REQUIRED = 'approval_required'
+    WIDGET = 'widget'
+    STATUS = 'status'
+    DONE = 'done'
+
+
+class AguiStreamEmitRequestEventType(StrEnum):
+    """The values of AguiStreamEmitRequestEventType (a string the Rust schema restricts to these)."""
+
+    THOUGHT = 'thought'
+    TOKEN = 'token'
+    TOOL_CALL = 'tool_call'
+    TOOL_RESULT = 'tool_result'
+    TODOS_UPDATED = 'todos_updated'
+    SUBAGENT_EVENT = 'subagent_event'
+    APPROVAL_REQUIRED = 'approval_required'
+    WIDGET = 'widget'
+    STATUS = 'status'
+    DONE = 'done'
+
+
+class AguiStreamReceiveResponseEventEventType(StrEnum):
+    """The values of AguiStreamReceiveResponseEventEventType (a string the Rust schema restricts to these)."""
+
+    THOUGHT = 'thought'
+    TOKEN = 'token'
+    TOOL_CALL = 'tool_call'
+    TOOL_RESULT = 'tool_result'
+    TODOS_UPDATED = 'todos_updated'
+    SUBAGENT_EVENT = 'subagent_event'
+    APPROVAL_REQUIRED = 'approval_required'
+    WIDGET = 'widget'
+    STATUS = 'status'
+    DONE = 'done'
+
+
+class AguiStreamReceiveResponseStatus(StrEnum):
+    """The values of AguiStreamReceiveResponseStatus (a string the Rust schema restricts to these)."""
+
+    EVENT = 'event'
+    EMPTY = 'empty'
+    CLOSED = 'closed'
+
+
+class ApprovalResumeSessionFinishRequestStatus(StrEnum):
+    """The values of ApprovalResumeSessionFinishRequestStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    UNCERTAIN = 'uncertain'
+
+
+class ApprovalResumeSessionInspectRequestOnDrift(StrEnum):
+    """The values of ApprovalResumeSessionInspectRequestOnDrift (a string the Rust schema restricts to these)."""
+
+    WARN = 'warn'
+    IGNORE = 'ignore'
+    RAISE = 'raise'
+
+
+class ApprovalResumeSessionSettleRequestOutcome(StrEnum):
+    """The values of ApprovalResumeSessionSettleRequestOutcome (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    APPROVAL_REQUIRED = 'approval_required'
+
+
+class ApprovalResumeSettleRequestOutcome(StrEnum):
+    """The values of ApprovalResumeSettleRequestOutcome (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    APPROVAL_REQUIRED = 'approval_required'
+
+
+class AsyncFleetCancelResponseAction(StrEnum):
+    """The values of AsyncFleetCancelResponseAction (a string the Rust schema restricts to these)."""
+
+    RESPOND = 'respond'
+    LAUNCH = 'launch'
+    CANCEL = 'cancel'
+
+
+class AsyncFleetToolActionResponseAction(StrEnum):
+    """The values of AsyncFleetToolActionResponseAction (a string the Rust schema restricts to these)."""
+
+    RESPOND = 'respond'
+    LAUNCH = 'launch'
+    CANCEL = 'cancel'
+
+
+class AsyncJobsCallbackResultResponseStatus(StrEnum):
+    """The values of AsyncJobsCallbackResultResponseStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    CANCELLED = 'cancelled'
+    RUNNING = 'running'
+    INTERRUPTED = 'interrupted'
+    NOT_FOUND = 'not_found'
+    UNKNOWN = 'unknown'
+
+
+class AsyncJobsReconcileRequestOutcome(StrEnum):
+    """The values of AsyncJobsReconcileRequestOutcome (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    CANCELLED = 'cancelled'
+
+
+class AsyncJobsToolActionRequestToolName(StrEnum):
+    """The values of AsyncJobsToolActionRequestToolName (a string the Rust schema restricts to these)."""
+
+    LAUNCH_SUBAGENT = 'launch_subagent'
+    CHECK_SUBAGENT = 'check_subagent'
+    UPDATE_SUBAGENT = 'update_subagent'
+    CANCEL_SUBAGENT = 'cancel_subagent'
+    LIST_SUBAGENTS = 'list_subagents'
+    RECONCILE_SUBAGENT = 'reconcile_subagent'
+
+
+class AsyncJobsToolActionResponseAction(StrEnum):
+    """The values of AsyncJobsToolActionResponseAction (a string the Rust schema restricts to these)."""
+
+    LAUNCH = 'launch'
+    CANCEL = 'cancel'
+    RESPOND = 'respond'
+
+
+class CallWithHandlersRequestOperation(StrEnum):
+    """The values of CallWithHandlersRequestOperation (a string the Rust schema restricts to these)."""
+
+    MCP_SERVER_HANDLE = Op.McpServerHandle
+    MCP_SERVER_SERVE_STDIO = Op.McpServerServeStdio
+    A2A_MESSAGE_SEND = Op.A2aMessageSend
+    ACP_SERVE_RPC = Op.AcpServeRpc
+    DATA_POLICY_ENGINE_CHECK = Op.DataPolicyEngineCheck
+    DATA_POLICY_ENGINE_SANITIZE = Op.DataPolicyEngineSanitize
+    DATA_POLICY_ENGINE_UNMASK = Op.DataPolicyEngineUnmask
+
+
+class ContextBlackboardActionRequestAction(StrEnum):
+    """The values of ContextBlackboardActionRequestAction (a string the Rust schema restricts to these)."""
+
+    LIST = 'list'
+    INSPECT = 'inspect'
+    SEARCH = 'search'
+    COMPARE = 'compare'
+    GREP = 'grep'
+    READ = 'read'
+    FULL_READ = 'full_read'
+    SECTION = 'section'
+    PROJECT = 'project'
+    REMEMBER = 'remember'
+    EVIDENCE = 'evidence'
+    WRITE = 'write'
+    APPEND = 'append'
+    REPLACE_LINES = 'replace_lines'
+    PATCH = 'patch'
+    DELETE = 'delete'
+
+
+class ContextToolActionRequestTool(StrEnum):
+    """The values of ContextToolActionRequestTool (a string the Rust schema restricts to these)."""
+
+    WRITE_CONTEXT = 'write_context'
+    READ_CONTEXT = 'read_context'
+    LIST_CONTEXT = 'list_context'
+    GREP_CONTEXT = 'grep_context'
+    READ_CONTEXT_SLICE = 'read_context_slice'
+
+
+class CryptoSha256RequestForcedBackend(StrEnum):
+    """The values of CryptoSha256RequestForcedBackend (a string the Rust schema restricts to these)."""
+
+    SOFTWARE_SCALAR = 'software-scalar'
+    AARCH64_CRYPTO = 'aarch64-crypto'
+    APPLE_COMMONCRYPTO = 'apple-commoncrypto'
+
+
+class DataPolicyNormalizeCallbackResultRequestAction(StrEnum):
+    """The values of DataPolicyNormalizeCallbackResultRequestAction (a string the Rust schema restricts to these)."""
+
+    AUTHORIZE = 'authorize'
+    SANITIZE = 'sanitize'
+
+
+class EntityType(StrEnum):
+    """The values of EntityType (a string the Rust schema restricts to these)."""
+
+    AGENT = 'agent'
+    MODEL = 'model'
+    TOOL = 'tool'
+    SUBAGENT = 'subagent'
+    WORKFLOW = 'workflow'
+
+
+class EvalRunFinishRequestStatus(StrEnum):
+    """The values of EvalRunFinishRequestStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    CANCELLED = 'cancelled'
+
+
+class EvalRunFinishResponseStatus(StrEnum):
+    """The values of EvalRunFinishResponseStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    FAILED = 'failed'
+    CANCELLED = 'cancelled'
+
+
+class EventsCreateResponseGrammar(StrEnum):
+    """The values of EventsCreateResponseGrammar (a string the Rust schema restricts to these)."""
+
+    FNMATCH = 'fnmatch'
+    MQTT = 'mqtt'
+
+
+class EventsMailboxCreateRequestOverflowPolicy(StrEnum):
+    """The values of EventsMailboxCreateRequestOverflowPolicy (a string the Rust schema restricts to these)."""
+
+    DROP_OLDEST = 'DropOldest'
+    DROP_NEWEST = 'DropNewest'
+    REJECT = 'Reject'
+    BLOCK = 'Block'
+
+
+class EventsMailboxPopResponseMessageClass(StrEnum):
+    """The values of EventsMailboxPopResponseMessageClass (a string the Rust schema restricts to these)."""
+
+    BEST_EFFORT_TELEMETRY = 'BestEffortTelemetry'
+    ORDINARY_NOTIFICATIONS = 'OrdinaryNotifications'
+    WORKFLOW_STATE_TRANSITIONS = 'WorkflowStateTransitions'
+    DURABLE_MAILBOX_MESSAGES = 'DurableMailboxMessages'
+
+
+class EventsMailboxStatsResponseOverflowPolicy(StrEnum):
+    """The values of EventsMailboxStatsResponseOverflowPolicy (a string the Rust schema restricts to these)."""
+
+    DROP_OLDEST = 'DropOldest'
+    DROP_NEWEST = 'DropNewest'
+    REJECT = 'Reject'
+    BLOCK = 'Block'
+
+
+class GraphNodeKind(StrEnum):
+    """The values of GraphNodeKind (a string the Rust schema restricts to these)."""
+
+    STEP = 'step'
+    MAP_FAN_OUT = 'map_fan_out'
+
+
+class GuardrailCheckAllRequestStage(StrEnum):
+    """The values of GuardrailCheckAllRequestStage (a string the Rust schema restricts to these)."""
+
+    TOOL_INPUT = 'tool_input'
+    TOOL_OUTPUT = 'tool_output'
+
+
+class GuardrailCheckResponseViolationType(StrEnum):
+    """The values of GuardrailCheckResponseViolationType (a string the Rust schema restricts to these)."""
+
+    PERMISSION_ERROR = 'PermissionError'
+    VALUE_ERROR = 'ValueError'
+
+
+class HostPersistenceRequestEntityType(StrEnum):
+    """The values of HostPersistenceRequestEntityType (a string the Rust schema restricts to these)."""
+
+    MODEL = 'model'
+    TOOL = 'tool'
+
+
+class HostPersistenceRequestHook(StrEnum):
+    """The values of HostPersistenceRequestHook (a string the Rust schema restricts to these)."""
+
+    START_TRACE = 'start_trace'
+    GET_SESSION_HISTORY = 'get_session_history'
+    LOG_SPAN = 'log_span'
+    END_TRACE = 'end_trace'
+    SAVE_SESSION_MESSAGE = 'save_session_message'
+
+
+class HttpServerOpenRequestHandlersItem(StrEnum):
+    """The values of HttpServerOpenRequestHandlersItem (a string the Rust schema restricts to these)."""
+
+    RUN = 'run'
+    STREAM = 'stream'
+    EVENTS = 'events'
+    APPROVAL_LOOKUP = 'approval_lookup'
+    APPROVAL_RESUME = 'approval_resume'
+    ON_APPROVAL_REQUIRED = 'on_approval_required'
+
+
+class LifecycleEvent(StrEnum):
+    """The values of LifecycleEvent (a string the Rust schema restricts to these)."""
+
+    BEFORE_MODEL = 'before_model'
+    AFTER_MODEL = 'after_model'
+    MODEL_ERROR = 'model_error'
+    MODEL_CHUNK = 'model_chunk'
+    BEFORE_TOOL = 'before_tool'
+    AFTER_TOOL = 'after_tool'
+    TOOL_ERROR = 'tool_error'
+
+
+class LifecycleObserverEntityTypesItem(StrEnum):
+    """The values of LifecycleObserverEntityTypesItem (a string the Rust schema restricts to these)."""
+
+    AGENT = 'agent'
+    MODEL = 'model'
+    TOOL = 'tool'
+    SUBAGENT = 'subagent'
+    WORKFLOW = 'workflow'
+
+
+class LifecycleObserverEventsItem(StrEnum):
+    """The values of LifecycleObserverEventsItem (a string the Rust schema restricts to these)."""
+
+    BEFORE_MODEL = 'before_model'
+    AFTER_MODEL = 'after_model'
+    MODEL_ERROR = 'model_error'
+    MODEL_CHUNK = 'model_chunk'
+    BEFORE_TOOL = 'before_tool'
+    AFTER_TOOL = 'after_tool'
+    TOOL_ERROR = 'tool_error'
+
+
+class LifecycleObserverKind(StrEnum):
+    """The values of LifecycleObserverKind (a string the Rust schema restricts to these)."""
+
+    METRICS = 'metrics'
+    OTEL_EXPORTER = 'otel_exporter'
+
+
+class McpClientCatalogPageRequestKind(StrEnum):
+    """The values of McpClientCatalogPageRequestKind (a string the Rust schema restricts to these)."""
+
+    TOOLS = 'tools'
+    RESOURCES = 'resources'
+    PROMPTS = 'prompts'
+
+
+class McpClientCatalogRequestKind(StrEnum):
+    """The values of McpClientCatalogRequestKind (a string the Rust schema restricts to these)."""
+
+    TOOLS = 'tools'
+    RESOURCES = 'resources'
+    PROMPTS = 'prompts'
+
+
+class McpServerCompleteResultRequestActionAction(StrEnum):
+    """The values of McpServerCompleteResultRequestActionAction (a string the Rust schema restricts to these)."""
+
+    CALL_TOOL = 'call_tool'
+    READ_RESOURCE = 'read_resource'
+    GET_PROMPT = 'get_prompt'
+    COMPLETE = 'complete'
+
+
+class McpServerCompleteResultRequestKind(StrEnum):
+    """The values of McpServerCompleteResultRequestKind (a string the Rust schema restricts to these)."""
+
+    GENERIC = 'generic'
+    RESOURCE = 'resource'
+    PROMPT = 'prompt'
+    COMPLETION = 'completion'
+
+
+class McpServerErrorRequestFailureKind(StrEnum):
+    """The values of McpServerErrorRequestFailureKind (a string the Rust schema restricts to these)."""
+
+    COMPLETION = 'completion'
+    RESOURCE = 'resource'
+    PROMPT = 'prompt'
+
+
+class McpTransportCallRequestAction(StrEnum):
+    """The values of McpTransportCallRequestAction (a string the Rust schema restricts to these)."""
+
+    LIST_TOOLS = 'list_tools'
+    CALL_TOOL = 'call_tool'
+    LIST_RESOURCES = 'list_resources'
+    READ_RESOURCE = 'read_resource'
+    LIST_PROMPTS = 'list_prompts'
+    GET_PROMPT = 'get_prompt'
+    REQUEST = 'request'
+
+
+class McpTransportStartResponseTransport(StrEnum):
+    """The values of McpTransportStartResponseTransport (a string the Rust schema restricts to these)."""
+
+    STDIO = 'stdio'
+    HTTP = 'http'
+
+
+class MessageClass(StrEnum):
+    """The values of MessageClass (a string the Rust schema restricts to these)."""
+
+    BEST_EFFORT_TELEMETRY = 'BestEffortTelemetry'
+    ORDINARY_NOTIFICATIONS = 'OrdinaryNotifications'
+    WORKFLOW_STATE_TRANSITIONS = 'WorkflowStateTransitions'
+    DURABLE_MAILBOX_MESSAGES = 'DurableMailboxMessages'
+
+
+class MetricsObserverRequestEntityTypesItem(StrEnum):
+    """The values of MetricsObserverRequestEntityTypesItem (a string the Rust schema restricts to these)."""
+
+    AGENT = 'agent'
+    MODEL = 'model'
+    TOOL = 'tool'
+    SUBAGENT = 'subagent'
+    WORKFLOW = 'workflow'
+
+
+class MetricsObserverRequestEventsItem(StrEnum):
+    """The values of MetricsObserverRequestEventsItem (a string the Rust schema restricts to these)."""
+
+    BEFORE_MODEL = 'before_model'
+    AFTER_MODEL = 'after_model'
+    MODEL_ERROR = 'model_error'
+    MODEL_CHUNK = 'model_chunk'
+    BEFORE_TOOL = 'before_tool'
+    AFTER_TOOL = 'after_tool'
+    TOOL_ERROR = 'tool_error'
+
+
+class ModelConfigProvider(StrEnum):
+    """The values of ModelConfigProvider (a string the Rust schema restricts to these)."""
+
+    OPENAI_CHAT = 'openai_chat'
+    OPENAI_RESPONSES = 'openai_responses'
+    ANTHROPIC = 'anthropic'
+    GEMINI = 'gemini'
+
+
+class ModelConfigProvidersItemProvider(StrEnum):
+    """The values of ModelConfigProvidersItemProvider (a string the Rust schema restricts to these)."""
+
+    OPENAI_CHAT = 'openai_chat'
+    OPENAI_RESPONSES = 'openai_responses'
+    ANTHROPIC = 'anthropic'
+    GEMINI = 'gemini'
+
+
+class ModelConfigRequestProvider(StrEnum):
+    """The values of ModelConfigRequestProvider (a string the Rust schema restricts to these)."""
+
+    OPENAI_CHAT = 'openai_chat'
+    OPENAI_RESPONSES = 'openai_responses'
+    ANTHROPIC = 'anthropic'
+    GEMINI = 'gemini'
+    OPENAI_COMPATIBLE = 'openai_compatible'
+
+
+class ModelDecideRequestQuestionsItemType(StrEnum):
+    """The values of ModelDecideRequestQuestionsItemType (a string the Rust schema restricts to these)."""
+
+    PREDICATE = 'predicate'
+    CHOICE = 'choice'
+    SCORE = 'score'
+
+
+class OtelExporterObserverRequestEntityTypesItem(StrEnum):
+    """The values of OtelExporterObserverRequestEntityTypesItem (a string the Rust schema restricts to these)."""
+
+    AGENT = 'agent'
+    MODEL = 'model'
+    TOOL = 'tool'
+    SUBAGENT = 'subagent'
+    WORKFLOW = 'workflow'
+
+
+class OtelExporterObserverRequestEventsItem(StrEnum):
+    """The values of OtelExporterObserverRequestEventsItem (a string the Rust schema restricts to these)."""
+
+    BEFORE_MODEL = 'before_model'
+    AFTER_MODEL = 'after_model'
+    MODEL_ERROR = 'model_error'
+    MODEL_CHUNK = 'model_chunk'
+    BEFORE_TOOL = 'before_tool'
+    AFTER_TOOL = 'after_tool'
+    TOOL_ERROR = 'tool_error'
+
+
+class PersistenceCreateRequestMode(StrEnum):
+    """The values of PersistenceCreateRequestMode (a string the Rust schema restricts to these)."""
+
+    MEMORY = 'Memory'
+    TIERED = 'Tiered'
+    DISK_SYNC = 'DiskSync'
+
+
+class PersistenceCreateRequestOverflowPolicy(StrEnum):
+    """The values of PersistenceCreateRequestOverflowPolicy (a string the Rust schema restricts to these)."""
+
+    REJECT = 'Reject'
+    FORCE_FLUSH = 'ForceFlush'
+    BLOCK = 'Block'
+
+
+class PersistenceCreateResponseWalMode(StrEnum):
+    """The values of PersistenceCreateResponseWalMode (a string the Rust schema restricts to these)."""
+
+    MEMORY = 'Memory'
+    DISK_SYNC = 'DiskSync'
+    TIERED = 'Tiered'
+
+
+class PersistenceInfoResponseWalMode(StrEnum):
+    """The values of PersistenceInfoResponseWalMode (a string the Rust schema restricts to these)."""
+
+    MEMORY = 'Memory'
+    DISK_SYNC = 'DiskSync'
+    TIERED = 'Tiered'
+
+
+class PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier(StrEnum):
+    """The values of PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier (a string the Rust schema restricts to these)."""
+
+    NEITHER = 'Neither'
+
+
+class PersistenceIntentGetByKeyResponseIntentCapabilityTier(StrEnum):
+    """The values of PersistenceIntentGetByKeyResponseIntentCapabilityTier (a string the Rust schema restricts to these)."""
+
+    STABLE_IDEMPOTENCY = 'StableIdempotency'
+    STATUS_LOOKUP = 'StatusLookup'
+    NEITHER = 'Neither'
+
+
+class PersistenceIntentGetByKeyResponseIntentStatus(StrEnum):
+    """The values of PersistenceIntentGetByKeyResponseIntentStatus (a string the Rust schema restricts to these)."""
+
+    PENDING_INTENT = 'PendingIntent'
+    COMMITTED_INTENT = 'CommittedIntent'
+    EXECUTED = 'Executed'
+    COMPLETED = 'Completed'
+    FAILED = 'Failed'
+    MANUAL_RECONCILIATION_REQUIRED = 'ManualReconciliationRequired'
+
+
+class PersistenceIntentGetResponseIntentCapabilityTier(StrEnum):
+    """The values of PersistenceIntentGetResponseIntentCapabilityTier (a string the Rust schema restricts to these)."""
+
+    STABLE_IDEMPOTENCY = 'StableIdempotency'
+    STATUS_LOOKUP = 'StatusLookup'
+    NEITHER = 'Neither'
+
+
+class PersistenceIntentGetResponseIntentStatus(StrEnum):
+    """The values of PersistenceIntentGetResponseIntentStatus (a string the Rust schema restricts to these)."""
+
+    PENDING_INTENT = 'PendingIntent'
+    COMMITTED_INTENT = 'CommittedIntent'
+    EXECUTED = 'Executed'
+    COMPLETED = 'Completed'
+    FAILED = 'Failed'
+    MANUAL_RECONCILIATION_REQUIRED = 'ManualReconciliationRequired'
+
+
+class PersistenceIntentUpdateRequestStatus(StrEnum):
+    """The values of PersistenceIntentUpdateRequestStatus (a string the Rust schema restricts to these)."""
+
+    PENDING_INTENT = 'PendingIntent'
+    COMMITTED_INTENT = 'CommittedIntent'
+    EXECUTED = 'Executed'
+    COMPLETED = 'Completed'
+    FAILED = 'Failed'
+    MANUAL_RECONCILIATION_REQUIRED = 'ManualReconciliationRequired'
+
+
+class PersistenceOpenConnectorRequestMode(StrEnum):
+    """The values of PersistenceOpenConnectorRequestMode (a string the Rust schema restricts to these)."""
+
+    MEMORY = 'Memory'
+    TIERED = 'Tiered'
+    DISK_SYNC = 'DiskSync'
+
+
+class PersistenceOpenConnectorRequestOverflowPolicy(StrEnum):
+    """The values of PersistenceOpenConnectorRequestOverflowPolicy (a string the Rust schema restricts to these)."""
+
+    REJECT = 'Reject'
+    FORCE_FLUSH = 'ForceFlush'
+    BLOCK = 'Block'
+
+
+class PersistenceResolveRequestMode(StrEnum):
+    """The values of PersistenceResolveRequestMode (a string the Rust schema restricts to these)."""
+
+    MEMORY = 'Memory'
+    TIERED = 'Tiered'
+    DISK_SYNC = 'DiskSync'
+
+
+class PersistenceResolveRequestOverflowPolicy(StrEnum):
+    """The values of PersistenceResolveRequestOverflowPolicy (a string the Rust schema restricts to these)."""
+
+    REJECT = 'Reject'
+    FORCE_FLUSH = 'ForceFlush'
+    BLOCK = 'Block'
+
+
+class PersistenceResolveResponseWalMode(StrEnum):
+    """The values of PersistenceResolveResponseWalMode (a string the Rust schema restricts to these)."""
+
+    MEMORY = 'Memory'
+    DISK_SYNC = 'DiskSync'
+    TIERED = 'Tiered'
+
+
+class PersistenceSideEffectPrepareResponseAction(StrEnum):
+    """The values of PersistenceSideEffectPrepareResponseAction (a string the Rust schema restricts to these)."""
+
+    EXECUTE = 'execute'
+    LOOKUP = 'lookup'
+    COMPLETED = 'completed'
+
+
+class PersistenceSideEffectResolveStatusResponseAction(StrEnum):
+    """The values of PersistenceSideEffectResolveStatusResponseAction (a string the Rust schema restricts to these)."""
+
+    EXECUTE = 'execute'
+    LOOKUP = 'lookup'
+    COMPLETED = 'completed'
+
+
+class PersistenceSnapshotFinishResumeRequestStatus(StrEnum):
+    """The values of PersistenceSnapshotFinishResumeRequestStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    UNCERTAIN = 'uncertain'
+
+
+class PersistenceSnapshotReconcileResumeRequestResolution(StrEnum):
+    """The values of PersistenceSnapshotReconcileResumeRequestResolution (a string the Rust schema restricts to these)."""
+
+    RETRY = 'retry'
+    COMPLETED = 'completed'
+
+
+class PersistenceSpanListAllResponseTracesItemSpansItemStatus(StrEnum):
+    """The values of PersistenceSpanListAllResponseTracesItemSpansItemStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+
+
+class PersistenceSpanListResponseSpansItemStatus(StrEnum):
+    """The values of PersistenceSpanListResponseSpansItemStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+
+
+class PersistenceTelemetryRequestAction(StrEnum):
+    """The values of PersistenceTelemetryRequestAction (a string the Rust schema restricts to these)."""
+
+    CONFIGURE = 'configure'
+    DIAGNOSTICS = 'diagnostics'
+    CLEAR_DIAGNOSTICS = 'clear_diagnostics'
+    RECORD_DIAGNOSTIC = 'record_diagnostic'
+    RECORD_LATENCY = 'record_latency'
+    LATENCY_PERCENTILES = 'latency_percentiles'
+
+
+class PlanStepsResponseStepsItemStatus(StrEnum):
+    """The values of PlanStepsResponseStepsItemStatus (a string the Rust schema restricts to these)."""
+
+    PENDING = 'pending'
+    IN_PROGRESS = 'in_progress'
+    COMPLETED = 'completed'
+
+
+class ServerResponsePlanRequestOutcome(StrEnum):
+    """The values of ServerResponsePlanRequestOutcome (a string the Rust schema restricts to these)."""
+
+    OK = 'ok'
+    HEALTH = 'health'
+    APPROVAL_REQUIRED = 'approval_required'
+    UNAUTHORIZED = 'unauthorized'
+    BAD_REQUEST = 'bad_request'
+    TIMEOUT = 'timeout'
+    REQUEST_TOO_LARGE = 'request_too_large'
+    NOT_FOUND = 'not_found'
+    LOOKUP_ERROR = 'lookup_error'
+    NOT_CONFIGURED = 'not_configured'
+    SERVER_ERROR = 'server_error'
+    RESUME_ERROR = 'resume_error'
+    INTERNAL_ERROR = 'internal_error'
+    CANCELLED = 'cancelled'
+    HANDLER_TIMEOUT = 'handler_timeout'
+
+
+class ServerRouteResponseAction(StrEnum):
+    """The values of ServerRouteResponseAction (a string the Rust schema restricts to these)."""
+
+    HEALTH = 'health'
+    RUN = 'run'
+    STREAM = 'stream'
+    EVENTS = 'events'
+    APPROVAL_LOOKUP = 'approval_lookup'
+    APPROVAL_RESUME = 'approval_resume'
+    NOT_FOUND = 'not_found'
+
+
+class ServerStreamPlanRequestFormat(StrEnum):
+    """The values of ServerStreamPlanRequestFormat (a string the Rust schema restricts to these)."""
+
+    SSE = 'sse'
+    NDJSON = 'ndjson'
+
+
+class ServerStreamPlanResponseConnection(StrEnum):
+    """The values of ServerStreamPlanResponseConnection (a string the Rust schema restricts to these)."""
+
+    CLOSE = 'close'
+    KEEP_ALIVE = 'keep-alive'
+
+
+class ServerStreamPlanResponseContentType(StrEnum):
+    """The values of ServerStreamPlanResponseContentType (a string the Rust schema restricts to these)."""
+
+    TEXT_EVENT_STREAM = 'text/event-stream'
+    APPLICATION_XNDJSON = 'application/x-ndjson'
+
+
+class ServerStreamRecordRequestEventSource(StrEnum):
+    """The values of ServerStreamRecordRequestEventSource (a string the Rust schema restricts to these)."""
+
+    AGENT = 'agent'
+    BUS = 'bus'
+    ERROR = 'error'
+    STREAM_EVENT = 'stream_event'
+
+
+class ServerStreamRecordRequestFormat(StrEnum):
+    """The values of ServerStreamRecordRequestFormat (a string the Rust schema restricts to these)."""
+
+    SSE = 'sse'
+    NDJSON = 'ndjson'
+
+
+class SideEffectCapabilityTier(StrEnum):
+    """The values of SideEffectCapabilityTier (a string the Rust schema restricts to these)."""
+
+    STABLE_IDEMPOTENCY = 'StableIdempotency'
+    STATUS_LOOKUP = 'StatusLookup'
+    NEITHER = 'Neither'
+
+
+class SideEffectStatus(StrEnum):
+    """The values of SideEffectStatus (a string the Rust schema restricts to these)."""
+
+    PENDING_INTENT = 'PendingIntent'
+    COMMITTED_INTENT = 'CommittedIntent'
+    EXECUTED = 'Executed'
+    COMPLETED = 'Completed'
+    FAILED = 'Failed'
+    MANUAL_RECONCILIATION_REQUIRED = 'ManualReconciliationRequired'
+
+
+class SkillsActivationTransitionRequestAction(StrEnum):
+    """The values of SkillsActivationTransitionRequestAction (a string the Rust schema restricts to these)."""
+
+    ACTIVATE = 'activate'
+    DEACTIVATE = 'deactivate'
+
+
+class SkillsPromptRequestCatalogFormat(StrEnum):
+    """The values of SkillsPromptRequestCatalogFormat (a string the Rust schema restricts to these)."""
+
+    STANDARD = 'standard'
+    COMPACT = 'compact'
+
+
+class StateReducer(StrEnum):
+    """The values of StateReducer (a string the Rust schema restricts to these)."""
+
+    REPLACE = 'replace'
+    APPEND = 'append'
+    MERGE_OBJECT = 'merge_object'
+    SUM = 'sum'
+    MIN = 'min'
+    MAX = 'max'
+
+
+class SubagentGuardCheckResponseReason(StrEnum):
+    """The values of SubagentGuardCheckResponseReason (a string the Rust schema restricts to these)."""
+
+    CYCLE = 'cycle'
+    DEPTH = 'depth'
+
+
+class TransactionalSideEffectRunRequestCapabilityTier(StrEnum):
+    """The values of TransactionalSideEffectRunRequestCapabilityTier (a string the Rust schema restricts to these)."""
+
+    STABLE_IDEMPOTENCY = 'StableIdempotency'
+    STATUS_LOOKUP = 'StatusLookup'
+    NEITHER = 'Neither'
+
+
+class WorkflowGraphRunResponseStatus(StrEnum):
+    """The values of WorkflowGraphRunResponseStatus (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    PENDING_APPROVAL = 'pending_approval'
+
+
+class WorkflowReconcileClaimRequestResolution(StrEnum):
+    """The values of WorkflowReconcileClaimRequestResolution (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    RETRY = 'retry'
+
+
+class WorkflowReconcileClaimResponseResolution(StrEnum):
+    """The values of WorkflowReconcileClaimResponseResolution (a string the Rust schema restricts to these)."""
+
+    COMPLETED = 'completed'
+    RETRY = 'retry'
+
+
+class WorkflowStepDecisionResponseDecision(StrEnum):
+    """The values of WorkflowStepDecisionResponseDecision (a string the Rust schema restricts to these)."""
+
+    REPLAY = 'replay'
+    PENDING_APPROVAL = 'pending_approval'
+    UNRESOLVED = 'unresolved'
+    EXECUTE = 'execute'
 
 
 class A2aClearRequest(_Dto):
@@ -217,16 +1004,18 @@ class A2aClearResponse(_Dto):
 
     __slots__ = ()
     cleared: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class A2aCreateRequest(_Dto):
     """The request of Rust operation a2a.create."""
 
     __slots__ = ()
-    #: Message log capacity; null/absent = default
-    max_messages: int | None
     #: Byte budget; null/absent = default
     max_bytes: int | None
+    #: Message log capacity; null/absent = default
+    max_messages: int | None
 
 
 class A2aCreateResponse(_Dto):
@@ -242,6 +1031,8 @@ class A2aEndpointRegisterRequest(_Dto):
     __slots__ = ()
     handle: str | None
     name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class A2aEndpointRegisterResponse(_Dto):
@@ -249,6 +1040,8 @@ class A2aEndpointRegisterResponse(_Dto):
 
     __slots__ = ()
     registered: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class A2aEndpointUnregisterRequest(_Dto):
@@ -257,6 +1050,8 @@ class A2aEndpointUnregisterRequest(_Dto):
     __slots__ = ()
     handle: str | None
     name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class A2aEndpointUnregisterResponse(_Dto):
@@ -264,14 +1059,16 @@ class A2aEndpointUnregisterResponse(_Dto):
 
     __slots__ = ()
     removed: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class A2aHistoryRequest(_Dto):
     """The request of Rust operation a2a.history."""
 
     __slots__ = ()
-    handle: str | None
     correlation_id: str | None
+    handle: str | None
     #: Newest N matching messages; null/absent = all retained
     limit: int | None
 
@@ -281,6 +1078,12 @@ class A2aHistoryResponse(_Dto):
 
     __slots__ = ()
     messages: list[Any] | None
+
+
+class A2aLimitsRequest(_Dto):
+    """The request of Rust operation a2a.limits."""
+
+    __slots__ = ()
 
 
 class A2aLimitsResponse(_Dto):
@@ -296,7 +1099,7 @@ class A2aMessageAppendRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    message: Any
+    message: Any | None
 
 
 class A2aMessageAppendResponse(_Dto):
@@ -310,20 +1113,34 @@ class A2aMessageCreateRequest(_Dto):
     """The request of Rust operation a2a.message.create."""
 
     __slots__ = ()
-    handle: str | None
-    sender: str | None
-    recipient: str | None
     action: str | None
-    payload: Any
     #: Empty string generates a corr_ id; null stays null
     correlation_id: str | None
+    handle: str | None
+    payload: Any | None
+    recipient: str | None
+    sender: str | None
 
 
 class A2aMessageCreateResponse(_Dto):
     """The response of Rust operation a2a.message.create."""
 
     __slots__ = ()
-    message: dict[str, Any] | None
+    _nested = {'message': 'A2aMessageCreateResponseMessage'}
+    message: A2aMessageCreateResponseMessage | None
+
+
+class A2aMessageCreateResponseMessage(_Dto):
+    """The A2aMessageCreateResponseMessage object of the Rust schemas."""
+
+    __slots__ = ()
+    action: str | None
+    correlation_id: str | None
+    message_id: str | None
+    payload: Any | None
+    recipient: str | None
+    sender: str | None
+    timestamp: float | None
 
 
 class A2aMessageRouteRequest(_Dto):
@@ -332,14 +1149,19 @@ class A2aMessageRouteRequest(_Dto):
     __slots__ = ()
     handle: str | None
     message: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class A2aMessageRouteResponse(_Dto):
     """The response of Rust operation a2a.message.route."""
 
     __slots__ = ()
-    status: str | None
+    _nested = {'status': 'A2aMessageRouteResponseStatus'}
     error: str | None
+    status: A2aMessageRouteResponseStatus | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class A2aMessageSendRequest(_Dto):
@@ -350,19 +1172,18 @@ class A2aMessageSendRequest(_Dto):
     handle: str | None
     #: Message from a2a.message.create. Its recipient names the host handler.
     message: dict[str, Any] | None
-    #: Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
-    registered_handlers: list[Any] | None
 
 
 class A2aMessageSendResponse(_Dto):
     """The response of Rust operation a2a.message.send."""
 
     __slots__ = ()
-    status: str | None
+    _nested = {'status': 'A2aMessageSendResponseStatus'}
     #: Rust's routing error when status is not dispatched.
     error: str | None
     #: The recipient handler's JSON result when status is dispatched.
-    result: Any
+    result: Any | None
+    status: A2aMessageSendResponseStatus | None
 
 
 class A2aStatsRequest(_Dto):
@@ -376,9 +1197,9 @@ class A2aStatsResponse(_Dto):
     """The response of Rust operation a2a.stats."""
 
     __slots__ = ()
-    retained_bytes: int | None
-    max_messages: int | None
     max_bytes: int | None
+    max_messages: int | None
+    retained_bytes: int | None
 
 
 class AbiSchemaRequest(_Dto):
@@ -387,6 +1208,8 @@ class AbiSchemaRequest(_Dto):
     __slots__ = ()
     #: Return only the named operation schema; omit to return the full catalog.
     operation: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AbiSchemaResponse(_Dto):
@@ -394,13 +1217,15 @@ class AbiSchemaResponse(_Dto):
 
     __slots__ = ()
     abi_version: str | None
+    coverage: str | None
+    covered_operation_count: int | None
+    enforcement: str | None
     operation: str | None
+    operations: dict[str, Any] | None
     schema: dict[str, Any] | None
     schema_dialect: str | None
-    coverage: str | None
-    enforcement: str | None
-    covered_operation_count: int | None
-    operations: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AbiValidateRequest(_Dto):
@@ -408,44 +1233,72 @@ class AbiValidateRequest(_Dto):
 
     __slots__ = ()
     operation: str | None
-    payload: Any
+    payload: Any | None
 
 
-class AbiValidateResponse(_Dto):
+class AbiValidation(_Dto):
     """The response of Rust operation abi.validate."""
 
     __slots__ = ()
+    errors: list[str] | None
     operation: str | None
     schema_available: bool | None
     valid: bool | None
-    errors: list[Any] | None
 
 
 class AcpCompleteTurnRequest(_Dto):
     """The request of Rust operation acp.complete_turn."""
 
     __slots__ = ()
-    #: Ignored by Rust; accepted so the call can be made through an acp handle.
-    handle: str | None
-    id: Any
-    id_json: str | None
-    request: str | None
-    response: Any
-    session_id: str | None
     #: The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
     error: str | None
+    #: Ignored by Rust; accepted so the call can be made through an acp handle.
+    handle: str | None
+    id: Any | None
+    id_json: str | None
+    request: str | None
+    response: Any | None
+    session_id: str | None
 
 
 class AcpCompleteTurnResponse(_Dto):
     """The response of Rust operation acp.complete_turn."""
 
     __slots__ = ()
-    jsonrpc: Any
-    id: Any
-    #: The completed turn; absent when the turn failed.
-    result: dict[str, Any] | None
+    _nested = {'error': 'AcpCompleteTurnResponseError', 'result': 'AcpCompleteTurnResponseResult'}
     #: JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).
-    error: dict[str, Any] | None
+    error: AcpCompleteTurnResponseError | None
+    id: Any | None
+    jsonrpc: Any | None
+    #: The completed turn; absent when the turn failed.
+    result: AcpCompleteTurnResponseResult | None
+
+
+class AcpCompleteTurnResponseError(_Dto):
+    """JSON-RPC error for a failed agent turn (code -32603; data carries sessionId)."""
+
+    __slots__ = ()
+    code: int | None
+    data: Any | None
+    message: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AcpCompleteTurnResponseResult(_Dto):
+    """The completed turn; absent when the turn failed."""
+
+    __slots__ = ()
+    response: Any | None
+    sessionId: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AcpCreateRequest(_Dto):
+    """The request of Rust operation acp.create."""
+
+    __slots__ = ()
 
 
 class AcpCreateResponse(_Dto):
@@ -468,13 +1321,13 @@ class AcpHandleRpcResponse(_Dto):
     """The response of Rust operation acp.handle_rpc."""
 
     __slots__ = ()
-    needs_agent_prompt: bool | None
-    #: JSON-RPC response object, or the request id when needs_agent_prompt
-    response: Any
     #: Request id when needs_agent_prompt, else null
-    id: Any
-    session_id: str | None
+    id: Any | None
+    needs_agent_prompt: bool | None
     prompt: str | None
+    #: JSON-RPC response object, or the request id when needs_agent_prompt
+    response: Any | None
+    session_id: str | None
 
 
 class AcpServeRpcRequest(_Dto):
@@ -485,8 +1338,6 @@ class AcpServeRpcRequest(_Dto):
     handle: str | None
     #: JSON-RPC 2.0 request line.
     request: str | None
-    #: Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
-    registered_handlers: list[Any] | None
 
 
 class AcpServeRpcResponse(_Dto):
@@ -494,7 +1345,7 @@ class AcpServeRpcResponse(_Dto):
 
     __slots__ = ()
     #: The JSON-RPC response to write: Rust's own answer, the completed agent turn, or a JSON-RPC error (code -32603) when the agent_prompt handler failed.
-    response: Any
+    response: Any | None
 
 
 class AcpSessionStatusRequest(_Dto):
@@ -516,45 +1367,58 @@ class AgentHostRunnerPrepareRequest(_Dto):
     """The request of Rust operation agent.host_runner.prepare."""
 
     __slots__ = ()
+    _nested = {'handles': 'AgentHostRunnerPrepareRequestHandles'}
+    artifact_barrier: bool | None
     #: Base agent.run request (the runner's configuration); absent = {}
     config: dict[str, Any] | None
-    #: The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model
-    model_config: Any
-    #: The host model object is a host model provider whose options are sent as the model options
-    host_model_provider: bool | None
-    #: Options of a host model provider (used only when the host serves the model)
-    host_model_options: dict[str, Any] | None
-    #: Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds
-    model_timeout_override: Any
-    #: Copied into the request when not null
-    max_turns: Any
-    artifact_barrier: bool | None
+    #: Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)
+    config_text: str | None
     #: Used with artifact_barrier (absent = [])
     expected_artifacts: list[Any] | None
-    #: Used with artifact_barrier when not null
-    max_artifact_retries: Any
     #: Native handle fields of the request (null = not attached)
-    handles: dict[str, Any] | None
+    handles: AgentHostRunnerPrepareRequestHandles | None
+    #: Options of a host model provider (used only when the host serves the model)
+    host_model_options: dict[str, Any] | None
+    #: The host model object is a host model provider whose options are sent as the model options
+    host_model_provider: bool | None
+    #: Used with artifact_barrier when not null
+    max_artifact_retries: Any | None
+    #: Copied into the request when not null
+    max_turns: Any | None
+    #: The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model
+    model_config: Any | None
+    #: Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds
+    model_timeout_override: Any | None
     #: The host serves a speculative draft model (the request gets {"host": true})
     speculative_draft_model: bool | None
     #: Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged
-    tools: list[Any] | None
-    #: Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)
-    config_text: str | None
+    tools: list[dict[str, Any]] | None
+
+
+class AgentHostRunnerPrepareRequestHandles(_Dto):
+    """Native handle fields of the request (null = not attached)"""
+
+    __slots__ = ()
+    blob_table_handle: str | None
+    context_handle: str | None
+    data_policy_handle: str | None
+    object_table_handle: str | None
+    persistence_handle: str | None
+    secret_masker_handle: str | None
 
 
 class AgentHostRunnerPrepareResponse(_Dto):
     """The response of Rust operation agent.host_runner.prepare."""
 
     __slots__ = ()
-    #: The agent.run request (null fields dropped except system_prompt)
-    request: dict[str, Any] | None
     #: The host must serve the model (__ish_model)
     host_model: bool | None
+    #: The agent.run request (null fields dropped except system_prompt)
+    request: dict[str, Any] | None
     #: Descriptor name of each host tool, in input order
     tool_names: list[Any] | None
     #: Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)
-    warnings: list[Any] | None
+    warnings: list[str] | None
 
 
 class AgentOptionsValidateRequest(_Dto):
@@ -569,222 +1433,476 @@ class AgentOptionsValidateResponse(_Dto):
     """The response of Rust operation agent.options.validate."""
 
     __slots__ = ()
-    valid: bool | None
     #: The agent name the options resolve to: a non-empty options.agent_name, else Rust's default (agent).
     agent_name: str | None
     #: The delegation depth bound the options resolve to: options.max_depth, else Rust's default (3).
     max_depth: int | None
+    valid: bool | None
     #: Accepted options that do not take effect as named (an unknown on_budget_exceeded: as in 0.1.2 an exceeded budget then neither raises nor ends the run)
-    warnings: list[Any] | None
+    warnings: list[str] | None
+
+
+class AgentRequestComposeRequest(_Dto):
+    """The request of Rust operation agent.request.compose."""
+
+    __slots__ = ()
+    #: Host-adapter metadata accepted by agent.request.plan. These fields override request fields for planning only.
+    planner: dict[str, Any] | None
+    #: The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.
+    request: dict[str, Any] | None
+
+
+class AgentRequestComposeResponse(_Dto):
+    """The response of Rust operation agent.request.compose."""
+
+    __slots__ = ()
+    context_tool_names: list[str] | None
+    host_subagent_names: list[str] | None
+    #: The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.
+    request: dict[str, Any] | None
 
 
 class AgentRequestPlanRequest(_Dto):
     """The request of Rust operation agent.request.plan."""
 
     __slots__ = ()
+    _lists = {'context_projections': 'AgentRequestPlanRequestContextProjectionsItem'}
     agent_name: str | None
-    instructions: str | None
-    system_prompt: str | None
-    #: Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`).
-    tools: list[Any] | None
-    #: Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: "workflow"`, so the run reports their lifecycle as workflow events.
-    workflows: list[Any] | None
-    subagents: list[Any] | None
-    host_subagents: list[Any] | None
-    context_handle: str | None
-    context_keys: list[Any] | None
-    context_host_entries: list[Any] | None
-    context_projections: list[Any] | None
-    context_tools: list[Any] | None
-    context_prompt: str | None
-    skill_prompt: str | None
+    catalog_format: str | None
     context_default_key: str | None
+    context_handle: str | None
+    context_host_entries: list[dict[str, Any]] | None
+    context_keys: list[str] | None
+    context_projections: list[AgentRequestPlanRequestContextProjectionsItem] | None
+    context_prompt: str | None
     context_storage_dir: str | None
-    skill_catalog_handle: str | None
+    context_tools: list[dict[str, Any]] | None
+    host_subagents: list[dict[str, Any]] | None
+    instructions: str | None
     max_active_skills: int | None
     max_skill_prompt_items: int | None
-    catalog_format: str | None
     #: Return `host_tool_order`: the order a host keeps its tool callbacks in.
     order_host_tools: bool | None
+    skill_catalog_handle: str | None
+    skill_prompt: str | None
+    subagents: list[dict[str, Any]] | None
+    system_prompt: str | None
+    #: Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`).
+    tools: list[dict[str, Any]] | None
+    #: Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: "workflow"`, so the run reports their lifecycle as workflow events.
+    workflows: list[dict[str, Any]] | None
+
+
+class AgentRequestPlanRequestContextProjectionsItem(_Dto):
+    """The AgentRequestPlanRequestContextProjectionsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    key: str | None
+    value: str | None
 
 
 class AgentRequestPlanResponse(_Dto):
     """The response of Rust operation agent.request.plan."""
 
     __slots__ = ()
-    system_prompt: str | None
-    tools: list[Any] | None
-    subagents: list[Any] | None
-    host_subagent_names: list[Any] | None
-    context_tool_names: list[Any] | None
+    context_tool_names: list[str] | None
+    host_subagent_names: list[str] | None
     #: With `order_host_tools: true`: the names of the sent tools (every entity type) in Rust's precedence order, followed by the other sent names in request order.
-    host_tool_order: list[Any] | None
+    host_tool_order: list[str] | None
+    subagents: list[dict[str, Any]] | None
+    system_prompt: str | None
+    tools: list[dict[str, Any]] | None
 
 
 class AgentResumePlanRequest(_Dto):
     """The request of Rust operation agent.resume.plan."""
 
     __slots__ = ()
-    snapshot: dict[str, Any] | None
     approved: bool | None
     feedback: str | None
+    snapshot: dict[str, Any] | None
 
 
 class AgentResumePlanResponse(_Dto):
     """The response of Rust operation agent.resume.plan."""
 
     __slots__ = ()
-    snapshot_id: str | None
-    trace_id: str | None
-    history: list[Any] | None
-    actions: list[Any] | None
+    actions: list[dict[str, Any]] | None
     approved: bool | None
+    history: list[dict[str, Any]] | None
+    snapshot_id: str | None
     status: str | None
     step_index: int | None
+    trace_id: str | None
 
 
 class AgentRunRequest(_Dto):
     """The request of Rust operation agent.run."""
 
     __slots__ = ()
-    _nested = {'model': 'ModelConfig'}
-    _lists = {'lifecycle_observers': 'LifecycleObserver'}
-    #: Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).
-    circuit_breaker_threshold: int | None
-    lifecycle_observers: list[LifecycleObserver] | None
-    model: ModelConfig | None
-    #: Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every member of a `providers` cascade). Omitted/null keeps the model configuration's own value.
-    reasoning_effort: str | None
-    tools: list[Any] | None
-    #: Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`) served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of `tool`. Omitted/null: none.
-    workflows: list[Any] | None
-    max_turns: int | None
+    _nested = {'cost_rate_provenance': 'AgentRunRequestCostRateProvenance', 'delegation': 'AgentRunRequestDelegation', 'guardrails': 'AgentRunRequestGuardrails', 'model': 'ModelConfig', 'on_budget_exceeded': 'AgentRunRequestOnBudgetExceeded', 'speculative_draft_model': 'ModelConfig', 'tool_errors': 'AgentRunRequestToolErrors', 'trace_context': 'AgentRunRequestTraceContext'}
+    _lists = {'approved_actions': 'AgentRunRequestApprovedActionsItem', 'context_projections': 'AgentRunRequestContextProjectionsItem', 'history': 'ChatMessage', 'host_subagents': 'AgentRunRequestHostSubagentsItem', 'lifecycle_observers': 'LifecycleObserver', 'subagents': 'AgentRunRequestSubagentsItem', 'tools': 'AgentRunRequestToolsItem', 'workflows': 'AgentRunRequestWorkflowsItem'}
     agent_name: str | None
-    #: Shared agent configuration preset. Currently supported preset: nano.
-    preset: str | None
-    #: Use local in-memory persistence and default secret masking when explicit handles are not supplied.
-    sovereign: bool | None
-    #: Optional provider-backed model configuration for one speculative read-only tool prefetch. `{"host": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2).
-    speculative_draft_model: dict[str, Any] | None
-    #: Speculative tool execution gate. Only read_only tools without approval requirements are eligible.
-    speculative_gate: str | None
-    subagents: list[Any] | None
-    max_depth: int | None
-    pass_by_reference: bool | None
-    trace_id: str | None
-    system_prompt: str | None
-    user_prompt: str | None
-    history: list[Any] | None
-    approved_actions: list[Any] | None
-    timeout: float | None
-    max_cost_usd: float | None
-    cost_rate_provenance: dict[str, Any] | None
-    prompt_cost_per_million_tokens: float | None
-    completion_cost_per_million_tokens: float | None
-    cached_prompt_cost_per_million_tokens: float | None
-    cache_write_cost_per_million_tokens: float | None
-    max_total_tokens: int | None
-    #: JSON Schema used by the Rust runner to validate final structured output and construct bounded repair prompts.
-    structured_output_schema: dict[str, Any] | None
-    #: Maximum Rust-owned structured-output repair attempts after the initial model response.
-    structured_output_retries: int | None
-    on_budget_exceeded: str | None
-    #: What a failed host tool callback does. "report" (the default): the model sees "Error executing tool '<name>': <message>" (an unfolded child counts as a failed call) and the run continues; Rust still ends the run for a fatal failure (a reported code approval_required, data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or stream_cancelled). "raise": every host tool failure ends the run with code host_callback_failed (a fatal code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's error as the cause.
-    tool_errors: str | None
-    auto_virtualize: bool | None
-    virtualize_threshold: int | None
-    #: Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.
-    context_offload: Any
-    tombstone_observations: bool | None
-    tombstone_threshold: int | None
-    context_compaction: bool | None
-    compaction_turn_threshold: int | None
-    enable_circuit_breaker: bool | None
-    skip_rust_deref: bool | None
-    resolve_source_data_in_rust: bool | None
-    #: Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.
-    sanitize_literal_arguments: bool | None
-    max_unfolded_calls: int | None
-    known_secrets: list[Any] | None
-    expected_artifacts: list[Any] | None
+    approved_actions: list[AgentRunRequestApprovedActionsItem] | None
     artifact_barrier: bool | None
-    max_artifact_retries: int | None
-    initial_source_data: dict[str, Any] | None
-    inherited_source_data: dict[str, Any] | None
-    #: Optional execution worker scope used to isolate source registers.
-    worker_id: int | None
-    guardrails: dict[str, Any] | None
+    auto_virtualize: bool | None
     blob_table_handle: str | None
-    object_table_handle: str | None
-    persistence_handle: str | None
-    #: Optional durable conversation history key. Session load and append are handled by the Rust core when persistence_handle is supplied, or through the host's hooks when host_persistence is.
-    session_id: str | None
-    #: A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle.
-    host_persistence: Any
-    data_policy_handle: str | None
-    secret_masker_handle: str | None
-    data_plane_policy: dict[str, Any] | None
+    cache_write_cost_per_million_tokens: float | None
+    cached_prompt_cost_per_million_tokens: float | None
+    catalog_format: str | None
     #: Stable identifier for a durable runner checkpoint.
     checkpoint_run_id: str | None
-    resume_checkpoint: bool | None
-    #: Stable host callback/model identity; secrets must not be included.
-    execution_fingerprint: str | None
-    trace_context: dict[str, Any] | None
-    context_window_tokens: int | None
-    #: Optional handle to an active SkillCatalog for skill-gated tools.
-    skill_catalog_handle: str | None
-    #: Alias of system_prompt used when system_prompt is absent.
-    instructions: str | None
-    #: Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent '<name>'. Available: <names>", refuses circular delegation, and calls the host tool callback under the reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description as 'Subagent <name>' in the prompt and a missing return_direct or requires_approval as false.
-    host_subagents: list[Any] | None
-    #: Tool names the host tool callback can service. When present, Rust fails with "no callback registered for tool '<name>'" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').
-    registered_tools: list[Any] | None
-    #: Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`.
-    delegation: dict[str, Any] | None
+    #: Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).
+    circuit_breaker_threshold: int | None
+    compaction_turn_threshold: int | None
+    completion_cost_per_million_tokens: float | None
+    context_compaction: bool | None
+    context_default_key: str | None
     #: ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage directory the handle was created with; hosts send only the handle.
     context_handle: str | None
+    context_host_entries: list[dict[str, Any]] | None
     #: Context keys projected into the system prompt instead of the full context block.
-    context_keys: list[Any] | None
+    context_keys: list[str] | None
+    #: Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.
+    context_offload: Any | None
+    context_projections: list[AgentRunRequestContextProjectionsItem] | None
+    context_prompt: str | None
     #: Optional override. Omit it: Rust resolves the directory from context_handle.
     context_storage_dir: str | None
-    context_default_key: str | None
+    context_tools: list[dict[str, Any]] | None
+    context_window_tokens: int | None
+    cost_rate_provenance: AgentRunRequestCostRateProvenance | None
+    data_plane_policy: dict[str, Any] | None
+    data_policy_handle: str | None
+    #: Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`.
+    delegation: AgentRunRequestDelegation | None
+    enable_circuit_breaker: bool | None
+    #: Stable host callback/model identity; secrets must not be included.
+    execution_fingerprint: str | None
+    expected_artifacts: list[str] | None
+    guardrails: AgentRunRequestGuardrails | None
+    history: list[ChatMessage] | None
+    #: A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle.
+    host_persistence: Any | None
+    #: Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent '<name>'. Available: <names>", refuses circular delegation, and calls the host tool callback under the reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description as 'Subagent <name>' in the prompt and a missing return_direct or requires_approval as false.
+    host_subagents: list[AgentRunRequestHostSubagentsItem] | None
+    inherited_source_data: dict[str, str] | None
+    initial_source_data: dict[str, str] | None
+    #: Alias of system_prompt used when system_prompt is absent.
+    instructions: str | None
+    known_secrets: list[str] | None
+    lifecycle_observers: list[LifecycleObserver] | None
     max_active_skills: int | None
+    max_artifact_retries: int | None
+    max_cost_usd: float | None
+    max_depth: int | None
     max_skill_prompt_items: int | None
-    catalog_format: str | None
-    #: An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.next, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point.
-    stream_handle: str | None
-    context_tools: list[Any] | None
-    context_host_entries: list[Any] | None
-    context_projections: list[Any] | None
-    context_prompt: str | None
+    max_total_tokens: int | None
+    max_turns: int | None
+    max_unfolded_calls: int | None
+    model: ModelConfig | None
+    object_table_handle: str | None
+    on_budget_exceeded: AgentRunRequestOnBudgetExceeded | None
+    pass_by_reference: bool | None
+    persistence_handle: str | None
+    #: Shared agent configuration preset. Currently supported preset: nano.
+    preset: str | None
+    prompt_cost_per_million_tokens: float | None
+    #: Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every member of a `providers` cascade). Omitted/null keeps the model configuration's own value.
+    reasoning_effort: str | None
+    #: Tool names the host tool callback can service. When present, Rust fails with "no callback registered for tool '<name>'" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').
+    registered_tools: list[str] | None
+    resolve_source_data_in_rust: bool | None
+    resume_checkpoint: bool | None
+    #: Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.
+    sanitize_literal_arguments: bool | None
+    secret_masker_handle: str | None
+    #: Optional durable conversation history key. Session load and append are handled by the Rust core when persistence_handle is supplied, or through the host's hooks when host_persistence is.
+    session_id: str | None
+    #: Optional handle to an active SkillCatalog for skill-gated tools.
+    skill_catalog_handle: str | None
     skill_prompt: str | None
+    skip_rust_deref: bool | None
+    #: Use local in-memory persistence and default secret masking when explicit handles are not supplied.
+    sovereign: bool | None
+    #: Optional provider-backed model configuration for one speculative read-only tool prefetch. `{"host": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {"name": <string>}, resolved by agent.run.
+    speculative_draft_model: ModelConfig | None
+    #: Speculative tool execution gate. Only read_only tools without approval requirements are eligible.
+    speculative_gate: str | None
+    #: An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point.
+    stream_handle: str | None
+    #: Maximum Rust-owned structured-output repair attempts after the initial model response.
+    structured_output_retries: int | None
+    #: JSON Schema used by the Rust runner to validate final structured output and construct bounded repair prompts.
+    structured_output_schema: dict[str, Any] | None
+    subagents: list[AgentRunRequestSubagentsItem] | None
+    system_prompt: str | None
+    timeout: float | None
+    tombstone_observations: bool | None
+    tombstone_threshold: int | None
+    #: What a failed host tool callback does. "report" (the default): the model sees "Error executing tool '<name>': <message>" (an unfolded child counts as a failed call) and the run continues; Rust still ends the run for a fatal failure (a reported code approval_required, data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or stream_cancelled). "raise": every host tool failure ends the run with code host_callback_failed (a fatal code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's error as the cause.
+    tool_errors: AgentRunRequestToolErrors | None
+    tools: list[AgentRunRequestToolsItem] | None
+    trace_context: AgentRunRequestTraceContext | None
+    trace_id: str | None
+    user_prompt: str | None
+    virtualize_threshold: int | None
+    #: Optional execution worker scope used to isolate source registers.
+    worker_id: int | None
+    #: Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`) served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of `tool`. Omitted/null: none.
+    workflows: list[AgentRunRequestWorkflowsItem] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AgentRunRequestApprovedActionsItem(_Dto):
+    """The AgentRunRequestApprovedActionsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: dict[str, Any] | None
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AgentRunRequestContextProjectionsItem(_Dto):
+    """The AgentRunRequestContextProjectionsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    key: str | None
+    value: str | None
+
+
+class AgentRunRequestCostRateProvenance(_Dto):
+    """The AgentRunRequestCostRateProvenance object of the Rust schemas."""
+
+    __slots__ = ()
+    expires_at_unix: float | None
+    revision: str | None
+    source: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AgentRunRequestDelegation(_Dto):
+    """Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`."""
+
+    __slots__ = ()
+    chain: list[str] | None
+    depth: int | None
+    max_depth: int | None
+
+
+class AgentRunRequestGuardrails(_Dto):
+    """The AgentRunRequestGuardrails object of the Rust schemas."""
+
+    __slots__ = ()
+    _lists = {'input': 'AgentRunRequestGuardrailsInputItem', 'output': 'AgentRunRequestGuardrailsOutputItem', 'tool_input': 'AgentRunRequestGuardrailsToolInputItem', 'tool_output': 'AgentRunRequestGuardrailsToolOutputItem'}
+    input: list[AgentRunRequestGuardrailsInputItem] | None
+    output: list[AgentRunRequestGuardrailsOutputItem] | None
+    tool_input: list[AgentRunRequestGuardrailsToolInputItem] | None
+    tool_output: list[AgentRunRequestGuardrailsToolOutputItem] | None
+
+
+class AgentRunRequestGuardrailsInputItem(_Dto):
+    """The AgentRunRequestGuardrailsInputItem object of the Rust schemas."""
+
+    __slots__ = ()
+    blocked_keywords: list[str] | None
+    denied_commands: list[str] | None
+
+
+class AgentRunRequestGuardrailsOutputItem(_Dto):
+    """The AgentRunRequestGuardrailsOutputItem object of the Rust schemas."""
+
+    __slots__ = ()
+    blocked_keywords: list[str] | None
+    denied_commands: list[str] | None
+
+
+class AgentRunRequestGuardrailsToolInputItem(_Dto):
+    """The AgentRunRequestGuardrailsToolInputItem object of the Rust schemas."""
+
+    __slots__ = ()
+    blocked_keywords: list[str] | None
+    denied_commands: list[str] | None
+
+
+class AgentRunRequestGuardrailsToolOutputItem(_Dto):
+    """The AgentRunRequestGuardrailsToolOutputItem object of the Rust schemas."""
+
+    __slots__ = ()
+    blocked_keywords: list[str] | None
+    denied_commands: list[str] | None
+
+
+class AgentRunRequestHostSubagentsItem(_Dto):
+    """The AgentRunRequestHostSubagentsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    description: str | None
+    name: str | None
+    #: Any child that requires approval makes the whole `task` tool require approval.
+    requires_approval: bool | None
+    #: Return the child's result as the final answer. Applies when exactly one host subagent is declared.
+    return_direct: bool | None
+
+
+class AgentRunRequestSubagentsItem(_Dto):
+    """The AgentRunRequestSubagentsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    description: str | None
+    instructions: str | None
+    max_depth: int | None
+    max_turns: int | None
+    #: Optional child provider/model configuration; omitted children inherit the parent model.
+    model: dict[str, Any] | None
+    name: str | None
+    pass_by_reference: bool | None
+    #: Return this child result directly when it is the only configured child.
+    return_direct: bool | None
+    subagents: list[dict[str, Any]] | None
+    tools: list[str] | None
+
+
+class AgentRunRequestToolsItem(_Dto):
+    """The AgentRunRequestToolsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'unfold_strategy': 'AgentRunRequestToolsItemUnfoldStrategy'}
+    #: For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it).
+    arguments_field: str | None
+    base_payload: dict[str, Any] | None
+    description: str | None
+    #: The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool fronts it); any other value is ignored. Workflows go in `workflows`, not here.
+    entity_type: str | None
+    exposed_to_model: bool | None
+    mutates: bool | None
+    name: str | None
+    #: Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field.
+    operation: str | None
+    parallel_safe: bool | None
+    parameters: dict[str, Any] | None
+    raw_handles: bool | None
+    read_only: bool | None
+    requires_approval: bool | None
+    requires_skill: str | None
+    #: For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.
+    result_text_field: str | None
+    return_direct: bool | None
+    secret_inputs: list[str] | None
+    skill_catalog_handle: str | None
+    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+    staged: bool | None
+    #: Array combination strategy when multiple argument fields are arrays.
+    unfold_strategy: AgentRunRequestToolsItemUnfoldStrategy | None
+    #: Allow the Rust runner to fan array-valued arguments into multiple tool calls.
+    unfoldable: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AgentRunRequestTraceContext(_Dto):
+    """The AgentRunRequestTraceContext object of the Rust schemas."""
+
+    __slots__ = ()
+    traceparent: str | None
+    tracestate: str | None
+
+
+class AgentRunRequestWorkflowsItem(_Dto):
+    """The AgentRunRequestWorkflowsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'unfold_strategy': 'AgentRunRequestWorkflowsItemUnfoldStrategy'}
+    description: str | None
+    exposed_to_model: bool | None
+    mutates: bool | None
+    name: str | None
+    parallel_safe: bool | None
+    parameters: dict[str, Any] | None
+    raw_handles: bool | None
+    read_only: bool | None
+    requires_approval: bool | None
+    requires_skill: str | None
+    return_direct: bool | None
+    secret_inputs: list[str] | None
+    skill_catalog_handle: str | None
+    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+    staged: bool | None
+    #: Array combination strategy when multiple argument fields are arrays.
+    unfold_strategy: AgentRunRequestWorkflowsItemUnfoldStrategy | None
+    #: Allow the Rust runner to fan array-valued arguments into multiple tool calls.
+    unfoldable: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AgentRunResponse(_Dto):
     """The response of Rust operation agent.run."""
 
     __slots__ = ()
-    trace_id: str | None
-    content: str | None
-    history: list[Any] | None
-    tool_calls_count: int | None
-    duration_ms: float | None
-    total_tokens: int | None
-    prompt_tokens: int | None
+    _lists = {'model_usages': 'AgentRunResponseModelUsagesItem'}
     completion_tokens: int | None
-    total_cost_usd: float | None
+    content: str | None
     cost_is_estimate: bool | None
-    model_usages: list[Any] | None
-    data: Any
+    data: Any | None
+    duration_ms: float | None
+    history: list[Any] | None
+    model_usages: list[AgentRunResponseModelUsagesItem] | None
+    prompt_tokens: int | None
+    tool_calls_count: int | None
+    total_cost_usd: float | None
+    total_tokens: int | None
+    trace_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AgentRunResponseModelUsagesItem(_Dto):
+    """The AgentRunResponseModelUsagesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    cost_rate_provenance: dict[str, Any] | None
+    estimated_cost_usd: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AgentStreamAdvanceRequest(_Dto):
+    """The request of Rust operation agent.stream.advance."""
+
+    __slots__ = ()
+    stream: str | None
+
+
+class AgentStreamAdvanceResponse(_Dto):
+    """The response of Rust operation agent.stream.advance."""
+
+    __slots__ = ()
+    #: A stream event, as Rust emits it.
+    event: dict[str, Any] | None
 
 
 class AgentStreamCloseRequest(_Dto):
     """The request of Rust operation agent.stream.close."""
 
     __slots__ = ()
-    stream: str | None
+    _nested = {'failure': 'AgentStreamCloseRequestFailure'}
     #: A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled.
-    failure: dict[str, Any] | None
+    failure: AgentStreamCloseRequestFailure | None
+    stream: str | None
+
+
+class AgentStreamCloseRequestFailure(_Dto):
+    """A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled."""
+
+    __slots__ = ()
+    message: str | None
+    type: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AgentStreamCloseResponse(_Dto):
@@ -794,24 +1912,25 @@ class AgentStreamCloseResponse(_Dto):
     closed: bool | None
 
 
-class AgentStreamNextRequest(_Dto):
-    """The request of Rust operation agent.stream.next."""
+class AgentStreamEventRequest(_Dto):
+    """The request of Rust operation agent.stream.event."""
 
     __slots__ = ()
-    #: An agent stream handle from agent.stream.open.
     stream: str | None
-    #: At most this many events (default: every buffered event, at most 64).
-    max_events: int | None
 
 
-class AgentStreamNextResponse(_Dto):
-    """The response of Rust operation agent.stream.next."""
+class AgentStreamEventResponse(_Dto):
+    """The response of Rust operation agent.stream.event."""
 
     __slots__ = ()
-    #: Stream events, the run's JSON verbatim.
-    events: list[Any] | None
-    #: The run ended and every event was taken.
-    done: bool | None
+    #: A stream event, as Rust emits it.
+    event: dict[str, Any] | None
+
+
+class AgentStreamOpenRequest(_Dto):
+    """The request of Rust operation agent.stream.open."""
+
+    __slots__ = ()
 
 
 class AgentStreamOpenResponse(_Dto):
@@ -822,30 +1941,29 @@ class AgentStreamOpenResponse(_Dto):
     stream: str | None
 
 
-class AgentsMdAppendRequest(_Dto):
-    """The request of Rust operation agents_md.append."""
+class AgentStreamResultRequest(_Dto):
+    """The request of Rust operation agent.stream.result."""
 
     __slots__ = ()
-    #: Handle returned by the matching create operation.
-    handle: str | None
-    content: str | None
+    stream: str | None
 
 
-class AgentsMdAppendResponse(_Dto):
-    """The response of Rust operation agents_md.append."""
+class AgentStreamResultResponse(_Dto):
+    """The response of Rust operation agent.stream.result."""
 
     __slots__ = ()
-    appended: bool | None
+    #: The run's result (the agent.run response), or null.
+    result: dict[str, Any] | None
 
 
 class AgentsMdAppendPitfallRequest(_Dto):
     """The request of Rust operation agents_md.append_pitfall."""
 
     __slots__ = ()
+    context: str | None
     #: Handle returned by the matching create operation.
     handle: str | None
     pitfall: str | None
-    context: str | None
 
 
 class AgentsMdAppendPitfallResponse(_Dto):
@@ -855,14 +1973,30 @@ class AgentsMdAppendPitfallResponse(_Dto):
     appended: bool | None
 
 
+class AgentsMdAppendRequest(_Dto):
+    """The request of Rust operation agents_md.append."""
+
+    __slots__ = ()
+    content: str | None
+    #: Handle returned by the matching create operation.
+    handle: str | None
+
+
+class AgentsMdAppendResponse(_Dto):
+    """The response of Rust operation agents_md.append."""
+
+    __slots__ = ()
+    appended: bool | None
+
+
 class AgentsMdCreateRequest(_Dto):
     """The request of Rust operation agents_md.create."""
 
     __slots__ = ()
-    #: AGENTS.md file path.
-    path: str | None
     #: Alternative alias for path.
     file_path: str | None
+    #: AGENTS.md file path.
+    path: str | None
 
 
 class AgentsMdCreateResponse(_Dto):
@@ -893,8 +2027,9 @@ class AguiEventSseRequest(_Dto):
     """The request of Rust operation agui.event.sse."""
 
     __slots__ = ()
-    event_type: str | None
-    data: Any
+    _nested = {'event_type': 'AguiEventSseRequestEventType'}
+    data: Any | None
+    event_type: AguiEventSseRequestEventType | None
     #: defaults to now
     timestamp: float | None
 
@@ -911,8 +2046,9 @@ class AguiEventValidateRequest(_Dto):
     """The request of Rust operation agui.event.validate."""
 
     __slots__ = ()
-    event_type: str | None
-    data: Any
+    _nested = {'event_type': 'AguiEventValidateRequestEventType'}
+    data: Any | None
+    event_type: AguiEventValidateRequestEventType | None
     #: defaults to now
     timestamp: float | None
 
@@ -921,8 +2057,8 @@ class AguiEventValidateResponse(_Dto):
     """The response of Rust operation agui.event.validate."""
 
     __slots__ = ()
-    valid: bool | None
     timestamp: float | None
+    valid: bool | None
 
 
 class AguiStreamCloseRequest(_Dto):
@@ -939,6 +2075,12 @@ class AguiStreamCloseResponse(_Dto):
     closed: bool | None
 
 
+class AguiStreamCreateRequest(_Dto):
+    """The request of Rust operation agui.stream.create."""
+
+    __slots__ = ()
+
+
 class AguiStreamCreateResponse(_Dto):
     """The response of Rust operation agui.stream.create."""
 
@@ -950,9 +2092,10 @@ class AguiStreamEmitRequest(_Dto):
     """The request of Rust operation agui.stream.emit."""
 
     __slots__ = ()
+    _nested = {'event_type': 'AguiStreamEmitRequestEventType'}
+    data: Any | None
+    event_type: AguiStreamEmitRequestEventType | None
     handle: str | None
-    event_type: str | None
-    data: Any
     timestamp: float | None
 
 
@@ -976,18 +2119,29 @@ class AguiStreamReceiveResponse(_Dto):
     """The response of Rust operation agui.stream.receive."""
 
     __slots__ = ()
-    status: str | None
-    event: dict[str, Any] | None
+    _nested = {'event': 'AguiStreamReceiveResponseEvent', 'status': 'AguiStreamReceiveResponseStatus'}
+    event: AguiStreamReceiveResponseEvent | None
     sse: str | None
+    status: AguiStreamReceiveResponseStatus | None
+
+
+class AguiStreamReceiveResponseEvent(_Dto):
+    """The AguiStreamReceiveResponseEvent object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'event_type': 'AguiStreamReceiveResponseEventEventType'}
+    data: Any | None
+    event_type: AguiStreamReceiveResponseEventEventType | None
+    timestamp: float | None
 
 
 class ApprovalActionsIndexRequest(_Dto):
     """The request of Rust operation approval.actions.index."""
 
     __slots__ = ()
+    approved_actions: list[dict[str, Any]] | None
+    arguments: Any | None
     tool_name: str | None
-    arguments: Any
-    approved_actions: list[Any] | None
 
 
 class ApprovalActionsIndexResponse(_Dto):
@@ -1002,7 +2156,7 @@ class ApprovalActionsValidateRequest(_Dto):
     """The request of Rust operation approval.actions.validate."""
 
     __slots__ = ()
-    approved_actions: list[Any] | None
+    approved_actions: list[dict[str, Any]] | None
 
 
 class ApprovalActionsValidateResponse(_Dto):
@@ -1016,31 +2170,31 @@ class ApprovalResumeBeginRequest(_Dto):
     """The request of Rust operation approval.resume.begin."""
 
     __slots__ = ()
+    approved: bool | None
+    expected_revision: int | None
+    feedback: str | None
     handle: str | None
     snapshot_id: str | None
-    expected_revision: int | None
-    approved: bool | None
-    feedback: str | None
 
 
 class ApprovalResumeBeginResponse(_Dto):
     """The response of Rust operation approval.resume.begin."""
 
     __slots__ = ()
-    snapshot: dict[str, Any] | None
+    claim_token: str | None
     plan: dict[str, Any] | None
     revision: int | None
-    claim_token: str | None
+    snapshot: dict[str, Any] | None
 
 
 class ApprovalResumeFinishRequest(_Dto):
     """The request of Rust operation approval.resume.finish."""
 
     __slots__ = ()
+    claim_token: str | None
     handle: str | None
     snapshot_id: str | None
-    claim_token: str | None
-    status: str | None
+    status: Any | None
 
 
 class ApprovalResumeFinishResponse(_Dto):
@@ -1054,10 +2208,31 @@ class ApprovalResumeHistoryRequest(_Dto):
     """The request of Rust operation approval.resume.history."""
 
     __slots__ = ()
+    _lists = {'action_results': 'ApprovalResumeHistoryRequestActionResultsItem', 'actions': 'ApprovalResumeHistoryRequestActionsItem'}
+    action_results: list[ApprovalResumeHistoryRequestActionResultsItem] | None
+    actions: list[ApprovalResumeHistoryRequestActionsItem] | None
     history: list[Any] | None
     warning: str | None
-    actions: list[Any] | None
-    action_results: list[Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ApprovalResumeHistoryRequestActionResultsItem(_Dto):
+    """The ApprovalResumeHistoryRequestActionResultsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    content: str | None
+    id: str | None
+
+
+class ApprovalResumeHistoryRequestActionsItem(_Dto):
+    """The ApprovalResumeHistoryRequestActionsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    id: str | None
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ApprovalResumeHistoryResponse(_Dto):
@@ -1065,50 +2240,64 @@ class ApprovalResumeHistoryResponse(_Dto):
 
     __slots__ = ()
     history: list[Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ApprovalResumeInspectRequest(_Dto):
     """The request of Rust operation approval.resume.inspect."""
 
     __slots__ = ()
+    base_dir: str | None
     handle: str | None
+    on_drift: Any | None
     snapshot_id: str | None
     verify_environment: bool | None
-    on_drift: str | None
-    base_dir: str | None
 
 
 class ApprovalResumeInspectResponse(_Dto):
     """The response of Rust operation approval.resume.inspect."""
 
     __slots__ = ()
-    snapshot: dict[str, Any] | None
-    revision: int | None
-    drift: dict[str, Any] | None
-    warning: str | None
     blocked: bool | None
+    drift: dict[str, list[str]] | None
+    revision: int | None
+    snapshot: dict[str, Any] | None
+    warning: str | None
 
 
 class ApprovalResumePersistReapprovalRequest(_Dto):
     """The request of Rust operation approval.resume.persist_reapproval."""
 
     __slots__ = ()
-    handle: str | None
-    previous_snapshot_id: str | None
+    _nested = {'action': 'ApprovalResumePersistReapprovalRequestAction'}
+    action: ApprovalResumePersistReapprovalRequestAction | None
     claim_token: str | None
-    snapshot_id: str | None
-    trace_id: str | None
-    history: list[Any] | None
-    action: dict[str, Any] | None
-    source_data: dict[str, Any] | None
+    handle: str | None
+    history: list[dict[str, Any]] | None
     inherited_source_data: dict[str, Any] | None
+    previous_snapshot_id: str | None
+    snapshot_id: str | None
+    source_data: dict[str, Any] | None
+    trace_id: str | None
+
+
+class ApprovalResumePersistReapprovalRequestAction(_Dto):
+    """The ApprovalResumePersistReapprovalRequestAction object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: dict[str, Any] | None
+    id: str | None
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ApprovalResumePersistReapprovalResponse(_Dto):
     """The response of Rust operation approval.resume.persist_reapproval."""
 
     __slots__ = ()
-    saved: Any
+    saved: Any | None
     snapshot_id: str | None
 
 
@@ -1116,20 +2305,20 @@ class ApprovalResumeSaveProgressRequest(_Dto):
     """The request of Rust operation approval.resume.save_progress."""
 
     __slots__ = ()
-    handle: str | None
-    snapshot_id: str | None
-    expected_revision: int | None
-    claim_token: str | None
     approved: bool | None
-    history: list[Any] | None
+    claim_token: str | None
+    expected_revision: int | None
+    handle: str | None
+    history: list[dict[str, Any]] | None
+    snapshot_id: str | None
 
 
 class ApprovalResumeSaveProgressResponse(_Dto):
     """The response of Rust operation approval.resume.save_progress."""
 
     __slots__ = ()
-    saved: bool | None
     revision: int | None
+    saved: bool | None
     #: The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
     snapshot: dict[str, Any] | None
 
@@ -1138,37 +2327,38 @@ class ApprovalResumeSessionBeginRequest(_Dto):
     """The request of Rust operation approval.resume.session.begin."""
 
     __slots__ = ()
+    approved: bool | None
+    expected_revision: int | None
+    feedback: str | None
     #: Persistence handle from persistence.create.
     persistence_handle: str | None
     snapshot_id: str | None
-    expected_revision: int | None
-    approved: bool | None
-    feedback: str | None
 
 
 class ApprovalResumeSessionBeginResponse(_Dto):
     """The response of Rust operation approval.resume.session.begin."""
 
     __slots__ = ()
-    #: Approval session handle; Rust holds the snapshot id, revision and claim token behind it. Release with handle.close.
-    handle: str | None
-    #: The claimed snapshot id.
-    snapshot_id: str | None
-    snapshot: dict[str, Any] | None
-    plan: dict[str, Any] | None
-    #: The snapshot revision the session holds; save_progress advances it.
-    revision: int | None
     claim_token: str | None
     #: True once finish succeeded.
     finished: bool | None
+    #: Approval session handle; Rust holds the snapshot id, revision and claim token behind it. Release with handle.close.
+    handle: str | None
+    plan: dict[str, Any] | None
+    #: The snapshot revision the session holds; save_progress advances it.
+    revision: int | None
+    snapshot: dict[str, Any] | None
+    #: The claimed snapshot id.
+    snapshot_id: str | None
 
 
 class ApprovalResumeSessionFinishRequest(_Dto):
     """The request of Rust operation approval.resume.session.finish."""
 
     __slots__ = ()
+    _nested = {'status': 'ApprovalResumeSessionFinishRequestStatus'}
     handle: str | None
-    status: str | None
+    status: ApprovalResumeSessionFinishRequestStatus | None
 
 
 class ApprovalResumeSessionFinishResponse(_Dto):
@@ -1182,21 +2372,22 @@ class ApprovalResumeSessionInspectRequest(_Dto):
     """The request of Rust operation approval.resume.session.inspect."""
 
     __slots__ = ()
-    handle: str | None
-    verify_environment: bool | None
-    on_drift: str | None
+    _nested = {'on_drift': 'ApprovalResumeSessionInspectRequestOnDrift'}
     base_dir: str | None
+    handle: str | None
+    on_drift: ApprovalResumeSessionInspectRequestOnDrift | None
+    verify_environment: bool | None
 
 
 class ApprovalResumeSessionInspectResponse(_Dto):
     """The response of Rust operation approval.resume.session.inspect."""
 
     __slots__ = ()
-    snapshot: dict[str, Any] | None
-    revision: int | None
-    drift: dict[str, Any] | None
-    warning: str | None
     blocked: bool | None
+    drift: dict[str, list[str]] | None
+    revision: int | None
+    snapshot: dict[str, Any] | None
+    warning: str | None
 
 
 class ApprovalResumeSessionSaveProgressRequest(_Dto):
@@ -1204,15 +2395,15 @@ class ApprovalResumeSessionSaveProgressRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    history: list[Any] | None
+    history: list[dict[str, Any]] | None
 
 
 class ApprovalResumeSessionSaveProgressResponse(_Dto):
     """The response of Rust operation approval.resume.session.save_progress."""
 
     __slots__ = ()
-    saved: bool | None
     revision: int | None
+    saved: bool | None
     #: The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
     snapshot: dict[str, Any] | None
 
@@ -1221,15 +2412,16 @@ class ApprovalResumeSessionSettleRequest(_Dto):
     """The request of Rust operation approval.resume.session.settle."""
 
     __slots__ = ()
-    handle: str | None
-    outcome: str | None
-    history: list[Any] | None
+    _nested = {'outcome': 'ApprovalResumeSessionSettleRequestOutcome'}
     action: dict[str, Any] | None
-    previous_snapshot_id: str | None
-    next_snapshot_id: str | None
-    trace_id: str | None
-    source_data: dict[str, Any] | None
+    handle: str | None
+    history: list[Any] | None
     inherited_source_data: dict[str, Any] | None
+    next_snapshot_id: str | None
+    outcome: ApprovalResumeSessionSettleRequestOutcome | None
+    previous_snapshot_id: str | None
+    source_data: dict[str, Any] | None
+    trace_id: str | None
 
 
 class ApprovalResumeSessionSettleResponse(_Dto):
@@ -1237,8 +2429,10 @@ class ApprovalResumeSessionSettleResponse(_Dto):
 
     __slots__ = ()
     settled: bool | None
-    status: str | None
     snapshot_id: str | None
+    status: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ApprovalResumeSessionStateRequest(_Dto):
@@ -1252,32 +2446,35 @@ class ApprovalResumeSessionStateResponse(_Dto):
     """The response of Rust operation approval.resume.session.state."""
 
     __slots__ = ()
-    #: The claimed snapshot id.
-    snapshot_id: str | None
-    snapshot: dict[str, Any] | None
-    plan: dict[str, Any] | None
-    #: The snapshot revision the session holds; save_progress advances it.
-    revision: int | None
     claim_token: str | None
     #: True once finish succeeded.
     finished: bool | None
+    plan: dict[str, Any] | None
+    #: The snapshot revision the session holds; save_progress advances it.
+    revision: int | None
+    snapshot: dict[str, Any] | None
+    #: The claimed snapshot id.
+    snapshot_id: str | None
 
 
 class ApprovalResumeSettleRequest(_Dto):
     """The request of Rust operation approval.resume.settle."""
 
     __slots__ = ()
-    handle: str | None
-    snapshot_id: str | None
-    claim_token: str | None
-    outcome: str | None
-    history: list[Any] | None
+    _nested = {'outcome': 'ApprovalResumeSettleRequestOutcome'}
     action: dict[str, Any] | None
-    previous_snapshot_id: str | None
-    next_snapshot_id: str | None
-    trace_id: str | None
-    source_data: dict[str, Any] | None
+    claim_token: str | None
+    handle: str | None
+    history: list[Any] | None
     inherited_source_data: dict[str, Any] | None
+    next_snapshot_id: str | None
+    outcome: ApprovalResumeSettleRequestOutcome | None
+    previous_snapshot_id: str | None
+    snapshot_id: str | None
+    source_data: dict[str, Any] | None
+    trace_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ApprovalResumeSettleResponse(_Dto):
@@ -1285,8 +2482,29 @@ class ApprovalResumeSettleResponse(_Dto):
 
     __slots__ = ()
     settled: bool | None
-    status: str | None
     snapshot_id: str | None
+    status: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ApprovalSnapshotPrepareRequest(_Dto):
+    """The request of Rust operation approval.snapshot.prepare."""
+
+    __slots__ = ()
+    action: dict[str, Any] | None
+    history: list[dict[str, Any]] | None
+    snapshot_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ApprovalSnapshotPrepareResponse(_Dto):
+    """The response of Rust operation approval.snapshot.prepare."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncFleetCancelRequest(_Dto):
@@ -1302,14 +2520,17 @@ class AsyncFleetCancelResponse(_Dto):
     """The response of Rust operation async_fleet.cancel."""
 
     __slots__ = ()
+    _nested = {'action': 'AsyncFleetCancelResponseAction'}
     #: What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
-    action: str | None
-    #: The user-facing message, as the fleet tool result.
-    text: str | None
-    #: The affected job, when there is one.
-    job: dict[str, Any] | None
+    action: AsyncFleetCancelResponseAction | None
     #: True when the job was running and the host handler was asked to stop.
     cancel_callback: bool | None
+    #: The affected job, when there is one.
+    job: dict[str, Any] | None
+    #: The user-facing message, as the fleet tool result.
+    text: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncFleetCloseRequest(_Dto):
@@ -1359,7 +2580,8 @@ class AsyncFleetGetResponse(_Dto):
     """The response of Rust operation async_fleet.get."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncJob'}
+    job: AsyncJob | None
 
 
 class AsyncFleetLaunchRequest(_Dto):
@@ -1368,17 +2590,34 @@ class AsyncFleetLaunchRequest(_Dto):
     __slots__ = ()
     #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None
+    prompt: str | None
     #: One of the subagents given to ish_ffi_async_jobs_open_fleet.
     subagent_name: str | None
-    prompt: str | None
 
 
 class AsyncFleetLaunchResponse(_Dto):
     """The response of Rust operation async_fleet.launch."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncFleetLaunchResponseJob'}
+    job: AsyncFleetLaunchResponseJob | None
     text: str | None
+
+
+class AsyncFleetLaunchResponseJob(_Dto):
+    """The AsyncFleetLaunchResponseJob object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncFleetListRequest(_Dto):
@@ -1393,7 +2632,24 @@ class AsyncFleetListResponse(_Dto):
     """The response of Rust operation async_fleet.list."""
 
     __slots__ = ()
-    jobs: list[Any] | None
+    _lists = {'jobs': 'AsyncFleetListResponseJobsItem'}
+    jobs: list[AsyncFleetListResponseJobsItem] | None
+
+
+class AsyncFleetListResponseJobsItem(_Dto):
+    """The AsyncFleetListResponseJobsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncFleetRegisterSubagentRequest(_Dto):
@@ -1413,33 +2669,38 @@ class AsyncFleetRegisterSubagentResponse(_Dto):
     #: False when the fleet already served the name.
     registered: bool | None
     #: Every subagent name the fleet now serves, in registration order.
-    subagents: list[Any] | None
+    subagents: list[str] | None
 
 
 class AsyncFleetToolActionRequest(_Dto):
     """The request of Rust operation async_fleet.tool_action."""
 
     __slots__ = ()
+    #: The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses for the descriptors of async_fleet.tool_definitions.
+    arguments: dict[str, Any] | None
     #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None
     #: launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent.
     tool_name: str | None
-    #: The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses for the descriptors of async_fleet.tool_definitions.
-    arguments: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncFleetToolActionResponse(_Dto):
     """The response of Rust operation async_fleet.tool_action."""
 
     __slots__ = ()
+    _nested = {'action': 'AsyncFleetToolActionResponseAction'}
     #: What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
-    action: str | None
-    #: The user-facing message, as the fleet tool result.
-    text: str | None
-    #: The affected job, when there is one.
-    job: dict[str, Any] | None
+    action: AsyncFleetToolActionResponseAction | None
     #: True when the job was running and the host handler was asked to stop.
     cancel_callback: bool | None
+    #: The affected job, when there is one.
+    job: dict[str, Any] | None
+    #: The user-facing message, as the fleet tool result.
+    text: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncFleetToolDefinitionsRequest(_Dto):
@@ -1454,7 +2715,38 @@ class AsyncFleetToolDefinitionsResponse(_Dto):
     """The response of Rust operation async_fleet.tool_definitions."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    _lists = {'tools': 'AsyncFleetToolDefinitionsResponseToolsItem'}
+    tools: list[AsyncFleetToolDefinitionsResponseToolsItem] | None
+
+
+class AsyncFleetToolDefinitionsResponseToolsItem(_Dto):
+    """The AsyncFleetToolDefinitionsResponseToolsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    #: Fixed handle and tool_name merged over the model's arguments.
+    base_payload: dict[str, Any] | None
+    description: str | None
+    name: str | None
+    #: Always async_fleet.tool_action: agent.run runs the tool in Rust.
+    operation: str | None
+    parameters: dict[str, Any] | None
+    result_text_field: str | None
+
+
+class AsyncJob(_Dto):
+    """The AsyncJob object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobFormatRequest(_Dto):
@@ -1462,15 +2754,17 @@ class AsyncJobFormatRequest(_Dto):
 
     __slots__ = ()
     action: str | None
-    job_id: str | None
+    available: list[str] | None
     job: dict[str, Any] | None
-    jobs: list[Any] | None
-    subagent_name: str | None
-    available: list[Any] | None
-    status: str | None
-    outcome: str | None
+    job_id: str | None
+    jobs: list[dict[str, Any]] | None
     now: float | None
+    outcome: str | None
     skill_name: str | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobFormatResponse(_Dto):
@@ -1481,31 +2775,59 @@ class AsyncJobFormatResponse(_Dto):
     valid: bool | None
 
 
+class AsyncJobToolDefinitionsRequest(_Dto):
+    """The request of Rust operation async_job.tool_definitions."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
 class AsyncJobToolDefinitionsResponse(_Dto):
     """The response of Rust operation async_job.tool_definitions."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
 
 
 class AsyncJobsCallbackResultRequest(_Dto):
     """The request of Rust operation async_jobs.callback_result."""
 
     __slots__ = ()
+    cancelled: bool | None
+    error: str | None
     handle: str | None
     job_id: str | None
     result: str | None
-    error: str | None
-    cancelled: bool | None
 
 
 class AsyncJobsCallbackResultResponse(_Dto):
     """The response of Rust operation async_jobs.callback_result."""
 
     __slots__ = ()
-    updated: bool | None
-    status: str | None
+    _nested = {'status': 'AsyncJobsCallbackResultResponseStatus'}
     job: dict[str, Any] | None
+    status: AsyncJobsCallbackResultResponseStatus | None
+    updated: bool | None
+
+
+class AsyncJobsCancelClaimedRequest(_Dto):
+    """The request of Rust operation async_jobs.cancel_claimed."""
+
+    __slots__ = ()
+    claim_token: str | None
+    handle: str | None
+    job_id: str | None
+    worker_id: str | None
+
+
+class AsyncJobsCancelClaimedResponse(_Dto):
+    """The response of Rust operation async_jobs.cancel_claimed."""
+
+    __slots__ = ()
+    job: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsCancelRequest(_Dto):
@@ -1520,24 +2842,26 @@ class AsyncJobsCancelResponse(_Dto):
     """The response of Rust operation async_jobs.cancel."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncJobsCancelResponseJob'}
+    job: AsyncJobsCancelResponseJob | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
-class AsyncJobsCancelClaimedRequest(_Dto):
-    """The request of Rust operation async_jobs.cancel_claimed."""
+class AsyncJobsCancelResponseJob(_Dto):
+    """The AsyncJobsCancelResponseJob object of the Rust schemas."""
 
     __slots__ = ()
-    handle: str | None
+    completed_at: float | None
+    error: str | None
     job_id: str | None
-    worker_id: str | None
-    claim_token: str | None
-
-
-class AsyncJobsCancelClaimedResponse(_Dto):
-    """The response of Rust operation async_jobs.cancel_claimed."""
-
-    __slots__ = ()
-    job: dict[str, Any] | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsClaimRequest(_Dto):
@@ -1545,8 +2869,8 @@ class AsyncJobsClaimRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    worker_id: str | None
     lease_seconds: float | None
+    worker_id: str | None
 
 
 class AsyncJobsClaimResponse(_Dto):
@@ -1554,6 +2878,28 @@ class AsyncJobsClaimResponse(_Dto):
 
     __slots__ = ()
     job: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsCompleteClaimedRequest(_Dto):
+    """The request of Rust operation async_jobs.complete_claimed."""
+
+    __slots__ = ()
+    claim_token: str | None
+    handle: str | None
+    job_id: str | None
+    result: str | None
+    worker_id: str | None
+
+
+class AsyncJobsCompleteClaimedResponse(_Dto):
+    """The response of Rust operation async_jobs.complete_claimed."""
+
+    __slots__ = ()
+    job: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsCompleteRequest(_Dto):
@@ -1569,71 +2915,56 @@ class AsyncJobsCompleteResponse(_Dto):
     """The response of Rust operation async_jobs.complete."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncJobsCompleteResponseJob'}
+    job: AsyncJobsCompleteResponseJob | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
-class AsyncJobsCompleteClaimedRequest(_Dto):
-    """The request of Rust operation async_jobs.complete_claimed."""
+class AsyncJobsCompleteResponseJob(_Dto):
+    """The AsyncJobsCompleteResponseJob object of the Rust schemas."""
 
     __slots__ = ()
-    handle: str | None
+    completed_at: float | None
+    error: str | None
     job_id: str | None
-    worker_id: str | None
-    claim_token: str | None
+    prompt: str | None
     result: str | None
-
-
-class AsyncJobsCompleteClaimedResponse(_Dto):
-    """The response of Rust operation async_jobs.complete_claimed."""
-
-    __slots__ = ()
-    job: dict[str, Any] | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsCreateRequest(_Dto):
     """The request of Rust operation async_jobs.create."""
 
     __slots__ = ()
-    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
-    sqlite_synchronous: str | None
     #: File path for durable SQLite state; omitted for in-memory storage.
     db_path: str | None
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+    sqlite_synchronous: str | None
 
 
 class AsyncJobsCreateResponse(_Dto):
     """The response of Rust operation async_jobs.create."""
 
     __slots__ = ()
+    handle: str | None
     #: SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
     sqlite_synchronous: str | None
-    handle: str | None
-
-
-class AsyncJobsFailRequest(_Dto):
-    """The request of Rust operation async_jobs.fail."""
-
-    __slots__ = ()
-    handle: str | None
-    job_id: str | None
-    error: str | None
-
-
-class AsyncJobsFailResponse(_Dto):
-    """The response of Rust operation async_jobs.fail."""
-
-    __slots__ = ()
-    job: dict[str, Any] | None
 
 
 class AsyncJobsFailClaimedRequest(_Dto):
     """The request of Rust operation async_jobs.fail_claimed."""
 
     __slots__ = ()
+    claim_token: str | None
+    error: str | None
     handle: str | None
     job_id: str | None
     worker_id: str | None
-    claim_token: str | None
-    error: str | None
 
 
 class AsyncJobsFailClaimedResponse(_Dto):
@@ -1641,6 +2972,43 @@ class AsyncJobsFailClaimedResponse(_Dto):
 
     __slots__ = ()
     job: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsFailRequest(_Dto):
+    """The request of Rust operation async_jobs.fail."""
+
+    __slots__ = ()
+    error: str | None
+    handle: str | None
+    job_id: str | None
+
+
+class AsyncJobsFailResponse(_Dto):
+    """The response of Rust operation async_jobs.fail."""
+
+    __slots__ = ()
+    _nested = {'job': 'AsyncJobsFailResponseJob'}
+    job: AsyncJobsFailResponseJob | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsFailResponseJob(_Dto):
+    """The AsyncJobsFailResponseJob object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsGetRequest(_Dto):
@@ -1655,7 +3023,26 @@ class AsyncJobsGetResponse(_Dto):
     """The response of Rust operation async_jobs.get."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncJobsGetResponseJob'}
+    job: AsyncJobsGetResponseJob | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsGetResponseJob(_Dto):
+    """The AsyncJobsGetResponseJob object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsLaunchRequest(_Dto):
@@ -1663,15 +3050,34 @@ class AsyncJobsLaunchRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    subagent_name: str | None
     prompt: str | None
+    subagent_name: str | None
 
 
 class AsyncJobsLaunchResponse(_Dto):
     """The response of Rust operation async_jobs.launch."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncJobsLaunchResponseJob'}
+    job: AsyncJobsLaunchResponseJob | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsLaunchResponseJob(_Dto):
+    """The AsyncJobsLaunchResponseJob object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsListRequest(_Dto):
@@ -1685,34 +3091,99 @@ class AsyncJobsListResponse(_Dto):
     """The response of Rust operation async_jobs.list."""
 
     __slots__ = ()
-    jobs: list[Any] | None
+    _lists = {'jobs': 'AsyncJobsListResponseJobsItem'}
+    jobs: list[AsyncJobsListResponseJobsItem] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsListResponseJobsItem(_Dto):
+    """The AsyncJobsListResponseJobsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsOpenFleetRequest(_Dto):
+    """The request of host entry point ish_ffi_async_jobs_open_fleet."""
+
+    __slots__ = ()
+    #: File path for a durable SQLite job store; omitted for an in-memory store.
+    db_path: str | None
+    #: Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default (unbounded).
+    max_concurrency: int | None
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null keeps the Rust default (FULL).
+    sqlite_synchronous: str | None
+    #: The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for any other name is answered with the unknown-subagent text.
+    subagents: list[str] | None
+
+
+class AsyncJobsOpenFleetResponse(_Dto):
+    """The response of host entry point ish_ffi_async_jobs_open_fleet."""
+
+    __slots__ = ()
+    #: The fleet handle of the async_fleet.* operations; handle.close closes it.
+    handle: str | None
+    #: Effective handler concurrency bound; null means unbounded.
+    max_concurrency: int | None
+    #: The fleet's job store, usable with the async_jobs.* operations until the fleet closes.
+    store_handle: str | None
 
 
 class AsyncJobsReconcileRequest(_Dto):
     """The request of Rust operation async_jobs.reconcile."""
 
     __slots__ = ()
+    _nested = {'outcome': 'AsyncJobsReconcileRequestOutcome'}
+    detail: str | None
     handle: str | None
     job_id: str | None
-    outcome: str | None
-    detail: str | None
+    outcome: AsyncJobsReconcileRequestOutcome | None
 
 
 class AsyncJobsReconcileResponse(_Dto):
     """The response of Rust operation async_jobs.reconcile."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncJobsReconcileResponseJob'}
+    job: AsyncJobsReconcileResponseJob | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class AsyncJobsReconcileResponseJob(_Dto):
+    """The AsyncJobsReconcileResponseJob object of the Rust schemas."""
+
+    __slots__ = ()
+    completed_at: float | None
+    error: str | None
+    job_id: str | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsReleaseRequest(_Dto):
     """The request of Rust operation async_jobs.release."""
 
     __slots__ = ()
+    claim_token: str | None
     handle: str | None
     job_id: str | None
     worker_id: str | None
-    claim_token: str | None
 
 
 class AsyncJobsReleaseResponse(_Dto):
@@ -1720,17 +3191,19 @@ class AsyncJobsReleaseResponse(_Dto):
 
     __slots__ = ()
     released: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsRenewRequest(_Dto):
     """The request of Rust operation async_jobs.renew."""
 
     __slots__ = ()
+    claim_token: str | None
     handle: str | None
     job_id: str | None
-    worker_id: str | None
-    claim_token: str | None
     lease_seconds: float | None
+    worker_id: str | None
 
 
 class AsyncJobsRenewResponse(_Dto):
@@ -1738,26 +3211,50 @@ class AsyncJobsRenewResponse(_Dto):
 
     __slots__ = ()
     job: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsToolActionRequest(_Dto):
     """The request of Rust operation async_jobs.tool_action."""
 
     __slots__ = ()
-    handle: str | None
-    tool_name: str | None
+    _nested = {'tool_name': 'AsyncJobsToolActionRequestToolName'}
     arguments: dict[str, Any] | None
-    subagents: list[Any] | None
+    handle: str | None
+    subagents: list[str] | None
+    tool_name: AsyncJobsToolActionRequestToolName | None
 
 
 class AsyncJobsToolActionResponse(_Dto):
     """The response of Rust operation async_jobs.tool_action."""
 
     __slots__ = ()
-    action: str | None
-    text: str | None
+    _nested = {'action': 'AsyncJobsToolActionResponseAction'}
+    action: AsyncJobsToolActionResponseAction | None
     cancel_callback: bool | None
     job: dict[str, Any] | None
+    text: str | None
+
+
+class AsyncJobsUpdateClaimedRequest(_Dto):
+    """The request of Rust operation async_jobs.update_claimed."""
+
+    __slots__ = ()
+    claim_token: str | None
+    handle: str | None
+    job_id: str | None
+    message: str | None
+    worker_id: str | None
+
+
+class AsyncJobsUpdateClaimedResponse(_Dto):
+    """The response of Rust operation async_jobs.update_claimed."""
+
+    __slots__ = ()
+    job: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class AsyncJobsUpdateRequest(_Dto):
@@ -1773,25 +3270,26 @@ class AsyncJobsUpdateResponse(_Dto):
     """The response of Rust operation async_jobs.update."""
 
     __slots__ = ()
-    job: dict[str, Any] | None
+    _nested = {'job': 'AsyncJobsUpdateResponseJob'}
+    job: AsyncJobsUpdateResponseJob | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
-class AsyncJobsUpdateClaimedRequest(_Dto):
-    """The request of Rust operation async_jobs.update_claimed."""
+class AsyncJobsUpdateResponseJob(_Dto):
+    """The AsyncJobsUpdateResponseJob object of the Rust schemas."""
 
     __slots__ = ()
-    handle: str | None
+    completed_at: float | None
+    error: str | None
     job_id: str | None
-    worker_id: str | None
-    claim_token: str | None
-    message: str | None
-
-
-class AsyncJobsUpdateClaimedResponse(_Dto):
-    """The response of Rust operation async_jobs.update_claimed."""
-
-    __slots__ = ()
-    job: dict[str, Any] | None
+    prompt: str | None
+    result: str | None
+    started_at: float | None
+    status: str | None
+    subagent_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class Bm25AddRequest(_Dto):
@@ -1799,8 +3297,8 @@ class Bm25AddRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
+    metadata: Any | None
     text: str | None
-    metadata: Any
 
 
 class Bm25AddResponse(_Dto):
@@ -1814,8 +3312,8 @@ class Bm25CreateRequest(_Dto):
     """The request of Rust operation bm25.create."""
 
     __slots__ = ()
-    k1: float | None
     b: float | None
+    k1: float | None
 
 
 class Bm25CreateResponse(_Dto):
@@ -1853,56 +3351,116 @@ class Bm25SearchResponse(_Dto):
     """The response of Rust operation bm25.search."""
 
     __slots__ = ()
-    results: list[Any] | None
+    _lists = {'results': 'Bm25SearchResponseResultsItem'}
+    results: list[Bm25SearchResponseResultsItem] | None
+
+
+class Bm25SearchResponseResultsItem(_Dto):
+    """The Bm25SearchResponseResultsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    doc_id: int | None
+    metadata: Any | None
+    score: float | None
 
 
 class Bm25TokenizeRequest(_Dto):
     """The request of Rust operation bm25.tokenize."""
 
     __slots__ = ()
-    #: Text normalized using the shared BM25 tokenizer.
-    text: str | None
     #: Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless.
     handle: str | None
+    #: Text normalized using the shared BM25 tokenizer.
+    text: str | None
 
 
 class Bm25TokenizeResponse(_Dto):
     """The response of Rust operation bm25.tokenize."""
 
     __slots__ = ()
-    tokens: list[Any] | None
+    tokens: list[str] | None
+
+
+class CallWithHandlersRequest(_Dto):
+    """The request of host entry point ish_ffi_call_with_handlers."""
+
+    __slots__ = ()
+    _nested = {'operation': 'CallWithHandlersRequestOperation'}
+    #: The operation to run. Its payload is the request schema of the same catalog operation (see `operations`).
+    operation: CallWithHandlersRequestOperation | None
+    #: The operation's request, exactly as for ish_ffi_call.
+    payload: dict[str, Any] | None
+
+
+class CallWithHandlersResponse(_Dto):
+    """The response of host entry point ish_ffi_call_with_handlers."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ChatMessage(_Dto):
+    """The ChatMessage object of the Rust schemas."""
+
+    __slots__ = ()
+    _lists = {'tool_calls': 'ToolCall'}
+    content: str | None
+    name: str | None
+    role: str | None
+    tool_call_id: str | None
+    tool_calls: list[ToolCall] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ConditionalBranch(_Dto):
+    """The ConditionalBranch object of the Rust schemas."""
+
+    __slots__ = ()
+    to: str | None
+    when: Any | None
+
+
+class ConditionalEdges(_Dto):
+    """First matching branch wins; default is taken when none match."""
+
+    __slots__ = ()
+    _lists = {'branches': 'ConditionalBranch'}
+    branches: list[ConditionalBranch] | None
+    default: str | None
 
 
 class ContextAgentToolsRequest(_Dto):
     """The request of Rust operation context.agent_tools."""
 
     __slots__ = ()
-    handle: str | None
     agent_name: str | None
-    default_key: str | None
     blackboard_only: bool | None
-    #: Defaults to the directory the handle was created with.
-    storage_dir: str | None
+    default_key: str | None
+    handle: str | None
     #: When set, only the context tools' own specs (no operation bindings), with the artifact tools when true
     specs_only_with_artifacts: bool | None
+    #: Defaults to the directory the handle was created with.
+    storage_dir: str | None
 
 
 class ContextAgentToolsResponse(_Dto):
     """The response of Rust operation context.agent_tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
 
 
 class ContextAppendRequest(_Dto):
     """The request of Rust operation context.append."""
 
     __slots__ = ()
+    author: str | None
+    content: str | None
+    expected_rev: int | None
     handle: str | None
     key: str | None
-    content: str | None
-    author: str | None
-    expected_rev: int | None
 
 
 class ContextAppendResponse(_Dto):
@@ -1916,9 +3474,12 @@ class ContextBlackboardActionRequest(_Dto):
     """The request of Rust operation context.blackboard.action."""
 
     __slots__ = ()
-    handle: str | None
+    _nested = {'action': 'ContextBlackboardActionRequestAction'}
+    action: ContextBlackboardActionRequestAction | None
     agent_name: str | None
-    action: str | None
+    handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ContextBlackboardActionResponse(_Dto):
@@ -1932,11 +3493,11 @@ class ContextCheckStoragePathRequest(_Dto):
     """The request of Rust operation context.check_storage_path."""
 
     __slots__ = ()
+    filename: str | None
     #: Context handle; supplies storage_dir when the request omits it.
     handle: str | None
     #: Overrides the handle's storage directory.
     storage_dir: str | None
-    filename: str | None
 
 
 class ContextCheckStoragePathResponse(_Dto):
@@ -1945,6 +3506,8 @@ class ContextCheckStoragePathResponse(_Dto):
     __slots__ = ()
     #: Canonicalized absolute path inside storage_dir
     path: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ContextClearRequest(_Dto):
@@ -1958,46 +3521,70 @@ class ContextClearResponse(_Dto):
     """The response of Rust operation context.clear."""
 
     __slots__ = ()
-    cleared: Any
+    cleared: Any | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ContextCompactMessagesRequest(_Dto):
     """The request of Rust operation context.compact_messages."""
 
     __slots__ = ()
-    messages: list[Any] | None
-    max_messages: int | None
+    _lists = {'messages': 'ContextCompactMessagesRequestMessagesItem'}
     keep_first: int | None
     keep_last: int | None
+    max_messages: int | None
+    messages: list[ContextCompactMessagesRequestMessagesItem] | None
+
+
+class ContextCompactMessagesRequestMessagesItem(_Dto):
+    """The ContextCompactMessagesRequestMessagesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _lists = {'tool_calls': 'ContextCompactMessagesRequestMessagesItemToolCallsItem'}
+    content: str | None
+    name: str | None
+    role: str | None
+    tool_call_id: str | None
+    tool_calls: list[ContextCompactMessagesRequestMessagesItemToolCallsItem] | None
+
+
+class ContextCompactMessagesRequestMessagesItemToolCallsItem(_Dto):
+    """The ContextCompactMessagesRequestMessagesItemToolCallsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: Any | None
+    id: str | None
+    name: str | None
 
 
 class ContextCreateRequest(_Dto):
     """The request of Rust operation context.create."""
 
     __slots__ = ()
+    #: A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice).
+    blackboard_only: bool | None
+    #: Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+    document_full_read_chars: int | None
     #: Longest document tool output in characters; omitted/null keeps the Rust default (9000).
     document_max_output_chars: int | None
     #: Most lines one document read returns; omitted/null keeps the Rust default (80).
     document_max_read_lines: int | None
-    #: Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
-    document_full_read_chars: int | None
-    #: Optional persistence handle for durable state.
-    persistence_handle: str | None
     #: Required with persistence_handle; isolates durable state.
     namespace: str | None
+    #: Optional persistence handle for durable state.
+    persistence_handle: str | None
     #: Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read, context.file.write and context.check_storage_path use it when their own storage_dir is absent.
     storage_dir: str | None
-    #: A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice).
-    blackboard_only: bool | None
 
 
 class ContextCreateResponse(_Dto):
     """The response of Rust operation context.create."""
 
     __slots__ = ()
+    document_full_read_chars: int | None
     document_max_output_chars: int | None
     document_max_read_lines: int | None
-    document_full_read_chars: int | None
     handle: str | None
     #: The resolved (created and canonicalised) storage directory bound to the handle; present only when the request carried storage_dir.
     storage_dir: str | None
@@ -2007,13 +3594,13 @@ class ContextDeleteRequest(_Dto):
     """The request of Rust operation context.delete."""
 
     __slots__ = ()
+    expected_rev: int | None
     handle: str | None
     key: str | None
-    expected_rev: int | None
-    #: The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
-    snapshot: dict[str, Any] | None
     #: A missing key is an error (as with expected_rev) instead of deleted: false
     require_existing: bool | None
+    #: The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+    snapshot: dict[str, Any] | None
 
 
 class ContextDeleteResponse(_Dto):
@@ -2028,10 +3615,19 @@ class ContextDocumentCompareRequest(_Dto):
     """The request of Rust operation context.document.compare."""
 
     __slots__ = ()
+    _lists = {'queries': 'ContextDocumentCompareRequestQueriesItem'}
     handle: str | None
     key: str | None
-    queries: list[Any] | None
     limit_each: int | None
+    queries: list[ContextDocumentCompareRequestQueriesItem] | None
+
+
+class ContextDocumentCompareRequestQueriesItem(_Dto):
+    """The ContextDocumentCompareRequestQueriesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    label: str | None
+    query: str | None
 
 
 class ContextDocumentCompareResponse(_Dto):
@@ -2054,19 +3650,21 @@ class ContextDocumentInspectResponse(_Dto):
 
     __slots__ = ()
     output: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ContextDocumentReadRequest(_Dto):
     """The request of Rust operation context.document.read."""
 
     __slots__ = ()
+    end_line: int | None
+    full: bool | None
     handle: str | None
     key: str | None
-    start_line: int | None
-    end_line: int | None
     #: Optional section path within the indexed document
     path: str | None
-    full: bool | None
+    start_line: int | None
 
 
 class ContextDocumentReadResponse(_Dto):
@@ -2082,8 +3680,8 @@ class ContextDocumentSearchRequest(_Dto):
     __slots__ = ()
     handle: str | None
     key: str | None
-    query: str | None
     limit: int | None
+    query: str | None
 
 
 class ContextDocumentSearchResponse(_Dto):
@@ -2106,26 +3704,40 @@ class ContextDocumentStatsResponse(_Dto):
 
     __slots__ = ()
     format: str | None
-    source_characters: int | None
-    inspect_calls: int | None
-    search_calls: int | None
-    search_no_hits: int | None
-    read_calls: int | None
     full_read_calls: int | None
     full_read_characters: int | None
-    returned_characters: int | None
     indexed_passages: int | None
+    inspect_calls: int | None
+    read_calls: int | None
+    returned_characters: int | None
+    search_calls: int | None
+    search_no_hits: int | None
+    source_characters: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ContextEntry(_Dto):
+    """The ContextEntry object of the Rust schemas."""
+
+    __slots__ = ()
+    author: str | None
+    description: str | None
+    key: str | None
+    revision: int | None
+    timestamp: float | None
+    value: Any | None
 
 
 class ContextFileReadRequest(_Dto):
     """The request of Rust operation context.file.read."""
 
     __slots__ = ()
+    filename: str | None
     #: Context handle; supplies storage_dir when the request omits it.
     handle: str | None
     #: Overrides the handle's storage directory.
     storage_dir: str | None
-    filename: str | None
 
 
 class ContextFileReadResponse(_Dto):
@@ -2140,20 +3752,54 @@ class ContextFileWriteRequest(_Dto):
     """The request of Rust operation context.file.write."""
 
     __slots__ = ()
+    content: str | None
+    filename: str | None
     #: Context handle; supplies storage_dir when the request omits it.
     handle: str | None
     #: Overrides the handle's storage directory.
     storage_dir: str | None
-    filename: str | None
-    content: str | None
 
 
 class ContextFileWriteResponse(_Dto):
     """The response of Rust operation context.file.write."""
 
     __slots__ = ()
-    path: str | None
     output: str | None
+    path: str | None
+
+
+class ContextFormatHostEntriesRequest(_Dto):
+    """The request of Rust operation context.format_host_entries."""
+
+    __slots__ = ()
+    _lists = {'entries': 'ContextFormatHostEntriesRequestEntriesItem'}
+    entries: list[ContextFormatHostEntriesRequestEntriesItem] | None
+    prompt: str | None
+
+
+class ContextFormatHostEntriesRequestEntriesItem(_Dto):
+    """The ContextFormatHostEntriesRequestEntriesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    key: str | None
+    text: str | None
+
+
+class ContextFormatHostEntriesResponse(_Dto):
+    """The response of Rust operation context.format_host_entries."""
+
+    __slots__ = ()
+    _lists = {'entries': 'ContextFormatHostEntriesResponseEntriesItem'}
+    entries: list[ContextFormatHostEntriesResponseEntriesItem] | None
+    prompt: str | None
+
+
+class ContextFormatHostEntriesResponseEntriesItem(_Dto):
+    """The ContextFormatHostEntriesResponseEntriesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    key: str | None
+    preview: str | None
 
 
 class ContextGetRequest(_Dto):
@@ -2168,26 +3814,38 @@ class ContextGetResponse(_Dto):
     """The response of Rust operation context.get."""
 
     __slots__ = ()
-    entry: dict[str, Any] | None
+    _nested = {'entry': 'ContextEntry'}
+    entry: ContextEntry | None
 
 
 class ContextGrepRequest(_Dto):
     """The request of Rust operation context.grep."""
 
     __slots__ = ()
+    context_lines: int | None
     handle: str | None
     key: str | None
+    max_matches: int | None
     #: Rust regex; invalid regex or missing key is an error
     pattern: str | None
-    context_lines: int | None
-    max_matches: int | None
 
 
 class ContextGrepResponse(_Dto):
     """The response of Rust operation context.grep."""
 
     __slots__ = ()
-    matches: list[Any] | None
+    _lists = {'matches': 'ContextGrepResponseMatchesItem'}
+    matches: list[ContextGrepResponseMatchesItem] | None
+
+
+class ContextGrepResponseMatchesItem(_Dto):
+    """The ContextGrepResponseMatchesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    context_after: list[str] | None
+    context_before: list[str] | None
+    line_number: int | None
+    line_text: str | None
 
 
 class ContextHasRequest(_Dto):
@@ -2205,20 +3863,6 @@ class ContextHasResponse(_Dto):
     exists: bool | None
 
 
-class ContextListRequest(_Dto):
-    """The request of Rust operation context.list."""
-
-    __slots__ = ()
-    handle: str | None
-
-
-class ContextListResponse(_Dto):
-    """The response of Rust operation context.list."""
-
-    __slots__ = ()
-    entries: list[Any] | None
-
-
 class ContextListFormattedRequest(_Dto):
     """The request of Rust operation context.list_formatted."""
 
@@ -2233,16 +3877,43 @@ class ContextListFormattedResponse(_Dto):
     output: str | None
 
 
+class ContextListRequest(_Dto):
+    """The request of Rust operation context.list."""
+
+    __slots__ = ()
+    handle: str | None
+
+
+class ContextListResponse(_Dto):
+    """The response of Rust operation context.list."""
+
+    __slots__ = ()
+    _lists = {'entries': 'ContextListResponseEntriesItem'}
+    entries: list[ContextListResponseEntriesItem] | None
+
+
+class ContextListResponseEntriesItem(_Dto):
+    """The ContextListResponseEntriesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    author: str | None
+    description: str | None
+    key: str | None
+    revision: int | None
+    timestamp: float | None
+    value: Any | None
+
+
 class ContextOffloadOutputRequest(_Dto):
     """The request of Rust operation context.offload_output."""
 
     __slots__ = ()
-    output: str | None
-    max_bytes: int | None
     directory: str | None
     entity_name: str | None
-    span_id: str | None
+    max_bytes: int | None
+    output: str | None
     preview_chars: int | None
+    span_id: str | None
 
 
 class ContextOffloadOutputResponse(_Dto):
@@ -2250,19 +3921,21 @@ class ContextOffloadOutputResponse(_Dto):
 
     __slots__ = ()
     offloaded: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ContextPatchRequest(_Dto):
     """The request of Rust operation context.patch."""
 
     __slots__ = ()
+    author: str | None
+    content: Any | None
+    expected_rev: int | None
     handle: str | None
     key: str | None
     #: JSON path into the entry value (dot/bracket notation)
     path: str | None
-    content: Any
-    author: str | None
-    expected_rev: int | None
 
 
 class ContextPatchResponse(_Dto):
@@ -2288,6 +3961,20 @@ class ContextProjectResponse(_Dto):
     output: str | None
 
 
+class ContextPromptProjectionRequest(_Dto):
+    """The request of Rust operation context.prompt_projection."""
+
+    __slots__ = ()
+    value: Any | None
+
+
+class ContextPromptProjectionResponse(_Dto):
+    """The response of Rust operation context.prompt_projection."""
+
+    __slots__ = ()
+    value: str | None
+
+
 class ContextPromptRequest(_Dto):
     """The request of Rust operation context.prompt."""
 
@@ -2305,46 +3992,46 @@ class ContextPromptResponse(_Dto):
     prompt: str | None
 
 
-class ContextPromptProjectionRequest(_Dto):
-    """The request of Rust operation context.prompt_projection."""
-
-    __slots__ = ()
-    value: Any
-
-
-class ContextPromptProjectionResponse(_Dto):
-    """The response of Rust operation context.prompt_projection."""
-
-    __slots__ = ()
-    value: str | None
-
-
 class ContextReadBytesRequest(_Dto):
     """The request of Rust operation context.read_bytes."""
 
     __slots__ = ()
     handle: str | None
     key: str | None
-    offset: int | None
     limit: int | None
+    offset: int | None
 
 
 class ContextReadBytesResponse(_Dto):
     """The response of Rust operation context.read_bytes."""
 
     __slots__ = ()
+    _nested = {'slice': 'ContextReadBytesResponseSlice'}
     #: null when key is missing or offset is out of range
-    slice: dict[str, Any] | None
+    slice: ContextReadBytesResponseSlice | None
+
+
+class ContextReadBytesResponseSlice(_Dto):
+    """null when key is missing or offset is out of range"""
+
+    __slots__ = ()
+    content: str | None
+    has_more: bool | None
+    key: str | None
+    limit: int | None
+    offset: int | None
+    revision: int | None
+    total_bytes: int | None
 
 
 class ContextReadFormattedRequest(_Dto):
     """The request of Rust operation context.read_formatted."""
 
     __slots__ = ()
+    end_line: int | None
     handle: str | None
     key: str | None
     start_line: int | None
-    end_line: int | None
 
 
 class ContextReadFormattedResponse(_Dto):
@@ -2358,33 +4045,47 @@ class ContextReadLinesRequest(_Dto):
     """The request of Rust operation context.read_lines."""
 
     __slots__ = ()
+    #: default: start_line
+    end_line: int | None
     handle: str | None
     key: str | None
     start_line: int | None
-    #: default: start_line
-    end_line: int | None
 
 
 class ContextReadLinesResponse(_Dto):
     """The response of Rust operation context.read_lines."""
 
     __slots__ = ()
+    _nested = {'slice': 'ContextReadLinesResponseSlice'}
     #: null when key is missing or start_line is out of range; entries under 300 lines are returned whole
-    slice: dict[str, Any] | None
+    slice: ContextReadLinesResponseSlice | None
+
+
+class ContextReadLinesResponseSlice(_Dto):
+    """null when key is missing or start_line is out of range; entries under 300 lines are returned whole"""
+
+    __slots__ = ()
+    content: str | None
+    end_line: int | None
+    has_more: bool | None
+    key: str | None
+    revision: int | None
+    start_line: int | None
+    total_lines: int | None
 
 
 class ContextReplaceLinesRequest(_Dto):
     """The request of Rust operation context.replace_lines."""
 
     __slots__ = ()
-    handle: str | None
-    key: str | None
-    start_line: int | None
+    author: str | None
     #: default: start_line
     end_line: int | None
-    replacement: str | None
-    author: str | None
     expected_rev: int | None
+    handle: str | None
+    key: str | None
+    replacement: str | None
+    start_line: int | None
 
 
 class ContextReplaceLinesResponse(_Dto):
@@ -2400,9 +4101,9 @@ class ContextSearchFormattedRequest(_Dto):
     __slots__ = ()
     handle: str | None
     key: str | None
+    max_matches: int | None
     query: str | None
     use_regex: bool | None
-    max_matches: int | None
 
 
 class ContextSearchFormattedResponse(_Dto):
@@ -2417,11 +4118,11 @@ class ContextSectionRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    key: str | None
     #: empty/absent returns the outline
     heading: str | None
-    max_depth: int | None
     index: int | None
+    key: str | None
+    max_depth: int | None
 
 
 class ContextSectionResponse(_Dto):
@@ -2450,21 +4151,21 @@ class ContextSetRequest(_Dto):
     """The request of Rust operation context.set."""
 
     __slots__ = ()
-    handle: str | None
-    key: str | None
-    value: Any
     author: str | None
     description: str | None
-    timestamp: float | None
     expected_rev: int | None
+    handle: str | None
+    key: str | None
+    timestamp: float | None
+    value: Any | None
 
 
 class ContextSetResponse(_Dto):
     """The response of Rust operation context.set."""
 
     __slots__ = ()
-    stored: Any
     revision: int | None
+    stored: Any | None
 
 
 class ContextStorageCreateRequest(_Dto):
@@ -2485,9 +4186,12 @@ class ContextToolActionRequest(_Dto):
     """The request of Rust operation context.tool_action."""
 
     __slots__ = ()
-    handle: str | None
-    tool: str | None
+    _nested = {'tool': 'ContextToolActionRequestTool'}
     agent_name: str | None
+    handle: str | None
+    tool: ContextToolActionRequestTool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ContextToolActionResponse(_Dto):
@@ -2501,54 +4205,74 @@ class ControlPlaneStartRequest(_Dto):
     """The request of Rust operation control_plane.start."""
 
     __slots__ = ()
-    #: Interface to bind.
-    host: str | None
-    #: Port to bind; 0 picks a free port.
-    port: int | None
-    #: Workspace directory the chat tools and skill discovery read; default the current directory. Must exist.
-    workspace: str | None
-    #: SQLite control-state database, created when missing; relative paths resolve against workspace.
-    database_path: str | None
-    #: Optional static UI directory served at /; relative paths resolve against workspace.
-    ui_dir: str | None
     #: Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.
     admin_api_key: str | None
-    #: Origin allowed by CORS (Access-Control-Allow-Origin when a request's Origin matches); default the ISH_CORS_ORIGIN environment variable, else no CORS header.
-    cors_origin: str | None
-    #: Enforce the per-tenant request limit for every tenant (tenants with a stored quota are always limited); default the ISH_ENABLE_RATE_LIMIT environment variable (1 or true), else off.
-    rate_limit_enabled: bool | None
-    #: Requests per tenant per minute when rate limiting applies and the tenant has no stored quota; default the ISH_DEFAULT_RATE_LIMIT environment variable, else 10000.
-    default_rate_limit: int | None
-    #: /api/decisions requests per tenant per minute; default the ISH_DECISIONS_RATE_LIMIT environment variable, else 60.
-    decisions_rate_limit: int | None
-    #: Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1 MiB).
-    max_body_bytes: int | None
     #: Extra blob store directory searched first by /api/blobs; relative paths resolve against workspace. Default the ISH_BLOB_DIR environment variable, else none.
     blob_dir: str | None
+    #: Origin allowed by CORS (Access-Control-Allow-Origin when a request's Origin matches); default the ISH_CORS_ORIGIN environment variable, else no CORS header.
+    cors_origin: str | None
+    #: SQLite control-state database, created when missing; relative paths resolve against workspace.
+    database_path: str | None
+    #: /api/decisions requests per tenant per minute; default the ISH_DECISIONS_RATE_LIMIT environment variable, else 60.
+    decisions_rate_limit: int | None
+    #: Requests per tenant per minute when rate limiting applies and the tenant has no stored quota; default the ISH_DEFAULT_RATE_LIMIT environment variable, else 10000.
+    default_rate_limit: int | None
+    #: Interface to bind.
+    host: str | None
+    #: Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1 MiB).
+    max_body_bytes: int | None
+    #: Port to bind; 0 picks a free port.
+    port: int | None
     #: Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.
-    provider_api_keys: dict[str, Any] | None
+    provider_api_keys: dict[str, str] | None
+    #: Enforce the per-tenant request limit for every tenant (tenants with a stored quota are always limited); default the ISH_ENABLE_RATE_LIMIT environment variable (1 or true), else off.
+    rate_limit_enabled: bool | None
+    #: Optional static UI directory served at /; relative paths resolve against workspace.
+    ui_dir: str | None
+    #: Workspace directory the chat tools and skill discovery read; default the current directory. Must exist.
+    workspace: str | None
 
 
-class ControlPlaneStartResponse(_Dto):
+class ControlPlaneStartResult(_Dto):
     """The response of Rust operation control_plane.start."""
 
     __slots__ = ()
+    #: Bound socket address, host:port.
+    address: str | None
+    #: The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.
+    admin_api_key: str | None
+    #: Resolved database path.
+    database_path: str | None
     #: Control plane handle (pass to control_plane.status / control_plane.stop).
     handle: str | None
     #: Bound IP address.
     host: str | None
     #: Bound port (the actual port when 0 was requested).
     port: int | None
-    #: Bound socket address, host:port.
-    address: str | None
     #: http://host:port of the control plane.
     url: str | None
-    #: Resolved database path.
-    database_path: str | None
     #: Resolved workspace directory.
     workspace: str | None
-    #: The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.
-    admin_api_key: str | None
+
+
+class ControlPlaneStatus(_Dto):
+    """The response of Rust operation control_plane.status."""
+
+    __slots__ = ()
+    #: Bound socket address, host:port.
+    address: str | None
+    #: Control plane handle (pass to control_plane.status / control_plane.stop).
+    handle: str | None
+    #: Bound IP address.
+    host: str | None
+    #: Bound port (the actual port when 0 was requested).
+    port: int | None
+    #: True while the server thread is accepting connections.
+    running: bool | None
+    #: Seconds since the control plane started.
+    uptime_seconds: float | None
+    #: http://host:port of the control plane.
+    url: str | None
 
 
 class ControlPlaneStatusRequest(_Dto):
@@ -2557,26 +4281,6 @@ class ControlPlaneStatusRequest(_Dto):
     __slots__ = ()
     #: Handle returned by control_plane.start.
     handle: str | None
-
-
-class ControlPlaneStatusResponse(_Dto):
-    """The response of Rust operation control_plane.status."""
-
-    __slots__ = ()
-    #: Control plane handle (pass to control_plane.status / control_plane.stop).
-    handle: str | None
-    #: Bound IP address.
-    host: str | None
-    #: Bound port (the actual port when 0 was requested).
-    port: int | None
-    #: Bound socket address, host:port.
-    address: str | None
-    #: http://host:port of the control plane.
-    url: str | None
-    #: True while the server thread is accepting connections.
-    running: bool | None
-    #: Seconds since the control plane started.
-    uptime_seconds: float | None
 
 
 class ControlPlaneStopRequest(_Dto):
@@ -2589,14 +4293,14 @@ class ControlPlaneStopRequest(_Dto):
     timeout_ms: int | None
 
 
-class ControlPlaneStopResponse(_Dto):
+class ControlPlaneStopResult(_Dto):
     """The response of Rust operation control_plane.stop."""
 
     __slots__ = ()
-    #: False when the handle was unknown or already stopped.
-    stopped: bool | None
     #: True when every open connection finished within timeout_ms.
     drained: bool | None
+    #: False when the handle was unknown or already stopped.
+    stopped: bool | None
 
 
 class CryptoInfoRequest(_Dto):
@@ -2605,15 +4309,17 @@ class CryptoInfoRequest(_Dto):
     __slots__ = ()
     #: Echoed in the response
     payload_bytes: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class CryptoInfoResponse(_Dto):
     """The response of Rust operation crypto.info."""
 
     __slots__ = ()
-    hash_algorithm: str | None
     backend: str | None
-    cpu_features: list[Any] | None
+    cpu_features: list[str] | None
+    hash_algorithm: str | None
     payload_bytes: int | None
 
 
@@ -2621,23 +4327,26 @@ class CryptoSha256Request(_Dto):
     """The request of Rust operation crypto.sha256."""
 
     __slots__ = ()
-    text: str | None
+    _nested = {'forced_backend': 'CryptoSha256RequestForcedBackend'}
     #: Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned.
     data_b64: str | None
     #: Force a hashing backend; backend details are returned.
-    forced_backend: str | None
+    forced_backend: CryptoSha256RequestForcedBackend | None
+    text: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class CryptoSha256Response(_Dto):
     """The response of Rust operation crypto.sha256."""
 
     __slots__ = ()
-    sha256: str | None
     backend: str | None
-    cpu_features: list[Any] | None
-    payload_bytes: int | None
+    cpu_features: list[str] | None
     #: Present with backend details
     hash_algorithm: str | None
+    payload_bytes: int | None
+    sha256: str | None
 
 
 class CycleDetectorBeforeToolRequest(_Dto):
@@ -2648,6 +4357,16 @@ class CycleDetectorBeforeToolRequest(_Dto):
     handle: str | None
     payload: dict[str, Any] | None
     tool_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class CycleDetectorBeforeToolResponse(_Dto):
+    """The response of Rust operation cycle_detector.before_tool."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class CycleDetectorCreateRequest(_Dto):
@@ -2663,6 +4382,8 @@ class CycleDetectorCreateResponse(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class CycleDetectorHistoryRequest(_Dto):
@@ -2676,7 +4397,57 @@ class CycleDetectorHistoryResponse(_Dto):
     """The response of Rust operation cycle_detector.history."""
 
     __slots__ = ()
-    cycles: list[Any] | None
+    _lists = {'cycles': 'CycleDetectorHistoryResponseCyclesItem'}
+    cycles: list[CycleDetectorHistoryResponseCyclesItem] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class CycleDetectorHistoryResponseCyclesItem(_Dto):
+    """The CycleDetectorHistoryResponseCyclesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    count: int | None
+    payload: Any | None
+    timestamp: float | None
+    tool_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class CycleDetectorRecordEventRequest(_Dto):
+    """The request of Rust operation cycle_detector.record_event."""
+
+    __slots__ = ()
+    handle: str | None
+    #: JSON-encoded payload string; also the identity used for repeat detection.
+    payload_json: str | None
+    tool_name: str | None
+
+
+class CycleDetectorRecordEventResponse(_Dto):
+    """The response of Rust operation cycle_detector.record_event."""
+
+    __slots__ = ()
+    _nested = {'record': 'CycleDetectorRecordEventResponseRecord'}
+    cycle: bool | None
+    #: Present only when a cycle was detected.
+    record: CycleDetectorRecordEventResponseRecord | None
+    repeated_calls: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class CycleDetectorRecordEventResponseRecord(_Dto):
+    """Present only when a cycle was detected."""
+
+    __slots__ = ()
+    count: int | None
+    payload: Any | None
+    timestamp: float | None
+    tool_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class CycleDetectorRecordRequest(_Dto):
@@ -2684,8 +4455,8 @@ class CycleDetectorRecordRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    tool_name: str | None
     payload_hash: str | None
+    tool_name: str | None
 
 
 class CycleDetectorRecordResponse(_Dto):
@@ -2694,26 +4465,8 @@ class CycleDetectorRecordResponse(_Dto):
     __slots__ = ()
     cycle: bool | None
     repeated_calls: int | None
-
-
-class CycleDetectorRecordEventRequest(_Dto):
-    """The request of Rust operation cycle_detector.record_event."""
-
-    __slots__ = ()
-    handle: str | None
-    tool_name: str | None
-    #: JSON-encoded payload string; also the identity used for repeat detection.
-    payload_json: str | None
-
-
-class CycleDetectorRecordEventResponse(_Dto):
-    """The response of Rust operation cycle_detector.record_event."""
-
-    __slots__ = ()
-    cycle: bool | None
-    repeated_calls: int | None
-    #: Present only when a cycle was detected.
-    record: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobCacheStatsRequest(_Dto):
@@ -2721,28 +4474,18 @@ class DataBlobCacheStatsRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobCacheStatsResponse(_Dto):
     """The response of Rust operation data.blob.cache_stats."""
 
     __slots__ = ()
-    cached_bytes: int | None
     cache_capacity_bytes: int | None
-
-
-class DataBlobClearRequest(_Dto):
-    """The request of Rust operation data.blob.clear."""
-
-    __slots__ = ()
-    handle: str | None
-
-
-class DataBlobClearResponse(_Dto):
-    """The response of Rust operation data.blob.clear."""
-
-    __slots__ = ()
-    cleared: bool | None
+    cached_bytes: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobClearCacheRequest(_Dto):
@@ -2759,12 +4502,32 @@ class DataBlobClearCacheResponse(_Dto):
     cleared: bool | None
 
 
+class DataBlobClearRequest(_Dto):
+    """The request of Rust operation data.blob.clear."""
+
+    __slots__ = ()
+    handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class DataBlobClearResponse(_Dto):
+    """The response of Rust operation data.blob.clear."""
+
+    __slots__ = ()
+    cleared: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
 class DataBlobContainsRequest(_Dto):
     """The request of Rust operation data.blob.contains."""
 
     __slots__ = ()
     handle: str | None
     reference: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobContainsResponse(_Dto):
@@ -2772,14 +4535,18 @@ class DataBlobContainsResponse(_Dto):
 
     __slots__ = ()
     contains: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobCreateRequest(_Dto):
     """The request of Rust operation data.blob.create."""
 
     __slots__ = ()
-    directory: str | None
     cache_capacity_bytes: int | None
+    directory: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobCreateResponse(_Dto):
@@ -2787,6 +4554,8 @@ class DataBlobCreateResponse(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobDeleteRequest(_Dto):
@@ -2802,6 +4571,8 @@ class DataBlobDeleteResponse(_Dto):
 
     __slots__ = ()
     deleted: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobGetRequest(_Dto):
@@ -2816,7 +4587,7 @@ class DataBlobGetResponse(_Dto):
     """The response of Rust operation data.blob.get."""
 
     __slots__ = ()
-    bytes: list[Any] | None
+    bytes: list[int] | None
     #: UTF-8 decoding of bytes, null if not valid UTF-8.
     text: str | None
 
@@ -2832,8 +4603,8 @@ class DataBlobLenResponse(_Dto):
     """The response of Rust operation data.blob.len."""
 
     __slots__ = ()
-    len: int | None
     is_empty: bool | None
+    len: int | None
 
 
 class DataBlobMetadataRequest(_Dto):
@@ -2848,8 +4619,21 @@ class DataBlobMetadataResponse(_Dto):
     """The response of Rust operation data.blob.metadata."""
 
     __slots__ = ()
+    _nested = {'metadata': 'DataBlobMetadataResponseMetadata'}
     #: null when the reference is unknown.
-    metadata: dict[str, Any] | None
+    metadata: DataBlobMetadataResponseMetadata | None
+
+
+class DataBlobMetadataResponseMetadata(_Dto):
+    """null when the reference is unknown."""
+
+    __slots__ = ()
+    filename: str | None
+    mime_type: str | None
+    #: On-disk path of the blob; present when resolvable.
+    path: str | None
+    sha256: str | None
+    size_bytes: int | None
 
 
 class DataBlobPathRequest(_Dto):
@@ -2858,6 +4642,8 @@ class DataBlobPathRequest(_Dto):
     __slots__ = ()
     handle: str | None
     reference: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobPathResponse(_Dto):
@@ -2865,6 +4651,8 @@ class DataBlobPathResponse(_Dto):
 
     __slots__ = ()
     path: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataBlobPurgeRequest(_Dto):
@@ -2885,21 +4673,32 @@ class DataBlobStoreRequest(_Dto):
     """The request of Rust operation data.blob.store."""
 
     __slots__ = ()
-    handle: str | None
     #: Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
-    bytes: list[Any] | None
+    bytes: list[int] | None
+    filename: str | None
+    handle: str | None
+    mime_type: str | None
     #: UTF-8 text stored when bytes is absent (default empty).
     text: str | None
-    mime_type: str | None
-    filename: str | None
 
 
 class DataBlobStoreResponse(_Dto):
     """The response of Rust operation data.blob.store."""
 
     __slots__ = ()
+    _nested = {'metadata': 'DataBlobStoreResponseMetadata'}
+    metadata: DataBlobStoreResponseMetadata | None
     reference: str | None
-    metadata: dict[str, Any] | None
+
+
+class DataBlobStoreResponseMetadata(_Dto):
+    """The DataBlobStoreResponseMetadata object of the Rust schemas."""
+
+    __slots__ = ()
+    filename: str | None
+    mime_type: str | None
+    sha256: str | None
+    size_bytes: int | None
 
 
 class DataObjectClearRequest(_Dto):
@@ -2907,6 +4706,8 @@ class DataObjectClearRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectClearResponse(_Dto):
@@ -2914,6 +4715,8 @@ class DataObjectClearResponse(_Dto):
 
     __slots__ = ()
     cleared: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectContainsRequest(_Dto):
@@ -2922,6 +4725,8 @@ class DataObjectContainsRequest(_Dto):
     __slots__ = ()
     handle: str | None
     reference: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectContainsResponse(_Dto):
@@ -2929,6 +4734,8 @@ class DataObjectContainsResponse(_Dto):
 
     __slots__ = ()
     contains: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectCreateRequest(_Dto):
@@ -2969,14 +4776,18 @@ class DataObjectGetRequest(_Dto):
     __slots__ = ()
     handle: str | None
     reference: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectGetResponse(_Dto):
     """The response of Rust operation data.object.get."""
 
     __slots__ = ()
-    bytes: list[Any] | None
+    bytes: list[int] | None
     text: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectGetStrRequest(_Dto):
@@ -2985,6 +4796,8 @@ class DataObjectGetStrRequest(_Dto):
     __slots__ = ()
     handle: str | None
     reference: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectGetStrResponse(_Dto):
@@ -2992,6 +4805,8 @@ class DataObjectGetStrResponse(_Dto):
 
     __slots__ = ()
     text: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectLenRequest(_Dto):
@@ -2999,6 +4814,8 @@ class DataObjectLenRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectLenResponse(_Dto):
@@ -3006,15 +4823,17 @@ class DataObjectLenResponse(_Dto):
 
     __slots__ = ()
     count: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DataObjectStoreRequest(_Dto):
     """The request of Rust operation data.object.store."""
 
     __slots__ = ()
-    handle: str | None
     #: Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
-    bytes: list[Any] | None
+    bytes: list[int] | None
+    handle: str | None
     #: UTF-8 text stored when bytes is absent (default empty).
     text: str | None
 
@@ -3030,8 +4849,8 @@ class DataPolicyCheckRequest(_Dto):
     """The request of Rust operation data_policy.check."""
 
     __slots__ = ()
-    handle: str | None
     agent_name: str | None
+    handle: str | None
     source_tool: str | None
     target_tool: str | None
 
@@ -3047,12 +4866,13 @@ class DataPolicyCreateRequest(_Dto):
     """The request of Rust operation data_policy.create."""
 
     __slots__ = ()
-    default_mode: str | None
-    rules: list[Any] | None
-    mask_secrets: bool | None
-    mask_pii: bool | None
+    _lists = {'rules': 'RegisterAccessRule'}
     #: [pattern, replacement] pairs; malformed pairs are skipped
-    custom_patterns: list[Any] | None
+    custom_patterns: list[list[str]] | None
+    default_mode: str | None
+    mask_pii: bool | None
+    mask_secrets: bool | None
+    rules: list[RegisterAccessRule] | None
 
 
 class DataPolicyCreateResponse(_Dto):
@@ -3073,25 +4893,34 @@ class DataPolicyDescribeResponse(_Dto):
     """The response of Rust operation data_policy.describe."""
 
     __slots__ = ()
-    rules: list[Any] | None
+    _lists = {'rules': 'DataPolicyDescribeResponseRulesItem'}
+    custom_patterns: list[list[str]] | None
     default_mode: str | None
-    mask_secrets: bool | None
     mask_pii: bool | None
-    custom_patterns: list[Any] | None
+    mask_secrets: bool | None
+    rules: list[DataPolicyDescribeResponseRulesItem] | None
+
+
+class DataPolicyDescribeResponseRulesItem(_Dto):
+    """The DataPolicyDescribeResponseRulesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    agent_pattern: str | None
+    mode: str | None
+    source_tool_pattern: str | None
+    target_tool_pattern: str | None
 
 
 class DataPolicyEngineCheckRequest(_Dto):
     """The request of Rust operation data_policy.engine.check."""
 
     __slots__ = ()
-    handle: str | None
     agent_name: str | None
-    source_tool: str | None
-    target_tool: str | None
+    handle: str | None
     #: The payload; the policy engine receives its length.
     payload: str | None
-    #: Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it (or through ish_ffi_call) the data policy handle decides.
-    registered_handlers: list[Any] | None
+    source_tool: str | None
+    target_tool: str | None
 
 
 class DataPolicyEngineCheckResponse(_Dto):
@@ -3106,13 +4935,11 @@ class DataPolicyEngineSanitizeRequest(_Dto):
     """The request of Rust operation data_policy.engine.sanitize."""
 
     __slots__ = ()
+    agent_name: str | None
     handle: str | None
     payload: str | None
-    agent_name: str | None
     source_tool: str | None
     target_tool: str | None
-    #: Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it (or through ish_ffi_call) the data policy handle decides.
-    registered_handlers: list[Any] | None
 
 
 class DataPolicyEngineSanitizeResponse(_Dto):
@@ -3126,17 +4953,15 @@ class DataPolicyEngineUnmaskRequest(_Dto):
     """The request of Rust operation data_policy.engine.unmask."""
 
     __slots__ = ()
+    argument_path: str | None
+    fail_closed: bool | None
     handle: str | None
     #: security.masker.create handle
     masker_handle: str | None
-    #: Any JSON value; strings are unmasked recursively
-    value: Any
     principal: str | None
     target_tool: str | None
-    argument_path: str | None
-    fail_closed: bool | None
-    #: Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it (or through ish_ffi_call) the data policy handle decides.
-    registered_handlers: list[Any] | None
+    #: Any JSON value; strings are unmasked recursively
+    value: Any | None
 
 
 class DataPolicyEngineUnmaskResponse(_Dto):
@@ -3144,24 +4969,16 @@ class DataPolicyEngineUnmaskResponse(_Dto):
 
     __slots__ = ()
     #: The value with secrets unmasked and sanitized; same JSON shape as the input.
-    value: Any
+    value: Any | None
 
 
 class DataPolicyNormalizeCallbackResultRequest(_Dto):
     """The request of Rust operation data_policy.normalize_callback_result."""
 
     __slots__ = ()
-    action: str | None
-    result: Any
-
-
-class DataPolicyNormalizeCallbackResultResponse(_Dto):
-    """The response of Rust operation data_policy.normalize_callback_result."""
-
-    __slots__ = ()
-    allowed: bool | None
-    reason: str | None
-    sanitized_payload: str | None
+    _nested = {'action': 'DataPolicyNormalizeCallbackResultRequestAction'}
+    action: DataPolicyNormalizeCallbackResultRequestAction | None
+    result: Any | None
 
 
 class DataPolicyPayloadLengthRequest(_Dto):
@@ -3176,6 +4993,25 @@ class DataPolicyPayloadLengthResponse(_Dto):
 
     __slots__ = ()
     payload_length: int | None
+
+
+class DataPolicySanitizeNestedRequest(_Dto):
+    """The request of Rust operation data_policy.sanitize_nested."""
+
+    __slots__ = ()
+    handle: str | None
+    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+    opaque_paths: list[list[Any]] | None
+    #: Any JSON value; every string is sanitized with the policy (absent = null)
+    value: Any | None
+
+
+class DataPolicySanitizeNestedResponse(_Dto):
+    """The response of Rust operation data_policy.sanitize_nested."""
+
+    __slots__ = ()
+    #: The input value with every string sanitized; same JSON shape as the input
+    sanitized: Any | None
 
 
 class DataPolicySanitizeRequest(_Dto):
@@ -3193,32 +5029,22 @@ class DataPolicySanitizeResponse(_Dto):
     sanitized: str | None
 
 
-class DataPolicySanitizeNestedRequest(_Dto):
-    """The request of Rust operation data_policy.sanitize_nested."""
-
-    __slots__ = ()
-    handle: str | None
-    #: Any JSON value; every string is sanitized with the policy (absent = null)
-    value: Any
-    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
-    opaque_paths: list[Any] | None
-
-
-class DataPolicySanitizeNestedResponse(_Dto):
-    """The response of Rust operation data_policy.sanitize_nested."""
-
-    __slots__ = ()
-    #: The input value with every string sanitized; same JSON shape as the input
-    sanitized: Any
-
-
 class DocumentIndexCompareRequest(_Dto):
     """The request of Rust operation document_index.compare."""
 
     __slots__ = ()
+    _lists = {'queries': 'DocumentIndexCompareRequestQueriesItem'}
     handle: str | None
-    queries: list[Any] | None
     limit_each: int | None
+    queries: list[DocumentIndexCompareRequestQueriesItem] | None
+
+
+class DocumentIndexCompareRequestQueriesItem(_Dto):
+    """The DocumentIndexCompareRequestQueriesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    label: str | None
+    query: str | None
 
 
 class DocumentIndexCompareResponse(_Dto):
@@ -3226,31 +5052,35 @@ class DocumentIndexCompareResponse(_Dto):
 
     __slots__ = ()
     output: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DocumentIndexCreateRequest(_Dto):
     """The request of Rust operation document_index.create."""
 
     __slots__ = ()
+    format_hint: str | None
+    #: Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+    full_read_chars: int | None
+    handle: str | None
     #: Longest tool output in characters; omitted/null keeps the Rust default (9000).
     max_output_chars: int | None
     #: Most lines one read returns; omitted/null keeps the Rust default (80).
     max_read_lines: int | None
-    #: Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
-    full_read_chars: int | None
     source: str | None
-    format_hint: str | None
-    handle: str | None
 
 
 class DocumentIndexCreateResponse(_Dto):
     """The response of Rust operation document_index.create."""
 
     __slots__ = ()
-    max_output_chars: int | None
-    max_read_lines: int | None
     full_read_chars: int | None
     handle: str | None
+    max_output_chars: int | None
+    max_read_lines: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DocumentIndexInspectRequest(_Dto):
@@ -3265,17 +5095,19 @@ class DocumentIndexInspectResponse(_Dto):
 
     __slots__ = ()
     output: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DocumentIndexReadRequest(_Dto):
     """The request of Rust operation document_index.read."""
 
     __slots__ = ()
-    handle: str | None
-    start_line: int | None
-    end_line: Any
-    path: str | None
+    end_line: Any | None
     full: bool | None
+    handle: str | None
+    path: str | None
+    start_line: int | None
 
 
 class DocumentIndexReadResponse(_Dto):
@@ -3283,6 +5115,8 @@ class DocumentIndexReadResponse(_Dto):
 
     __slots__ = ()
     output: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DocumentIndexSearchRequest(_Dto):
@@ -3290,8 +5124,8 @@ class DocumentIndexSearchRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    query: str | None
     limit: int | None
+    query: str | None
 
 
 class DocumentIndexSearchResponse(_Dto):
@@ -3299,6 +5133,8 @@ class DocumentIndexSearchResponse(_Dto):
 
     __slots__ = ()
     output: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class DocumentIndexStatsRequest(_Dto):
@@ -3313,15 +5149,33 @@ class DocumentIndexStatsResponse(_Dto):
 
     __slots__ = ()
     format: str | None
-    source_characters: int | None
-    inspect_calls: int | None
-    search_calls: int | None
-    search_no_hits: int | None
-    read_calls: int | None
     full_read_calls: int | None
     full_read_characters: int | None
-    returned_characters: int | None
     indexed_passages: int | None
+    inspect_calls: int | None
+    read_calls: int | None
+    returned_characters: int | None
+    search_calls: int | None
+    search_no_hits: int | None
+    source_characters: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class DurableStepOptions(_Dto):
+    """The options of one durable Rust-operation workflow step (workflow.run_step)."""
+
+    __slots__ = ()
+    backoff_factor: float | None
+    backoff_seconds: float | None
+    base_payload: dict[str, Any] | None
+    input: Any | None
+    operation: str | None
+    position: int | None
+    requires_approval: bool | None
+    retries: int | None
+    step_key: str | None
+    step_name: str | None
 
 
 class EnvFingerprintRequest(_Dto):
@@ -3330,14 +5184,6 @@ class EnvFingerprintRequest(_Dto):
     __slots__ = ()
     base_dir: str | None
     max_files: int | None
-
-
-class EnvFingerprintResponse(_Dto):
-    """The response of Rust operation env.fingerprint."""
-
-    __slots__ = ()
-    file_hashes: dict[str, Any] | None
-    timestamp: float | None
 
 
 class EnvVerifyRequest(_Dto):
@@ -3358,24 +5204,12 @@ class EnvVerifyResponse(_Dto):
     drift: dict[str, Any] | None
 
 
-class EvalAggregateRequest(_Dto):
-    """The request of Rust operation eval.aggregate."""
+class EnvironmentFingerprint(_Dto):
+    """The response of Rust operation env.fingerprint."""
 
     __slots__ = ()
-    results: list[Any] | None
-
-
-class EvalAggregateResponse(_Dto):
-    """The response of Rust operation eval.aggregate."""
-
-    __slots__ = ()
-    total: int | None
-    passed: int | None
-    failed: int | None
-    accuracy_pct: float | None
-    avg_duration_ms: float | None
-    total_tokens: int | None
-    total_cost_usd: float | None
+    file_hashes: dict[str, str] | None
+    timestamp: float | None
 
 
 class EvalAggregateByTagRequest(_Dto):
@@ -3389,104 +5223,129 @@ class EvalAggregateByTagResponse(_Dto):
     """The response of Rust operation eval.aggregate_by_tag."""
 
     __slots__ = ()
-    groups: list[Any] | None
+    _lists = {'groups': 'EvalAggregateByTagResponseGroupsItem'}
+    groups: list[EvalAggregateByTagResponseGroupsItem] | None
     tag_count: int | None
+
+
+class EvalAggregateByTagResponseGroupsItem(_Dto):
+    """The EvalAggregateByTagResponseGroupsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    aggregate: dict[str, Any] | None
+    case_ids: list[str] | None
+    tag: str | None
+
+
+class EvalAggregateRequest(_Dto):
+    """The request of Rust operation eval.aggregate."""
+
+    __slots__ = ()
+    results: list[dict[str, Any]] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class EvalAggregateResponse(_Dto):
+    """The response of Rust operation eval.aggregate."""
+
+    __slots__ = ()
+    accuracy_pct: float | None
+    avg_duration_ms: float | None
+    failed: int | None
+    passed: int | None
+    total: int | None
+    total_cost_usd: float | None
+    total_tokens: int | None
+
+
+class EvalArtifactCase(_Dto):
+    """The EvalArtifactCase object of the Rust schemas."""
+
+    __slots__ = ()
+    expected: dict[str, Any] | None
+    id: str | None
+    input: str | None
+    observed: dict[str, Any] | None
+    tags: list[str] | None
 
 
 class EvalAssertRequest(_Dto):
     """The request of Rust operation eval.assert."""
 
     __slots__ = ()
+    _lists = {'expected_tool_calls': 'EvalAssertRequestExpectedToolCallsItem', 'observed_tool_calls': 'EvalAssertRequestObservedToolCallsItem'}
     content: str | None
-    turns: int | None
-    total_tokens: int | None
-    tools_called: list[Any] | None
-    expected_tools: list[Any] | None
-    #: Exact ordered sequence of tool calls expected in the run.
-    expected_tool_sequence: list[Any] | None
-    expected_tool_calls: list[Any] | None
-    observed_tool_calls: list[Any] | None
-    forbidden_tools: list[Any] | None
     expected_output_contains: str | None
-    expected_regex: str | None
     #: JSON Schema subset checked against the output parsed as JSON.
     expected_output_schema: dict[str, Any] | None
-    max_turns: int | None
+    expected_regex: str | None
+    expected_tool_calls: list[EvalAssertRequestExpectedToolCallsItem] | None
+    #: Exact ordered sequence of tool calls expected in the run.
+    expected_tool_sequence: list[str] | None
+    expected_tools: list[str] | None
+    forbidden_tools: list[str] | None
     max_tokens: int | None
+    max_turns: int | None
+    observed_tool_calls: list[EvalAssertRequestObservedToolCallsItem] | None
+    tools_called: list[str] | None
+    total_tokens: int | None
+    turns: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class EvalAssertRequestExpectedToolCallsItem(_Dto):
+    """The EvalAssertRequestExpectedToolCallsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: dict[str, Any] | None
+    name: str | None
+
+
+class EvalAssertRequestObservedToolCallsItem(_Dto):
+    """The EvalAssertRequestObservedToolCallsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: dict[str, Any] | None
+    id: str | None
+    name: str | None
 
 
 class EvalAssertResponse(_Dto):
     """The response of Rust operation eval.assert."""
 
     __slots__ = ()
+    failures: list[str] | None
     passed: bool | None
-    failures: list[Any] | None
 
 
-class EvalCaseRequest(_Dto):
-    """The request of Rust operation eval.case."""
+class EvalCase(_Dto):
+    """One evaluation case the host defines: the input and the assertions Rust checks (eval.case, eval.suite)."""
 
     __slots__ = ()
-    #: Raw evaluation case definition including its ID and expected assertions.
-    case: dict[str, Any] | None
-    #: Raw AgentResult fields or an execution_error payload.
-    result: dict[str, Any] | None
-    content: str | None
-    #: Optional case ID included in execution-failure results.
-    case_id: str | None
-    #: When present, construct a standardized failed result for an agent execution exception.
-    execution_error: str | None
-    #: When true on the raw agent result, Rust records the canonical evaluation-cancelled failure.
-    cancelled: bool | None
-    history: list[Any] | None
-    duration_ms: float | None
-    total_tokens: int | None
-    total_cost_usd: float | None
-    expected_tools: list[Any] | None
-    #: Exact ordered sequence of tool calls expected in the run.
-    expected_tool_sequence: list[Any] | None
-    #: Exact ordered tool call names and JSON arguments; generated call IDs are ignored.
-    expected_tool_calls: list[Any] | None
-    forbidden_tools: list[Any] | None
     expected_output_contains: str | None
-    expected_regex: str | None
-    #: JSON Schema subset checked against the output parsed as JSON.
     expected_output_schema: dict[str, Any] | None
-    max_turns: int | None
+    expected_regex: str | None
+    expected_tool_calls: list[dict[str, Any]] | None
+    expected_tool_sequence: list[str] | None
+    expected_tools: list[str] | None
+    forbidden_tools: list[str] | None
+    id: str | None
+    input: str | None
     max_tokens: int | None
-    agent_result: dict[str, Any] | None
-
-
-class EvalCaseResponse(_Dto):
-    """The response of Rust operation eval.case."""
-
-    __slots__ = ()
-    passed: bool | None
-    turns: int | None
-    duration_ms: float | None
-    tokens: int | None
-    cost_usd: float | None
-    tools_called: list[Any] | None
-    failure_reasons: list[Any] | None
-    output: str | None
-    case_id: str | None
-    #: Bounded error message for an execution-failure result.
-    execution_error: str | None
-    #: Canonical scored case result for raw AgentResult input.
-    result: dict[str, Any] | None
-    #: Canonical observed AgentResult envelope.
-    observed: dict[str, Any] | None
-    #: Canonical expected assertions derived from the evaluation case.
-    expected: dict[str, Any] | None
+    max_turns: int | None
 
 
 class EvalCaseIdRequest(_Dto):
     """The request of Rust operation eval.case_id."""
 
     __slots__ = ()
-    input: str | None
     #: An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input.
     id: str | None
+    input: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalCaseIdResponse(_Dto):
@@ -3496,30 +5355,114 @@ class EvalCaseIdResponse(_Dto):
     id: str | None
 
 
+class EvalCaseRequest(_Dto):
+    """The request of Rust operation eval.case."""
+
+    __slots__ = ()
+    _lists = {'expected_tool_calls': 'EvalCaseRequestExpectedToolCallsItem'}
+    agent_result: dict[str, Any] | None
+    #: When true on the raw agent result, Rust records the canonical evaluation-cancelled failure.
+    cancelled: bool | None
+    #: Raw evaluation case definition including its ID and expected assertions.
+    case: dict[str, Any] | None
+    #: Optional case ID included in execution-failure results.
+    case_id: str | None
+    content: str | None
+    duration_ms: float | None
+    #: When present, construct a standardized failed result for an agent execution exception.
+    execution_error: str | None
+    expected_output_contains: str | None
+    #: JSON Schema subset checked against the output parsed as JSON.
+    expected_output_schema: dict[str, Any] | None
+    expected_regex: str | None
+    #: Exact ordered tool call names and JSON arguments; generated call IDs are ignored.
+    expected_tool_calls: list[EvalCaseRequestExpectedToolCallsItem] | None
+    #: Exact ordered sequence of tool calls expected in the run.
+    expected_tool_sequence: list[str] | None
+    expected_tools: list[str] | None
+    forbidden_tools: list[str] | None
+    history: list[dict[str, Any]] | None
+    max_tokens: int | None
+    max_turns: int | None
+    #: Raw AgentResult fields or an execution_error payload.
+    result: dict[str, Any] | None
+    total_cost_usd: float | None
+    total_tokens: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class EvalCaseRequestExpectedToolCallsItem(_Dto):
+    """The EvalCaseRequestExpectedToolCallsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: dict[str, Any] | None
+    name: str | None
+
+
+class EvalCaseResponse(_Dto):
+    """The response of Rust operation eval.case."""
+
+    __slots__ = ()
+    case_id: str | None
+    cost_usd: float | None
+    duration_ms: float | None
+    #: Bounded error message for an execution-failure result.
+    execution_error: str | None
+    #: Canonical expected assertions derived from the evaluation case.
+    expected: dict[str, Any] | None
+    failure_reasons: list[str] | None
+    #: Canonical observed AgentResult envelope.
+    observed: dict[str, Any] | None
+    output: str | None
+    passed: bool | None
+    #: Canonical scored case result for raw AgentResult input.
+    result: dict[str, Any] | None
+    tokens: int | None
+    tools_called: list[str] | None
+    turns: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
 class EvalDiffRequest(_Dto):
     """The request of Rust operation eval.diff."""
 
     __slots__ = ()
-    before_artifact_json: str | None
     after_artifact_json: str | None
-    before_cases: list[Any] | None
-    after_cases: list[Any] | None
+    after_cases: list[dict[str, Any]] | None
+    before_artifact_json: str | None
+    before_cases: list[dict[str, Any]] | None
 
 
 class EvalDiffResponse(_Dto):
     """The response of Rust operation eval.diff."""
 
     __slots__ = ()
-    diff_version: int | None
-    before_input_sha256: str | None
+    _nested = {'aggregate_delta': 'EvalDiffResponseAggregateDelta'}
+    added: list[dict[str, Any]] | None
     after_input_sha256: str | None
-    before_report_sha256: str | None
     after_report_sha256: str | None
-    added: list[Any] | None
-    removed: list[Any] | None
-    changed: list[Any] | None
+    aggregate_delta: EvalDiffResponseAggregateDelta | None
+    before_input_sha256: str | None
+    before_report_sha256: str | None
+    changed: list[dict[str, Any]] | None
+    diff_version: int | None
+    removed: list[dict[str, Any]] | None
     unchanged: int | None
-    aggregate_delta: dict[str, Any] | None
+
+
+class EvalDiffResponseAggregateDelta(_Dto):
+    """The EvalDiffResponseAggregateDelta object of the Rust schemas."""
+
+    __slots__ = ()
+    accuracy_pct: float | None
+    avg_duration_ms: float | None
+    failed: float | None
+    passed: float | None
+    total: float | None
+    total_cost_usd: float | None
+    total_tokens: float | None
 
 
 class EvalFormatScoreboardRequest(_Dto):
@@ -3561,7 +5504,17 @@ class EvalParseJsonlResponse(_Dto):
     """The response of Rust operation eval.parse_jsonl."""
 
     __slots__ = ()
-    cases: list[Any] | None
+    _lists = {'cases': 'EvalParseJsonlResponseCasesItem'}
+    cases: list[EvalParseJsonlResponseCasesItem] | None
+
+
+class EvalParseJsonlResponseCasesItem(_Dto):
+    """The EvalParseJsonlResponseCasesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    input: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalQualityGateRequest(_Dto):
@@ -3576,15 +5529,15 @@ class EvalQualityGateResponse(_Dto):
     """The response of Rust operation eval.quality_gate."""
 
     __slots__ = ()
-    gate_version: int | None
-    passed: bool | None
-    total: int | None
-    passed_cases: int | None
+    cases: list[dict[str, Any]] | None
+    checks: list[dict[str, Any]] | None
+    failed_case_ids: list[str] | None
     failed_cases: int | None
+    gate_version: int | None
     pass_rate_pct: float | None
-    failed_case_ids: list[Any] | None
-    checks: list[Any] | None
-    cases: list[Any] | None
+    passed: bool | None
+    passed_cases: int | None
+    total: int | None
 
 
 class EvalReplayArtifactRequest(_Dto):
@@ -3601,7 +5554,7 @@ class EvalReplayArtifactResponse(_Dto):
 
     __slots__ = ()
     artifact: dict[str, Any] | None
-    cases: list[Any] | None
+    cases: list[dict[str, Any]] | None
     replayable: bool | None
 
 
@@ -3609,9 +5562,9 @@ class EvalRunClaimRequest(_Dto):
     """The request of Rust operation eval.run.claim."""
 
     __slots__ = ()
+    claimed_at: float | None
     handle: str | None
     run_id: str | None
-    claimed_at: float | None
 
 
 class EvalRunClaimResponse(_Dto):
@@ -3626,24 +5579,30 @@ class EvalRunFinishRequest(_Dto):
     """The request of Rust operation eval.run.finish."""
 
     __slots__ = ()
-    status: str | None
-    cases: list[Any] | None
-    captures: list[Any] | None
+    _nested = {'status': 'EvalRunFinishRequestStatus'}
     capture_artifact: bool | None
     capture_inputs: bool | None
+    captures: list[dict[str, Any]] | None
+    cases: list[dict[str, Any]] | None
     handle: str | None
-    run_id: str | None
     run_handle: str | None
+    run_id: str | None
+    status: EvalRunFinishRequestStatus | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalRunFinishResponse(_Dto):
     """The response of Rust operation eval.run.finish."""
 
     __slots__ = ()
+    _nested = {'status': 'EvalRunFinishResponseStatus'}
     finished: bool | None
-    status: str | None
     released: bool | None
     result: dict[str, Any] | None
+    status: EvalRunFinishResponseStatus | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalRunGetRequest(_Dto):
@@ -3673,62 +5632,107 @@ class EvalRunListResponse(_Dto):
     """The response of Rust operation eval.run.list."""
 
     __slots__ = ()
-    runs: list[Any] | None
+    _lists = {'runs': 'EvalRunListResponseRunsItem'}
+    runs: list[EvalRunListResponseRunsItem] | None
+
+
+class EvalRunListResponseRunsItem(_Dto):
+    """The EvalRunListResponseRunsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    created_at: float | None
+    failed: int | None
+    input_sha256: str | None
+    passed: int | None
+    report_sha256: str | None
+    run_id: str | None
+    total: int | None
 
 
 class EvalRunPrepareRequest(_Dto):
     """The request of Rust operation eval.run.prepare."""
 
     __slots__ = ()
-    cases: list[Any] | None
+    capture_artifact: bool | None
+    capture_inputs: bool | None
+    cases: list[dict[str, Any]] | None
+    claimed_at: float | None
     concurrency: int | None
     handle: str | None
     run_id: str | None
-    claimed_at: float | None
-    capture_artifact: bool | None
-    capture_inputs: bool | None
     scheduler: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalRunPrepareResponse(_Dto):
     """The response of Rust operation eval.run.prepare."""
 
     __slots__ = ()
-    cases: list[Any] | None
-    concurrency: int | None
+    _lists = {'assignments': 'EvalRunPrepareResponseAssignmentsItem'}
+    assignments: list[EvalRunPrepareResponseAssignmentsItem] | None
     capture_artifact: bool | None
     capture_inputs: bool | None
+    cases: list[dict[str, Any]] | None
     claimed: bool | None
+    concurrency: int | None
     run_handle: str | None
-    assignments: list[Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class EvalRunPrepareResponseAssignmentsItem(_Dto):
+    """The EvalRunPrepareResponseAssignmentsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    assignment_id: str | None
+    case: dict[str, Any] | None
+    index: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalRunRecordCaseRequest(_Dto):
     """The request of Rust operation eval.run.record_case."""
 
     __slots__ = ()
+    agent_result: dict[str, Any] | None
+    assignment_id: str | None
+    case: dict[str, Any] | None
+    duration_ms: float | None
+    result: dict[str, Any] | None
+    run_handle: str | None
     #: When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call.
     start_timer: bool | None
     #: Consumes a timer created by this operation and uses its measured elapsed time as the case duration.
     timer_handle: str | None
-    case: dict[str, Any] | None
-    agent_result: dict[str, Any] | None
-    duration_ms: float | None
-    result: dict[str, Any] | None
-    run_handle: str | None
-    assignment_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalRunRecordCaseResponse(_Dto):
     """The response of Rust operation eval.run.record_case."""
 
     __slots__ = ()
-    timer_handle: str | None
-    id: str | None
-    result: dict[str, Any] | None
-    capture: dict[str, Any] | None
-    next_assignment: dict[str, Any] | None
+    _nested = {'capture': 'EvalRunRecordCaseResponseCapture'}
+    capture: EvalRunRecordCaseResponseCapture | None
     completed: bool | None
+    id: str | None
+    next_assignment: dict[str, Any] | None
+    result: dict[str, Any] | None
+    timer_handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class EvalRunRecordCaseResponseCapture(_Dto):
+    """The EvalRunRecordCaseResponseCapture object of the Rust schemas."""
+
+    __slots__ = ()
+    id: str | None
+    observed: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EvalRunReleaseRequest(_Dto):
@@ -3747,93 +5751,111 @@ class EvalRunReleaseResponse(_Dto):
     run_id: str | None
 
 
-class EvalRunSaveRequest(_Dto):
-    """The request of Rust operation eval.run.save."""
-
-    __slots__ = ()
-    handle: str | None
-    run_id: str | None
-    artifact_json: str | None
-    created_at: float | None
-
-
-class EvalRunSaveResponse(_Dto):
-    """The response of Rust operation eval.run.save."""
-
-    __slots__ = ()
-    saved: bool | None
-    run_id: str | None
-
-
 class EvalRunSaveClaimedRequest(_Dto):
     """The request of Rust operation eval.run.save_claimed."""
 
     __slots__ = ()
-    handle: str | None
-    run_id: str | None
     artifact_json: str | None
     created_at: float | None
+    handle: str | None
+    run_id: str | None
 
 
 class EvalRunSaveClaimedResponse(_Dto):
     """The response of Rust operation eval.run.save_claimed."""
 
     __slots__ = ()
-    saved: bool | None
-    run_id: str | None
     #: Canonical artifact JSON text exactly as Rust stored it.
     artifact_json: str | None
+    run_id: str | None
+    saved: bool | None
+
+
+class EvalRunSaveRequest(_Dto):
+    """The request of Rust operation eval.run.save."""
+
+    __slots__ = ()
+    artifact_json: str | None
+    created_at: float | None
+    handle: str | None
+    run_id: str | None
+
+
+class EvalRunSaveResponse(_Dto):
+    """The response of Rust operation eval.run.save."""
+
+    __slots__ = ()
+    run_id: str | None
+    saved: bool | None
 
 
 class EvalSuiteRequest(_Dto):
     """The request of Rust operation eval.suite."""
 
     __slots__ = ()
+    _lists = {'captures': 'EvalSuiteRequestCapturesItem', 'cases': 'EvalArtifactCase'}
+    capture_artifact: bool | None
+    capture_inputs: bool | None
+    #: Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.
+    captures: list[EvalSuiteRequestCapturesItem] | None
+    cases: list[EvalArtifactCase] | None
     #: Optional persistence handle; provide together with run_id to store the generated artifact.
     handle: str | None
     #: Optional evaluation run ID; requires handle.
     run_id: str | None
-    #: Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.
-    captures: list[Any] | None
-    capture_artifact: bool | None
-    capture_inputs: bool | None
-    cases: list[Any] | None
+
+
+class EvalSuiteRequestCapturesItem(_Dto):
+    """The EvalSuiteRequestCapturesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    id: str | None
+    observed: dict[str, Any] | None
 
 
 class EvalSuiteResponse(_Dto):
     """The response of Rust operation eval.suite."""
 
     __slots__ = ()
-    total: int | None
-    passed: int | None
-    failed: int | None
+    _lists = {'cases': 'EvalSuiteResponseCasesItem'}
     accuracy_pct: float | None
-    avg_duration_ms: float | None
-    total_tokens: int | None
-    total_cost_usd: float | None
-    results: list[Any] | None
-    artifact: dict[str, Any] | None
-    run_id: str | None
-    artifact_version: Any
-    input_sha256: str | None
-    report_sha256: str | None
-    source_cases: list[Any] | None
     aggregate: dict[str, Any] | None
-    cases: list[Any] | None
+    artifact: dict[str, Any] | None
+    artifact_version: Any | None
+    avg_duration_ms: float | None
+    cases: list[EvalSuiteResponseCasesItem] | None
+    failed: int | None
+    input_sha256: str | None
+    passed: int | None
+    report_sha256: str | None
+    results: list[dict[str, Any]] | None
+    run_id: str | None
+    source_cases: list[dict[str, Any]] | None
+    total: int | None
+    total_cost_usd: float | None
+    total_tokens: int | None
+
+
+class EvalSuiteResponseCasesItem(_Dto):
+    """The EvalSuiteResponseCasesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    id: str | None
+    result: dict[str, Any] | None
 
 
 class EvalValidateCasesRequest(_Dto):
     """The request of Rust operation eval.validate_cases."""
 
     __slots__ = ()
-    cases: list[Any] | None
+    cases: list[dict[str, Any]] | None
 
 
 class EvalValidateCasesResponse(_Dto):
     """The response of Rust operation eval.validate_cases."""
 
     __slots__ = ()
-    cases: list[Any] | None
+    cases: list[dict[str, Any]] | None
 
 
 class EventsAgentToolsRequest(_Dto):
@@ -3849,7 +5871,80 @@ class EventsAgentToolsResponse(_Dto):
     """The response of Rust operation events.agent_tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
+
+
+class EventsCallbackFailureRequest(_Dto):
+    """The request of Rust operation events.callback.failure."""
+
+    __slots__ = ()
+    event_id: str | None
+    handle: str | None
+    handler_label: str | None
+    topic: str | None
+
+
+class EventsCallbackFailureResponse(_Dto):
+    """The response of Rust operation events.callback.failure."""
+
+    __slots__ = ()
+    recorded: bool | None
+
+
+class EventsCallbackPlanRequest(_Dto):
+    """The request of Rust operation events.callback.plan."""
+
+    __slots__ = ()
+    handle: str | None
+    topic: str | None
+
+
+class EventsCallbackPlanResponse(_Dto):
+    """The response of Rust operation events.callback.plan."""
+
+    __slots__ = ()
+    _lists = {'callbacks': 'EventsCallbackPlanResponseCallbacksItem'}
+    callbacks: list[EventsCallbackPlanResponseCallbacksItem] | None
+
+
+class EventsCallbackPlanResponseCallbacksItem(_Dto):
+    """The EventsCallbackPlanResponseCallbacksItem object of the Rust schemas."""
+
+    __slots__ = ()
+    callback_id: str | None
+    handler_label: str | None
+
+
+class EventsCallbackRegisterRequest(_Dto):
+    """The request of Rust operation events.callback.register."""
+
+    __slots__ = ()
+    callback_id: str | None
+    handle: str | None
+    handler_label: str | None
+    pattern: str | None
+
+
+class EventsCallbackRegisterResponse(_Dto):
+    """The response of Rust operation events.callback.register."""
+
+    __slots__ = ()
+    registration_id: str | None
+
+
+class EventsCallbackUnregisterRequest(_Dto):
+    """The request of Rust operation events.callback.unregister."""
+
+    __slots__ = ()
+    handle: str | None
+    registration_id: str | None
+
+
+class EventsCallbackUnregisterResponse(_Dto):
+    """The response of Rust operation events.callback.unregister."""
+
+    __slots__ = ()
+    unregistered: bool | None
 
 
 class EventsClearFailuresRequest(_Dto):
@@ -3878,29 +5973,32 @@ class EventsClearHistoryResponse(_Dto):
 
     __slots__ = ()
     cleared: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EventsCreateRequest(_Dto):
     """The request of Rust operation events.create."""
 
     __slots__ = ()
+    diagnostic_capacity: int | None
+    grammar: str | None
     #: Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).
     subscription_buffer: int | None
-    grammar: str | None
-    diagnostic_capacity: int | None
 
 
 class EventsCreateResponse(_Dto):
     """The response of Rust operation events.create."""
 
     __slots__ = ()
+    _nested = {'grammar': 'EventsCreateResponseGrammar'}
     #: Effective delivery-failure buffer size.
     diagnostic_capacity: int | None
+    #: Topic grammar the bus uses.
+    grammar: EventsCreateResponseGrammar | None
+    handle: str | None
     #: Effective per-subscription buffer.
     subscription_buffer: int | None
-    handle: str | None
-    #: Topic grammar the bus uses.
-    grammar: str | None
 
 
 class EventsDurableMailboxAckRequest(_Dto):
@@ -3908,8 +6006,8 @@ class EventsDurableMailboxAckRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    seq: int | None
     lease_token: str | None
+    seq: int | None
 
 
 class EventsDurableMailboxAckResponse(_Dto):
@@ -3931,7 +6029,31 @@ class EventsDurableMailboxClaimResponse(_Dto):
     """The response of Rust operation events.durable_mailbox.claim."""
 
     __slots__ = ()
-    claim: dict[str, Any] | None
+    _nested = {'claim': 'EventsDurableMailboxClaimResponseClaim'}
+    claim: EventsDurableMailboxClaimResponseClaim | None
+
+
+class EventsDurableMailboxClaimResponseClaim(_Dto):
+    """The EventsDurableMailboxClaimResponseClaim object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'message': 'EventsDurableMailboxClaimResponseClaimMessage'}
+    lease_token: str | None
+    lease_until: float | None
+    message: EventsDurableMailboxClaimResponseClaimMessage | None
+
+
+class EventsDurableMailboxClaimResponseClaimMessage(_Dto):
+    """The EventsDurableMailboxClaimResponseClaimMessage object of the Rust schemas."""
+
+    __slots__ = ()
+    _aliases = {'class_': 'class'}
+    class_: str | None
+    payload: str | None
+    seq: int | None
+    size_bytes: int | None
+    timestamp: float | None
+    topic: str | None
 
 
 class EventsDurableMailboxCloseRequest(_Dto):
@@ -3947,20 +6069,22 @@ class EventsDurableMailboxCloseResponse(_Dto):
 
     __slots__ = ()
     closed: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EventsDurableMailboxOpenRequest(_Dto):
     """The request of Rust operation events.durable_mailbox.open."""
 
     __slots__ = ()
-    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
-    sqlite_synchronous: str | None
+    max_message_bytes: int | None
+    max_queue_bytes: int | None
+    max_queue_messages: int | None
+    max_tenant_backlog_bytes: int | None
     #: Filesystem path to the persistent SQLite mailbox.
     path: str | None
-    max_queue_messages: int | None
-    max_queue_bytes: int | None
-    max_message_bytes: int | None
-    max_tenant_backlog_bytes: int | None
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+    sqlite_synchronous: str | None
     #: Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox.
     tenant_id: str | None
 
@@ -3969,11 +6093,24 @@ class EventsDurableMailboxOpenResponse(_Dto):
     """The response of Rust operation events.durable_mailbox.open."""
 
     __slots__ = ()
-    #: SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
-    sqlite_synchronous: str | None
+    _nested = {'quota': 'EventsDurableMailboxOpenResponseQuota'}
     handle: str | None
     #: The flow-control limits in effect, defaults included.
-    quota: dict[str, Any] | None
+    quota: EventsDurableMailboxOpenResponseQuota | None
+    #: SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
+    sqlite_synchronous: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class EventsDurableMailboxOpenResponseQuota(_Dto):
+    """The flow-control limits in effect, defaults included."""
+
+    __slots__ = ()
+    max_message_bytes: int | None
+    max_queue_bytes: int | None
+    max_queue_messages: int | None
+    max_tenant_backlog_bytes: int | None
 
 
 class EventsDurableMailboxPopRequest(_Dto):
@@ -3989,6 +6126,8 @@ class EventsDurableMailboxPopResponse(_Dto):
 
     __slots__ = ()
     message: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EventsDurableMailboxSendRequest(_Dto):
@@ -3997,8 +6136,8 @@ class EventsDurableMailboxSendRequest(_Dto):
     __slots__ = ()
     #: Handle returned by events.durable_mailbox.open.
     handle: str | None
+    payload: Any | None
     topic: str | None
-    payload: Any
 
 
 class EventsDurableMailboxSendResponse(_Dto):
@@ -4006,6 +6145,8 @@ class EventsDurableMailboxSendResponse(_Dto):
 
     __slots__ = ()
     sequence: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EventsDurableMailboxStatsRequest(_Dto):
@@ -4020,11 +6161,24 @@ class EventsDurableMailboxStatsResponse(_Dto):
     """The response of Rust operation events.durable_mailbox.stats."""
 
     __slots__ = ()
-    len: int | None
+    _nested = {'quota': 'EventsDurableMailboxStatsResponseQuota'}
     current_bytes: int | None
     is_empty: bool | None
+    len: int | None
     #: The flow-control limits in effect, defaults included.
-    quota: dict[str, Any] | None
+    quota: EventsDurableMailboxStatsResponseQuota | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class EventsDurableMailboxStatsResponseQuota(_Dto):
+    """The flow-control limits in effect, defaults included."""
+
+    __slots__ = ()
+    max_message_bytes: int | None
+    max_queue_bytes: int | None
+    max_queue_messages: int | None
+    max_tenant_backlog_bytes: int | None
 
 
 class EventsFailuresRequest(_Dto):
@@ -4038,7 +6192,7 @@ class EventsFailuresResponse(_Dto):
     """The response of Rust operation events.failures."""
 
     __slots__ = ()
-    failures: list[Any] | None
+    failures: list[dict[str, Any]] | None
 
 
 class EventsHistoryRequest(_Dto):
@@ -4052,15 +6206,28 @@ class EventsHistoryResponse(_Dto):
     """The response of Rust operation events.history."""
 
     __slots__ = ()
-    events: list[Any] | None
+    _lists = {'events': 'EventsHistoryResponseEventsItem'}
+    events: list[EventsHistoryResponseEventsItem] | None
+
+
+class EventsHistoryResponseEventsItem(_Dto):
+    """The EventsHistoryResponseEventsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    event_id: str | None
+    #: JSON-encoded payload text
+    payload: str | None
+    source: str | None
+    timestamp: float | None
+    topic: str | None
 
 
 class EventsInboxRequest(_Dto):
     """The request of Rust operation events.inbox."""
 
     __slots__ = ()
-    handle: str | None
     agent: str | None
+    handle: str | None
     since_timestamp: float | None
     #: ignored when since_timestamp is given
     unread_only: bool | None
@@ -4070,18 +6237,32 @@ class EventsInboxResponse(_Dto):
     """The response of Rust operation events.inbox."""
 
     __slots__ = ()
-    events: list[Any] | None
+    _lists = {'events': 'EventsInboxResponseEventsItem'}
+    events: list[EventsInboxResponseEventsItem] | None
+
+
+class EventsInboxResponseEventsItem(_Dto):
+    """The EventsInboxResponseEventsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    event_id: str | None
+    #: JSON-encoded payload text
+    payload: str | None
+    source: str | None
+    timestamp: float | None
+    topic: str | None
 
 
 class EventsMailboxCreateRequest(_Dto):
     """The request of Rust operation events.mailbox.create."""
 
     __slots__ = ()
-    max_queue_messages: int | None
-    max_queue_bytes: int | None
+    _nested = {'overflow_policy': 'EventsMailboxCreateRequestOverflowPolicy'}
     max_message_bytes: int | None
+    max_queue_bytes: int | None
+    max_queue_messages: int | None
     max_tenant_backlog_bytes: int | None
-    overflow_policy: str | None
+    overflow_policy: EventsMailboxCreateRequestOverflowPolicy | None
     #: Optional in-process quota aggregation key. Omission isolates this mailbox.
     tenant_id: str | None
 
@@ -4090,9 +6271,20 @@ class EventsMailboxCreateResponse(_Dto):
     """The response of Rust operation events.mailbox.create."""
 
     __slots__ = ()
+    _nested = {'quota': 'EventsMailboxCreateResponseQuota'}
     handle: str | None
     #: The flow-control limits in effect, defaults included.
-    quota: dict[str, Any] | None
+    quota: EventsMailboxCreateResponseQuota | None
+
+
+class EventsMailboxCreateResponseQuota(_Dto):
+    """The flow-control limits in effect, defaults included."""
+
+    __slots__ = ()
+    max_message_bytes: int | None
+    max_queue_bytes: int | None
+    max_queue_messages: int | None
+    max_tenant_backlog_bytes: int | None
 
 
 class EventsMailboxDeliveryGapsRequest(_Dto):
@@ -4106,7 +6298,19 @@ class EventsMailboxDeliveryGapsResponse(_Dto):
     """The response of Rust operation events.mailbox.delivery_gaps."""
 
     __slots__ = ()
-    delivery_gaps: list[Any] | None
+    _lists = {'delivery_gaps': 'EventsMailboxDeliveryGapsResponseDeliveryGapsItem'}
+    delivery_gaps: list[EventsMailboxDeliveryGapsResponseDeliveryGapsItem] | None
+
+
+class EventsMailboxDeliveryGapsResponseDeliveryGapsItem(_Dto):
+    """The EventsMailboxDeliveryGapsResponseDeliveryGapsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    first_missing_sequence: int | None
+    gap_count: int | None
+    last_missing_sequence: int | None
+    timestamp: float | None
+    topic: str | None
 
 
 class EventsMailboxPopRequest(_Dto):
@@ -4120,17 +6324,33 @@ class EventsMailboxPopResponse(_Dto):
     """The response of Rust operation events.mailbox.pop."""
 
     __slots__ = ()
-    message: dict[str, Any] | None
+    _nested = {'message': 'EventsMailboxPopResponseMessage'}
+    message: EventsMailboxPopResponseMessage | None
+
+
+class EventsMailboxPopResponseMessage(_Dto):
+    """The EventsMailboxPopResponseMessage object of the Rust schemas."""
+
+    __slots__ = ()
+    _aliases = {'class_': 'class'}
+    _nested = {'class': 'EventsMailboxPopResponseMessageClass'}
+    class_: EventsMailboxPopResponseMessageClass | None
+    payload: str | None
+    seq: int | None
+    size_bytes: int | None
+    timestamp: float | None
+    topic: str | None
 
 
 class EventsMailboxSendRequest(_Dto):
     """The request of Rust operation events.mailbox.send."""
 
     __slots__ = ()
+    _nested = {'message_class': 'MessageClass'}
     handle: str | None
+    message_class: MessageClass | None
+    payload: Any | None
     topic: str | None
-    payload: Any
-    message_class: str | None
 
 
 class EventsMailboxSendResponse(_Dto):
@@ -4151,14 +6371,25 @@ class EventsMailboxStatsResponse(_Dto):
     """The response of Rust operation events.mailbox.stats."""
 
     __slots__ = ()
-    len: int | None
+    _nested = {'overflow_policy': 'EventsMailboxStatsResponseOverflowPolicy', 'quota': 'EventsMailboxStatsResponseQuota'}
+    current_bytes: int | None
     #: True when len is 0 (same snapshot as len).
     is_empty: bool | None
-    current_bytes: int | None
-    #: The flow-control limits in effect, defaults included.
-    quota: dict[str, Any] | None
+    len: int | None
     #: The overflow policy in effect.
-    overflow_policy: str | None
+    overflow_policy: EventsMailboxStatsResponseOverflowPolicy | None
+    #: The flow-control limits in effect, defaults included.
+    quota: EventsMailboxStatsResponseQuota | None
+
+
+class EventsMailboxStatsResponseQuota(_Dto):
+    """The flow-control limits in effect, defaults included."""
+
+    __slots__ = ()
+    max_message_bytes: int | None
+    max_queue_bytes: int | None
+    max_queue_messages: int | None
+    max_tenant_backlog_bytes: int | None
 
 
 class EventsMailboxTelemetryTagsRequest(_Dto):
@@ -4175,7 +6406,16 @@ class EventsMailboxTelemetryTagsResponse(_Dto):
     """The response of Rust operation events.mailbox.telemetry_tags."""
 
     __slots__ = ()
-    tags: dict[str, Any] | None
+    _nested = {'tags': 'EventsMailboxTelemetryTagsResponseTags'}
+    tags: EventsMailboxTelemetryTagsResponseTags | None
+
+
+class EventsMailboxTelemetryTagsResponseTags(_Dto):
+    """The EventsMailboxTelemetryTagsResponseTags object of the Rust schemas."""
+
+    __slots__ = ()
+    event_class: str | None
+    status: str | None
 
 
 class EventsMatchesTopicRequest(_Dto):
@@ -4183,8 +6423,8 @@ class EventsMatchesTopicRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    topic: str | None
     pattern: str | None
+    topic: str | None
 
 
 class EventsMatchesTopicResponse(_Dto):
@@ -4192,29 +6432,72 @@ class EventsMatchesTopicResponse(_Dto):
 
     __slots__ = ()
     matches: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class EventsPollRequest(_Dto):
     """The request of Rust operation events.poll."""
 
     __slots__ = ()
-    #: Optional event bus handle; when set the subscription must belong to it.
-    handle: str | None
-    subscription: str | None
-    #: clamped to 1..1000
-    limit: int | None
-    #: block up to this long (capped at 60000) for an event
-    wait_ms: int | None
     #: A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code stream_cancelled.
     cancellation_token: int | None
+    #: Optional event bus handle; when set the subscription must belong to it.
+    handle: str | None
+    #: clamped to 1..1000
+    limit: int | None
+    subscription: str | None
+    #: block up to this long (capped at 60000) for an event
+    wait_ms: int | None
 
 
 class EventsPollResponse(_Dto):
     """The response of Rust operation events.poll."""
 
     __slots__ = ()
-    messages: list[Any] | None
     lagged: int | None
+    messages: list[str] | None
+
+
+class EventsPublishBatchRequest(_Dto):
+    """The request of Rust operation events.publish_batch."""
+
+    __slots__ = ()
+    _lists = {'events': 'EventsPublishBatchRequestEventsItem'}
+    events: list[EventsPublishBatchRequestEventsItem] | None
+    handle: str | None
+    source: str | None
+
+
+class EventsPublishBatchRequestEventsItem(_Dto):
+    """The EventsPublishBatchRequestEventsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    payload: Any | None
+    #: Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+    payload_text: str | None
+    topic: str | None
+
+
+class EventsPublishBatchResponse(_Dto):
+    """The response of Rust operation events.publish_batch."""
+
+    __slots__ = ()
+    _lists = {'events': 'EventsPublishBatchResponseEventsItem'}
+    delivered: int | None
+    events: list[EventsPublishBatchResponseEventsItem] | None
+
+
+class EventsPublishBatchResponseEventsItem(_Dto):
+    """The EventsPublishBatchResponseEventsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    event_id: str | None
+    #: JSON-encoded payload text
+    payload: str | None
+    source: str | None
+    timestamp: float | None
+    topic: str | None
 
 
 class EventsPublishRequest(_Dto):
@@ -4222,36 +6505,48 @@ class EventsPublishRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    topic: str | None
-    payload: Any
-    source: str | None
+    payload: Any | None
     #: Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
     payload_text: str | None
+    source: str | None
+    topic: str | None
 
 
 class EventsPublishResponse(_Dto):
     """The response of Rust operation events.publish."""
 
     __slots__ = ()
+    _nested = {'event': 'EventsPublishResponseEvent'}
     delivered: int | None
-    event: dict[str, Any] | None
+    event: EventsPublishResponseEvent | None
 
 
-class EventsPublishBatchRequest(_Dto):
-    """The request of Rust operation events.publish_batch."""
+class EventsPublishResponseEvent(_Dto):
+    """The EventsPublishResponseEvent object of the Rust schemas."""
 
     __slots__ = ()
-    handle: str | None
-    events: list[Any] | None
+    event_id: str | None
+    #: JSON-encoded payload text
+    payload: str | None
     source: str | None
+    timestamp: float | None
+    topic: str | None
 
 
-class EventsPublishBatchResponse(_Dto):
-    """The response of Rust operation events.publish_batch."""
+class EventsRecordFailureRequest(_Dto):
+    """The request of Rust operation events.record_failure."""
 
     __slots__ = ()
-    delivered: int | None
-    events: list[Any] | None
+    #: For callback records containing event_id, topic, and handler, Rust fills a missing error_type with CallbackError and a missing timestamp with current Unix time in seconds.
+    failure: dict[str, Any] | None
+    handle: str | None
+
+
+class EventsRecordFailureResponse(_Dto):
+    """The response of Rust operation events.record_failure."""
+
+    __slots__ = ()
+    recorded: bool | None
 
 
 class EventsSubscribeRequest(_Dto):
@@ -4273,18 +6568,18 @@ class EventsToolActionRequest(_Dto):
     """The request of Rust operation events.tool_action."""
 
     __slots__ = ()
+    agent_name: str | None
+    arguments: dict[str, Any] | None
     handle: str | None
     name: str | None
-    arguments: dict[str, Any] | None
-    agent_name: str | None
 
 
 class EventsToolActionResponse(_Dto):
     """The response of Rust operation events.tool_action."""
 
     __slots__ = ()
-    text: str | None
     event: dict[str, Any] | None
+    text: str | None
 
 
 class EventsUnsubscribeRequest(_Dto):
@@ -4303,6 +6598,55 @@ class EventsUnsubscribeResponse(_Dto):
     unsubscribed: bool | None
 
 
+class GraphNode(_Dto):
+    """The GraphNode object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'kind': 'GraphNodeKind'}
+    #: Handler name called to undo this node when compensate_on_failure is set.
+    compensate: str | None
+    #: Host handler name Rust calls for this node.
+    handler: str | None
+    id: str | None
+    #: Dotted state path of the items a map_fan_out node maps over.
+    items_path: str | None
+    #: Marks the join node of a parallel fan-out.
+    join: bool | None
+    kind: GraphNodeKind | None
+    max_concurrency: int | None
+    max_visits: int | None
+    #: State key that receives a map_fan_out result.
+    output_key: str | None
+    requires_approval: bool | None
+
+
+class GuardrailCheckAllRequest(_Dto):
+    """The request of Rust operation guardrail.check_all."""
+
+    __slots__ = ()
+    _nested = {'stage': 'GuardrailCheckAllRequestStage'}
+    handles: list[str] | None
+    payload: str | None
+    stage: GuardrailCheckAllRequestStage | None
+
+
+class GuardrailCheckAllResponse(_Dto):
+    """The response of Rust operation guardrail.check_all."""
+
+    __slots__ = ()
+    _nested = {'violation': 'GuardrailCheckAllResponseViolation'}
+    violation: GuardrailCheckAllResponseViolation | None
+
+
+class GuardrailCheckAllResponseViolation(_Dto):
+    """The GuardrailCheckAllResponseViolation object of the Rust schemas."""
+
+    __slots__ = ()
+    message: str | None
+    stage: str | None
+    violation_type: str | None
+
+
 class GuardrailCheckRequest(_Dto):
     """The request of Rust operation guardrail.check."""
 
@@ -4315,32 +6659,30 @@ class GuardrailCheckResponse(_Dto):
     """The response of Rust operation guardrail.check."""
 
     __slots__ = ()
+    _nested = {'violation': 'GuardrailCheckResponseViolation'}
     #: null when no policy is violated.
-    violation: dict[str, Any] | None
+    violation: GuardrailCheckResponseViolation | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
-class GuardrailCheckAllRequest(_Dto):
-    """The request of Rust operation guardrail.check_all."""
-
-    __slots__ = ()
-    handles: list[Any] | None
-    stage: str | None
-    payload: str | None
-
-
-class GuardrailCheckAllResponse(_Dto):
-    """The response of Rust operation guardrail.check_all."""
+class GuardrailCheckResponseViolation(_Dto):
+    """null when no policy is violated."""
 
     __slots__ = ()
-    violation: dict[str, Any] | None
+    _nested = {'type': 'GuardrailCheckResponseViolationType'}
+    message: str | None
+    type: GuardrailCheckResponseViolationType | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class GuardrailCreateRequest(_Dto):
     """The request of Rust operation guardrail.create."""
 
     __slots__ = ()
-    denied_commands: list[Any] | None
-    blocked_keywords: list[Any] | None
+    blocked_keywords: list[str] | None
+    denied_commands: list[str] | None
 
 
 class GuardrailCreateResponse(_Dto):
@@ -4348,6 +6690,8 @@ class GuardrailCreateResponse(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class HandleCloseRequest(_Dto):
@@ -4374,6 +6718,117 @@ class HostBlockingCallInAsyncContextRequest(_Dto):
     call: str | None
 
 
+class HostBlockingCallInAsyncContextResponse(_Dto):
+    """The response of Rust operation host.blocking_call_in_async_context."""
+
+    __slots__ = ()
+
+
+class HostCallbackOpenRequest(_Dto):
+    """The request of host entry point ish_ffi_host_callback_open."""
+
+    __slots__ = ()
+    #: The handler name the owner's operations call: policy_engine for a data policy.
+    handler: str | None
+    #: The handle that keeps the callback: a data policy handle of data_policy.create.
+    owner: str | None
+
+
+class HostCallbackOpenResponse(_Dto):
+    """The response of host entry point ish_ffi_host_callback_open."""
+
+    __slots__ = ()
+    #: The handler name, as given.
+    handler: str | None
+    #: The owner handle, as given.
+    owner: str | None
+
+
+class HostDurableStepOptions(_Dto):
+    """The options of one durable host-callback workflow step (ish_ffi_workflow_callback_step_run)."""
+
+    __slots__ = ()
+    backoff_factor: float | None
+    backoff_seconds: float | None
+    position: int | None
+    requires_approval: bool | None
+    retries: int | None
+    step_key: str | None
+
+
+class HostHandlersAddRequest(_Dto):
+    """The request of Rust operation host.handlers.add."""
+
+    __slots__ = ()
+    #: The names to register, in order. A name already in the table keeps its place (registering it again replaces its handler); a new one is appended.
+    names: list[str] | None
+    #: The table's names so far, in order (an empty table when absent).
+    table: list[str] | None
+
+
+class HostHandlersAddResponse(_Dto):
+    """The response of Rust operation host.handlers.add."""
+
+    __slots__ = ()
+    #: The table's names after the registration, one entry per name, in order.
+    table: list[str] | None
+
+
+class HostModelRequest(_Dto):
+    """The request the Rust agent loop delivers to a host-defined model."""
+
+    __slots__ = ()
+    _lists = {'messages': 'ChatMessage'}
+    messages: list[ChatMessage] | None
+    options: dict[str, Any] | None
+    output_schema: dict[str, Any] | None
+    tools: list[dict[str, Any]] | None
+
+
+class HostPersistenceRequest(_Dto):
+    """Fields by hook (trace_id on every hook except get_session_history and save_session_message). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id (no trace_id). log_span: trace_id, span_id, parent_span_id (null), entity_type, entity_name, input_payload ({}), output_payload. end_trace: trace_id, end_time, duration_ms and output_response (a completed run) or error and status 'cancelled' (a cancelled stream). save_session_message: session_id, role, content, tool_calls, tool_call_id, name (no trace_id). Times are seconds since the Unix epoch."""
+
+    __slots__ = ()
+    _nested = {'entity_type': 'HostPersistenceRequestEntityType', 'hook': 'HostPersistenceRequestHook'}
+    agent_name: str | None
+    content: str | None
+    duration_ms: float | None
+    end_time: float | None
+    entity_name: str | None
+    entity_type: HostPersistenceRequestEntityType | None
+    error: str | None
+    hook: HostPersistenceRequestHook | None
+    input_payload: dict[str, Any] | None
+    input_prompt: str | None
+    name: str | None
+    output_payload: dict[str, Any] | None
+    output_response: str | None
+    parent_span_id: str | None
+    role: str | None
+    session_id: str | None
+    span_id: str | None
+    start_time: float | None
+    status: str | None
+    tool_call_id: str | None
+    tool_calls: list[dict[str, Any]] | None
+    trace_id: str | None
+
+
+class HttpRoutePlan(_Dto):
+    """The response of Rust operation server.route."""
+
+    __slots__ = ()
+    _nested = {'action': 'ServerRouteResponseAction'}
+    action: ServerRouteResponseAction | None
+    approved: bool | None
+    feedback: Any | None
+    ndjson: bool | None
+    path: str | None
+    prompt: str | None
+    snapshot_id: str | None
+    topic: str | None
+
+
 class HttpServerAddressRequest(_Dto):
     """The request of Rust operation http_server.address."""
 
@@ -4386,14 +6841,80 @@ class HttpServerAddressResponse(_Dto):
     """The response of Rust operation http_server.address."""
 
     __slots__ = ()
-    #: True once http_server.start bound the socket.
-    listening: bool | None
     #: The bound IP address.
     host: str | None
+    #: True once http_server.start bound the socket.
+    listening: bool | None
     #: The bound port (the actual one when 0 was asked for).
     port: int | None
     #: http://host:port of the bound socket.
     url: str | None
+
+
+class HttpServerOpenRequest(_Dto):
+    """The request of host entry point ish_ffi_http_server_open."""
+
+    __slots__ = ()
+    _nested = {'options': 'HttpServerOptions'}
+    _lists = {'handlers': 'HttpServerOpenRequestHandlersItem'}
+    #: The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame).
+    handlers: list[HttpServerOpenRequestHandlersItem] | None
+    #: The server options (the SDK's HttpServerOptions); omitted: every default.
+    options: HttpServerOptions | None
+
+
+class HttpServerOpenResponse(_Dto):
+    """The response of host entry point ish_ffi_http_server_open."""
+
+    __slots__ = ()
+    #: The server handle of the http_server.* operations.
+    handle: str | None
+    #: The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none).
+    handler_deadline_ms: int | None
+    #: Resolved hard handler timeout; 0 means none.
+    handler_timeout_ms: int | None
+    #: The interface http_server.start binds.
+    host: str | None
+    keepalive_seconds: float | None
+    #: The effective request body limit.
+    max_body_bytes: int | None
+    #: The port http_server.start binds (0: a free port).
+    port: int | None
+    public_base_url: str | None
+    request_timeout_seconds: float | None
+    webhook_url: str | None
+
+
+class HttpServerOptions(_Dto):
+    """The options of an agent HTTP server; every omitted field takes Rust's default."""
+
+    __slots__ = ()
+    #: Test only: let the approval webhook reach loopback and private addresses.
+    allow_private_webhooks: bool | None
+    #: Bearer token every request must carry; null: no authentication (loopback only).
+    auth_token: str | None
+    #: Hard per-request handler timeout in milliseconds, answered 504 handler_timeout; 0 disables every handler bound. Null or omitted: the default handler deadline (the request timeout) applies instead.
+    handler_timeout_ms: int | None
+    #: Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token.
+    host: str | None
+    #: SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15.
+    keepalive_seconds: float | None
+    #: Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.
+    max_body_bytes: int | None
+    #: Port to bind; default 8000, 0 picks a free port (see http_server.start).
+    port: int | None
+    #: Base URL of the resume_url in approval responses and webhooks; empty is the same as null.
+    public_base_url: str | None
+    #: How long a connection may stay silent before a request and how long one request may take to arrive once it started; default 15, at least 0.1. A partial request head or body still missing then is answered 408; it is also the default handler deadline.
+    request_timeout_seconds: float | None
+    #: The stream producer yields agent StreamEvent records: Rust frames SSE items in the StreamEvent shape instead of using their event_type as the event name.
+    stream_events: bool | None
+    #: Redirects the approval webhook may follow (each target checked again); default and maximum 5, 0 follows none.
+    webhook_max_redirects: int | None
+    #: Timeout of the approval webhook request.
+    webhook_timeout_seconds: float | None
+    #: URL Rust posts the approval notification to; empty is the same as null.
+    webhook_url: str | None
 
 
 class HttpServerStartRequest(_Dto):
@@ -4408,10 +6929,10 @@ class HttpServerStartResponse(_Dto):
     """The response of Rust operation http_server.start."""
 
     __slots__ = ()
-    #: True once http_server.start bound the socket.
-    listening: bool | None
     #: The bound IP address.
     host: str | None
+    #: True once http_server.start bound the socket.
+    listening: bool | None
     #: The bound port (the actual one when 0 was asked for).
     port: int | None
     #: http://host:port of the bound socket.
@@ -4432,18 +6953,20 @@ class HttpServerStopResponse(_Dto):
     """The response of Rust operation http_server.stop."""
 
     __slots__ = ()
-    #: Always true.
-    stopped: bool | None
     #: True when every open connection ended within timeout_ms.
     drained: bool | None
+    #: Always true.
+    stopped: bool | None
 
 
 class IdGenerateRequest(_Dto):
     """The request of Rust operation id.generate."""
 
     __slots__ = ()
-    prefix: str | None
     hex_chars: int | None
+    prefix: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class IdGenerateResponse(_Dto):
@@ -4453,12 +6976,45 @@ class IdGenerateResponse(_Dto):
     id: str | None
 
 
-class McpClientCatalogRequest(_Dto):
-    """The request of Rust operation mcp.client.catalog."""
+class LifecycleContext(_Dto):
+    """The context of one lifecycle event: the entity, its payloads and timing (Rust's LifecycleContext)."""
 
     __slots__ = ()
-    result: dict[str, Any] | None
-    kind: str | None
+    _nested = {'entity_type': 'EntityType'}
+    duration_ms: float | None
+    ended_at_unix_ms: int | None
+    entity_name: str | None
+    entity_type: EntityType | None
+    error: str | None
+    input_payload: Any | None
+    metadata: Any | None
+    output_payload: Any | None
+    parent_span_id: str | None
+    span_id: str | None
+    started_at_unix_ms: int | None
+    trace_id: str | None
+
+
+class LifecycleObserver(_Dto):
+    """A Rust-owned lifecycle observer (a metrics or OpenTelemetry exporter handle) that agent.run feeds lifecycle events; metrics.observer and otel.exporter.observer return it."""
+
+    __slots__ = ()
+    _nested = {'kind': 'LifecycleObserverKind'}
+    _lists = {'entity_types': 'LifecycleObserverEntityTypesItem', 'events': 'LifecycleObserverEventsItem'}
+    entity_types: list[LifecycleObserverEntityTypesItem] | None
+    events: list[LifecycleObserverEventsItem] | None
+    handle: str | None
+    kind: LifecycleObserverKind | None
+
+
+class LifecycleRequest(_Dto):
+    """One lifecycle notification Rust sends to a host hook: the event, its context and, for model_chunk, the chunk."""
+
+    __slots__ = ()
+    _nested = {'context': 'LifecycleContext', 'event': 'LifecycleEvent'}
+    chunk: str | None
+    context: LifecycleContext | None
+    event: LifecycleEvent | None
 
 
 class McpClientCatalogContinueRequest(_Dto):
@@ -4468,8 +7024,8 @@ class McpClientCatalogContinueRequest(_Dto):
     #: Most catalog pages to follow; omitted/null keeps the Rust default (64).
     max_catalog_pages: int | None
     next_cursor: str | None
-    seen_cursors: list[Any] | None
     pages_returned: int | None
+    seen_cursors: list[str] | None
 
 
 class McpClientCatalogContinueResponse(_Dto):
@@ -4484,8 +7040,9 @@ class McpClientCatalogPageRequest(_Dto):
     """The request of Rust operation mcp.client.catalog_page."""
 
     __slots__ = ()
+    _nested = {'kind': 'McpClientCatalogPageRequestKind'}
+    kind: McpClientCatalogPageRequestKind | None
     result: dict[str, Any] | None
-    kind: str | None
 
 
 class McpClientCatalogPageResponse(_Dto):
@@ -4497,12 +7054,29 @@ class McpClientCatalogPageResponse(_Dto):
     next_cursor: str | None
 
 
+class McpClientCatalogRequest(_Dto):
+    """The request of Rust operation mcp.client.catalog."""
+
+    __slots__ = ()
+    _nested = {'kind': 'McpClientCatalogRequestKind'}
+    kind: McpClientCatalogRequestKind | None
+    result: dict[str, Any] | None
+
+
+class McpClientCatalogResponse(_Dto):
+    """The response of Rust operation mcp.client.catalog."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
 class McpClientNotificationRequest(_Dto):
     """The request of Rust operation mcp.client.notification."""
 
     __slots__ = ()
     method: str | None
-    params: Any
+    params: Any | None
 
 
 class McpClientNotificationResponse(_Dto):
@@ -4511,28 +7085,30 @@ class McpClientNotificationResponse(_Dto):
     __slots__ = ()
     jsonrpc: str | None
     method: str | None
-    params: Any
+    params: Any | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpClientRequestRequest(_Dto):
     """The request of Rust operation mcp.client.request."""
 
     __slots__ = ()
-    id: Any
-    method: str | None
-    #: non-object values are replaced by {}
-    params: Any
-    protocol_version: str | None
     client_name: str | None
     client_version: str | None
+    id: Any | None
+    method: str | None
+    #: non-object values are replaced by {}
+    params: Any | None
+    protocol_version: str | None
 
 
 class McpClientRequestResponse(_Dto):
     """The response of Rust operation mcp.client.request."""
 
     __slots__ = ()
+    id: Any | None
     jsonrpc: str | None
-    id: Any
     method: str | None
     params: dict[str, Any] | None
 
@@ -4541,9 +7117,9 @@ class McpClientResultRequest(_Dto):
     """The request of Rust operation mcp.client.result."""
 
     __slots__ = ()
+    expected_id: Any | None
     #: JSON-RPC 2.0 response object
-    response: Any
-    expected_id: Any
+    response: Any | None
 
 
 class McpClientRouteResponseRequest(_Dto):
@@ -4557,17 +7133,19 @@ class McpClientRouteResponseResponse(_Dto):
     """The response of Rust operation mcp.client.route_response."""
 
     __slots__ = ()
-    id: Any
-    result: Any
     #: error message (also when the id is missing)
     error: str | None
+    id: Any | None
+    result: Any | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpClientToolTextRequest(_Dto):
     """The request of Rust operation mcp.client.tool_text."""
 
     __slots__ = ()
-    result: Any
+    result: Any | None
 
 
 class McpClientToolTextResponse(_Dto):
@@ -4575,6 +7153,8 @@ class McpClientToolTextResponse(_Dto):
 
     __slots__ = ()
     text: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpClientToolsRequest(_Dto):
@@ -4582,7 +7162,7 @@ class McpClientToolsRequest(_Dto):
 
     __slots__ = ()
     #: tools/list result containing a tools array
-    result: Any
+    result: Any | None
 
 
 class McpClientToolsResponse(_Dto):
@@ -4596,42 +7176,86 @@ class McpServerCompleteResultRequest(_Dto):
     """The request of Rust operation mcp.server.complete_result."""
 
     __slots__ = ()
-    id: Any
-    result: Any
+    _nested = {'action': 'McpServerCompleteResultRequestAction', 'kind': 'McpServerCompleteResultRequestKind'}
+    #: Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract.
+    action: McpServerCompleteResultRequestAction | None
+    cacheable: bool | None
+    callback_error: bool | None
+    callback_error_message: str | None
+    id: Any | None
+    kind: McpServerCompleteResultRequestKind | None
     modern: bool | None
+    prompt_description: str | None
+    resource_uri: str | None
+    result: Any | None
     #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None
     #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None
-    cacheable: bool | None
-    kind: str | None
-    resource_uri: str | None
+
+
+class McpServerCompleteResultRequestAction(_Dto):
+    """Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract."""
+
+    __slots__ = ()
+    _nested = {'action': 'McpServerCompleteResultRequestActionAction'}
+    action: McpServerCompleteResultRequestActionAction | None
+    arguments: dict[str, Any] | None
+    callback_id: str | None
+    id: Any | None
+    modern: bool | None
+    name: str | None
+    output_schema: dict[str, Any] | None
     prompt_description: str | None
-    #: Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract.
-    action: dict[str, Any] | None
-    callback_error: bool | None
-    callback_error_message: str | None
+    uri: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class McpServerCompleteResultResponse(_Dto):
+    """The response of Rust operation mcp.server.complete_result."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpServerCompleteToolRequest(_Dto):
     """The request of Rust operation mcp.server.complete_tool."""
 
     __slots__ = ()
-    id: Any
-    text: str | None
-    #: Complete normalized MCP tool result; takes precedence over text.
-    tool_result: dict[str, Any] | None
-    tool_value: Any
-    #: Host callback failure details; Rust formats the canonical MCP tool error result.
-    tool_error: dict[str, Any] | None
-    #: When present, validate structuredContent before returning success.
-    output_schema: dict[str, Any] | None
+    _nested = {'tool_error': 'McpServerCompleteToolRequestToolError'}
+    id: Any | None
     is_error: bool | None
     modern: bool | None
+    #: When present, validate structuredContent before returning success.
+    output_schema: dict[str, Any] | None
     #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None
     #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None
+    text: str | None
+    #: Host callback failure details; Rust formats the canonical MCP tool error result.
+    tool_error: McpServerCompleteToolRequestToolError | None
+    #: Complete normalized MCP tool result; takes precedence over text.
+    tool_result: dict[str, Any] | None
+    tool_value: Any | None
+
+
+class McpServerCompleteToolRequestToolError(_Dto):
+    """Host callback failure details; Rust formats the canonical MCP tool error result."""
+
+    __slots__ = ()
+    kind: Any | None
+    message: str | None
+
+
+class McpServerCompleteToolResponse(_Dto):
+    """The response of Rust operation mcp.server.complete_tool."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpServerDispatchRequest(_Dto):
@@ -4640,51 +7264,66 @@ class McpServerDispatchRequest(_Dto):
     __slots__ = ()
     #: Items per catalog list page; omitted/null keeps the Rust default (100).
     catalog_page_size: int | None
+    instructions: str | None
+    prompts: list[dict[str, Any]] | None
     #: JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response.
-    request: Any
+    request: Any | None
+    #: Static MCP resource templates with uriTemplate, name, and optional description and mimeType.
+    resource_templates: list[dict[str, Any]] | None
+    resources: list[dict[str, Any]] | None
     server_name: str | None
     server_version: str | None
-    tools: list[Any] | None
-    resources: list[Any] | None
-    #: Static MCP resource templates with uriTemplate, name, and optional description and mimeType.
-    resource_templates: list[Any] | None
-    prompts: list[Any] | None
-    instructions: str | None
+    tools: list[dict[str, Any]] | None
+
+
+class McpServerDispatchResponse(_Dto):
+    """The response of Rust operation mcp.server.dispatch."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpServerErrorRequest(_Dto):
     """The request of Rust operation mcp.server.error."""
 
     __slots__ = ()
-    id: Any
+    _nested = {'failure_kind': 'McpServerErrorRequestFailureKind'}
     code: int | None
+    failure_kind: McpServerErrorRequestFailureKind | None
+    id: Any | None
     message: str | None
-    failure_kind: str | None
+
+
+class McpServerErrorResponse(_Dto):
+    """The response of Rust operation mcp.server.error."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpServerHandleRequest(_Dto):
     """The request of Rust operation mcp.server.handle."""
 
     __slots__ = ()
+    #: Items per catalog list page; omitted/null keeps the Rust default (100).
+    catalog_page_size: int | None
+    instructions: str | None
+    #: Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins.
+    prompts: list[dict[str, Any]] | None
     #: JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response.
-    request: Any
+    request: Any | None
+    #: Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins.
+    resource_templates: list[dict[str, Any]] | None
+    #: Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins.
+    resources: list[dict[str, Any]] | None
     #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None
     #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None
     #: Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'.
-    tools: list[Any] | None
-    #: Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins.
-    resources: list[Any] | None
-    #: Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins.
-    resource_templates: list[Any] | None
-    #: Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins.
-    prompts: list[Any] | None
-    instructions: str | None
-    #: Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
-    registered_handlers: list[Any] | None
-    #: Items per catalog list page; omitted/null keeps the Rust default (100).
-    catalog_page_size: int | None
+    tools: list[dict[str, Any]] | None
 
 
 class McpServerHandleResponse(_Dto):
@@ -4699,25 +7338,23 @@ class McpServerServeStdioRequest(_Dto):
     """The request of Rust operation mcp.server.serve_stdio."""
 
     __slots__ = ()
+    #: Items per catalog list page; omitted/null keeps the Rust default (100).
+    catalog_page_size: int | None
+    instructions: str | None
+    #: Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).
+    max_line_bytes: int | None
+    #: Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins.
+    prompts: list[dict[str, Any]] | None
+    #: Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins.
+    resource_templates: list[dict[str, Any]] | None
+    #: Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins.
+    resources: list[dict[str, Any]] | None
     #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None
     #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None
     #: Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'.
-    tools: list[Any] | None
-    #: Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins.
-    resources: list[Any] | None
-    #: Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins.
-    resource_templates: list[Any] | None
-    #: Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins.
-    prompts: list[Any] | None
-    instructions: str | None
-    #: Handler names the host can service, as for mcp.server.handle, plus the reserved stdio handlers '__ish_stdio_read' and '__ish_stdio_write'. A missing read handler makes Rust read the process's standard input; a missing write handler makes it write the process's standard output.
-    registered_handlers: list[Any] | None
-    #: Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).
-    max_line_bytes: int | None
-    #: Items per catalog list page; omitted/null keeps the Rust default (100).
-    catalog_page_size: int | None
+    tools: list[dict[str, Any]] | None
 
 
 class McpServerServeStdioResponse(_Dto):
@@ -4740,26 +7377,53 @@ class McpTransportAgentToolsResponse(_Dto):
     """The response of Rust operation mcp.transport.agent_tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    _lists = {'tools': 'McpTransportAgentToolsResponseToolsItem'}
+    tools: list[McpTransportAgentToolsResponseToolsItem] | None
+
+
+class McpTransportAgentToolsResponseToolsItem(_Dto):
+    """The McpTransportAgentToolsResponseToolsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments_field: str | None
+    base_payload: dict[str, Any] | None
+    #: The tool's description, or 'MCP tool <name>' when it has none.
+    description: str | None
+    name: str | None
+    operation: str | None
+    #: The tool's outputSchema, when it declares one.
+    output_schema: dict[str, Any] | None
+    #: The tool's inputSchema.
+    parameters: dict[str, Any] | None
+    result_text_field: str | None
 
 
 class McpTransportCallRequest(_Dto):
     """The request of Rust operation mcp.transport.call."""
 
     __slots__ = ()
+    _nested = {'action': 'McpTransportCallRequestAction'}
+    action: McpTransportCallRequestAction | None
     handle: str | None
-    action: str | None
     params: dict[str, Any] | None
+
+
+class McpTransportCallResponse(_Dto):
+    """The response of Rust operation mcp.transport.call."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class McpTransportCallToolRequest(_Dto):
     """The request of Rust operation mcp.transport.call_tool."""
 
     __slots__ = ()
+    arguments: dict[str, Any] | None
     #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None
     name: str | None
-    arguments: dict[str, Any] | None
 
 
 class McpTransportCallToolResponse(_Dto):
@@ -4787,17 +7451,17 @@ class McpTransportGetPromptRequest(_Dto):
     """The request of Rust operation mcp.transport.get_prompt."""
 
     __slots__ = ()
+    arguments: dict[str, str] | None
     #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None
     name: str | None
-    arguments: dict[str, Any] | None
 
 
 class McpTransportGetPromptResponse(_Dto):
     """The response of Rust operation mcp.transport.get_prompt."""
 
     __slots__ = ()
-    prompt: Any
+    prompt: Any | None
 
 
 class McpTransportListPromptsRequest(_Dto):
@@ -4812,7 +7476,7 @@ class McpTransportListPromptsResponse(_Dto):
     """The response of Rust operation mcp.transport.list_prompts."""
 
     __slots__ = ()
-    prompts: list[Any] | None
+    prompts: list[dict[str, Any]] | None
 
 
 class McpTransportListResourcesRequest(_Dto):
@@ -4827,7 +7491,7 @@ class McpTransportListResourcesResponse(_Dto):
     """The response of Rust operation mcp.transport.list_resources."""
 
     __slots__ = ()
-    resources: list[Any] | None
+    resources: list[dict[str, Any]] | None
 
 
 class McpTransportListToolsRequest(_Dto):
@@ -4842,7 +7506,7 @@ class McpTransportListToolsResponse(_Dto):
     """The response of Rust operation mcp.transport.list_tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
 
 
 class McpTransportNotifyRequest(_Dto):
@@ -4874,7 +7538,7 @@ class McpTransportReadResourceResponse(_Dto):
     """The response of Rust operation mcp.transport.read_resource."""
 
     __slots__ = ()
-    resource: Any
+    resource: Any | None
 
 
 class McpTransportRequestRequest(_Dto):
@@ -4891,82 +7555,85 @@ class McpTransportRequestResponse(_Dto):
     """The response of Rust operation mcp.transport.request."""
 
     __slots__ = ()
-    result: Any
-
-
-class McpTransportStartRequest(_Dto):
-    """The request of Rust operation mcp.transport.start."""
-
-    __slots__ = ()
-    #: The server command line: starts a stdio transport. Exactly one of command and url.
-    command: list[Any] | None
-    #: The server URL: starts a streamable HTTP transport. Exactly one of command and url.
-    url: str | None
-    #: Working directory of a stdio server (stdio only).
-    cwd: str | None
-    #: Environment of a stdio server (stdio only).
-    env: dict[str, Any] | None
-    #: HTTP headers (HTTP only).
-    headers: dict[str, Any] | None
-    #: Request timeout in seconds. Omitted: Rust's default, 30 s.
-    timeout: float | None
-    client_name: str | None
-    client_version: str | None
-    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
-    max_catalog_pages: int | None
-
-
-class McpTransportStartResponse(_Dto):
-    """The response of Rust operation mcp.transport.start."""
-
-    __slots__ = ()
-    handle: str | None
-    transport: str | None
+    result: Any | None
 
 
 class McpTransportStartHttpRequest(_Dto):
     """The request of Rust operation mcp.transport.start_http."""
 
     __slots__ = ()
-    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
-    max_catalog_pages: int | None
-    url: str | None
-    headers: dict[str, Any] | None
-    timeout: float | None
     client_name: str | None
     client_version: str | None
+    headers: dict[str, str] | None
+    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+    max_catalog_pages: int | None
+    timeout: float | None
+    url: str | None
 
 
 class McpTransportStartHttpResponse(_Dto):
     """The response of Rust operation mcp.transport.start_http."""
 
     __slots__ = ()
+    handle: str | None
     #: Effective catalog page limit.
     max_catalog_pages: int | None
+
+
+class McpTransportStartRequest(_Dto):
+    """The request of Rust operation mcp.transport.start."""
+
+    __slots__ = ()
+    client_name: str | None
+    client_version: str | None
+    #: The server command line: starts a stdio transport. Exactly one of command and url.
+    command: list[str] | None
+    #: Working directory of a stdio server (stdio only).
+    cwd: str | None
+    #: Environment of a stdio server (stdio only).
+    env: dict[str, str] | None
+    #: HTTP headers (HTTP only).
+    headers: dict[str, str] | None
+    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+    max_catalog_pages: int | None
+    #: Request timeout in seconds. Omitted: Rust's default, 30 s.
+    timeout: float | None
+    #: The server URL: starts a streamable HTTP transport. Exactly one of command and url.
+    url: str | None
+
+
+class McpTransportStartResponse(_Dto):
+    """The response of Rust operation mcp.transport.start."""
+
+    __slots__ = ()
+    _nested = {'transport': 'McpTransportStartResponseTransport'}
     handle: str | None
+    #: Effective catalog page limit (the request's max_catalog_pages, or Rust's default 64).
+    max_catalog_pages: int | None
+    transport: McpTransportStartResponseTransport | None
 
 
 class McpTransportStartStdioRequest(_Dto):
     """The request of Rust operation mcp.transport.start_stdio."""
 
     __slots__ = ()
-    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
-    max_catalog_pages: int | None
-    command: list[Any] | None
-    cwd: str | None
-    env: dict[str, Any] | None
-    timeout: float | None
     client_name: str | None
     client_version: str | None
+    command: list[str] | None
+    cwd: str | None
+    env: dict[str, str] | None
+    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+    max_catalog_pages: int | None
+    timeout: float | None
 
 
 class McpTransportStartStdioResponse(_Dto):
     """The response of Rust operation mcp.transport.start_stdio."""
 
     __slots__ = ()
+    handle: str | None
     #: Effective catalog page limit.
     max_catalog_pages: int | None
-    handle: str | None
 
 
 class MemoryAgentToolsRequest(_Dto):
@@ -4980,7 +7647,23 @@ class MemoryAgentToolsResponse(_Dto):
     """The response of Rust operation memory.agent_tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    _lists = {'tools': 'MemoryAgentToolsResponseToolsItem'}
+    tools: list[MemoryAgentToolsResponseToolsItem] | None
+
+
+class MemoryAgentToolsResponseToolsItem(_Dto):
+    """The MemoryAgentToolsResponseToolsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    base_payload: dict[str, Any] | None
+    description: str | None
+    mutates: bool | None
+    name: str | None
+    operation: str | None
+    parallel_safe: bool | None
+    parameters: dict[str, Any] | None
+    read_only: bool | None
+    result_text_field: str | None
 
 
 class MemoryClearRequest(_Dto):
@@ -4994,7 +7677,7 @@ class MemoryClearResponse(_Dto):
     """The response of Rust operation memory.clear."""
 
     __slots__ = ()
-    cleared: Any
+    cleared: Any | None
 
 
 class MemoryCreateRequest(_Dto):
@@ -5002,18 +7685,27 @@ class MemoryCreateRequest(_Dto):
 
     __slots__ = ()
     default_scope: str | None
-    #: Optional persistence handle for durable state.
-    persistence_handle: str | None
     #: Required with persistence_handle; isolates durable state.
     namespace: str | None
+    #: Optional persistence handle for durable state.
+    persistence_handle: str | None
 
 
 class MemoryCreateResponse(_Dto):
     """The response of Rust operation memory.create."""
 
     __slots__ = ()
-    handle: str | None
     default_scope: str | None
+    handle: str | None
+
+
+class MemoryEntry(_Dto):
+    """The MemoryEntry object of the Rust schemas."""
+
+    __slots__ = ()
+    content: str | None
+    key: str | None
+    scope: str | None
 
 
 class MemoryGetRequest(_Dto):
@@ -5075,17 +7767,18 @@ class MemorySearchResponse(_Dto):
     """The response of Rust operation memory.search."""
 
     __slots__ = ()
-    results: list[Any] | None
+    _lists = {'results': 'MemoryEntry'}
     prompt_block: str | None
+    results: list[MemoryEntry] | None
 
 
 class MemoryStoreRequest(_Dto):
     """The request of Rust operation memory.store."""
 
     __slots__ = ()
+    content: str | None
     handle: str | None
     key: str | None
-    content: str | None
     scope: str | None
 
 
@@ -5096,21 +7789,30 @@ class MemoryStoreResponse(_Dto):
     ok: bool | None
 
 
+class MetricsCreateRequest(_Dto):
+    """The request of Rust operation metrics.create."""
+
+    __slots__ = ()
+
+
 class MetricsCreateResponse(_Dto):
     """The response of Rust operation metrics.create."""
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class MetricsObserverRequest(_Dto):
     """The request of Rust operation metrics.observer."""
 
     __slots__ = ()
+    _lists = {'entity_types': 'MetricsObserverRequestEntityTypesItem', 'events': 'MetricsObserverRequestEventsItem'}
+    entity_types: list[MetricsObserverRequestEntityTypesItem] | None
+    events: list[MetricsObserverRequestEventsItem] | None
     #: A metrics accumulator handle.
     handle: str | None
-    events: list[Any] | None
-    entity_types: list[Any] | None
 
 
 class MetricsObserverResponse(_Dto):
@@ -5140,10 +7842,10 @@ class MetricsRecordCallRequest(_Dto):
     """The request of Rust operation metrics.record_call."""
 
     __slots__ = ()
-    handle: str | None
-    entity_type: str | None
     #: Optional; added to total_duration_ms when numeric.
     duration_ms: float | None
+    entity_type: str | None
+    handle: str | None
 
 
 class MetricsRecordCallResponse(_Dto):
@@ -5151,6 +7853,8 @@ class MetricsRecordCallResponse(_Dto):
 
     __slots__ = ()
     recorded: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class MetricsRecordErrorRequest(_Dto):
@@ -5165,6 +7869,8 @@ class MetricsRecordErrorResponse(_Dto):
 
     __slots__ = ()
     recorded: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class MetricsSnapshotRequest(_Dto):
@@ -5181,6 +7887,8 @@ class MetricsSnapshotResponse(_Dto):
     calls: dict[str, Any] | None
     errors: int | None
     total_duration_ms: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ModelCacheableTextRequest(_Dto):
@@ -5194,54 +7902,157 @@ class ModelCacheableTextResponse(_Dto):
     """The response of Rust operation model.cacheable_text."""
 
     __slots__ = ()
-    block: dict[str, Any] | None
+    _nested = {'block': 'ModelCacheableTextResponseBlock'}
+    block: ModelCacheableTextResponseBlock | None
+
+
+class ModelCacheableTextResponseBlock(_Dto):
+    """The ModelCacheableTextResponseBlock object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'cache_control': 'ModelCacheableTextResponseBlockCacheControl'}
+    cache_control: ModelCacheableTextResponseBlockCacheControl | None
+    text: str | None
+    type: str | None
+
+
+class ModelCacheableTextResponseBlockCacheControl(_Dto):
+    """The ModelCacheableTextResponseBlockCacheControl object of the Rust schemas."""
+
+    __slots__ = ()
+    type: str | None
 
 
 class ModelCascadeNormalizeRequest(_Dto):
     """The request of Rust operation model.cascade.normalize."""
 
     __slots__ = ()
-    providers: list[Any] | None
+    providers: list[dict[str, Any]] | None
 
 
 class ModelCascadeNormalizeResponse(_Dto):
     """The response of Rust operation model.cascade.normalize."""
 
     __slots__ = ()
-    providers: list[Any] | None
+    providers: list[dict[str, Any]] | None
 
 
-class ModelConfigRequest(_Dto):
-    """The request of Rust operation model.config."""
+class ModelConfig(_Dto):
+    """An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. A bare string is the shorthand of {"name": <string>}: agent.run resolves it."""
 
     __slots__ = ()
-    provider: str | None
-    #: The model name, carried as the configuration's name.
-    model: str | None
-    base_url: str | None
-    api_key: str | None
-    temperature: float | None
-    retry_attempts: int | None
-    max_output_tokens: int | None
-    timeout: float | None
-    reasoning_effort: str | None
-    store: bool | None
+    _nested = {'cost_rate_provenance': 'ModelConfigCostRateProvenance', 'provider': 'ModelConfigProvider'}
+    _lists = {'providers': 'ModelConfigProvidersItem'}
     anthropic_prompt_caching: bool | None
-    stream_options_include_usage: bool | None
-    prompt_cost_per_million_tokens: float | None
-    completion_cost_per_million_tokens: float | None
-    cached_prompt_cost_per_million_tokens: float | None
+    api_key: str | None
+    base_url: str | None
     cache_write_cost_per_million_tokens: float | None
-    extra_headers: dict[str, Any] | None
-    extra_body: dict[str, Any] | None
+    cached_prompt_cost_per_million_tokens: float | None
+    completion_cost_per_million_tokens: float | None
     #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None
+    cost_rate_provenance: ModelConfigCostRateProvenance | None
+    extra_body: dict[str, Any] | None
+    extra_headers: dict[str, Any] | None
+    #: Output token limit sent to the provider.
+    max_output_tokens: int | None
+    name: str | None
+    prompt_cost_per_million_tokens: float | None
+    provider: ModelConfigProvider | None
+    providers: list[ModelConfigProvidersItem] | None
+    #: Provider reasoning effort (for example low, medium, high).
+    reasoning_effort: str | None
+    retry_attempts: int | None
     #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
     retry_backoff_base: float | None
     #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None
     #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
     sse_max_line_bytes: int | None
+    #: Ask the provider to store the response (Responses API).
+    store: bool | None
+    stream_options_include_usage: bool | None
+    temperature: float | None
+    #: Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120.
+    timeout: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+    @classmethod
+    def from_name(cls, name: str) -> ModelConfig:
+        """The value naming only its name (the schema's string shorthand): Rust resolves the rest."""
+        return cls(name=name)
+
+
+class ModelConfigCostRateProvenance(_Dto):
+    """The ModelConfigCostRateProvenance object of the Rust schemas."""
+
+    __slots__ = ()
+    expires_at_unix: float | None
+    revision: str | None
+    source: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ModelConfigProvidersItem(_Dto):
+    """The ModelConfigProvidersItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'provider': 'ModelConfigProvidersItemProvider'}
+    api_key: str | None
+    base_url: str | None
+    completion_cost_per_million_tokens: float | None
+    #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+    connect_timeout: float | None
+    model: str | None
+    prompt_cost_per_million_tokens: float | None
+    provider: ModelConfigProvidersItemProvider | None
+    retry_attempts: int | None
+    #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+    retry_backoff_base: float | None
+    #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+    retry_backoff_max: float | None
+    #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+    sse_max_line_bytes: int | None
+    temperature: float | None
+    timeout: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ModelConfigRequest(_Dto):
+    """The request of Rust operation model.config."""
+
+    __slots__ = ()
+    _nested = {'provider': 'ModelConfigRequestProvider'}
+    anthropic_prompt_caching: bool | None
+    api_key: str | None
+    base_url: str | None
+    cache_write_cost_per_million_tokens: float | None
+    cached_prompt_cost_per_million_tokens: float | None
+    completion_cost_per_million_tokens: float | None
+    #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+    connect_timeout: float | None
+    extra_body: dict[str, Any] | None
+    extra_headers: dict[str, Any] | None
+    max_output_tokens: int | None
+    #: The model name, carried as the configuration's name.
+    model: str | None
+    prompt_cost_per_million_tokens: float | None
+    provider: ModelConfigRequestProvider | None
+    reasoning_effort: str | None
+    retry_attempts: int | None
+    #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+    retry_backoff_base: float | None
+    #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+    retry_backoff_max: float | None
+    #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+    sse_max_line_bytes: int | None
+    store: bool | None
+    stream_options_include_usage: bool | None
+    temperature: float | None
+    timeout: float | None
 
 
 class ModelConfigResponse(_Dto):
@@ -5256,117 +8067,152 @@ class ModelDecideRequest(_Dto):
     """The request of Rust operation model.decide."""
 
     __slots__ = ()
+    _lists = {'questions': 'ModelDecideRequestQuestionsItem'}
+    anthropic_version: str | None
+    api_key: str | None
+    base_url: str | None
     #: TCP connect timeout in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None
+    #: Header name to string value.
+    extra_headers: dict[str, Any] | None
+    input: str | None
+    max_tokens: int | None
+    model: str | None
+    provider: str | None
+    questions: list[ModelDecideRequestQuestionsItem] | None
+    #: Clamped to 10.
+    retry_attempts: int | None
     #: First retry delay in seconds; omitted/null keeps the Rust default (0.5).
     retry_backoff_base: float | None
     #: Longest retry delay in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None
-    provider: str | None
-    model: str | None
-    base_url: str | None
-    api_key: str | None
-    input: str | None
-    questions: list[Any] | None
+    temperature: float | None
     #: Seconds; clamped to 0.1..86400.
     timeout: float | None
-    #: Clamped to 10.
-    retry_attempts: int | None
-    max_tokens: int | None
-    temperature: float | None
-    anthropic_version: str | None
-    #: Header name to string value.
-    extra_headers: dict[str, Any] | None
+
+
+class ModelDecideRequestQuestionsItem(_Dto):
+    """The ModelDecideRequestQuestionsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'type': 'ModelDecideRequestQuestionsItemType'}
+    #: Required for type=choice.
+    choices: list[str] | None
+    instructions: str | None
+    #: Required for type=score.
+    levels: list[str] | None
+    name: str | None
+    type: ModelDecideRequestQuestionsItemType | None
 
 
 class ModelDecideResponse(_Dto):
     """The response of Rust operation model.decide."""
 
     __slots__ = ()
-    model: str | None
-    provider: str | None
-    answers: list[Any] | None
-    input_tokens: int | None
-    output_tokens: int | None
+    _lists = {'answers': 'ModelDecideResponseAnswersItem'}
+    answers: list[ModelDecideResponseAnswersItem] | None
     duration_ms: float | None
+    input_tokens: int | None
+    model: str | None
+    output_tokens: int | None
+    provider: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ModelDecideResponseAnswersItem(_Dto):
+    """The ModelDecideResponseAnswersItem object of the Rust schemas."""
+
+    __slots__ = ()
+    answer: Any | None
+    confidence: float | None
+    name: str | None
+    #: Map of option to probability.
+    probabilities: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ModelGenerateRequest(_Dto):
     """The request of Rust operation model.generate."""
 
     __slots__ = ()
+    #: Chat messages to send.
+    messages: list[dict[str, Any]] | None
     #: Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...).
     model: dict[str, Any] | None
-    #: Chat messages to send.
-    messages: list[Any] | None
-    #: Tool schemas offered to the model.
-    tools: list[Any] | None
     #: Request timeout in seconds; overrides a single provider's timeout.
     timeout: float | None
+    #: Tool schemas offered to the model.
+    tools: list[dict[str, Any]] | None
 
 
 class ModelGenerateResponse(_Dto):
     """The response of Rust operation model.generate."""
 
     __slots__ = ()
-    content: str | None
-    tool_calls: list[Any] | None
-    prompt_tokens: int | None
     completion_tokens: int | None
-    model: str | None
-    provider: str | None
+    content: str | None
     estimated_cost_usd: float | None
+    model: str | None
+    prompt_tokens: int | None
+    provider: str | None
+    tool_calls: list[dict[str, Any]] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ModelProviderNormalizeRequest(_Dto):
     """The request of Rust operation model.provider.normalize."""
 
     __slots__ = ()
+    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
+    anthropic_prompt_caching: Any | None
+    api_key: str | None
+    base_url: str | None
+    cache_write_cost_per_million_tokens: float | None
+    cached_prompt_cost_per_million_tokens: float | None
+    completion_cost_per_million_tokens: float | None
     #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None
+    defer_runtime_validation: bool | None
+    max_output_tokens: int | None
+    model: str | None
+    prompt_cost_per_million_tokens: float | None
+    provider: str | None
+    retry_attempts: int | None
     #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
     retry_backoff_base: float | None
     #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None
     #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
     sse_max_line_bytes: int | None
-    provider: str | None
-    model: str | None
-    base_url: str | None
-    api_key: str | None
-    max_output_tokens: int | None
-    retry_attempts: int | None
-    prompt_cost_per_million_tokens: float | None
-    completion_cost_per_million_tokens: float | None
-    cached_prompt_cost_per_million_tokens: float | None
-    cache_write_cost_per_million_tokens: float | None
-    defer_runtime_validation: bool | None
+    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
+    store: Any | None
+    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
+    stream_options_include_usage: Any | None
     #: Optional; must be a finite number (a host sends a non-finite float as its text).
-    temperature: Any
-    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
-    store: Any
-    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
-    anthropic_prompt_caching: Any
-    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
-    stream_options_include_usage: Any
+    temperature: Any | None
 
 
 class ModelProviderNormalizeResponse(_Dto):
     """The response of Rust operation model.provider.normalize."""
 
     __slots__ = ()
-    model: str | None
-    base_url: str | None
     #: The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.
     api_key: str | None
+    base_url: str | None
+    model: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ModelProviderResolveRequest(_Dto):
     """The request of Rust operation model.provider.resolve."""
 
     __slots__ = ()
-    model: str | None
     base_url: str | None
+    model: str | None
     provider: str | None
 
 
@@ -5375,6 +8221,26 @@ class ModelProviderResolveResponse(_Dto):
 
     __slots__ = ()
     provider: str | None
+
+
+class ModelResponse(_Dto):
+    """The response a host-defined model returns to the Rust agent loop."""
+
+    __slots__ = ()
+    _lists = {'tool_calls': 'ToolCall'}
+    cache_write_tokens: int | None
+    cached_prompt_tokens: int | None
+    completion_tokens: int | None
+    content: str | None
+    cost_rate_provenance: dict[str, Any] | None
+    estimated_cost_usd: float | None
+    latency_ms: float | None
+    model: str | None
+    prompt_tokens: int | None
+    provider: str | None
+    reasoning_tokens: int | None
+    tool_calls: list[ToolCall] | None
+    total_tokens: int | None
 
 
 class ModelSupportsTemperatureRequest(_Dto):
@@ -5395,73 +8261,127 @@ class OtelBuildSpanRequest(_Dto):
     """The request of Rust operation otel.build_span."""
 
     __slots__ = ()
-    service_name: str | None
-    #: Trace export-data mode (e.g. digest, full) controlling attribute projection.
-    mode: str | None
-    trace_id: str | None
-    span_id: str | None
-    parent_span_id: str | None
-    entity_type: str | None
-    entity_name: str | None
+    attributes: dict[str, Any] | None
     #: Defaults to 50 when absent.
     duration_ms: float | None
+    entity_name: str | None
+    entity_type: str | None
     #: When present status.code is 2, otherwise 1.
     error: str | None
+    #: Trace export-data mode (e.g. digest, full) controlling attribute projection.
+    mode: str | None
     now_ns: int | None
-    attributes: dict[str, Any] | None
+    parent_span_id: str | None
+    service_name: str | None
+    span_id: str | None
+    trace_id: str | None
 
 
 class OtelBuildSpanResponse(_Dto):
     """The response of Rust operation otel.build_span."""
 
     __slots__ = ()
-    traceId: str | None
-    spanId: str | None
-    parentSpanId: str | None
-    name: str | None
-    kind: int | None
-    startTimeUnixNano: str | None
+    _nested = {'status': 'OtelBuildSpanResponseStatus'}
+    _lists = {'attributes': 'OtelBuildSpanResponseAttributesItem'}
+    attributes: list[OtelBuildSpanResponseAttributesItem] | None
     endTimeUnixNano: str | None
-    attributes: list[Any] | None
-    status: dict[str, Any] | None
+    kind: int | None
+    name: str | None
+    parentSpanId: str | None
+    spanId: str | None
+    startTimeUnixNano: str | None
+    status: OtelBuildSpanResponseStatus | None
+    traceId: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class OtelBuildSpanResponseAttributesItem(_Dto):
+    """The OtelBuildSpanResponseAttributesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'value': 'OtelBuildSpanResponseAttributesItemValue'}
+    key: str | None
+    value: OtelBuildSpanResponseAttributesItemValue | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class OtelBuildSpanResponseAttributesItemValue(_Dto):
+    """The OtelBuildSpanResponseAttributesItemValue object of the Rust schemas."""
+
+    __slots__ = ()
+    boolValue: bool | None
+    doubleValue: float | None
+    #: Decimal integer string.
+    intValue: str | None
+    stringValue: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class OtelBuildSpanResponseStatus(_Dto):
+    """The OtelBuildSpanResponseStatus object of the Rust schemas."""
+
+    __slots__ = ()
+    code: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class OtelExportPayloadRequest(_Dto):
+    """The request of Rust operation otel.export_payload."""
+
+    __slots__ = ()
+    service_name: str | None
+    spans: list[dict[str, Any]] | None
+
+
+class OtelExportPayloadResponse(_Dto):
+    """The response of Rust operation otel.export_payload."""
+
+    __slots__ = ()
+    resourceSpans: list[Any] | None
 
 
 class OtelExporterCreateRequest(_Dto):
     """The request of Rust operation otel.exporter.create."""
 
     __slots__ = ()
-    #: Defaults to ish-agent.
-    service_name: str | None
-    endpoint: str | None
-    headers: dict[str, Any] | None
-    trace_export_data: str | None
-    export_to_memory: bool | None
-    disabled: bool | None
-    preset: str | None
     api_key: str | None
-    secret_key: str | None
-    genai: bool | None
+    disabled: bool | None
+    endpoint: str | None
     #: Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms.
     export_timeout_ms: float | None
+    export_to_memory: bool | None
+    genai: bool | None
+    headers: dict[str, str] | None
+    preset: str | None
+    secret_key: str | None
+    #: Defaults to ish-agent.
+    service_name: str | None
+    trace_export_data: str | None
 
 
 class OtelExporterCreateResponse(_Dto):
     """The response of Rust operation otel.exporter.create."""
 
     __slots__ = ()
-    handle: str | None
+    disabled: bool | None
     endpoint: str | None
-    headers: dict[str, Any] | None
+    #: The export timeout in seconds Rust applies (Rust default 5).
+    export_timeout: float | None
+    export_to_memory: bool | None
+    genai: bool | None
+    handle: str | None
+    headers: dict[str, str] | None
+    preset: str | None
     #: The service name the exporter reports (Rust default ish-agent).
     service_name: str | None
     #: The lower-cased export mode (Rust default digest).
     trace_export_data: str | None
-    #: The export timeout in seconds Rust applies (Rust default 5).
-    export_timeout: float | None
-    export_to_memory: bool | None
-    disabled: bool | None
-    genai: bool | None
-    preset: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class OtelExporterDescribeRequest(_Dto):
@@ -5475,24 +8395,27 @@ class OtelExporterDescribeResponse(_Dto):
     """The response of Rust operation otel.exporter.describe."""
 
     __slots__ = ()
+    disabled: bool | None
     endpoint: str | None
-    headers: dict[str, Any] | None
+    #: The export timeout in seconds Rust applies (Rust default 5).
+    export_timeout: float | None
+    export_to_memory: bool | None
+    genai: bool | None
+    headers: dict[str, str] | None
+    preset: str | None
     service_name: str | None
     trace_export_data: str | None
-    export_to_memory: bool | None
-    disabled: bool | None
-    genai: bool | None
-    preset: str | None
 
 
 class OtelExporterObserverRequest(_Dto):
     """The request of Rust operation otel.exporter.observer."""
 
     __slots__ = ()
+    _lists = {'entity_types': 'OtelExporterObserverRequestEntityTypesItem', 'events': 'OtelExporterObserverRequestEventsItem'}
+    entity_types: list[OtelExporterObserverRequestEntityTypesItem] | None
+    events: list[OtelExporterObserverRequestEventsItem] | None
     #: A OTel exporter handle.
     handle: str | None
-    events: list[Any] | None
-    entity_types: list[Any] | None
 
 
 class OtelExporterObserverResponse(_Dto):
@@ -5517,6 +8440,8 @@ class OtelExporterOnLifecycleResponse(_Dto):
     __slots__ = ()
     recorded: bool | None
     spans: list[Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class OtelExporterSpansRequest(_Dto):
@@ -5532,14 +8457,16 @@ class OtelExporterSpansResponse(_Dto):
     __slots__ = ()
     recorded: bool | None
     spans: list[Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class OtelHexRequest(_Dto):
     """The request of Rust operation otel.hex."""
 
     __slots__ = ()
-    value: str | None
     length: int | None
+    value: str | None
 
 
 class OtelHexResponse(_Dto):
@@ -5549,19 +8476,72 @@ class OtelHexResponse(_Dto):
     hex: str | None
 
 
+class OtelLifecycleSpanRequest(_Dto):
+    """The request of Rust operation otel.lifecycle_span."""
+
+    __slots__ = ()
+    attributes: dict[str, Any] | None
+    context: dict[str, Any] | None
+    genai: bool | None
+    mode: str | None
+    now_ns: int | None
+    service_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class OtelLifecycleSpanResponse(_Dto):
+    """The response of Rust operation otel.lifecycle_span."""
+
+    __slots__ = ()
+    attributes: list[Any] | None
+    endTimeUnixNano: str | None
+    kind: int | None
+    name: str | None
+    parentSpanId: str | None
+    spanId: str | None
+    startTimeUnixNano: str | None
+    status: dict[str, Any] | None
+    traceId: str | None
+
+
 class OtelProjectRequest(_Dto):
     """The request of Rust operation otel.project."""
 
     __slots__ = ()
-    value: Any
     mode: str | None
+    value: Any | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class OtelProjectResponse(_Dto):
     """The response of Rust operation otel.project."""
 
     __slots__ = ()
-    projected: Any
+    projected: Any | None
+
+
+class OtelResolveExporterRequest(_Dto):
+    """The request of Rust operation otel.resolve_exporter."""
+
+    __slots__ = ()
+    api_key: str | None
+    endpoint: str | None
+    headers: dict[str, str] | None
+    langfuse_host: str | None
+    preset: str | None
+    secret_key: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class OtelResolveExporterResponse(_Dto):
+    """The response of Rust operation otel.resolve_exporter."""
+
+    __slots__ = ()
+    endpoint: str | None
+    headers: dict[str, str] | None
 
 
 class OutputExtractStructuredJsonRequest(_Dto):
@@ -5578,6 +8558,35 @@ class OutputExtractStructuredJsonResponse(_Dto):
     json: str | None
 
 
+class PermissionRule(_Dto):
+    """The PermissionRule object of the Rust schemas."""
+
+    __slots__ = ()
+    #: allow or deny; blank defaults to allow
+    mode: str | None
+    #: Defaults to ["*"] when absent or empty
+    operations: list[str] | None
+    #: Path glob patterns; default []
+    paths: list[str] | None
+
+
+class PermissionsCheckFileToolRequest(_Dto):
+    """The request of Rust operation permissions.check_file_tool."""
+
+    __slots__ = ()
+    handle: str | None
+    path: str | None
+    tool_name: str | None
+
+
+class PermissionsCheckFileToolResponse(_Dto):
+    """The response of Rust operation permissions.check_file_tool."""
+
+    __slots__ = ()
+    #: Null means the tool name has no built-in file-operation mapping.
+    allowed: bool | None
+
+
 class PermissionsCheckRequest(_Dto):
     """The request of Rust operation permissions.check."""
 
@@ -5592,29 +8601,12 @@ class PermissionsCheckResponse(_Dto):
 
     __slots__ = ()
     allowed: bool | None
-    operation: str | None
-    target_path: str | None
-    source: str | None
-    matched_rule_index: int | None
     matched_pattern: str | None
+    matched_rule_index: int | None
+    operation: str | None
     reason: str | None
-
-
-class PermissionsCheckFileToolRequest(_Dto):
-    """The request of Rust operation permissions.check_file_tool."""
-
-    __slots__ = ()
-    handle: str | None
-    tool_name: str | None
-    path: str | None
-
-
-class PermissionsCheckFileToolResponse(_Dto):
-    """The response of Rust operation permissions.check_file_tool."""
-
-    __slots__ = ()
-    #: Null means the tool name has no built-in file-operation mapping.
-    allowed: bool | None
+    source: str | None
+    target_path: str | None
 
 
 class PermissionsCheckToolCallRequest(_Dto):
@@ -5624,15 +8616,26 @@ class PermissionsCheckToolCallRequest(_Dto):
     handle: str | None
     input_payload: dict[str, Any] | None
     tool_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class PermissionsCheckToolCallResponse(_Dto):
+    """The response of Rust operation permissions.check_tool_call."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PermissionsCreateRequest(_Dto):
     """The request of Rust operation permissions.create."""
 
     __slots__ = ()
+    _lists = {'rules': 'PermissionRule'}
     #: Blank also means allow
     default_mode: str | None
-    rules: list[Any] | None
+    rules: list[PermissionRule] | None
 
 
 class PermissionsCreateResponse(_Dto):
@@ -5653,8 +8656,18 @@ class PermissionsDescribeResponse(_Dto):
     """The response of Rust operation permissions.describe."""
 
     __slots__ = ()
-    rules: list[Any] | None
+    _lists = {'rules': 'PermissionsDescribeResponseRulesItem'}
     default_mode: str | None
+    rules: list[PermissionsDescribeResponseRulesItem] | None
+
+
+class PermissionsDescribeResponseRulesItem(_Dto):
+    """The PermissionsDescribeResponseRulesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    mode: str | None
+    operations: list[str] | None
+    paths: list[str] | None
 
 
 class PermissionsExplainFileToolRequest(_Dto):
@@ -5662,8 +8675,8 @@ class PermissionsExplainFileToolRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    tool_name: str | None
     path: str | None
+    tool_name: str | None
 
 
 class PermissionsExplainFileToolResponse(_Dto):
@@ -5709,31 +8722,33 @@ class PersistenceCreateRequest(_Dto):
     """The request of Rust operation persistence.create."""
 
     __slots__ = ()
-    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
-    sqlite_synchronous: str | None
-    #: SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
-    sqlite_busy_timeout_ms: int | None
+    _nested = {'mode': 'PersistenceCreateRequestMode', 'overflow_policy': 'PersistenceCreateRequestOverflowPolicy'}
+    capacity: int | None
+    #: Unknown strings fall back to DiskSync
+    mode: PersistenceCreateRequestMode | None
+    #: Unknown strings fall back to Reject
+    overflow_policy: PersistenceCreateRequestOverflowPolicy | None
     #: WAL database path; omitted/null for in-memory
     path: str | None
-    #: Unknown strings fall back to DiskSync
-    mode: str | None
-    #: Unknown strings fall back to Reject
-    overflow_policy: str | None
-    capacity: int | None
+    #: SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
+    sqlite_busy_timeout_ms: int | None
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+    sqlite_synchronous: str | None
 
 
 class PersistenceCreateResponse(_Dto):
     """The response of Rust operation persistence.create."""
 
     __slots__ = ()
-    #: SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
-    sqlite_synchronous: str | None
-    #: SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
-    sqlite_busy_timeout_ms: int | None
-    handle: str | None
-    wal_mode: str | None
+    _nested = {'wal_mode': 'PersistenceCreateResponseWalMode'}
     #: The SQLite file path with ~ expanded; null for an in-memory store.
     db_path: str | None
+    handle: str | None
+    #: SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
+    sqlite_busy_timeout_ms: int | None
+    #: SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
+    sqlite_synchronous: str | None
+    wal_mode: PersistenceCreateResponseWalMode | None
 
 
 class PersistenceFlushRequest(_Dto):
@@ -5763,15 +8778,37 @@ class PersistenceInfoResponse(_Dto):
     """The response of Rust operation persistence.info."""
 
     __slots__ = ()
-    wal_mode: str | None
+    _nested = {'wal_mode': 'PersistenceInfoResponseWalMode'}
+    wal_mode: PersistenceInfoResponseWalMode | None
 
 
 class PersistenceIntentClaimIrreversibleRequest(_Dto):
     """The request of Rust operation persistence.intent.claim_irreversible."""
 
     __slots__ = ()
+    _nested = {'intent': 'PersistenceIntentClaimIrreversibleRequestIntent'}
     handle: str | None
-    intent: dict[str, Any] | None
+    intent: PersistenceIntentClaimIrreversibleRequestIntent | None
+
+
+class PersistenceIntentClaimIrreversibleRequestIntent(_Dto):
+    """The PersistenceIntentClaimIrreversibleRequestIntent object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'capability_tier': 'PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier'}
+    arguments_json: str | None
+    capability_tier: PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier | None
+    created_at: float | None
+    error_message: Any | None
+    idempotency_key: str | None
+    intent_id: str | None
+    result_json: Any | None
+    status: str | None
+    step_id: str | None
+    tool_name: str | None
+    updated_at: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PersistenceIntentClaimIrreversibleResponse(_Dto):
@@ -5779,23 +8816,7 @@ class PersistenceIntentClaimIrreversibleResponse(_Dto):
 
     __slots__ = ()
     claimed: bool | None
-    completed_result_json: Any
-
-
-class PersistenceIntentGetRequest(_Dto):
-    """The request of Rust operation persistence.intent.get."""
-
-    __slots__ = ()
-    #: Persistence (WAL) handle from persistence.create
-    handle: str | None
-    intent_id: str | None
-
-
-class PersistenceIntentGetResponse(_Dto):
-    """The response of Rust operation persistence.intent.get."""
-
-    __slots__ = ()
-    intent: dict[str, Any] | None
+    completed_result_json: Any | None
 
 
 class PersistenceIntentGetByKeyRequest(_Dto):
@@ -5811,16 +8832,81 @@ class PersistenceIntentGetByKeyResponse(_Dto):
     """The response of Rust operation persistence.intent.get_by_key."""
 
     __slots__ = ()
-    intent: dict[str, Any] | None
+    _nested = {'intent': 'PersistenceIntentGetByKeyResponseIntent'}
+    intent: PersistenceIntentGetByKeyResponseIntent | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class PersistenceIntentGetByKeyResponseIntent(_Dto):
+    """The PersistenceIntentGetByKeyResponseIntent object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'capability_tier': 'PersistenceIntentGetByKeyResponseIntentCapabilityTier', 'status': 'PersistenceIntentGetByKeyResponseIntentStatus'}
+    #: JSON-encoded arguments string
+    arguments_json: str | None
+    capability_tier: PersistenceIntentGetByKeyResponseIntentCapabilityTier | None
+    created_at: float | None
+    error_message: str | None
+    idempotency_key: str | None
+    intent_id: str | None
+    result_json: str | None
+    status: PersistenceIntentGetByKeyResponseIntentStatus | None
+    step_id: str | None
+    tool_name: str | None
+    updated_at: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class PersistenceIntentGetRequest(_Dto):
+    """The request of Rust operation persistence.intent.get."""
+
+    __slots__ = ()
+    #: Persistence (WAL) handle from persistence.create
+    handle: str | None
+    intent_id: str | None
+
+
+class PersistenceIntentGetResponse(_Dto):
+    """The response of Rust operation persistence.intent.get."""
+
+    __slots__ = ()
+    _nested = {'intent': 'PersistenceIntentGetResponseIntent'}
+    intent: PersistenceIntentGetResponseIntent | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class PersistenceIntentGetResponseIntent(_Dto):
+    """The PersistenceIntentGetResponseIntent object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'capability_tier': 'PersistenceIntentGetResponseIntentCapabilityTier', 'status': 'PersistenceIntentGetResponseIntentStatus'}
+    #: JSON-encoded arguments string
+    arguments_json: str | None
+    capability_tier: PersistenceIntentGetResponseIntentCapabilityTier | None
+    created_at: float | None
+    error_message: str | None
+    idempotency_key: str | None
+    intent_id: str | None
+    result_json: str | None
+    status: PersistenceIntentGetResponseIntentStatus | None
+    step_id: str | None
+    tool_name: str | None
+    updated_at: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PersistenceIntentSaveRequest(_Dto):
     """The request of Rust operation persistence.intent.save."""
 
     __slots__ = ()
+    _nested = {'intent': 'SideEffectIntent'}
     #: Persistence (WAL) handle from persistence.create
     handle: str | None
-    intent: dict[str, Any] | None
+    intent: SideEffectIntent | None
 
 
 class PersistenceIntentSaveResponse(_Dto):
@@ -5828,22 +8914,25 @@ class PersistenceIntentSaveResponse(_Dto):
 
     __slots__ = ()
     sequence: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PersistenceIntentUpdateRequest(_Dto):
     """The request of Rust operation persistence.intent.update."""
 
     __slots__ = ()
+    _nested = {'status': 'PersistenceIntentUpdateRequestStatus'}
+    error: str | None
     #: Persistence (WAL) handle from persistence.create
     handle: str | None
     intent_id: str | None
-    #: Unknown strings map to ManualReconciliationRequired
-    status: str | None
+    #: Any JSON value, stored JSON-encoded when result_json is absent
+    result: Any | None
     #: Preferred over `result`
     result_json: str | None
-    #: Any JSON value, stored JSON-encoded when result_json is absent
-    result: Any
-    error: str | None
+    #: Unknown strings map to ManualReconciliationRequired
+    status: PersistenceIntentUpdateRequestStatus | None
 
 
 class PersistenceIntentUpdateResponse(_Dto):
@@ -5864,52 +8953,85 @@ class PersistenceLatencySamplesResponse(_Dto):
     """The response of Rust operation persistence.latency_samples."""
 
     __slots__ = ()
-    samples: list[Any] | None
+    samples: list[float] | None
+
+
+class PersistenceOpenConnectorRequest(_Dto):
+    """The request of host entry point ish_ffi_persistence_open_connector."""
+
+    __slots__ = ()
+    _nested = {'mode': 'PersistenceOpenConnectorRequestMode', 'overflow_policy': 'PersistenceOpenConnectorRequestOverflowPolicy'}
+    capacity: int | None
+    mode: PersistenceOpenConnectorRequestMode | None
+    overflow_policy: PersistenceOpenConnectorRequestOverflowPolicy | None
+    #: When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise.
+    scan_mode: bool | None
+    #: When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored.
+    workflow_adapter: bool | None
+
+
+class PersistenceOpenConnectorResponse(_Dto):
+    """The response of host entry point ish_ffi_persistence_open_connector."""
+
+    __slots__ = ()
+    handle: str | None
 
 
 class PersistencePlanRunSpansRequest(_Dto):
     """The request of Rust operation persistence.plan_run_spans."""
 
     __slots__ = ()
-    history: list[Any] | None
-    model_usages: list[Any] | None
+    history: list[dict[str, Any]] | None
+    model_usages: list[dict[str, Any]] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class PersistencePlanRunSpansResponse(_Dto):
+    """The response of Rust operation persistence.plan_run_spans."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PersistenceResolveRequest(_Dto):
     """The request of Rust operation persistence.resolve."""
 
     __slots__ = ()
-    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
-    sqlite_synchronous: str | None
-    #: SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
-    sqlite_busy_timeout_ms: int | None
-    #: A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused.
-    path: str | None
+    _nested = {'mode': 'PersistenceResolveRequestMode', 'overflow_policy': 'PersistenceResolveRequestOverflowPolicy'}
+    capacity: int | None
     #: An existing persistence handle, returned as it is (no store is opened). Not with path.
     handle: str | None
     #: Unknown strings fall back to DiskSync
-    mode: str | None
+    mode: PersistenceResolveRequestMode | None
     #: Unknown strings fall back to Reject
-    overflow_policy: str | None
-    capacity: int | None
+    overflow_policy: PersistenceResolveRequestOverflowPolicy | None
+    #: A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused.
+    path: str | None
+    #: SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
+    sqlite_busy_timeout_ms: int | None
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+    sqlite_synchronous: str | None
 
 
 class PersistenceResolveResponse(_Dto):
     """The response of Rust operation persistence.resolve."""
 
     __slots__ = ()
-    #: SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
-    sqlite_synchronous: str | None
-    #: SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
-    sqlite_busy_timeout_ms: int | None
-    handle: str | None
-    wal_mode: str | None
-    #: The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.
-    db_path: str | None
+    _nested = {'wal_mode': 'PersistenceResolveResponseWalMode'}
     #: false when handle named an existing store
     created: bool | None
+    #: The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.
+    db_path: str | None
+    handle: str | None
     #: Whether the store is in memory (wal_mode Memory)
     memory: bool | None
+    #: SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
+    sqlite_busy_timeout_ms: int | None
+    #: SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
+    sqlite_synchronous: str | None
+    wal_mode: PersistenceResolveResponseWalMode | None
 
 
 class PersistenceRingBufferStatsRequest(_Dto):
@@ -5923,10 +9045,10 @@ class PersistenceRingBufferStatsResponse(_Dto):
     """The response of Rust operation persistence.ring_buffer_stats."""
 
     __slots__ = ()
-    head: int | None
-    durable_seq: int | None
     buffered: int | None
     capacity: int | None
+    durable_seq: int | None
+    head: int | None
 
 
 class PersistenceSessionGetMessagesRequest(_Dto):
@@ -5942,24 +9064,38 @@ class PersistenceSessionGetMessagesResponse(_Dto):
     """The response of Rust operation persistence.session.get_messages."""
 
     __slots__ = ()
-    messages: list[Any] | None
+    _lists = {'messages': 'PersistenceSessionGetMessagesResponseMessagesItem'}
+    messages: list[PersistenceSessionGetMessagesResponseMessagesItem] | None
+
+
+class PersistenceSessionGetMessagesResponseMessagesItem(_Dto):
+    """The PersistenceSessionGetMessagesResponseMessagesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    content: str | None
+    name: str | None
+    role: str | None
+    tool_call_id: str | None
+    tool_calls: Any | None
+    #: The stored tool_calls text verbatim
+    tool_calls_text: str | None
 
 
 class PersistenceSessionSaveMessageRequest(_Dto):
     """The request of Rust operation persistence.session.save_message."""
 
     __slots__ = ()
-    #: Persistence (WAL) handle from persistence.create
-    handle: str | None
-    session_id: str | None
-    role: str | None
     content: str | None
-    #: Any JSON value, stored JSON-encoded
-    tool_calls: Any
-    tool_call_id: str | None
-    name: str | None
     #: Unix seconds; defaults to now
     created_at: float | None
+    #: Persistence (WAL) handle from persistence.create
+    handle: str | None
+    name: str | None
+    role: str | None
+    session_id: str | None
+    tool_call_id: str | None
+    #: Any JSON value, stored JSON-encoded
+    tool_calls: Any | None
     #: Stored verbatim instead of the JSON encoding of tool_calls (non-JSON text and exact formatting survive); mutually exclusive with tool_calls
     tool_calls_text: str | None
 
@@ -5971,14 +9107,69 @@ class PersistenceSessionSaveMessageResponse(_Dto):
     saved: bool | None
 
 
+class PersistenceSideEffectFinishRequest(_Dto):
+    """The request of Rust operation persistence.side_effect.finish."""
+
+    __slots__ = ()
+    error: str | None
+    handle: str | None
+    intent_id: str | None
+    result_json: str | None
+
+
+class PersistenceSideEffectFinishResponse(_Dto):
+    """The response of Rust operation persistence.side_effect.finish."""
+
+    __slots__ = ()
+    finished: Any | None
+
+
+class PersistenceSideEffectPrepareRequest(_Dto):
+    """The request of Rust operation persistence.side_effect.prepare."""
+
+    __slots__ = ()
+    handle: str | None
+    intent: dict[str, Any] | None
+
+
+class PersistenceSideEffectPrepareResponse(_Dto):
+    """The response of Rust operation persistence.side_effect.prepare."""
+
+    __slots__ = ()
+    _nested = {'action': 'PersistenceSideEffectPrepareResponseAction'}
+    action: PersistenceSideEffectPrepareResponseAction | None
+    intent_id: str | None
+    result_json: str | None
+
+
+class PersistenceSideEffectResolveStatusRequest(_Dto):
+    """The request of Rust operation persistence.side_effect.resolve_status."""
+
+    __slots__ = ()
+    error: str | None
+    handle: str | None
+    intent_id: str | None
+    result_json: str | None
+
+
+class PersistenceSideEffectResolveStatusResponse(_Dto):
+    """The response of Rust operation persistence.side_effect.resolve_status."""
+
+    __slots__ = ()
+    _nested = {'action': 'PersistenceSideEffectResolveStatusResponseAction'}
+    action: PersistenceSideEffectResolveStatusResponseAction | None
+    intent_id: str | None
+    result_json: str | None
+
+
 class PersistenceSnapshotClaimResumeRequest(_Dto):
     """The request of Rust operation persistence.snapshot.claim_resume."""
 
     __slots__ = ()
-    handle: str | None
-    snapshot_id: str | None
     claim_token: str | None
     expected_revision: int | None
+    handle: str | None
+    snapshot_id: str | None
 
 
 class PersistenceSnapshotClaimResumeResponse(_Dto):
@@ -5992,10 +9183,11 @@ class PersistenceSnapshotFinishResumeRequest(_Dto):
     """The request of Rust operation persistence.snapshot.finish_resume."""
 
     __slots__ = ()
+    _nested = {'status': 'PersistenceSnapshotFinishResumeRequestStatus'}
+    claim_token: str | None
     handle: str | None
     snapshot_id: str | None
-    claim_token: str | None
-    status: str | None
+    status: PersistenceSnapshotFinishResumeRequestStatus | None
 
 
 class PersistenceSnapshotFinishResumeResponse(_Dto):
@@ -6018,9 +9210,9 @@ class PersistenceSnapshotGetResponse(_Dto):
 
     __slots__ = ()
     payload: dict[str, Any] | None
-    revision: int | None
     #: The stored payload text verbatim (null when the snapshot is absent)
     payload_text: str | None
+    revision: int | None
 
 
 class PersistenceSnapshotGetResumeClaimRequest(_Dto):
@@ -6035,18 +9227,28 @@ class PersistenceSnapshotGetResumeClaimResponse(_Dto):
     """The response of Rust operation persistence.snapshot.get_resume_claim."""
 
     __slots__ = ()
-    claim: dict[str, Any] | None
+    _nested = {'claim': 'PersistenceSnapshotGetResumeClaimResponseClaim'}
+    claim: PersistenceSnapshotGetResumeClaimResponseClaim | None
+
+
+class PersistenceSnapshotGetResumeClaimResponseClaim(_Dto):
+    """The PersistenceSnapshotGetResumeClaimResponseClaim object of the Rust schemas."""
+
+    __slots__ = ()
+    status: str | None
+    updated_at: float | None
 
 
 class PersistenceSnapshotReconcileResumeRequest(_Dto):
     """The request of Rust operation persistence.snapshot.reconcile_resume."""
 
     __slots__ = ()
+    _nested = {'resolution': 'PersistenceSnapshotReconcileResumeRequestResolution'}
     handle: str | None
-    snapshot_id: str | None
-    resolution: str | None
     process_stopped: bool | None
+    resolution: PersistenceSnapshotReconcileResumeRequestResolution | None
     safe_to_retry: bool | None
+    snapshot_id: str | None
 
 
 class PersistenceSnapshotReconcileResumeResponse(_Dto):
@@ -6056,19 +9258,42 @@ class PersistenceSnapshotReconcileResumeResponse(_Dto):
     reconciled: bool | None
 
 
+class PersistenceSnapshotSaveClaimedRequest(_Dto):
+    """The request of Rust operation persistence.snapshot.save_claimed."""
+
+    __slots__ = ()
+    claim_token: str | None
+    expected_revision: int | None
+    handle: str | None
+    #: The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type.
+    payload: Any | None
+    #: Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+    payload_text: str | None
+    snapshot_id: str | None
+    updated_at: float | None
+
+
+class PersistenceSnapshotSaveClaimedResponse(_Dto):
+    """The response of Rust operation persistence.snapshot.save_claimed."""
+
+    __slots__ = ()
+    revision: int | None
+    saved: bool | None
+
+
 class PersistenceSnapshotSaveRequest(_Dto):
     """The request of Rust operation persistence.snapshot.save."""
 
     __slots__ = ()
     #: Persistence (WAL) handle from persistence.create
     handle: str | None
-    snapshot_id: str | None
     #: The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type.
-    payload: Any
-    #: Unix seconds; defaults to now
-    updated_at: float | None
+    payload: Any | None
     #: Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
     payload_text: str | None
+    snapshot_id: str | None
+    #: Unix seconds; defaults to now
+    updated_at: float | None
 
 
 class PersistenceSnapshotSaveResponse(_Dto):
@@ -6078,27 +9303,44 @@ class PersistenceSnapshotSaveResponse(_Dto):
     saved: bool | None
 
 
-class PersistenceSnapshotSaveClaimedRequest(_Dto):
-    """The request of Rust operation persistence.snapshot.save_claimed."""
+class PersistenceSpanListAllRequest(_Dto):
+    """The request of Rust operation persistence.span.list_all."""
 
     __slots__ = ()
     handle: str | None
-    snapshot_id: str | None
-    expected_revision: int | None
-    claim_token: str | None
-    #: The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type.
-    payload: Any
-    updated_at: float | None
-    #: Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
-    payload_text: str | None
 
 
-class PersistenceSnapshotSaveClaimedResponse(_Dto):
-    """The response of Rust operation persistence.snapshot.save_claimed."""
+class PersistenceSpanListAllResponse(_Dto):
+    """The response of Rust operation persistence.span.list_all."""
 
     __slots__ = ()
-    saved: bool | None
-    revision: int | None
+    _lists = {'traces': 'PersistenceSpanListAllResponseTracesItem'}
+    traces: list[PersistenceSpanListAllResponseTracesItem] | None
+
+
+class PersistenceSpanListAllResponseTracesItem(_Dto):
+    """The PersistenceSpanListAllResponseTracesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _lists = {'spans': 'PersistenceSpanListAllResponseTracesItemSpansItem'}
+    spans: list[PersistenceSpanListAllResponseTracesItemSpansItem] | None
+    trace_id: str | None
+
+
+class PersistenceSpanListAllResponseTracesItemSpansItem(_Dto):
+    """The PersistenceSpanListAllResponseTracesItemSpansItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'status': 'PersistenceSpanListAllResponseTracesItemSpansItemStatus'}
+    duration_ms: float | None
+    entity_type: str | None
+    name: str | None
+    output_json: str | None
+    parent_span_id: str | None
+    span_id: str | None
+    #: A logged span is a completed span (the status 0.1.2 reported)
+    status: PersistenceSpanListAllResponseTracesItemSpansItemStatus | None
+    trace_id: str | None
 
 
 class PersistenceSpanListRequest(_Dto):
@@ -6113,37 +9355,40 @@ class PersistenceSpanListResponse(_Dto):
     """The response of Rust operation persistence.span.list."""
 
     __slots__ = ()
-    spans: list[Any] | None
+    _lists = {'spans': 'PersistenceSpanListResponseSpansItem'}
+    spans: list[PersistenceSpanListResponseSpansItem] | None
 
 
-class PersistenceSpanListAllRequest(_Dto):
-    """The request of Rust operation persistence.span.list_all."""
-
-    __slots__ = ()
-    handle: str | None
-
-
-class PersistenceSpanListAllResponse(_Dto):
-    """The response of Rust operation persistence.span.list_all."""
+class PersistenceSpanListResponseSpansItem(_Dto):
+    """The PersistenceSpanListResponseSpansItem object of the Rust schemas."""
 
     __slots__ = ()
-    traces: list[Any] | None
+    _nested = {'status': 'PersistenceSpanListResponseSpansItemStatus'}
+    duration_ms: float | None
+    entity_type: str | None
+    name: str | None
+    output_json: str | None
+    parent_span_id: str | None
+    span_id: str | None
+    #: A logged span is a completed span (the status 0.1.2 reported)
+    status: PersistenceSpanListResponseSpansItemStatus | None
+    trace_id: str | None
 
 
 class PersistenceSpanLogRequest(_Dto):
     """The request of Rust operation persistence.span.log."""
 
     __slots__ = ()
-    handle: str | None
-    span_id: str | None
-    trace_id: str | None
-    name: str | None
-    entity_type: str | None
-    parent_span_id: str | None
-    output: Any
     duration_ms: float | None
+    entity_type: str | None
+    handle: str | None
+    name: str | None
+    output: Any | None
     #: Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output
     output_text: str | None
+    parent_span_id: str | None
+    span_id: str | None
+    trace_id: str | None
 
 
 class PersistenceSpanLogResponse(_Dto):
@@ -6166,7 +9411,23 @@ class PersistenceStepGetResponse(_Dto):
     """The response of Rust operation persistence.step.get."""
 
     __slots__ = ()
-    step: dict[str, Any] | None
+    _nested = {'step': 'PersistenceStepGetResponseStep'}
+    step: PersistenceStepGetResponseStep | None
+
+
+class PersistenceStepGetResponseStep(_Dto):
+    """The PersistenceStepGetResponseStep object of the Rust schemas."""
+
+    __slots__ = ()
+    duration_ms: float | None
+    error: str | None
+    input: Any | None
+    output: Any | None
+    snapshot_id: str | None
+    status: str | None
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
 
 
 class PersistenceStepResultRequest(_Dto):
@@ -6174,36 +9435,54 @@ class PersistenceStepResultRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    workflow_id: str | None
-    step_name: str | None
     step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
 
 
 class PersistenceStepResultResponse(_Dto):
     """The response of Rust operation persistence.step.result."""
 
     __slots__ = ()
-    step: dict[str, Any] | None
+    _nested = {'step': 'PersistenceStepResultResponseStep'}
+    step: PersistenceStepResultResponseStep | None
+
+
+class PersistenceStepResultResponseStep(_Dto):
+    """The PersistenceStepResultResponseStep object of the Rust schemas."""
+
+    __slots__ = ()
+    duration_ms: float | None
+    error: str | None
+    input_json: str | None
+    output_json: str | None
+    snapshot_id: str | None
+    status: str | None
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PersistenceStepSaveRequest(_Dto):
     """The request of Rust operation persistence.step.save."""
 
     __slots__ = ()
-    #: Persistence (WAL) handle from persistence.create
-    handle: str | None
-    #: Generated when omitted
-    snapshot_id: str | None
-    workflow_id: str | None
-    step_name: str | None
-    step_key: str | None
-    status: str | None
-    input: Any
-    output: Any
-    error: str | None
-    duration_ms: float | None
     #: Unix seconds; defaults to now
     created_at: float | None
+    duration_ms: float | None
+    error: str | None
+    #: Persistence (WAL) handle from persistence.create
+    handle: str | None
+    input: Any | None
+    output: Any | None
+    #: Generated when omitted
+    snapshot_id: str | None
+    status: str | None
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
 
 
 class PersistenceStepSaveResponse(_Dto):
@@ -6217,26 +9496,35 @@ class PersistenceTelemetryRequest(_Dto):
     """The request of Rust operation persistence.telemetry."""
 
     __slots__ = ()
-    handle: str | None
-    action: str | None
+    _nested = {'action': 'PersistenceTelemetryRequestAction'}
+    action: PersistenceTelemetryRequestAction | None
     diagnostic_capacity: int | None
-    operation: str | None
-    error_type: str | None
-    message: str | None
-    timestamp: float | None
     elapsed_ms: float | None
+    error_type: str | None
+    handle: str | None
+    message: str | None
+    operation: str | None
+    timestamp: float | None
+
+
+class PersistenceTelemetryResponse(_Dto):
+    """The response of Rust operation persistence.telemetry."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PersistenceTraceFinishRequest(_Dto):
     """The request of Rust operation persistence.trace.finish."""
 
     __slots__ = ()
-    #: Persistence (WAL) handle from persistence.create
-    handle: str | None
-    trace_id: str | None
     #: Unix seconds; defaults to now
     end_time: float | None
+    #: Persistence (WAL) handle from persistence.create
+    handle: str | None
     status: str | None
+    trace_id: str | None
 
 
 class PersistenceTraceFinishResponse(_Dto):
@@ -6260,20 +9548,33 @@ class PersistenceTraceListResponse(_Dto):
     """The response of Rust operation persistence.trace.list."""
 
     __slots__ = ()
-    traces: list[Any] | None
+    _lists = {'traces': 'PersistenceTraceListResponseTracesItem'}
+    traces: list[PersistenceTraceListResponseTracesItem] | None
+
+
+class PersistenceTraceListResponseTracesItem(_Dto):
+    """The PersistenceTraceListResponseTracesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    agent_name: str | None
+    end_time: float | None
+    input_prompt: str | None
+    start_time: float | None
+    status: str | None
+    trace_id: str | None
 
 
 class PersistenceTraceStartRequest(_Dto):
     """The request of Rust operation persistence.trace.start."""
 
     __slots__ = ()
+    agent_name: str | None
     #: Persistence (WAL) handle from persistence.create
     handle: str | None
-    trace_id: str | None
-    agent_name: str | None
     input_prompt: str | None
     #: Unix seconds; defaults to now
     start_time: float | None
+    trace_id: str | None
 
 
 class PersistenceTraceStartResponse(_Dto):
@@ -6297,7 +9598,16 @@ class PersistenceWorkflowListResponse(_Dto):
     """The response of Rust operation persistence.workflow.list."""
 
     __slots__ = ()
-    workflows: list[Any] | None
+    _lists = {'workflows': 'PersistenceWorkflowListResponseWorkflowsItem'}
+    workflows: list[PersistenceWorkflowListResponseWorkflowsItem] | None
+
+
+class PersistenceWorkflowListResponseWorkflowsItem(_Dto):
+    """The PersistenceWorkflowListResponseWorkflowsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    step_count: int | None
+    workflow_id: str | None
 
 
 class PersistenceWorkflowStepsRequest(_Dto):
@@ -6313,8 +9623,46 @@ class PersistenceWorkflowStepsResponse(_Dto):
     """The response of Rust operation persistence.workflow.steps."""
 
     __slots__ = ()
-    steps: list[Any] | None
-    execution_claims: list[Any] | None
+    _lists = {'execution_claims': 'PersistenceWorkflowStepsResponseExecutionClaimsItem', 'steps': 'PersistenceWorkflowStepsResponseStepsItem'}
+    execution_claims: list[PersistenceWorkflowStepsResponseExecutionClaimsItem] | None
+    steps: list[PersistenceWorkflowStepsResponseStepsItem] | None
+
+
+class PersistenceWorkflowStepsResponseExecutionClaimsItem(_Dto):
+    """The PersistenceWorkflowStepsResponseExecutionClaimsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    error: str | None
+    input: Any | None
+    output: Any | None
+    status: str | None
+    step_key: str | None
+    step_name: str | None
+    updated_at: float | None
+    workflow_id: str | None
+
+
+class PersistenceWorkflowStepsResponseStepsItem(_Dto):
+    """The PersistenceWorkflowStepsResponseStepsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    duration_ms: float | None
+    error: str | None
+    input: Any | None
+    output: Any | None
+    snapshot_id: str | None
+    status: str | None
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
+
+
+class PersistentStateOptions(_Dto):
+    """Where a persistent state object keeps its state: a Rust persistence handle and an optional namespace."""
+
+    __slots__ = ()
+    namespace: str | None
+    persistence_handle: str | None
 
 
 class PlanAgentToolsRequest(_Dto):
@@ -6328,8 +9676,32 @@ class PlanAgentToolsResponse(_Dto):
     """The response of Rust operation plan.agent_tools."""
 
     __slots__ = ()
+    _lists = {'tools': 'PlanAgentToolsResponseToolsItem'}
     #: Agent tool descriptors for the plan handle (the update_plan tool bound to it); pass them as agent.run tools.
-    tools: list[Any] | None
+    tools: list[PlanAgentToolsResponseToolsItem] | None
+
+
+class PlanAgentToolsResponseToolsItem(_Dto):
+    """The PlanAgentToolsResponseToolsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    base_payload: dict[str, Any] | None
+    description: str | None
+    mutates: bool | None
+    name: str | None
+    operation: str | None
+    parallel_safe: bool | None
+    parameters: dict[str, Any] | None
+    read_only: bool | None
+    result_text_field: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class PlanCreateRequest(_Dto):
+    """The request of Rust operation plan.create."""
+
+    __slots__ = ()
 
 
 class PlanCreateResponse(_Dto):
@@ -6350,8 +9722,26 @@ class PlanMarkdownResponse(_Dto):
     """The response of Rust operation plan.markdown."""
 
     __slots__ = ()
+    _lists = {'tools': 'PlanMarkdownResponseToolsItem'}
     markdown: str | None
-    tools: list[Any] | None
+    tools: list[PlanMarkdownResponseToolsItem] | None
+
+
+class PlanMarkdownResponseToolsItem(_Dto):
+    """The PlanMarkdownResponseToolsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    base_payload: dict[str, Any] | None
+    description: str | None
+    mutates: bool | None
+    name: str | None
+    operation: str | None
+    parallel_safe: bool | None
+    parameters: dict[str, Any] | None
+    read_only: bool | None
+    result_text_field: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PlanStepsRequest(_Dto):
@@ -6365,15 +9755,47 @@ class PlanStepsResponse(_Dto):
     """The response of Rust operation plan.steps."""
 
     __slots__ = ()
-    steps: list[Any] | None
+    _lists = {'steps': 'PlanStepsResponseStepsItem'}
+    steps: list[PlanStepsResponseStepsItem] | None
+
+
+class PlanStepsResponseStepsItem(_Dto):
+    """The PlanStepsResponseStepsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'status': 'PlanStepsResponseStepsItemStatus'}
+    id: str | None
+    notes: str | None
+    status: PlanStepsResponseStepsItemStatus | None
+    title: str | None
 
 
 class PlanUpdateRequest(_Dto):
     """The request of Rust operation plan.update."""
 
     __slots__ = ()
+    _lists = {'steps': 'PlanUpdateRequestStepsItem'}
     handle: str | None
-    steps: list[Any] | None
+    steps: list[PlanUpdateRequestStepsItem] | None
+
+
+class PlanUpdateRequestStepsItem(_Dto):
+    """Aliases accepted: id/step/step_id, title/description/name/task, notes/details."""
+
+    __slots__ = ()
+    description: str | None
+    details: str | None
+    id: str | None
+    name: str | None
+    notes: str | None
+    #: pending|in_progress|completed; other values normalize to pending.
+    status: str | None
+    step: str | None
+    step_id: str | None
+    task: str | None
+    title: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class PlanUpdateResponse(_Dto):
@@ -6383,14 +9805,52 @@ class PlanUpdateResponse(_Dto):
     markdown: str | None
 
 
+class PolicyDecision(_Dto):
+    """The response of Rust operation data_policy.normalize_callback_result."""
+
+    __slots__ = ()
+    allowed: bool | None
+    reason: str | None
+    sanitized_payload: str | None
+
+
+class ProcessExecution(_Dto):
+    """The response of Rust operation sandbox.process.execute."""
+
+    __slots__ = ()
+    exit_code: int | None
+    #: Present only for kernel-isolated runs
+    isolation_backend: str | None
+    stderr: str | None
+    stdout: str | None
+    timed_out: bool | None
+
+
 class PromptAssembleRequest(_Dto):
     """The request of Rust operation prompt.assemble."""
 
     __slots__ = ()
+    _lists = {'context_projections': 'PromptAssembleRequestContextProjectionsItem', 'subagents': 'PromptAssembleRequestSubagentsItem'}
     base_instructions: str | None
-    subagents: list[Any] | None
-    context_projections: list[Any] | None
     context_block: str | None
+    context_projections: list[PromptAssembleRequestContextProjectionsItem] | None
+    subagents: list[PromptAssembleRequestSubagentsItem] | None
+
+
+class PromptAssembleRequestContextProjectionsItem(_Dto):
+    """The PromptAssembleRequestContextProjectionsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    key: str | None
+    value: str | None
+
+
+class PromptAssembleRequestSubagentsItem(_Dto):
+    """The PromptAssembleRequestSubagentsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    description: str | None
+    name: str | None
 
 
 class PromptAssembleResponse(_Dto):
@@ -6400,14 +9860,25 @@ class PromptAssembleResponse(_Dto):
     prompt: str | None
 
 
+class RegisterAccessRule(_Dto):
+    """The RegisterAccessRule object of the Rust schemas."""
+
+    __slots__ = ()
+    agent_pattern: str | None
+    mode: str | None
+    source_tool_pattern: str | None
+    #: Optional; absent means any target
+    target_tool_pattern: str | None
+
+
 class RemoteAgentRunRequest(_Dto):
     """The request of Rust operation remote_agent.run."""
 
     __slots__ = ()
-    url: str | None
-    prompt: str | None
     api_key: str | None
+    prompt: str | None
     timeout: float | None
+    url: str | None
 
 
 class RemoteAgentRunResponse(_Dto):
@@ -6421,10 +9892,10 @@ class RunnerCheckpointFingerprintRequest(_Dto):
     """The request of Rust operation runner.checkpoint.fingerprint."""
 
     __slots__ = ()
-    #: Model configuration to hash; secret fields are removed first.
-    model_config: dict[str, Any] | None
     #: Explicit fingerprint; wins over model_config.
     execution_fingerprint: str | None
+    #: Model configuration to hash; secret fields are removed first.
+    model_config: dict[str, Any] | None
 
 
 class RunnerCheckpointFingerprintResponse(_Dto):
@@ -6453,9 +9924,9 @@ class RunnerCheckpointReconcileRequest(_Dto):
     """The request of Rust operation runner.checkpoint.reconcile."""
 
     __slots__ = ()
+    expected_revision: int | None
     handle: str | None
     run_id: str | None
-    expected_revision: int | None
     sequence: int | None
     state: dict[str, Any] | None
 
@@ -6472,8 +9943,8 @@ class RunnerCheckpointValidateControlsRequest(_Dto):
 
     __slots__ = ()
     checkpoint_run_id: str | None
-    resume_checkpoint: bool | None
     execution_fingerprint: str | None
+    resume_checkpoint: bool | None
 
 
 class RunnerCheckpointValidateControlsResponse(_Dto):
@@ -6487,9 +9958,9 @@ class RunnerOptionsValidateRequest(_Dto):
     """The request of Rust operation runner.options.validate."""
 
     __slots__ = ()
-    worker_id: int | None
     #: Positive finite seconds, or null.
     timeout_seconds: float | None
+    worker_id: int | None
 
 
 class RunnerOptionsValidateResponse(_Dto):
@@ -6504,9 +9975,9 @@ class RunnerTranscriptAfterPersistedPrefixRequest(_Dto):
     """The request of Rust operation runner.transcript.after_persisted_prefix."""
 
     __slots__ = ()
-    history: list[Any] | None
-    persisted_session_history: list[Any] | None
-    caller_history: list[Any] | None
+    caller_history: list[dict[str, Any]] | None
+    history: list[dict[str, Any]] | None
+    persisted_session_history: list[dict[str, Any]] | None
     user_prompt: str | None
 
 
@@ -6514,15 +9985,15 @@ class RunnerTranscriptAfterPersistedPrefixResponse(_Dto):
     """The response of Rust operation runner.transcript.after_persisted_prefix."""
 
     __slots__ = ()
-    messages: list[Any] | None
+    messages: list[dict[str, Any]] | None
 
 
 class RunnerTranscriptNewRunMessagesRequest(_Dto):
     """The request of Rust operation runner.transcript.new_run_messages."""
 
     __slots__ = ()
-    history: list[Any] | None
-    previous_history: list[Any] | None
+    history: list[dict[str, Any]] | None
+    previous_history: list[dict[str, Any]] | None
     user_prompt: str | None
 
 
@@ -6530,26 +10001,28 @@ class RunnerTranscriptNewRunMessagesResponse(_Dto):
     """The response of Rust operation runner.transcript.new_run_messages."""
 
     __slots__ = ()
-    messages: list[Any] | None
+    messages: list[dict[str, Any]] | None
 
 
 class SandboxAssessRequest(_Dto):
     """The request of Rust operation sandbox.assess."""
 
     __slots__ = ()
-    profile: dict[str, Any] | None
     capabilities: dict[str, Any] | None
+    profile: dict[str, Any] | None
 
 
 class SandboxAssessResponse(_Dto):
     """The response of Rust operation sandbox.assess."""
 
     __slots__ = ()
-    profile: dict[str, Any] | None
-    backend: str | None
     accepted: bool | None
-    unsupported: list[Any] | None
+    backend: str | None
     isolation_level: str | None
+    profile: dict[str, Any] | None
+    unsupported: list[str] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SandboxCreateRequest(_Dto):
@@ -6558,22 +10031,22 @@ class SandboxCreateRequest(_Dto):
     __slots__ = ()
     #: Timeout, in seconds, of a command this sandbox runs (sandbox.execute and the sandbox's agent tools) without its own timeout; omitted/null keeps the Rust default (30).
     default_timeout: float | None
+    #: Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed when no backend is available.
+    kernel_isolation: bool | None
     #: CPU-time limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_cpu is false); 0 or omitted/null applies none, the Rust default (see process_sandbox).
     max_cpu_seconds: int | None
     #: Memory limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_memory is false; macOS cannot enforce it); 0 or omitted/null applies none, the Rust default (see process_sandbox).
     max_memory_bytes: int | None
-    #: Directory the sandbox is rooted at (created if missing)
-    root_dir: str | None
+    #: Network access of kernel-isolated commands (sandbox.execute's network overrides it).
+    network: bool | None
     #: Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit.
     process_sandbox: bool | None
+    #: Directory the sandbox is rooted at (created if missing)
+    root_dir: str | None
     #: true fails a command whose CPU limit cannot be enforced; false applies it best effort. Default: strict when max_cpu_seconds is positive.
     strict_cpu: bool | None
     #: true fails a command whose memory limit cannot be enforced; false applies it best effort. Default: strict when max_memory_bytes is positive.
     strict_memory: bool | None
-    #: Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed when no backend is available.
-    kernel_isolation: bool | None
-    #: Network access of kernel-isolated commands (sandbox.execute's network overrides it).
-    network: bool | None
 
 
 class SandboxCreateResponse(_Dto):
@@ -6582,13 +10055,13 @@ class SandboxCreateResponse(_Dto):
     __slots__ = ()
     #: Effective command timeout in seconds.
     default_timeout: float | None
+    handle: str | None
+    #: Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
+    kernel_isolation_backend: str | None
     #: Effective CPU-seconds limit; null means none.
     max_cpu_seconds: int | None
     #: Effective memory limit; null means none.
     max_memory_bytes: int | None
-    handle: str | None
-    #: Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
-    kernel_isolation_backend: str | None
     #: Canonical sandbox root directory.
     root_dir: str | None
 
@@ -6617,9 +10090,9 @@ class SandboxEditFileRequest(_Dto):
     #: Sandbox handle from sandbox.create
     handle: str | None
     path: str | None
+    replacement: str | None
     #: Text to replace
     target: str | None
-    replacement: str | None
 
 
 class SandboxEditFileResponse(_Dto):
@@ -6647,12 +10120,12 @@ class SandboxExecuteRequest(_Dto):
     """The request of Rust operation sandbox.execute."""
 
     __slots__ = ()
-    handle: str | None
     command: str | None
-    #: Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create).
-    timeout: float | None
+    handle: str | None
     #: Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).
     network: bool | None
+    #: Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create).
+    timeout: float | None
 
 
 class SandboxExecuteResponse(_Dto):
@@ -6668,8 +10141,8 @@ class SandboxGlobRequest(_Dto):
     __slots__ = ()
     #: Sandbox handle from sandbox.create
     handle: str | None
-    pattern: str | None
     path: str | None
+    pattern: str | None
 
 
 class SandboxGlobResponse(_Dto):
@@ -6683,11 +10156,11 @@ class SandboxGrepRequest(_Dto):
     """The request of Rust operation sandbox.grep."""
 
     __slots__ = ()
+    case_sensitive: bool | None
     #: Sandbox handle from sandbox.create
     handle: str | None
-    query: str | None
     path: str | None
-    case_sensitive: bool | None
+    query: str | None
 
 
 class SandboxGrepResponse(_Dto):
@@ -6717,50 +10190,48 @@ class SandboxProcessExecuteRequest(_Dto):
     """The request of Rust operation sandbox.process.execute."""
 
     __slots__ = ()
-    #: Sandbox handle from sandbox.create
-    handle: str | None
     command: str | None
-    timeout_ms: int | None
     cpu_time_seconds: int | None
-    memory_bytes: int | None
-    process_sandbox: bool | None
     #: Only used with process_sandbox
     disable_cpu_limit: bool | None
     #: Only used with process_sandbox
     disable_memory_limit: bool | None
+    #: Sandbox handle from sandbox.create
+    handle: str | None
     kernel_isolation: bool | None
+    memory_bytes: int | None
     #: Only used with kernel_isolation
     network: bool | None
+    process_sandbox: bool | None
     #: true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default: strict when cpu_time_seconds is given
     strict_cpu: bool | None
     #: true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort. Default: strict when memory_bytes is given
     strict_memory: bool | None
-
-
-class SandboxProcessExecuteResponse(_Dto):
-    """The response of Rust operation sandbox.process.execute."""
-
-    __slots__ = ()
-    stdout: str | None
-    stderr: str | None
-    exit_code: int | None
-    timed_out: bool | None
-    #: Present only for kernel-isolated runs
-    isolation_backend: str | None
+    timeout_ms: int | None
 
 
 class SandboxProcessFormatRequest(_Dto):
     """The request of Rust operation sandbox.process.format."""
 
     __slots__ = ()
+    error_message: str | None
+    error_type: str | None
     exit_code: int | None
     stderr: str | None
     stdout: str | None
     style: str | None
     timed_out: bool | None
     timeout_seconds: float | None
-    error_type: str | None
-    error_message: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SandboxProcessFormatResponse(_Dto):
+    """The response of Rust operation sandbox.process.format."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SandboxProcessOptionsRequest(_Dto):
@@ -6771,20 +10242,24 @@ class SandboxProcessOptionsRequest(_Dto):
     max_cpu_seconds: int | None
     max_memory_bytes: int | None
     timeout_seconds: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SandboxProcessOptionsResponse(_Dto):
     """The response of Rust operation sandbox.process.options."""
 
     __slots__ = ()
-    max_memory_bytes: int | None
-    max_cpu_seconds: int | None
-    apply_memory_limit: bool | None
     apply_cpu_limit: bool | None
-    disable_memory_limit: bool | None
-    disable_cpu_limit: bool | None
+    apply_memory_limit: bool | None
     default_timeout: float | None
+    disable_cpu_limit: bool | None
+    disable_memory_limit: bool | None
+    max_cpu_seconds: int | None
+    max_memory_bytes: int | None
     timeout_ms: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SandboxReadFileRequest(_Dto):
@@ -6793,11 +10268,11 @@ class SandboxReadFileRequest(_Dto):
     __slots__ = ()
     #: Sandbox handle from sandbox.create
     handle: str | None
-    path: str | None
-    #: 1-based first line
-    offset: int | None
     #: Maximum number of lines
     limit: int | None
+    #: 1-based first line
+    offset: int | None
+    path: str | None
 
 
 class SandboxReadFileResponse(_Dto):
@@ -6826,28 +10301,28 @@ class SandboxToolsRequest(_Dto):
     """The request of Rust operation sandbox.tools."""
 
     __slots__ = ()
-    tool: str | None
     #: Sandbox handle to bind each tool to (written into the tool's base_payload).
     handle: str | None
+    tool: str | None
 
 
 class SandboxToolsResponse(_Dto):
     """The response of Rust operation sandbox.tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
 
 
 class SandboxWasmExecuteRequest(_Dto):
     """The request of Rust operation sandbox.wasm.execute."""
 
     __slots__ = ()
-    profile: dict[str, Any] | None
-    module_b64: str | None
-    args: list[Any] | None
-    env: dict[str, Any] | None
-    stdin_b64: str | None
+    args: list[str] | None
+    env: dict[str, str] | None
     fuel_limit: int | None
+    module_b64: str | None
+    profile: dict[str, Any] | None
+    stdin_b64: str | None
 
 
 class SandboxWasmExecuteResponse(_Dto):
@@ -6855,20 +10330,20 @@ class SandboxWasmExecuteResponse(_Dto):
 
     __slots__ = ()
     exit_code: int | None
-    timed_out: bool | None
     output_truncated: bool | None
-    stdout_b64: str | None
     stderr_b64: str | None
+    stdout_b64: str | None
+    timed_out: bool | None
 
 
 class SandboxWriteFileRequest(_Dto):
     """The request of Rust operation sandbox.write_file."""
 
     __slots__ = ()
+    content: str | None
     #: Sandbox handle from sandbox.create
     handle: str | None
     path: str | None
-    content: str | None
 
 
 class SandboxWriteFileResponse(_Dto):
@@ -6882,23 +10357,33 @@ class SchemaMinifyRequest(_Dto):
     """The request of Rust operation schema.minify."""
 
     __slots__ = ()
-    schema: Any
+    schema: Any | None
 
 
 class SchemaMinifyResponse(_Dto):
     """The response of Rust operation schema.minify."""
 
     __slots__ = ()
-    schema: Any
+    schema: Any | None
 
 
 class SchemaProviderNormalizeRequest(_Dto):
     """The request of Rust operation schema.provider.normalize."""
 
     __slots__ = ()
-    schema: dict[str, Any] | None
     #: Apply schema.minify before removing provider annotations.
     minify: bool | None
+    schema: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SchemaProviderNormalizeResponse(_Dto):
+    """The response of Rust operation schema.provider.normalize."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadCreateRequest(_Dto):
@@ -6906,6 +10391,8 @@ class ScratchpadCreateRequest(_Dto):
 
     __slots__ = ()
     node_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadCreateResponse(_Dto):
@@ -6915,6 +10402,8 @@ class ScratchpadCreateResponse(_Dto):
     handle: str | None
     #: The scratchpad's node id: the one given, else "default".
     node_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadExportRequest(_Dto):
@@ -6922,6 +10411,16 @@ class ScratchpadExportRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ScratchpadExportResponse(_Dto):
+    """The response of Rust operation scratchpad.export."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadGetRequest(_Dto):
@@ -6930,6 +10429,8 @@ class ScratchpadGetRequest(_Dto):
     __slots__ = ()
     handle: str | None
     key: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadGetResponse(_Dto):
@@ -6937,26 +10438,50 @@ class ScratchpadGetResponse(_Dto):
 
     __slots__ = ()
     exists: bool | None
-    value: Any
+    value: Any | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadMergeRequest(_Dto):
     """The request of Rust operation scratchpad.merge."""
 
     __slots__ = ()
+    entries: dict[str, Any] | None
     handle: str | None
     #: Node id of entries that carry none; defaults to the scratchpad's own node id.
     node_id: str | None
-    entries: dict[str, Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadMergeResponse(_Dto):
     """The response of Rust operation scratchpad.merge."""
 
     __slots__ = ()
-    merged: int | None
     #: Per key: true when the entry replaced the stored one (newer timestamp, or equal timestamp and greater node id).
-    applied: dict[str, Any] | None
+    applied: dict[str, bool] | None
+    merged: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ScratchpadNormalizeEntriesRequest(_Dto):
+    """The request of Rust operation scratchpad.normalize_entries."""
+
+    __slots__ = ()
+    entries: dict[str, Any] | None
+    node_id: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ScratchpadNormalizeEntriesResponse(_Dto):
+    """The response of Rust operation scratchpad.normalize_entries."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadSetRequest(_Dto):
@@ -6965,24 +10490,28 @@ class ScratchpadSetRequest(_Dto):
     __slots__ = ()
     handle: str | None
     key: str | None
-    value: Any
     timestamp: float | None
+    value: Any | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ScratchpadSetResponse(_Dto):
     """The response of Rust operation scratchpad.set."""
 
     __slots__ = ()
-    stored: Any
+    stored: Any | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SecurityCheckDomainRequest(_Dto):
     """The request of Rust operation security.check_domain."""
 
     __slots__ = ()
-    url: str | None
-    allowed_domains: list[Any] | None
+    allowed_domains: list[str] | None
     default_allow: bool | None
+    url: str | None
 
 
 class SecurityCheckDomainResponse(_Dto):
@@ -6996,10 +10525,10 @@ class SecurityFindForgedSecretRequest(_Dto):
     """The request of Rust operation security.find_forged_secret."""
 
     __slots__ = ()
-    #: Any JSON value to scan (absent = null)
-    value: Any
     #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
-    opaque_paths: list[Any] | None
+    opaque_paths: list[list[Any]] | None
+    #: Any JSON value to scan (absent = null)
+    value: Any | None
 
 
 class SecurityFindForgedSecretResponse(_Dto):
@@ -7014,12 +10543,12 @@ class SecurityMaskerCreateRequest(_Dto):
     """The request of Rust operation security.masker.create."""
 
     __slots__ = ()
-    known_secrets: list[Any] | None
+    #: Non-positive or non-finite falls back to default
+    default_ttl_secs: float | None
+    known_secrets: list[str] | None
     #: Random when absent
     session_id: str | None
     tenant_id: str | None
-    #: Non-positive or non-finite falls back to default
-    default_ttl_secs: float | None
 
 
 class SecurityMaskerCreateResponse(_Dto):
@@ -7055,9 +10584,9 @@ class SecurityMaskerInfoResponse(_Dto):
     """The response of Rust operation security.masker.info."""
 
     __slots__ = ()
+    default_ttl_secs: float | None
     session_id: str | None
     tenant_id: str | None
-    default_ttl_secs: float | None
 
 
 class SecurityMaskerMaskRequest(_Dto):
@@ -7065,8 +10594,8 @@ class SecurityMaskerMaskRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    text: str | None
     provenance: str | None
+    text: str | None
 
 
 class SecurityMaskerMaskResponse(_Dto):
@@ -7074,6 +10603,30 @@ class SecurityMaskerMaskResponse(_Dto):
 
     __slots__ = ()
     text: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SecurityMaskerRegisterCapabilityRequest(_Dto):
+    """The request of Rust operation security.masker.register_capability."""
+
+    __slots__ = ()
+    allowed_argument_paths: list[str] | None
+    allowed_targets: list[str] | None
+    calling_principal: str | None
+    handle: str | None
+    provenance: str | None
+    secret: str | None
+    ttl_secs: float | None
+
+
+class SecurityMaskerRegisterCapabilityResponse(_Dto):
+    """The response of Rust operation security.masker.register_capability."""
+
+    __slots__ = ()
+    reference: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SecurityMaskerRegisterRequest(_Dto):
@@ -7081,8 +10634,8 @@ class SecurityMaskerRegisterRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    secret: str | None
     provenance: str | None
+    secret: str | None
 
 
 class SecurityMaskerRegisterResponse(_Dto):
@@ -7092,37 +10645,17 @@ class SecurityMaskerRegisterResponse(_Dto):
     reference: str | None
 
 
-class SecurityMaskerRegisterCapabilityRequest(_Dto):
-    """The request of Rust operation security.masker.register_capability."""
-
-    __slots__ = ()
-    handle: str | None
-    secret: str | None
-    provenance: str | None
-    calling_principal: str | None
-    allowed_targets: list[Any] | None
-    allowed_argument_paths: list[Any] | None
-    ttl_secs: float | None
-
-
-class SecurityMaskerRegisterCapabilityResponse(_Dto):
-    """The response of Rust operation security.masker.register_capability."""
-
-    __slots__ = ()
-    reference: str | None
-
-
 class SecurityMaskerResolveRequest(_Dto):
     """The request of Rust operation security.masker.resolve."""
 
     __slots__ = ()
-    handle: str | None
-    token: str | None
-    principal: str | None
-    target_tool: str | None
     argument_path: str | None
+    handle: str | None
     #: Optional data_policy handle; unknown handles are ignored
     policy_handle: str | None
+    principal: str | None
+    target_tool: str | None
+    token: str | None
 
 
 class SecurityMaskerResolveResponse(_Dto):
@@ -7145,6 +10678,66 @@ class SecurityMaskerRevokeResponse(_Dto):
 
     __slots__ = ()
     revoked: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SecurityMaskerUnmaskNestedHostRequest(_Dto):
+    """The request of Rust operation security.masker.unmask_nested_host."""
+
+    __slots__ = ()
+    argument_path: str | None
+    fail_closed: bool | None
+    handle: str | None
+    #: A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize
+    host_sanitize: bool | None
+    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+    opaque_paths: list[list[Any]] | None
+    #: Optional data_policy handle; unknown handles are ignored
+    policy_handle: str | None
+    principal: str | None
+    #: Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
+    secret_input_paths: list[str] | None
+    #: Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
+    skip_plain_policy_sanitization: bool | None
+    target_tool: str | None
+    #: Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
+    tool_schema: Any | None
+    #: Any JSON value; strings are unmasked recursively (absent = null)
+    value: Any | None
+
+
+class SecurityMaskerUnmaskNestedHostResponse(_Dto):
+    """The response of Rust operation security.masker.unmask_nested_host."""
+
+    __slots__ = ()
+    #: Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
+    host_sanitize_paths: list[list[Any]] | None
+    #: The input value with every string unmasked; same JSON shape as the input
+    value: Any | None
+
+
+class SecurityMaskerUnmaskNestedRequest(_Dto):
+    """The request of Rust operation security.masker.unmask_nested."""
+
+    __slots__ = ()
+    argument_path: str | None
+    fail_closed: bool | None
+    handle: str | None
+    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+    opaque_paths: list[list[Any]] | None
+    #: Optional data_policy handle; unknown handles are ignored
+    policy_handle: str | None
+    principal: str | None
+    #: Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
+    secret_input_paths: list[str] | None
+    #: Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
+    skip_plain_policy_sanitization: bool | None
+    target_tool: str | None
+    #: Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
+    tool_schema: Any | None
+    #: Any JSON value; strings are unmasked recursively (absent = null)
+    value: Any | None
 
 
 class SecurityMaskerUnmaskRequest(_Dto):
@@ -7152,11 +10745,11 @@ class SecurityMaskerUnmaskRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    text: str | None
-    principal: str | None
-    target_tool: str | None
     #: Optional data_policy handle; unknown handles are ignored
     policy_handle: str | None
+    principal: str | None
+    target_tool: str | None
+    text: str | None
 
 
 class SecurityMaskerUnmaskResponse(_Dto):
@@ -7164,64 +10757,8 @@ class SecurityMaskerUnmaskResponse(_Dto):
 
     __slots__ = ()
     text: str | None
-
-
-class SecurityMaskerUnmaskNestedRequest(_Dto):
-    """The request of Rust operation security.masker.unmask_nested."""
-
-    __slots__ = ()
-    handle: str | None
-    #: Any JSON value; strings are unmasked recursively (absent = null)
-    value: Any
-    principal: str | None
-    target_tool: str | None
-    argument_path: str | None
-    fail_closed: bool | None
-    #: Optional data_policy handle; unknown handles are ignored
-    policy_handle: str | None
-    #: Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
-    skip_plain_policy_sanitization: bool | None
-    #: Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
-    secret_input_paths: list[Any] | None
-    #: Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
-    tool_schema: Any
-    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
-    opaque_paths: list[Any] | None
-
-
-class SecurityMaskerUnmaskNestedHostRequest(_Dto):
-    """The request of Rust operation security.masker.unmask_nested_host."""
-
-    __slots__ = ()
-    handle: str | None
-    #: Any JSON value; strings are unmasked recursively (absent = null)
-    value: Any
-    principal: str | None
-    target_tool: str | None
-    argument_path: str | None
-    fail_closed: bool | None
-    #: Optional data_policy handle; unknown handles are ignored
-    policy_handle: str | None
-    #: Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
-    skip_plain_policy_sanitization: bool | None
-    #: Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
-    secret_input_paths: list[Any] | None
-    #: Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
-    tool_schema: Any
-    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
-    opaque_paths: list[Any] | None
-    #: A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize
-    host_sanitize: bool | None
-
-
-class SecurityMaskerUnmaskNestedHostResponse(_Dto):
-    """The response of Rust operation security.masker.unmask_nested_host."""
-
-    __slots__ = ()
-    #: The input value with every string unmasked; same JSON shape as the input
-    value: Any
-    #: Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
-    host_sanitize_paths: list[Any] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SecurityMaskerValidRequest(_Dto):
@@ -7243,9 +10780,9 @@ class SecuritySanitizeRequest(_Dto):
     """The request of Rust operation security.sanitize."""
 
     __slots__ = ()
-    payload: str | None
-    mask_secrets: bool | None
     mask_pii: bool | None
+    mask_secrets: bool | None
+    payload: str | None
 
 
 class SecuritySanitizeResponse(_Dto):
@@ -7253,6 +10790,8 @@ class SecuritySanitizeResponse(_Dto):
 
     __slots__ = ()
     sanitized: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ServerConfigureWebhooksRequest(_Dto):
@@ -7267,17 +10806,17 @@ class ServerConfigureWebhooksResponse(_Dto):
     """The response of Rust operation server.configure_webhooks."""
 
     __slots__ = ()
-    #: The process-level limit now in force.
-    max_in_flight: int | None
     #: Webhooks in flight now.
     in_flight: int | None
+    #: The process-level limit now in force.
+    max_in_flight: int | None
 
 
 class ServerJsonBodyRequest(_Dto):
     """The request of Rust operation server.json_body."""
 
     __slots__ = ()
-    data: Any
+    data: Any | None
 
 
 class ServerJsonBodyResponse(_Dto):
@@ -7285,28 +10824,28 @@ class ServerJsonBodyResponse(_Dto):
 
     __slots__ = ()
     body: str | None
-    content_type: Any
+    content_type: Any | None
 
 
 class ServerNotifyWebhookRequest(_Dto):
     """The request of Rust operation server.notify_webhook."""
 
     __slots__ = ()
-    url: str | None
-    host: str | None
-    port: int | None
-    public_base_url: str | None
-    snapshot_id: str | None
-    reason: str | None
     action: dict[str, Any] | None
-    #: Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range 0.1 to 30 seconds.
-    timeout_seconds: float | None
-    max_redirects: int | None
     #: Internal FFI-only override for trusted local test targets.
     allow_private_hosts: bool | None
     data: dict[str, Any] | None
     event_type: str | None
+    host: str | None
+    max_redirects: int | None
+    port: int | None
+    public_base_url: str | None
+    reason: str | None
+    snapshot_id: str | None
+    #: Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range 0.1 to 30 seconds.
+    timeout_seconds: float | None
     timestamp: float | None
+    url: str | None
 
 
 class ServerNotifyWebhookResponse(_Dto):
@@ -7322,18 +10861,19 @@ class ServerResponsePlanRequest(_Dto):
     """The request of Rust operation server.response_plan."""
 
     __slots__ = ()
-    #: Provide this for semantic outcomes; mutually exclusive with status. internal_error answers 500 with the fixed body {"error":"internal server error"}, cancelled 503 and handler_timeout 504; none echo an error text.
-    outcome: str | None
+    _nested = {'outcome': 'ServerResponsePlanRequestOutcome'}
+    action: Any | None
     #: Response data used with status; for status 202, fields are normalized as approval-required data.
-    data: Any
+    data: Any | None
     error: str | None
+    #: Provide this for semantic outcomes; mutually exclusive with status. internal_error answers 500 with the fixed body {"error":"internal server error"}, cancelled 503 and handler_timeout 504; none echo an error text.
+    outcome: ServerResponsePlanRequestOutcome | None
     path: str | None
-    snapshot_id: str | None
-    reason: str | None
-    action: Any
-    resume_url: str | None
     #: Optional public origin used to construct approval resume URLs; omitted URLs default to a relative /v1/approvals/{snapshot_id} path.
     public_base_url: str | None
+    reason: str | None
+    resume_url: str | None
+    snapshot_id: str | None
     #: Provide this with data to normalize an existing Rust-selected HTTP status.
     status: int | None
 
@@ -7342,46 +10882,36 @@ class ServerResponsePlanResponse(_Dto):
     """The response of Rust operation server.response_plan."""
 
     __slots__ = ()
-    status: int | None
-    data: Any
     body: str | None
-    content_type: Any
-    reason_phrase: str | None
     connection: str | None
+    content_type: Any | None
+    data: Any | None
+    reason_phrase: str | None
+    status: int | None
 
 
 class ServerRouteRequest(_Dto):
     """The request of Rust operation server.route."""
 
     __slots__ = ()
+    accept: str | None
+    body: str | None
     method: str | None
     target: str | None
-    body: str | None
-    accept: str | None
-
-
-class ServerRouteResponse(_Dto):
-    """The response of Rust operation server.route."""
-
-    __slots__ = ()
-    action: str | None
-    prompt: str | None
-    ndjson: bool | None
-    topic: str | None
-    snapshot_id: str | None
-    approved: bool | None
-    feedback: Any
-    path: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ServerSseFrameRequest(_Dto):
     """The request of Rust operation server.sse_frame."""
 
     __slots__ = ()
-    event_type: str | None
-    data: Any
     #: SSE comment payload for a keepalive frame; mutually exclusive with data and event_type.
     comment: str | None
+    data: Any | None
+    event_type: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ServerSseFrameResponse(_Dto):
@@ -7395,32 +10925,36 @@ class ServerStreamPlanRequest(_Dto):
     """The request of Rust operation server.stream_plan."""
 
     __slots__ = ()
-    format: str | None
+    _nested = {'format': 'ServerStreamPlanRequestFormat'}
+    format: ServerStreamPlanRequestFormat | None
 
 
 class ServerStreamPlanResponse(_Dto):
     """The response of Rust operation server.stream_plan."""
 
     __slots__ = ()
-    status: int | None
-    reason_phrase: str | None
-    content_type: str | None
+    _nested = {'connection': 'ServerStreamPlanResponseConnection', 'content_type': 'ServerStreamPlanResponseContentType'}
     cache_control: str | None
-    connection: str | None
+    #: close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked).
+    connection: ServerStreamPlanResponseConnection | None
+    content_type: ServerStreamPlanResponseContentType | None
+    reason_phrase: str | None
+    status: int | None
 
 
 class ServerStreamRecordRequest(_Dto):
     """The request of Rust operation server.stream_record."""
 
     __slots__ = ()
-    format: str | None
-    event_type: str | None
-    data: Any
-    comment: str | None
-    #: Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.
-    event_source: str | None
+    _nested = {'event_source': 'ServerStreamRecordRequestEventSource', 'format': 'ServerStreamRecordRequestFormat'}
     #: Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for a socket host writing a chunked NDJSON stream.
     chunked: bool | None
+    comment: str | None
+    data: Any | None
+    #: Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.
+    event_source: ServerStreamRecordRequestEventSource | None
+    event_type: str | None
+    format: ServerStreamRecordRequestFormat | None
 
 
 class ServerStreamRecordResponse(_Dto):
@@ -7434,48 +10968,50 @@ class ServerValidateBindRequest(_Dto):
     """The request of Rust operation server.validate_bind."""
 
     __slots__ = ()
-    host: str | None
-    has_auth_token: bool | None
-    #: Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1.
-    request_timeout_seconds: float | None
-    #: Port the host intends to bind (0 asks the OS for a free port).
-    port: int | None
-    #: Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.
-    max_body_bytes: int | None
-    #: Empty string is the same as omitted.
-    public_base_url: str | None
-    #: Empty string is the same as omitted.
-    webhook_url: str | None
-    webhook_timeout_seconds: float | None
     #: Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler deadline (the request timeout) applies instead.
     handler_timeout_ms: int | None
+    has_auth_token: bool | None
+    host: str | None
     #: SSE keepalive interval of the events route; null or 0 selects 15.
     keepalive_seconds: float | None
+    #: Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.
+    max_body_bytes: int | None
+    #: Port the host intends to bind (0 asks the OS for a free port).
+    port: int | None
+    #: Empty string is the same as omitted.
+    public_base_url: str | None
+    #: Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1.
+    request_timeout_seconds: float | None
+    webhook_timeout_seconds: float | None
+    #: Empty string is the same as omitted.
+    webhook_url: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ServerValidateBindResponse(_Dto):
     """The response of Rust operation server.validate_bind."""
 
     __slots__ = ()
-    allowed: Any
-    #: Canonical timeout in seconds selected by Rust.
-    request_timeout_seconds: float | None
-    #: The effective request body limit in bytes (the requested value, or the default).
-    max_body_bytes: int | None
+    allowed: Any | None
+    #: The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it.
+    handler_deadline_ms: int | None
+    #: Resolved hard per-request handler timeout in milliseconds; 0 means none.
+    handler_timeout_ms: int | None
     #: The address to bind (default 127.0.0.1).
     host: str | None
+    #: The resolved SSE keepalive interval of the events route.
+    keepalive_seconds: float | None
+    #: The effective request body limit in bytes (the requested value, or the default).
+    max_body_bytes: int | None
     #: The port to bind (default 8000).
     port: int | None
     #: Null when absent or empty.
     public_base_url: str | None
+    #: Canonical timeout in seconds selected by Rust.
+    request_timeout_seconds: float | None
     #: Null when absent or empty.
     webhook_url: str | None
-    #: Resolved hard per-request handler timeout in milliseconds; 0 means none.
-    handler_timeout_ms: int | None
-    #: The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it.
-    handler_deadline_ms: int | None
-    #: The resolved SSE keepalive interval of the events route.
-    keepalive_seconds: float | None
 
 
 class ServerValidateRequestRequest(_Dto):
@@ -7485,9 +11021,11 @@ class ServerValidateRequestRequest(_Dto):
     auth_token: str | None
     authorization: str | None
     content_length: int | None
-    transfer_encoding: str | None
     has_content_length: bool | None
     max_body_bytes: int | None
+    transfer_encoding: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ServerValidateRequestResponse(_Dto):
@@ -7495,8 +11033,62 @@ class ServerValidateRequestResponse(_Dto):
 
     __slots__ = ()
     allowed: bool | None
-    status: int | None
     error: str | None
+    status: int | None
+
+
+class SideEffectIntent(_Dto):
+    """The SideEffectIntent object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'capability_tier': 'SideEffectCapabilityTier', 'status': 'SideEffectStatus'}
+    #: JSON-encoded arguments string
+    arguments_json: str | None
+    #: Omitted: StableIdempotency (Rust default).
+    capability_tier: SideEffectCapabilityTier | None
+    #: Unix seconds. Omitted: Rust's clock.
+    created_at: float | None
+    error_message: str | None
+    idempotency_key: str | None
+    intent_id: str | None
+    result_json: str | None
+    #: Omitted: PendingIntent (Rust default).
+    status: SideEffectStatus | None
+    step_id: str | None
+    tool_name: str | None
+    #: Unix seconds. Omitted: Rust's clock.
+    updated_at: float | None
+
+
+class Skill(_Dto):
+    """One skill: its name, description, instruction content and the directory it was loaded from."""
+
+    __slots__ = ()
+    content: str | None
+    description: str | None
+    directory: str | None
+    name: str | None
+
+
+class SkillActivation(_Dto):
+    """The response of Rust operation skills.activate."""
+
+    __slots__ = ()
+    active_skills: list[str] | None
+    content: str | None
+    description: str | None
+    evicted: list[str] | None
+    name: str | None
+
+
+class SkillLoadResult(_Dto):
+    """The response of Rust operation skills.add_search_path."""
+
+    __slots__ = ()
+    #: [path, message] pairs.
+    diagnostics: list[list[str]] | None
+    #: Names of skills loaded.
+    loaded: list[str] | None
 
 
 class SkillsActivateRequest(_Dto):
@@ -7504,81 +11096,73 @@ class SkillsActivateRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    name: str | None
     max_active: int | None
-
-
-class SkillsActivateResponse(_Dto):
-    """The response of Rust operation skills.activate."""
-
-    __slots__ = ()
     name: str | None
-    description: str | None
-    content: str | None
-    active_skills: list[Any] | None
-    evicted: list[Any] | None
 
 
 class SkillsActivateStatelessRequest(_Dto):
     """The request of Rust operation skills.activate_stateless."""
 
     __slots__ = ()
+    active_skills: list[str] | None
     handle: str | None
-    name: str | None
-    active_skills: list[Any] | None
     max_active: int | None
+    name: str | None
 
 
 class SkillsActivateStatelessResponse(_Dto):
     """The response of Rust operation skills.activate_stateless."""
 
     __slots__ = ()
-    name: str | None
-    description: str | None
+    active_skills: list[str] | None
     content: str | None
-    active_skills: list[Any] | None
-    evicted: list[Any] | None
+    description: str | None
+    evicted: list[str] | None
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SkillsActivationFormatRequest(_Dto):
     """The request of Rust operation skills.activation.format."""
 
     __slots__ = ()
-    name: str | None
     content: str | None
     #: When false (or content empty) prompt_block is empty.
     include_content: bool | None
-    #: Tool names; non-strings are silently dropped.
-    tools: list[Any] | None
-    #: Subagent names; non-strings are silently dropped.
-    subagents: list[Any] | None
     memory: bool | None
+    name: str | None
+    #: Subagent names; non-strings are silently dropped.
+    subagents: list[str] | None
+    #: Tool names; non-strings are silently dropped.
+    tools: list[str] | None
 
 
 class SkillsActivationFormatResponse(_Dto):
     """The response of Rust operation skills.activation.format."""
 
     __slots__ = ()
-    prompt_block: str | None
     confirmation: str | None
+    prompt_block: str | None
 
 
 class SkillsActivationTransitionRequest(_Dto):
     """The request of Rust operation skills.activation.transition."""
 
     __slots__ = ()
-    action: str | None
-    active_skills: list[Any] | None
-    skill_name: str | None
+    _nested = {'action': 'SkillsActivationTransitionRequestAction'}
+    action: SkillsActivationTransitionRequestAction | None
+    active_skills: list[str] | None
     max_active: int | None
+    skill_name: str | None
 
 
 class SkillsActivationTransitionResponse(_Dto):
     """The response of Rust operation skills.activation.transition."""
 
     __slots__ = ()
-    active_skills: list[Any] | None
-    evicted: list[Any] | None
+    active_skills: list[str] | None
+    evicted: list[str] | None
 
 
 class SkillsActiveRequest(_Dto):
@@ -7592,7 +11176,7 @@ class SkillsActiveResponse(_Dto):
     """The response of Rust operation skills.active."""
 
     __slots__ = ()
-    active_skills: list[Any] | None
+    active_skills: list[str] | None
 
 
 class SkillsAddSearchPathRequest(_Dto):
@@ -7603,16 +11187,6 @@ class SkillsAddSearchPathRequest(_Dto):
     handle: str | None
     #: Directory of skill folders, or a single skill dir containing SKILL.md.
     path: str | None
-
-
-class SkillsAddSearchPathResponse(_Dto):
-    """The response of Rust operation skills.add_search_path."""
-
-    __slots__ = ()
-    #: Names of skills loaded.
-    loaded: list[Any] | None
-    #: [path, message] pairs.
-    diagnostics: list[Any] | None
 
 
 class SkillsAgentToolsRequest(_Dto):
@@ -7627,15 +11201,15 @@ class SkillsAgentToolsResponse(_Dto):
     """The response of Rust operation skills.agent_tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
 
 
 class SkillsAttachPromptRequest(_Dto):
     """The request of Rust operation skills.attach_prompt."""
 
     __slots__ = ()
-    prompt: str | None
     catalog_prompt: str | None
+    prompt: str | None
 
 
 class SkillsAttachPromptResponse(_Dto):
@@ -7650,17 +11224,34 @@ class SkillsBindToolRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
+    skill_name: str | None
     #: A tool definition (any object).
     tool: dict[str, Any] | None
-    skill_name: str | None
 
 
 class SkillsBindToolResponse(_Dto):
     """The response of Rust operation skills.bind_tool."""
 
     __slots__ = ()
+    _nested = {'tool': 'SkillsBindToolResponseTool'}
     #: The tool with requires_skill and skill_catalog_handle set.
-    tool: dict[str, Any] | None
+    tool: SkillsBindToolResponseTool | None
+
+
+class SkillsBindToolResponseTool(_Dto):
+    """The tool with requires_skill and skill_catalog_handle set."""
+
+    __slots__ = ()
+    requires_skill: str | None
+    skill_catalog_handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SkillsCreateRequest(_Dto):
+    """The request of Rust operation skills.create."""
+
+    __slots__ = ()
 
 
 class SkillsCreateResponse(_Dto):
@@ -7682,33 +11273,61 @@ class SkillsDeactivateResponse(_Dto):
     """The response of Rust operation skills.deactivate."""
 
     __slots__ = ()
-    active_skills: list[Any] | None
+    active_skills: list[str] | None
 
 
 class SkillsGetRequest(_Dto):
     """The request of Rust operation skills.get."""
 
     __slots__ = ()
-    handle: str | None
-    name: str | None
     #: Optional relative path to a reference file in the named skill
     file_path: str | None
+    handle: str | None
     #: Include the discovered skill directory for host-only adapters.
     include_directory: bool | None
-    skill_dir: str | None
+    name: str | None
     #: Also return `record`: the named skill as a {name, description, content, directory} record, null when the catalog does not hold it.
     record: bool | None
+    skill_dir: str | None
 
 
 class SkillsGetResponse(_Dto):
     """The response of Rust operation skills.get."""
 
     __slots__ = ()
+    _nested = {'record': 'SkillsGetResponseRecord'}
     content: str | None
-    references: list[Any] | None
     directory: str | None
     #: With `record: true`: the named skill's record, or null.
-    record: dict[str, Any] | None
+    record: SkillsGetResponseRecord | None
+    references: list[str] | None
+
+
+class SkillsGetResponseRecord(_Dto):
+    """With `record: true`: the named skill's record, or null."""
+
+    __slots__ = ()
+    content: str | None
+    description: str | None
+    directory: str | None
+    name: str | None
+
+
+class SkillsListFilesRequest(_Dto):
+    """The request of Rust operation skills.list_files."""
+
+    __slots__ = ()
+    skill_dir: str | None
+    subdir: str | None
+
+
+class SkillsListFilesResponse(_Dto):
+    """The response of Rust operation skills.list_files."""
+
+    __slots__ = ()
+    files: list[str] | None
+    #: files joined with ', '.
+    output: str | None
 
 
 class SkillsListRequest(_Dto):
@@ -7725,27 +11344,21 @@ class SkillsListResponse(_Dto):
     """The response of Rust operation skills.list."""
 
     __slots__ = ()
-    #: [name, description] pairs.
-    skills: list[Any] | None
+    _lists = {'records': 'SkillsListResponseRecordsItem'}
     #: With `records: true`: each listed skill the catalog holds, in list order.
-    records: list[Any] | None
+    records: list[SkillsListResponseRecordsItem] | None
+    #: [name, description] pairs.
+    skills: list[list[str]] | None
 
 
-class SkillsListFilesRequest(_Dto):
-    """The request of Rust operation skills.list_files."""
-
-    __slots__ = ()
-    skill_dir: str | None
-    subdir: str | None
-
-
-class SkillsListFilesResponse(_Dto):
-    """The response of Rust operation skills.list_files."""
+class SkillsListResponseRecordsItem(_Dto):
+    """The SkillsListResponseRecordsItem object of the Rust schemas."""
 
     __slots__ = ()
-    files: list[Any] | None
-    #: files joined with ', '.
-    output: str | None
+    content: str | None
+    description: str | None
+    directory: str | None
+    name: str | None
 
 
 class SkillsParseMarkdownRequest(_Dto):
@@ -7759,19 +11372,20 @@ class SkillsParseMarkdownResponse(_Dto):
     """The response of Rust operation skills.parse_markdown."""
 
     __slots__ = ()
+    body: str | None
     #: Parsed YAML-like frontmatter (free-form).
     frontmatter: dict[str, Any] | None
-    body: str | None
 
 
 class SkillsPromptRequest(_Dto):
     """The request of Rust operation skills.prompt."""
 
     __slots__ = ()
+    _nested = {'catalog_format': 'SkillsPromptRequestCatalogFormat'}
+    catalog_format: SkillsPromptRequestCatalogFormat | None
     #: Handle returned by the matching create operation.
     handle: str | None
     max_items: int | None
-    catalog_format: str | None
 
 
 class SkillsPromptResponse(_Dto):
@@ -7785,9 +11399,9 @@ class SkillsReadReferenceRequest(_Dto):
     """The request of Rust operation skills.read_reference."""
 
     __slots__ = ()
+    relative_path: str | None
     skill_dir: str | None
     skill_name: str | None
-    relative_path: str | None
 
 
 class SkillsReadReferenceResponse(_Dto):
@@ -7801,11 +11415,11 @@ class SkillsRegisterRequest(_Dto):
     """The request of Rust operation skills.register."""
 
     __slots__ = ()
+    content: str | None
+    description: str | None
     #: Handle returned by the matching create operation.
     handle: str | None
     name: str | None
-    description: str | None
-    content: str | None
 
 
 class SkillsRegisterResponse(_Dto):
@@ -7838,8 +11452,8 @@ class SkillsSearchRequest(_Dto):
     __slots__ = ()
     #: Handle returned by the matching create operation.
     handle: str | None
-    query: str | None
     limit: int | None
+    query: str | None
     #: Also return `records`: the listed skills as {name, description, content, directory} records.
     records: bool | None
 
@@ -7848,10 +11462,21 @@ class SkillsSearchResponse(_Dto):
     """The response of Rust operation skills.search."""
 
     __slots__ = ()
-    #: Matching skill names.
-    skills: list[Any] | None
+    _lists = {'records': 'SkillsSearchResponseRecordsItem'}
     #: With `records: true`: each listed skill the catalog holds, in list order.
-    records: list[Any] | None
+    records: list[SkillsSearchResponseRecordsItem] | None
+    #: Matching skill names.
+    skills: list[str] | None
+
+
+class SkillsSearchResponseRecordsItem(_Dto):
+    """The SkillsSearchResponseRecordsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    content: str | None
+    description: str | None
+    directory: str | None
+    name: str | None
 
 
 class SqliteDsnParseRequest(_Dto):
@@ -7865,8 +11490,10 @@ class SqliteDsnParseResponse(_Dto):
     """The response of Rust operation sqlite.dsn.parse."""
 
     __slots__ = ()
-    scheme: str | None
     path: str | None
+    scheme: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SqlitePathIsMemoryRequest(_Dto):
@@ -7883,95 +11510,232 @@ class SqlitePathIsMemoryResponse(_Dto):
     memory: bool | None
 
 
+class StatisticsPercentilesRequest(_Dto):
+    """The request of Rust operation statistics.percentiles."""
+
+    __slots__ = ()
+    _aliases = {'values_': 'values'}
+    values_: list[float] | None
+
+
+class StatisticsPercentilesResponse(_Dto):
+    """The response of Rust operation statistics.percentiles."""
+
+    __slots__ = ()
+    count: int | None
+    p50: float | None
+    p95: float | None
+    p99: float | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SubagentDefinitionNormalizeRequest(_Dto):
+    """The request of Rust operation subagent.definition.normalize."""
+
+    __slots__ = ()
+    #: A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.
+    definition: dict[str, Any] | None
+
+
+class SubagentDefinitionNormalizeResponse(_Dto):
+    """The response of Rust operation subagent.definition.normalize."""
+
+    __slots__ = ()
+    #: The normalized definition (an agent.run subagents item).
+    definition: dict[str, Any] | None
+
+
 class SubagentGuardCheckRequest(_Dto):
     """The request of Rust operation subagent.guard.check."""
 
     __slots__ = ()
-    target_agent: str | None
+    chain: list[str] | None
     depth: int | None
-    chain: list[Any] | None
-    max_depth: int | None
     #: When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and Rust's text, as agent.run reports it; default false (the decision is returned).
     enforce: bool | None
+    max_depth: int | None
+    target_agent: str | None
 
 
 class SubagentGuardCheckResponse(_Dto):
     """The response of Rust operation subagent.guard.check."""
 
     __slots__ = ()
+    _nested = {'reason': 'SubagentGuardCheckResponseReason'}
     allowed: bool | None
-    reason: str | None
+    chain: list[str] | None
     depth: int | None
     max_depth: int | None
-    chain: list[Any] | None
+    reason: SubagentGuardCheckResponseReason | None
+
+
+class SubagentTaskFormatReportRequest(_Dto):
+    """The request of Rust operation subagent.task.format_report."""
+
+    __slots__ = ()
+    agent: str | None
+    key: str | None
+    report: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SubagentTaskFormatReportResponse(_Dto):
+    """The response of Rust operation subagent.task.format_report."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class SubagentTaskNormalizeRequest(_Dto):
     """The request of Rust operation subagent.task.normalize."""
 
     __slots__ = ()
+    arguments: dict[str, Any] | None
     #: Require the named host tool's task argument and preserve its optional context string.
     standalone: bool | None
-    arguments: dict[str, Any] | None
 
 
 class SubagentTaskNormalizeResponse(_Dto):
     """The response of Rust operation subagent.task.normalize."""
 
     __slots__ = ()
-    subagent_name: str | None
-    prompt: str | None
     context: str | None
+    prompt: str | None
+    subagent_name: str | None
 
 
 class SubagentTaskPrepareRequest(_Dto):
     """The request of Rust operation subagent.task.prepare."""
 
     __slots__ = ()
-    prompt: str | None
-    source_data: list[Any] | None
+    _lists = {'source_data': 'SubagentTaskPrepareRequestSourceDataItem'}
     pass_by_reference: bool | None
+    prompt: str | None
+    source_data: list[SubagentTaskPrepareRequestSourceDataItem] | None
     subagent_instructions: str | None
+
+
+class SubagentTaskPrepareRequestSourceDataItem(_Dto):
+    """The SubagentTaskPrepareRequestSourceDataItem object of the Rust schemas."""
+
+    __slots__ = ()
+    key: str | None
+    value: str | None
 
 
 class SubagentTaskPrepareResponse(_Dto):
     """The response of Rust operation subagent.task.prepare."""
 
     __slots__ = ()
+    context_keys: list[str] | None
     prompt: str | None
-    source_data: dict[str, Any] | None
-    context_keys: list[Any] | None
+    source_data: dict[str, str] | None
 
 
 class SubagentTaskSchemaRequest(_Dto):
     """The request of Rust operation subagent.task.schema."""
 
     __slots__ = ()
+    _lists = {'host_subagents': 'SubagentTaskSchemaRequestHostSubagentsItem'}
+    host_subagents: list[SubagentTaskSchemaRequestHostSubagentsItem] | None
+    include_description: bool | None
     #: Build a named task tool from exactly one host subagent descriptor.
     standalone: bool | None
-    subagents: dict[str, Any] | None
-    include_description: bool | None
+    subagents: dict[str, str] | None
     unknown_name: str | None
-    host_subagents: list[Any] | None
+
+
+class SubagentTaskSchemaRequestHostSubagentsItem(_Dto):
+    """The SubagentTaskSchemaRequestHostSubagentsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    description: str | None
+    name: str | None
+    requires_approval: bool | None
+    return_direct: bool | None
 
 
 class SubagentTaskSchemaResponse(_Dto):
     """The response of Rust operation subagent.task.schema."""
 
     __slots__ = ()
-    parameters: dict[str, Any] | None
+    _nested = {'parameters': 'SubagentTaskSchemaResponseParameters', 'tool': 'SubagentTaskSchemaResponseTool'}
     description: str | None
+    parameters: SubagentTaskSchemaResponseParameters | None
+    tool: SubagentTaskSchemaResponseTool | None
     unknown_message: str | None
-    tool: dict[str, Any] | None
+
+
+class SubagentTaskSchemaResponseParameters(_Dto):
+    """The SubagentTaskSchemaResponseParameters object of the Rust schemas."""
+
+    __slots__ = ()
+    additionalProperties: bool | None
+    properties: dict[str, Any] | None
+    required: list[str] | None
+    type: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SubagentTaskSchemaResponseTool(_Dto):
+    """The SubagentTaskSchemaResponseTool object of the Rust schemas."""
+
+    __slots__ = ()
+    description: str | None
+    name: str | None
+    parameters: dict[str, Any] | None
+    requires_approval: bool | None
+    return_direct: bool | None
+
+
+class SubagentTaskVirtualizationPlanRequest(_Dto):
+    """The request of Rust operation subagent.task.virtualization_plan."""
+
+    __slots__ = ()
+    text: str | None
+    threshold: int | None
+
+
+class SubagentTaskVirtualizationPlanResponse(_Dto):
+    """The response of Rust operation subagent.task.virtualization_plan."""
+
+    __slots__ = ()
+    chars: int | None
+    virtualize: bool | None
+
+
+class SubagentTaskVirtualizedReferenceRequest(_Dto):
+    """The request of Rust operation subagent.task.virtualized_reference."""
+
+    __slots__ = ()
+    chars: int | None
+    handle: str | None
+    key: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class SubagentTaskVirtualizedReferenceResponse(_Dto):
+    """The response of Rust operation subagent.task.virtualized_reference."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ToolAcceptsSecretPathRequest(_Dto):
     """The request of Rust operation tool.accepts_secret_path."""
 
     __slots__ = ()
-    secret_input_paths: list[Any] | None
-    schema: Any
     path: str | None
+    schema: Any | None
+    secret_input_paths: list[str] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ToolAcceptsSecretPathResponse(_Dto):
@@ -7979,6 +11743,17 @@ class ToolAcceptsSecretPathResponse(_Dto):
 
     __slots__ = ()
     accepted: bool | None
+
+
+class ToolCall(_Dto):
+    """The ToolCall object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: Any | None
+    id: str | None
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ToolExecutionMetadataNormalizeRequest(_Dto):
@@ -7993,9 +11768,45 @@ class ToolExecutionMetadataNormalizeResponse(_Dto):
     """The response of Rust operation tool.execution_metadata.normalize."""
 
     __slots__ = ()
-    read_only: bool | None
     mutates: bool | None
+    #: The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only).
     parallel_safe: bool | None
+    read_only: bool | None
+
+
+class ToolFromDescriptorsRequest(_Dto):
+    """The request of Rust operation tool.from_descriptors."""
+
+    __slots__ = ()
+    _lists = {'descriptors': 'ToolFromDescriptorsRequestDescriptorsItem'}
+    #: Tool descriptors, as an agent_tools response returns them.
+    descriptors: list[ToolFromDescriptorsRequestDescriptorsItem] | None
+
+
+class ToolFromDescriptorsRequestDescriptorsItem(_Dto):
+    """The ToolFromDescriptorsRequestDescriptorsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ToolFromDescriptorsResponse(_Dto):
+    """The response of Rust operation tool.from_descriptors."""
+
+    __slots__ = ()
+    _lists = {'tools': 'ToolFromDescriptorsResponseToolsItem'}
+    tools: list[ToolFromDescriptorsResponseToolsItem] | None
+
+
+class ToolFromDescriptorsResponseToolsItem(_Dto):
+    """The ToolFromDescriptorsResponseToolsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ToolNamesValidateRequest(_Dto):
@@ -8003,9 +11814,9 @@ class ToolNamesValidateRequest(_Dto):
 
     __slots__ = ()
     #: Tool names to check for duplicates.
-    names: list[Any] | None
+    names: list[str] | None
     #: Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata).
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
 
 
 class ToolNamesValidateResponse(_Dto):
@@ -8019,30 +11830,63 @@ class ToolOpenaiToolRequest(_Dto):
     """The request of Rust operation tool.openai_tool."""
 
     __slots__ = ()
-    name: str | None
     #: Omitted from the tool when absent.
     description: str | None
-    #: JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent.
-    parameters_schema: dict[str, Any] | None
     #: Minify the schema first (schema.minify).
     minify: bool | None
+    name: str | None
+    #: JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent.
+    parameters_schema: dict[str, Any] | None
 
 
 class ToolOpenaiToolResponse(_Dto):
     """The response of Rust operation tool.openai_tool."""
 
     __slots__ = ()
-    tool: dict[str, Any] | None
+    _nested = {'tool': 'ToolOpenaiToolResponseTool'}
+    tool: ToolOpenaiToolResponseTool | None
+
+
+class ToolOpenaiToolResponseTool(_Dto):
+    """The ToolOpenaiToolResponseTool object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'function': 'ToolOpenaiToolResponseToolFunction'}
+    function: ToolOpenaiToolResponseToolFunction | None
+    type: Any | None
+
+
+class ToolOpenaiToolResponseToolFunction(_Dto):
+    """The ToolOpenaiToolResponseToolFunction object of the Rust schemas."""
+
+    __slots__ = ()
+    description: str | None
+    name: str | None
+    parameters: dict[str, Any] | None
 
 
 class ToolOperationRequestRequest(_Dto):
     """The request of Rust operation tool.operation.request."""
 
     __slots__ = ()
-    #: An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored.
-    tool: dict[str, Any] | None
+    _nested = {'tool': 'ToolOperationRequestRequestTool'}
     #: The model-generated tool arguments; anything but an object counts as no arguments
-    arguments: Any
+    arguments: Any | None
+    #: An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored.
+    tool: ToolOperationRequestRequestTool | None
+
+
+class ToolOperationRequestRequestTool(_Dto):
+    """An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored."""
+
+    __slots__ = ()
+    arguments_field: str | None
+    base_payload: dict[str, Any] | None
+    name: str | None
+    operation: str | None
+    result_text_field: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ToolOperationRequestResponse(_Dto):
@@ -8057,10 +11901,23 @@ class ToolOperationResultRequest(_Dto):
     """The request of Rust operation tool.operation.result."""
 
     __slots__ = ()
-    #: An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload and result_text_field; other members are ignored.
-    tool: dict[str, Any] | None
+    _nested = {'tool': 'ToolOperationResultRequestTool'}
     #: The data of the tool operation's response
-    data: Any
+    data: Any | None
+    #: An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload and result_text_field; other members are ignored.
+    tool: ToolOperationResultRequestTool | None
+
+
+class ToolOperationResultRequestTool(_Dto):
+    """An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload and result_text_field; other members are ignored."""
+
+    __slots__ = ()
+    base_payload: dict[str, Any] | None
+    name: str | None
+    operation: str | None
+    result_text_field: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ToolOperationResultResponse(_Dto):
@@ -8074,24 +11931,52 @@ class ToolSchemaFromSignatureRequest(_Dto):
     """The request of Rust operation tool.schema_from_signature."""
 
     __slots__ = ()
-    #: Explicit tool name.
-    name: str | None
+    _nested = {'function': 'ToolSchemaFromSignatureRequestFunction'}
     #: Explicit description.
     description: str | None
-    #: Explicit parameters schema (returned unchanged).
-    parameters_schema: dict[str, Any] | None
     #: Entity type used in the default description.
     entity_type: str | None
     #: The function facts; null when there is no function (only the explicit values are returned).
-    function: dict[str, Any] | None
+    function: ToolSchemaFromSignatureRequestFunction | None
+    #: Explicit tool name.
+    name: str | None
+    #: Explicit parameters schema (returned unchanged).
+    parameters_schema: dict[str, Any] | None
+
+
+class ToolSchemaFromSignatureRequestFunction(_Dto):
+    """The function facts; null when there is no function (only the explicit values are returned)."""
+
+    __slots__ = ()
+    _lists = {'parameters': 'ToolSchemaFromSignatureRequestFunctionParametersItem'}
+    doc: str | None
+    name: str | None
+    #: null when the signature could not be read (no properties).
+    parameters: list[ToolSchemaFromSignatureRequestFunctionParametersItem] | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
+
+
+class ToolSchemaFromSignatureRequestFunctionParametersItem(_Dto):
+    """The ToolSchemaFromSignatureRequestFunctionParametersItem object of the Rust schemas."""
+
+    __slots__ = ()
+    annotation: Any | None
+    default: Any | None
+    has_default: bool | None
+    #: POSITIONAL_ONLY, POSITIONAL_OR_KEYWORD, VAR_POSITIONAL, KEYWORD_ONLY or VAR_KEYWORD
+    kind: str | None
+    name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class ToolSchemaFromSignatureResponse(_Dto):
     """The response of Rust operation tool.schema_from_signature."""
 
     __slots__ = ()
-    name: str | None
     description: str | None
+    name: str | None
     parameters_schema: dict[str, Any] | None
 
 
@@ -8099,29 +11984,40 @@ class TraceContextChildRequest(_Dto):
     """The request of Rust operation trace.context.child."""
 
     __slots__ = ()
+    child_span_id: str | None
     traceparent: str | None
     tracestate: str | None
-    child_span_id: str | None
 
 
 class TraceContextChildResponse(_Dto):
     """The response of Rust operation trace.context.child."""
 
     __slots__ = ()
-    traceparent: dict[str, Any] | None
+    _nested = {'traceparent': 'TraceContextChildResponseTraceparent'}
+    traceparent: TraceContextChildResponseTraceparent | None
     tracestate: str | None
+
+
+class TraceContextChildResponseTraceparent(_Dto):
+    """The TraceContextChildResponseTraceparent object of the Rust schemas."""
+
+    __slots__ = ()
+    parent_id: str | None
+    trace_flags: str | None
+    trace_id: str | None
+    version: str | None
 
 
 class TraceContextFormatRequest(_Dto):
     """The request of Rust operation trace.context.format."""
 
     __slots__ = ()
-    #: 32 hex chars.
-    trace_id: str | None
     #: 16 hex chars.
     parent_id: str | None
     #: 2 hex chars.
     trace_flags: str | None
+    #: 32 hex chars.
+    trace_id: str | None
 
 
 class TraceContextFormatResponse(_Dto):
@@ -8129,22 +12025,8 @@ class TraceContextFormatResponse(_Dto):
 
     __slots__ = ()
     traceparent: str | None
-
-
-class TraceContextParseRequest(_Dto):
-    """The request of Rust operation trace.context.parse."""
-
-    __slots__ = ()
-    traceparent: str | None
-    tracestate: str | None
-
-
-class TraceContextParseResponse(_Dto):
-    """The response of Rust operation trace.context.parse."""
-
-    __slots__ = ()
-    traceparent: dict[str, Any] | None
-    tracestate: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class TraceContextParseHeadersRequest(_Dto):
@@ -8159,22 +12041,69 @@ class TraceContextParseHeadersResponse(_Dto):
     """The response of Rust operation trace.context.parse_headers."""
 
     __slots__ = ()
-    trace_id: str | None
     trace_context: dict[str, Any] | None
+    trace_id: str | None
+
+
+class TraceContextParseRequest(_Dto):
+    """The request of Rust operation trace.context.parse."""
+
+    __slots__ = ()
+    traceparent: str | None
+    tracestate: str | None
+
+
+class TraceContextParseResponse(_Dto):
+    """The response of Rust operation trace.context.parse."""
+
+    __slots__ = ()
+    _nested = {'traceparent': 'TraceContextParseResponseTraceparent'}
+    traceparent: TraceContextParseResponseTraceparent | None
+    tracestate: str | None
+
+
+class TraceContextParseResponseTraceparent(_Dto):
+    """The TraceContextParseResponseTraceparent object of the Rust schemas."""
+
+    __slots__ = ()
+    parent_id: str | None
+    trace_flags: str | None
+    trace_id: str | None
+    version: str | None
+
+
+class TransactionalSideEffectRunRequest(_Dto):
+    """The request of host entry point ish_ffi_transactional_side_effect_run."""
+
+    __slots__ = ()
+    _nested = {'capability_tier': 'TransactionalSideEffectRunRequestCapabilityTier'}
+    #: Arguments passed to the callback as JSON. Defaults to null.
+    arguments: Any | None
+    #: What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted.
+    capability_tier: TransactionalSideEffectRunRequestCapabilityTier | None
+    #: Persistence handle that stores the intent.
+    handle: str | None
+    idempotency_key: str | None
+    intent_id: str | None
+    #: Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with "no callback registered for tool '<name>'" before any persistence change if tool_name is not listed. Omit it when the host answers every name.
+    registered_handlers: list[str] | None
+    step_id: str | None
+    #: Name passed to the callback.
+    tool_name: str | None
 
 
 class WebFetchPageRequest(_Dto):
     """The request of Rust operation web.fetch_page."""
 
     __slots__ = ()
-    url: str | None
-    max_chars: int | None
-    timeout_seconds: float | None
     #: Internal FFI-only override for trusted local test targets; not exposed in web.tools.
     allow_private_hosts: bool | None
+    max_chars: int | None
     max_redirects: int | None
-    user_agent: str | None
     max_response_bytes: int | None
+    timeout_seconds: float | None
+    url: str | None
+    user_agent: str | None
 
 
 class WebFetchPageResponse(_Dto):
@@ -8184,11 +12113,17 @@ class WebFetchPageResponse(_Dto):
     output: str | None
 
 
+class WebToolsRequest(_Dto):
+    """The request of Rust operation web.tools."""
+
+    __slots__ = ()
+
+
 class WebToolsResponse(_Dto):
     """The response of Rust operation web.tools."""
 
     __slots__ = ()
-    tools: list[Any] | None
+    tools: list[dict[str, Any]] | None
 
 
 class WorkflowApproveRequest(_Dto):
@@ -8211,25 +12146,25 @@ class WorkflowCallbackStepFinishRequest(_Dto):
     """The request of Rust operation workflow.callback_step.finish."""
 
     __slots__ = ()
-    handle: str | None
-    workflow_id: str | None
-    step_name: str | None
-    step_key: str | None
-    input: Any
-    status: str | None
-    output: Any
-    error: str | None
     duration_ms: float | None
+    error: str | None
+    handle: str | None
+    input: Any | None
+    output: Any | None
+    status: Any | None
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
 
 
 class WorkflowCallbackStepFinishResponse(_Dto):
     """The response of Rust operation workflow.callback_step.finish."""
 
     __slots__ = ()
-    status: str | None
-    output: Any
-    snapshot_id: str | None
     error: str | None
+    output: Any | None
+    snapshot_id: str | None
+    status: Any | None
 
 
 class WorkflowCallbackStepPrepareRequest(_Dto):
@@ -8237,21 +12172,122 @@ class WorkflowCallbackStepPrepareRequest(_Dto):
 
     __slots__ = ()
     handle: str | None
-    workflow_id: str | None
-    step_name: str | None
-    step_key: str | None
-    input: Any
+    input: Any | None
     requires_approval: bool | None
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
 
 
 class WorkflowCallbackStepPrepareResponse(_Dto):
     """The response of Rust operation workflow.callback_step.prepare."""
 
     __slots__ = ()
-    status: str | None
-    input: Any
-    output: Any
+    input: Any | None
+    output: Any | None
     snapshot_id: str | None
+    status: Any | None
+
+
+class WorkflowCallbackStepRunRequest(_Dto):
+    """The request of host entry point ish_ffi_workflow_callback_step_run."""
+
+    __slots__ = ()
+    backoff_factor: float | None
+    backoff_seconds: float | None
+    #: Persistence handle, or a workflow-adapter store handle.
+    handle: str | None
+    #: JSON input passed to the callback and compared on replay.
+    input: Any | None
+    #: Workflow position the host used to derive step_key (workflow.step_key). Rust takes the idempotency key from step_key and ignores this member; it is accepted so a host can carry the position it used.
+    position: int | None
+    requires_approval: bool | None
+    #: Rust caps retries at 20.
+    retries: int | None
+    #: Idempotency key; workflow.step_key derives a canonical one.
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
+
+
+class WorkflowCallbackStepRunResponse(_Dto):
+    """The response of host entry point ish_ffi_workflow_callback_step_run."""
+
+    __slots__ = ()
+    error: str | None
+    #: Callback output, or the replayed output; null when none.
+    output: Any | None
+    snapshot_id: str | None
+    status: str | None
+
+
+class WorkflowGraph(_Dto):
+    """Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it."""
+
+    __slots__ = ()
+    _lists = {'nodes': 'GraphNode'}
+    compensate_on_failure: bool | None
+    conditional_edges: dict[str, ConditionalEdges] | None
+    edges: dict[str, list[str]] | None
+    entry: str | None
+    max_steps: int | None
+    nodes: list[GraphNode] | None
+    parallel_edges: dict[str, list[str]] | None
+    reducers: dict[str, StateReducer] | None
+
+
+class WorkflowGraphRunRequest(_Dto):
+    """The request of host entry point ish_ffi_workflow_graph_run."""
+
+    __slots__ = ()
+    _nested = {'graph': 'WorkflowGraph'}
+    graph: WorkflowGraph | None
+    #: Persistence handle that stores step snapshots.
+    handle: str | None
+    #: Initial workflow state (any JSON value, normally an object).
+    initial_state: Any | None
+    #: When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: <reason>' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false.
+    raise_on_pending_approval: bool | None
+    #: Handler names the host can service. When present, Rust fails with "no callback registered for workflow step '<name>'" before any step runs if a node's handler is not listed. Omit it when the host answers every name.
+    registered_handlers: list[str] | None
+    #: Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty.
+    state_overrides: dict[str, Any] | None
+    workflow_id: str | None
+
+
+class WorkflowGraphRunResponse(_Dto):
+    """The response of host entry point ish_ffi_workflow_graph_run."""
+
+    __slots__ = ()
+    _nested = {'approval': 'WorkflowGraphRunResponseApproval', 'status': 'WorkflowGraphRunResponseStatus'}
+    #: Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '<node_id>' requires manual approval." and action is the node as a tool call without arguments.
+    approval: WorkflowGraphRunResponseApproval | None
+    executed_steps: int | None
+    #: Present when status is pending_approval: the node waiting for approval.
+    node_id: str | None
+    #: Present when status is pending_approval; pass it to workflow.approve or workflow.reject.
+    snapshot_id: str | None
+    #: Final (or paused) workflow state.
+    state: Any | None
+    status: WorkflowGraphRunResponseStatus | None
+
+
+class WorkflowGraphRunResponseApproval(_Dto):
+    """Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '<node_id>' requires manual approval." and action is the node as a tool call without arguments."""
+
+    __slots__ = ()
+    _nested = {'action': 'WorkflowGraphRunResponseApprovalAction'}
+    action: WorkflowGraphRunResponseApprovalAction | None
+    reason: str | None
+    snapshot_id: str | None
+
+
+class WorkflowGraphRunResponseApprovalAction(_Dto):
+    """The WorkflowGraphRunResponseApprovalAction object of the Rust schemas."""
+
+    __slots__ = ()
+    arguments: dict[str, Any] | None
+    name: str | None
 
 
 class WorkflowGraphValidateRequest(_Dto):
@@ -8261,16 +12297,24 @@ class WorkflowGraphValidateRequest(_Dto):
     _nested = {'graph': 'WorkflowGraph'}
     graph: WorkflowGraph | None
     #: The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name.
-    registered_handlers: list[Any] | None
+    registered_handlers: list[str] | None
 
 
 class WorkflowGraphValidateResponse(_Dto):
     """The response of Rust operation workflow.graph.validate."""
 
     __slots__ = ()
-    valid: bool | None
-    node_count: int | None
     max_steps: int | None
+    node_count: int | None
+    valid: bool | None
+
+
+class WorkflowPositionsCreateRequest(_Dto):
+    """The request of Rust operation workflow.positions.create."""
+
+    __slots__ = ()
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowPositionsCreateResponse(_Dto):
@@ -8278,6 +12322,8 @@ class WorkflowPositionsCreateResponse(_Dto):
 
     __slots__ = ()
     handle: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowPositionsNextRequest(_Dto):
@@ -8286,6 +12332,8 @@ class WorkflowPositionsNextRequest(_Dto):
     __slots__ = ()
     handle: str | None
     step_name: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowPositionsNextResponse(_Dto):
@@ -8293,28 +12341,32 @@ class WorkflowPositionsNextResponse(_Dto):
 
     __slots__ = ()
     position: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowReconcileClaimRequest(_Dto):
     """The request of Rust operation workflow.reconcile_claim."""
 
     __slots__ = ()
+    _nested = {'resolution': 'WorkflowReconcileClaimRequestResolution'}
     handle: str | None
-    workflow_id: str | None
-    step_name: str | None
-    step_key: str | None
-    resolution: str | None
-    output: Any
+    output: Any | None
     process_stopped: bool | None
+    resolution: WorkflowReconcileClaimRequestResolution | None
     safe_to_retry: bool | None
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
 
 
 class WorkflowReconcileClaimResponse(_Dto):
     """The response of Rust operation workflow.reconcile_claim."""
 
     __slots__ = ()
+    _nested = {'resolution': 'WorkflowReconcileClaimResponseResolution'}
+    resolution: WorkflowReconcileClaimResponseResolution | None
     resolved: bool | None
-    resolution: str | None
     snapshot_id: str | None
 
 
@@ -8322,10 +12374,10 @@ class WorkflowRejectRequest(_Dto):
     """The request of Rust operation workflow.reject."""
 
     __slots__ = ()
+    feedback: str | None
     #: Persistence handle (workflow WAL)
     handle: str | None
     snapshot_id: str | None
-    feedback: str | None
 
 
 class WorkflowRejectResponse(_Dto):
@@ -8333,70 +12385,76 @@ class WorkflowRejectResponse(_Dto):
 
     __slots__ = ()
     rejected: bool | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowRetryPolicyRequest(_Dto):
     """The request of Rust operation workflow.retry_policy."""
 
     __slots__ = ()
+    backoff_factor: float | None
+    backoff_seconds: float | None
+    failed_attempt: int | None
     #: Clamped to 20
     retries: int | None
-    backoff_seconds: float | None
-    backoff_factor: float | None
-    failed_attempt: int | None
 
 
 class WorkflowRetryPolicyResponse(_Dto):
     """The response of Rust operation workflow.retry_policy."""
 
     __slots__ = ()
-    max_attempts: int | None
     #: Seconds (clamped to 0..60); null when no further retry or failed_attempt absent
     delay_after_failure: float | None
+    max_attempts: int | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowRunStepRequest(_Dto):
     """The request of Rust operation workflow.run_step."""
 
     __slots__ = ()
-    #: Persistence handle (workflow WAL)
-    handle: str | None
-    #: ABI op to run as the step; agent.run and workflow.run_step are rejected
-    operation: str | None
-    #: Step input merged into the operation payload (object)
-    input: Any
+    backoff_factor: float | None
+    backoff_seconds: float | None
     #: Fixed payload entries overriding input
     base_payload: dict[str, Any] | None
-    step_name: str | None
-    workflow_id: str | None
+    #: Persistence handle (workflow WAL)
+    handle: str | None
+    #: Step input merged into the operation payload (object)
+    input: Any | None
+    #: ABI op to run as the step; agent.run and workflow.run_step are rejected
+    operation: str | None
     position: int | None
-    #: Explicit replay key; derived from step_name/position/input when absent
-    step_key: str | None
+    requires_approval: bool | None
     #: Clamped to 20
     retries: int | None
-    backoff_seconds: float | None
-    backoff_factor: float | None
-    requires_approval: bool | None
+    #: Explicit replay key; derived from step_name/position/input when absent
+    step_key: str | None
+    step_name: str | None
+    workflow_id: str | None
 
 
 class WorkflowRunStepResponse(_Dto):
     """The response of Rust operation workflow.run_step."""
 
     __slots__ = ()
-    status: str | None
-    #: Step output or null
-    output: Any
-    snapshot_id: str | None
     error: str | None
+    #: Step output or null
+    output: Any | None
+    snapshot_id: str | None
+    status: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowStepCacheKeyRequest(_Dto):
     """The request of Rust operation workflow.step_cache_key."""
 
     __slots__ = ()
+    input_json: str | None
     name: str | None
     step_key: str | None
-    input_json: str | None
 
 
 class WorkflowStepCacheKeyResponse(_Dto):
@@ -8410,34 +12468,37 @@ class WorkflowStepDecisionRequest(_Dto):
     """The request of Rust operation workflow.step_decision."""
 
     __slots__ = ()
+    #: Current step input
+    input: Any | None
+    requires_approval: bool | None
     #: Stored step status (completed, approved, running, uncertain, interrupted, ...)
     status: str | None
-    #: Current step input
-    input: Any
     #: Stored step input
-    stored_input: Any
+    stored_input: Any | None
     #: Stored step output
-    stored_output: Any
-    requires_approval: bool | None
+    stored_output: Any | None
 
 
 class WorkflowStepDecisionResponse(_Dto):
     """The response of Rust operation workflow.step_decision."""
 
     __slots__ = ()
-    decision: str | None
+    _nested = {'decision': 'WorkflowStepDecisionResponseDecision'}
+    decision: WorkflowStepDecisionResponseDecision | None
     #: Stored output (present only for replay)
-    output: Any
+    output: Any | None
     #: Present only for unresolved
     status: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
 
 class WorkflowStepInputMatchesRequest(_Dto):
     """The request of Rust operation workflow.step_input_matches."""
 
     __slots__ = ()
-    stored_json: str | None
     current_json: str | None
+    stored_json: str | None
 
 
 class WorkflowStepInputMatchesResponse(_Dto):
@@ -8451,10 +12512,10 @@ class WorkflowStepKeyRequest(_Dto):
     """The request of Rust operation workflow.step_key."""
 
     __slots__ = ()
-    step_name: str | None
-    position: int | None
     #: Step input (any JSON; null when absent)
-    input: Any
+    input: Any | None
+    position: int | None
+    step_name: str | None
 
 
 class WorkflowStepKeyResponse(_Dto):
@@ -8462,20 +12523,917 @@ class WorkflowStepKeyResponse(_Dto):
 
     __slots__ = ()
     step_key: str | None
+    #: The members the Rust schema does not name (kept as received and sent as given).
+    extra: dict[str, Any]
 
+
+#: The request class of every operation an SDK exposes (operation name -> class).
+REQUEST_TYPES: dict[str, type] = {
+    Op.A2aClear: A2aClearRequest,
+    Op.A2aCreate: A2aCreateRequest,
+    Op.A2aEndpointRegister: A2aEndpointRegisterRequest,
+    Op.A2aEndpointUnregister: A2aEndpointUnregisterRequest,
+    Op.A2aHistory: A2aHistoryRequest,
+    Op.A2aLimits: A2aLimitsRequest,
+    Op.A2aMessageAppend: A2aMessageAppendRequest,
+    Op.A2aMessageCreate: A2aMessageCreateRequest,
+    Op.A2aMessageRoute: A2aMessageRouteRequest,
+    Op.A2aMessageSend: A2aMessageSendRequest,
+    Op.A2aStats: A2aStatsRequest,
+    Op.AbiSchema: AbiSchemaRequest,
+    Op.AbiValidate: AbiValidateRequest,
+    Op.AcpCompleteTurn: AcpCompleteTurnRequest,
+    Op.AcpCreate: AcpCreateRequest,
+    Op.AcpHandleRpc: AcpHandleRpcRequest,
+    Op.AcpServeRpc: AcpServeRpcRequest,
+    Op.AcpSessionStatus: AcpSessionStatusRequest,
+    Op.AgentHostRunnerPrepare: AgentHostRunnerPrepareRequest,
+    Op.AgentOptionsValidate: AgentOptionsValidateRequest,
+    Op.AgentRequestCompose: AgentRequestComposeRequest,
+    Op.AgentRequestPlan: AgentRequestPlanRequest,
+    Op.AgentResumePlan: AgentResumePlanRequest,
+    Op.AgentRun: AgentRunRequest,
+    Op.AgentStreamAdvance: AgentStreamAdvanceRequest,
+    Op.AgentStreamClose: AgentStreamCloseRequest,
+    Op.AgentStreamEvent: AgentStreamEventRequest,
+    Op.AgentStreamOpen: AgentStreamOpenRequest,
+    Op.AgentStreamResult: AgentStreamResultRequest,
+    Op.AgentsMdAppend: AgentsMdAppendRequest,
+    Op.AgentsMdAppendPitfall: AgentsMdAppendPitfallRequest,
+    Op.AgentsMdCreate: AgentsMdCreateRequest,
+    Op.AgentsMdLoad: AgentsMdLoadRequest,
+    Op.AguiEventSse: AguiEventSseRequest,
+    Op.AguiEventValidate: AguiEventValidateRequest,
+    Op.AguiStreamClose: AguiStreamCloseRequest,
+    Op.AguiStreamCreate: AguiStreamCreateRequest,
+    Op.AguiStreamEmit: AguiStreamEmitRequest,
+    Op.AguiStreamReceive: AguiStreamReceiveRequest,
+    Op.ApprovalActionsIndex: ApprovalActionsIndexRequest,
+    Op.ApprovalActionsValidate: ApprovalActionsValidateRequest,
+    Op.ApprovalResumeBegin: ApprovalResumeBeginRequest,
+    Op.ApprovalResumeFinish: ApprovalResumeFinishRequest,
+    Op.ApprovalResumeHistory: ApprovalResumeHistoryRequest,
+    Op.ApprovalResumeInspect: ApprovalResumeInspectRequest,
+    Op.ApprovalResumePersistReapproval: ApprovalResumePersistReapprovalRequest,
+    Op.ApprovalResumeSaveProgress: ApprovalResumeSaveProgressRequest,
+    Op.ApprovalResumeSessionBegin: ApprovalResumeSessionBeginRequest,
+    Op.ApprovalResumeSessionFinish: ApprovalResumeSessionFinishRequest,
+    Op.ApprovalResumeSessionInspect: ApprovalResumeSessionInspectRequest,
+    Op.ApprovalResumeSessionSaveProgress: ApprovalResumeSessionSaveProgressRequest,
+    Op.ApprovalResumeSessionSettle: ApprovalResumeSessionSettleRequest,
+    Op.ApprovalResumeSessionState: ApprovalResumeSessionStateRequest,
+    Op.ApprovalResumeSettle: ApprovalResumeSettleRequest,
+    Op.AsyncFleetCancel: AsyncFleetCancelRequest,
+    Op.AsyncFleetClose: AsyncFleetCloseRequest,
+    Op.AsyncFleetDrain: AsyncFleetDrainRequest,
+    Op.AsyncFleetGet: AsyncFleetGetRequest,
+    Op.AsyncFleetLaunch: AsyncFleetLaunchRequest,
+    Op.AsyncFleetList: AsyncFleetListRequest,
+    Op.AsyncFleetRegisterSubagent: AsyncFleetRegisterSubagentRequest,
+    Op.AsyncFleetToolAction: AsyncFleetToolActionRequest,
+    Op.AsyncFleetToolDefinitions: AsyncFleetToolDefinitionsRequest,
+    Op.AsyncJobFormat: AsyncJobFormatRequest,
+    Op.AsyncJobToolDefinitions: AsyncJobToolDefinitionsRequest,
+    Op.AsyncJobsCallbackResult: AsyncJobsCallbackResultRequest,
+    Op.AsyncJobsCancel: AsyncJobsCancelRequest,
+    Op.AsyncJobsCancelClaimed: AsyncJobsCancelClaimedRequest,
+    Op.AsyncJobsClaim: AsyncJobsClaimRequest,
+    Op.AsyncJobsComplete: AsyncJobsCompleteRequest,
+    Op.AsyncJobsCompleteClaimed: AsyncJobsCompleteClaimedRequest,
+    Op.AsyncJobsCreate: AsyncJobsCreateRequest,
+    Op.AsyncJobsFail: AsyncJobsFailRequest,
+    Op.AsyncJobsFailClaimed: AsyncJobsFailClaimedRequest,
+    Op.AsyncJobsGet: AsyncJobsGetRequest,
+    Op.AsyncJobsLaunch: AsyncJobsLaunchRequest,
+    Op.AsyncJobsList: AsyncJobsListRequest,
+    Op.AsyncJobsReconcile: AsyncJobsReconcileRequest,
+    Op.AsyncJobsRelease: AsyncJobsReleaseRequest,
+    Op.AsyncJobsRenew: AsyncJobsRenewRequest,
+    Op.AsyncJobsToolAction: AsyncJobsToolActionRequest,
+    Op.AsyncJobsUpdate: AsyncJobsUpdateRequest,
+    Op.AsyncJobsUpdateClaimed: AsyncJobsUpdateClaimedRequest,
+    Op.Bm25Add: Bm25AddRequest,
+    Op.Bm25Create: Bm25CreateRequest,
+    Op.Bm25NumDocs: Bm25NumDocsRequest,
+    Op.Bm25Search: Bm25SearchRequest,
+    Op.Bm25Tokenize: Bm25TokenizeRequest,
+    Op.ContextAgentTools: ContextAgentToolsRequest,
+    Op.ContextAppend: ContextAppendRequest,
+    Op.ContextBlackboardAction: ContextBlackboardActionRequest,
+    Op.ContextCheckStoragePath: ContextCheckStoragePathRequest,
+    Op.ContextClear: ContextClearRequest,
+    Op.ContextCompactMessages: ContextCompactMessagesRequest,
+    Op.ContextCreate: ContextCreateRequest,
+    Op.ContextDelete: ContextDeleteRequest,
+    Op.ContextDocumentCompare: ContextDocumentCompareRequest,
+    Op.ContextDocumentInspect: ContextDocumentInspectRequest,
+    Op.ContextDocumentRead: ContextDocumentReadRequest,
+    Op.ContextDocumentSearch: ContextDocumentSearchRequest,
+    Op.ContextDocumentStats: ContextDocumentStatsRequest,
+    Op.ContextFileRead: ContextFileReadRequest,
+    Op.ContextFileWrite: ContextFileWriteRequest,
+    Op.ContextGet: ContextGetRequest,
+    Op.ContextGrep: ContextGrepRequest,
+    Op.ContextHas: ContextHasRequest,
+    Op.ContextList: ContextListRequest,
+    Op.ContextListFormatted: ContextListFormattedRequest,
+    Op.ContextOffloadOutput: ContextOffloadOutputRequest,
+    Op.ContextPatch: ContextPatchRequest,
+    Op.ContextProject: ContextProjectRequest,
+    Op.ContextPrompt: ContextPromptRequest,
+    Op.ContextPromptProjection: ContextPromptProjectionRequest,
+    Op.ContextReadBytes: ContextReadBytesRequest,
+    Op.ContextReadFormatted: ContextReadFormattedRequest,
+    Op.ContextReadLines: ContextReadLinesRequest,
+    Op.ContextReplaceLines: ContextReplaceLinesRequest,
+    Op.ContextSearchFormatted: ContextSearchFormattedRequest,
+    Op.ContextSection: ContextSectionRequest,
+    Op.ContextSections: ContextSectionsRequest,
+    Op.ContextSet: ContextSetRequest,
+    Op.ContextStorageCreate: ContextStorageCreateRequest,
+    Op.ContextToolAction: ContextToolActionRequest,
+    Op.ControlPlaneStart: ControlPlaneStartRequest,
+    Op.ControlPlaneStatus: ControlPlaneStatusRequest,
+    Op.ControlPlaneStop: ControlPlaneStopRequest,
+    Op.CryptoInfo: CryptoInfoRequest,
+    Op.CryptoSha256: CryptoSha256Request,
+    Op.CycleDetectorBeforeTool: CycleDetectorBeforeToolRequest,
+    Op.CycleDetectorCreate: CycleDetectorCreateRequest,
+    Op.CycleDetectorHistory: CycleDetectorHistoryRequest,
+    Op.CycleDetectorRecord: CycleDetectorRecordRequest,
+    Op.CycleDetectorRecordEvent: CycleDetectorRecordEventRequest,
+    Op.DataBlobCacheStats: DataBlobCacheStatsRequest,
+    Op.DataBlobClear: DataBlobClearRequest,
+    Op.DataBlobClearCache: DataBlobClearCacheRequest,
+    Op.DataBlobContains: DataBlobContainsRequest,
+    Op.DataBlobCreate: DataBlobCreateRequest,
+    Op.DataBlobDelete: DataBlobDeleteRequest,
+    Op.DataBlobGet: DataBlobGetRequest,
+    Op.DataBlobLen: DataBlobLenRequest,
+    Op.DataBlobMetadata: DataBlobMetadataRequest,
+    Op.DataBlobPath: DataBlobPathRequest,
+    Op.DataBlobPurge: DataBlobPurgeRequest,
+    Op.DataBlobStore: DataBlobStoreRequest,
+    Op.DataObjectClear: DataObjectClearRequest,
+    Op.DataObjectContains: DataObjectContainsRequest,
+    Op.DataObjectCreate: DataObjectCreateRequest,
+    Op.DataObjectDelete: DataObjectDeleteRequest,
+    Op.DataObjectGet: DataObjectGetRequest,
+    Op.DataObjectGetStr: DataObjectGetStrRequest,
+    Op.DataObjectLen: DataObjectLenRequest,
+    Op.DataObjectStore: DataObjectStoreRequest,
+    Op.DataPolicyCheck: DataPolicyCheckRequest,
+    Op.DataPolicyCreate: DataPolicyCreateRequest,
+    Op.DataPolicyDescribe: DataPolicyDescribeRequest,
+    Op.DataPolicyEngineCheck: DataPolicyEngineCheckRequest,
+    Op.DataPolicyEngineSanitize: DataPolicyEngineSanitizeRequest,
+    Op.DataPolicyEngineUnmask: DataPolicyEngineUnmaskRequest,
+    Op.DataPolicyNormalizeCallbackResult: DataPolicyNormalizeCallbackResultRequest,
+    Op.DataPolicyPayloadLength: DataPolicyPayloadLengthRequest,
+    Op.DataPolicySanitize: DataPolicySanitizeRequest,
+    Op.DataPolicySanitizeNested: DataPolicySanitizeNestedRequest,
+    Op.DocumentIndexCompare: DocumentIndexCompareRequest,
+    Op.DocumentIndexCreate: DocumentIndexCreateRequest,
+    Op.DocumentIndexInspect: DocumentIndexInspectRequest,
+    Op.DocumentIndexRead: DocumentIndexReadRequest,
+    Op.DocumentIndexSearch: DocumentIndexSearchRequest,
+    Op.DocumentIndexStats: DocumentIndexStatsRequest,
+    Op.EnvFingerprint: EnvFingerprintRequest,
+    Op.EnvVerify: EnvVerifyRequest,
+    Op.EvalAggregate: EvalAggregateRequest,
+    Op.EvalAggregateByTag: EvalAggregateByTagRequest,
+    Op.EvalAssert: EvalAssertRequest,
+    Op.EvalCase: EvalCaseRequest,
+    Op.EvalCaseId: EvalCaseIdRequest,
+    Op.EvalDiff: EvalDiffRequest,
+    Op.EvalFormatScoreboard: EvalFormatScoreboardRequest,
+    Op.EvalNormalizeConcurrency: EvalNormalizeConcurrencyRequest,
+    Op.EvalParseJsonl: EvalParseJsonlRequest,
+    Op.EvalQualityGate: EvalQualityGateRequest,
+    Op.EvalReplayArtifact: EvalReplayArtifactRequest,
+    Op.EvalRunClaim: EvalRunClaimRequest,
+    Op.EvalRunFinish: EvalRunFinishRequest,
+    Op.EvalRunGet: EvalRunGetRequest,
+    Op.EvalRunList: EvalRunListRequest,
+    Op.EvalRunPrepare: EvalRunPrepareRequest,
+    Op.EvalRunRecordCase: EvalRunRecordCaseRequest,
+    Op.EvalRunRelease: EvalRunReleaseRequest,
+    Op.EvalRunSave: EvalRunSaveRequest,
+    Op.EvalRunSaveClaimed: EvalRunSaveClaimedRequest,
+    Op.EvalSuite: EvalSuiteRequest,
+    Op.EvalValidateCases: EvalValidateCasesRequest,
+    Op.EventsAgentTools: EventsAgentToolsRequest,
+    Op.EventsClearFailures: EventsClearFailuresRequest,
+    Op.EventsClearHistory: EventsClearHistoryRequest,
+    Op.EventsCreate: EventsCreateRequest,
+    Op.EventsDurableMailboxAck: EventsDurableMailboxAckRequest,
+    Op.EventsDurableMailboxClaim: EventsDurableMailboxClaimRequest,
+    Op.EventsDurableMailboxClose: EventsDurableMailboxCloseRequest,
+    Op.EventsDurableMailboxOpen: EventsDurableMailboxOpenRequest,
+    Op.EventsDurableMailboxPop: EventsDurableMailboxPopRequest,
+    Op.EventsDurableMailboxSend: EventsDurableMailboxSendRequest,
+    Op.EventsDurableMailboxStats: EventsDurableMailboxStatsRequest,
+    Op.EventsFailures: EventsFailuresRequest,
+    Op.EventsHistory: EventsHistoryRequest,
+    Op.EventsInbox: EventsInboxRequest,
+    Op.EventsMailboxCreate: EventsMailboxCreateRequest,
+    Op.EventsMailboxDeliveryGaps: EventsMailboxDeliveryGapsRequest,
+    Op.EventsMailboxPop: EventsMailboxPopRequest,
+    Op.EventsMailboxSend: EventsMailboxSendRequest,
+    Op.EventsMailboxStats: EventsMailboxStatsRequest,
+    Op.EventsMailboxTelemetryTags: EventsMailboxTelemetryTagsRequest,
+    Op.EventsMatchesTopic: EventsMatchesTopicRequest,
+    Op.EventsPoll: EventsPollRequest,
+    Op.EventsPublish: EventsPublishRequest,
+    Op.EventsPublishBatch: EventsPublishBatchRequest,
+    Op.EventsSubscribe: EventsSubscribeRequest,
+    Op.EventsToolAction: EventsToolActionRequest,
+    Op.EventsUnsubscribe: EventsUnsubscribeRequest,
+    Op.GuardrailCheck: GuardrailCheckRequest,
+    Op.GuardrailCheckAll: GuardrailCheckAllRequest,
+    Op.GuardrailCreate: GuardrailCreateRequest,
+    Op.HandleClose: HandleCloseRequest,
+    Op.HostBlockingCallInAsyncContext: HostBlockingCallInAsyncContextRequest,
+    Op.HostHandlersAdd: HostHandlersAddRequest,
+    Op.HttpServerAddress: HttpServerAddressRequest,
+    Op.HttpServerStart: HttpServerStartRequest,
+    Op.HttpServerStop: HttpServerStopRequest,
+    Op.IdGenerate: IdGenerateRequest,
+    Op.McpClientCatalog: McpClientCatalogRequest,
+    Op.McpClientCatalogContinue: McpClientCatalogContinueRequest,
+    Op.McpClientCatalogPage: McpClientCatalogPageRequest,
+    Op.McpClientNotification: McpClientNotificationRequest,
+    Op.McpClientRequest: McpClientRequestRequest,
+    Op.McpClientResult: McpClientResultRequest,
+    Op.McpClientRouteResponse: McpClientRouteResponseRequest,
+    Op.McpClientToolText: McpClientToolTextRequest,
+    Op.McpClientTools: McpClientToolsRequest,
+    Op.McpServerCompleteResult: McpServerCompleteResultRequest,
+    Op.McpServerCompleteTool: McpServerCompleteToolRequest,
+    Op.McpServerDispatch: McpServerDispatchRequest,
+    Op.McpServerError: McpServerErrorRequest,
+    Op.McpServerHandle: McpServerHandleRequest,
+    Op.McpServerServeStdio: McpServerServeStdioRequest,
+    Op.McpTransportAgentTools: McpTransportAgentToolsRequest,
+    Op.McpTransportCall: McpTransportCallRequest,
+    Op.McpTransportCallTool: McpTransportCallToolRequest,
+    Op.McpTransportClose: McpTransportCloseRequest,
+    Op.McpTransportGetPrompt: McpTransportGetPromptRequest,
+    Op.McpTransportListPrompts: McpTransportListPromptsRequest,
+    Op.McpTransportListResources: McpTransportListResourcesRequest,
+    Op.McpTransportListTools: McpTransportListToolsRequest,
+    Op.McpTransportNotify: McpTransportNotifyRequest,
+    Op.McpTransportReadResource: McpTransportReadResourceRequest,
+    Op.McpTransportRequest: McpTransportRequestRequest,
+    Op.McpTransportStart: McpTransportStartRequest,
+    Op.McpTransportStartHttp: McpTransportStartHttpRequest,
+    Op.McpTransportStartStdio: McpTransportStartStdioRequest,
+    Op.MemoryAgentTools: MemoryAgentToolsRequest,
+    Op.MemoryClear: MemoryClearRequest,
+    Op.MemoryCreate: MemoryCreateRequest,
+    Op.MemoryGet: MemoryGetRequest,
+    Op.MemoryPrompt: MemoryPromptRequest,
+    Op.MemoryRecall: MemoryRecallRequest,
+    Op.MemorySearch: MemorySearchRequest,
+    Op.MemoryStore: MemoryStoreRequest,
+    Op.MetricsCreate: MetricsCreateRequest,
+    Op.MetricsObserver: MetricsObserverRequest,
+    Op.MetricsOnLifecycle: MetricsOnLifecycleRequest,
+    Op.MetricsRecordCall: MetricsRecordCallRequest,
+    Op.MetricsRecordError: MetricsRecordErrorRequest,
+    Op.MetricsSnapshot: MetricsSnapshotRequest,
+    Op.ModelCacheableText: ModelCacheableTextRequest,
+    Op.ModelCascadeNormalize: ModelCascadeNormalizeRequest,
+    Op.ModelConfig: ModelConfigRequest,
+    Op.ModelDecide: ModelDecideRequest,
+    Op.ModelGenerate: ModelGenerateRequest,
+    Op.ModelProviderNormalize: ModelProviderNormalizeRequest,
+    Op.ModelProviderResolve: ModelProviderResolveRequest,
+    Op.ModelSupportsTemperature: ModelSupportsTemperatureRequest,
+    Op.OtelBuildSpan: OtelBuildSpanRequest,
+    Op.OtelExporterCreate: OtelExporterCreateRequest,
+    Op.OtelExporterDescribe: OtelExporterDescribeRequest,
+    Op.OtelExporterObserver: OtelExporterObserverRequest,
+    Op.OtelExporterOnLifecycle: OtelExporterOnLifecycleRequest,
+    Op.OtelExporterSpans: OtelExporterSpansRequest,
+    Op.OtelHex: OtelHexRequest,
+    Op.OtelProject: OtelProjectRequest,
+    Op.OutputExtractStructuredJson: OutputExtractStructuredJsonRequest,
+    Op.PermissionsCheck: PermissionsCheckRequest,
+    Op.PermissionsCheckFileTool: PermissionsCheckFileToolRequest,
+    Op.PermissionsCheckToolCall: PermissionsCheckToolCallRequest,
+    Op.PermissionsCreate: PermissionsCreateRequest,
+    Op.PermissionsDescribe: PermissionsDescribeRequest,
+    Op.PermissionsExplainFileTool: PermissionsExplainFileToolRequest,
+    Op.PermissionsRemove: PermissionsRemoveRequest,
+    Op.PersistenceAwaitDurableAck: PersistenceAwaitDurableAckRequest,
+    Op.PersistenceCreate: PersistenceCreateRequest,
+    Op.PersistenceFlush: PersistenceFlushRequest,
+    Op.PersistenceInfo: PersistenceInfoRequest,
+    Op.PersistenceIntentClaimIrreversible: PersistenceIntentClaimIrreversibleRequest,
+    Op.PersistenceIntentGet: PersistenceIntentGetRequest,
+    Op.PersistenceIntentGetByKey: PersistenceIntentGetByKeyRequest,
+    Op.PersistenceIntentSave: PersistenceIntentSaveRequest,
+    Op.PersistenceIntentUpdate: PersistenceIntentUpdateRequest,
+    Op.PersistenceLatencySamples: PersistenceLatencySamplesRequest,
+    Op.PersistencePlanRunSpans: PersistencePlanRunSpansRequest,
+    Op.PersistenceResolve: PersistenceResolveRequest,
+    Op.PersistenceRingBufferStats: PersistenceRingBufferStatsRequest,
+    Op.PersistenceSessionGetMessages: PersistenceSessionGetMessagesRequest,
+    Op.PersistenceSessionSaveMessage: PersistenceSessionSaveMessageRequest,
+    Op.PersistenceSnapshotClaimResume: PersistenceSnapshotClaimResumeRequest,
+    Op.PersistenceSnapshotFinishResume: PersistenceSnapshotFinishResumeRequest,
+    Op.PersistenceSnapshotGet: PersistenceSnapshotGetRequest,
+    Op.PersistenceSnapshotGetResumeClaim: PersistenceSnapshotGetResumeClaimRequest,
+    Op.PersistenceSnapshotReconcileResume: PersistenceSnapshotReconcileResumeRequest,
+    Op.PersistenceSnapshotSave: PersistenceSnapshotSaveRequest,
+    Op.PersistenceSnapshotSaveClaimed: PersistenceSnapshotSaveClaimedRequest,
+    Op.PersistenceSpanList: PersistenceSpanListRequest,
+    Op.PersistenceSpanListAll: PersistenceSpanListAllRequest,
+    Op.PersistenceSpanLog: PersistenceSpanLogRequest,
+    Op.PersistenceStepGet: PersistenceStepGetRequest,
+    Op.PersistenceStepResult: PersistenceStepResultRequest,
+    Op.PersistenceStepSave: PersistenceStepSaveRequest,
+    Op.PersistenceTelemetry: PersistenceTelemetryRequest,
+    Op.PersistenceTraceFinish: PersistenceTraceFinishRequest,
+    Op.PersistenceTraceList: PersistenceTraceListRequest,
+    Op.PersistenceTraceStart: PersistenceTraceStartRequest,
+    Op.PersistenceWorkflowList: PersistenceWorkflowListRequest,
+    Op.PersistenceWorkflowSteps: PersistenceWorkflowStepsRequest,
+    Op.PlanAgentTools: PlanAgentToolsRequest,
+    Op.PlanCreate: PlanCreateRequest,
+    Op.PlanMarkdown: PlanMarkdownRequest,
+    Op.PlanSteps: PlanStepsRequest,
+    Op.PlanUpdate: PlanUpdateRequest,
+    Op.PromptAssemble: PromptAssembleRequest,
+    Op.RemoteAgentRun: RemoteAgentRunRequest,
+    Op.RunnerCheckpointFingerprint: RunnerCheckpointFingerprintRequest,
+    Op.RunnerCheckpointGet: RunnerCheckpointGetRequest,
+    Op.RunnerCheckpointReconcile: RunnerCheckpointReconcileRequest,
+    Op.RunnerCheckpointValidateControls: RunnerCheckpointValidateControlsRequest,
+    Op.RunnerOptionsValidate: RunnerOptionsValidateRequest,
+    Op.RunnerTranscriptAfterPersistedPrefix: RunnerTranscriptAfterPersistedPrefixRequest,
+    Op.RunnerTranscriptNewRunMessages: RunnerTranscriptNewRunMessagesRequest,
+    Op.SandboxAssess: SandboxAssessRequest,
+    Op.SandboxCreate: SandboxCreateRequest,
+    Op.SandboxDelete: SandboxDeleteRequest,
+    Op.SandboxEditFile: SandboxEditFileRequest,
+    Op.SandboxEvalExpression: SandboxEvalExpressionRequest,
+    Op.SandboxExecute: SandboxExecuteRequest,
+    Op.SandboxGlob: SandboxGlobRequest,
+    Op.SandboxGrep: SandboxGrepRequest,
+    Op.SandboxLs: SandboxLsRequest,
+    Op.SandboxProcessExecute: SandboxProcessExecuteRequest,
+    Op.SandboxProcessFormat: SandboxProcessFormatRequest,
+    Op.SandboxProcessOptions: SandboxProcessOptionsRequest,
+    Op.SandboxReadFile: SandboxReadFileRequest,
+    Op.SandboxResolve: SandboxResolveRequest,
+    Op.SandboxTools: SandboxToolsRequest,
+    Op.SandboxWasmExecute: SandboxWasmExecuteRequest,
+    Op.SandboxWriteFile: SandboxWriteFileRequest,
+    Op.SchemaMinify: SchemaMinifyRequest,
+    Op.SchemaProviderNormalize: SchemaProviderNormalizeRequest,
+    Op.ScratchpadCreate: ScratchpadCreateRequest,
+    Op.ScratchpadExport: ScratchpadExportRequest,
+    Op.ScratchpadGet: ScratchpadGetRequest,
+    Op.ScratchpadMerge: ScratchpadMergeRequest,
+    Op.ScratchpadSet: ScratchpadSetRequest,
+    Op.SecurityCheckDomain: SecurityCheckDomainRequest,
+    Op.SecurityFindForgedSecret: SecurityFindForgedSecretRequest,
+    Op.SecurityMaskerCreate: SecurityMaskerCreateRequest,
+    Op.SecurityMaskerHas: SecurityMaskerHasRequest,
+    Op.SecurityMaskerInfo: SecurityMaskerInfoRequest,
+    Op.SecurityMaskerMask: SecurityMaskerMaskRequest,
+    Op.SecurityMaskerRegister: SecurityMaskerRegisterRequest,
+    Op.SecurityMaskerRegisterCapability: SecurityMaskerRegisterCapabilityRequest,
+    Op.SecurityMaskerResolve: SecurityMaskerResolveRequest,
+    Op.SecurityMaskerRevoke: SecurityMaskerRevokeRequest,
+    Op.SecurityMaskerUnmask: SecurityMaskerUnmaskRequest,
+    Op.SecurityMaskerUnmaskNested: SecurityMaskerUnmaskNestedRequest,
+    Op.SecurityMaskerUnmaskNestedHost: SecurityMaskerUnmaskNestedHostRequest,
+    Op.SecurityMaskerValid: SecurityMaskerValidRequest,
+    Op.SecuritySanitize: SecuritySanitizeRequest,
+    Op.ServerConfigureWebhooks: ServerConfigureWebhooksRequest,
+    Op.ServerJsonBody: ServerJsonBodyRequest,
+    Op.ServerNotifyWebhook: ServerNotifyWebhookRequest,
+    Op.ServerResponsePlan: ServerResponsePlanRequest,
+    Op.ServerRoute: ServerRouteRequest,
+    Op.ServerSseFrame: ServerSseFrameRequest,
+    Op.ServerStreamPlan: ServerStreamPlanRequest,
+    Op.ServerStreamRecord: ServerStreamRecordRequest,
+    Op.ServerValidateBind: ServerValidateBindRequest,
+    Op.ServerValidateRequest: ServerValidateRequestRequest,
+    Op.SkillsActivate: SkillsActivateRequest,
+    Op.SkillsActivateStateless: SkillsActivateStatelessRequest,
+    Op.SkillsActivationFormat: SkillsActivationFormatRequest,
+    Op.SkillsActivationTransition: SkillsActivationTransitionRequest,
+    Op.SkillsActive: SkillsActiveRequest,
+    Op.SkillsAddSearchPath: SkillsAddSearchPathRequest,
+    Op.SkillsAgentTools: SkillsAgentToolsRequest,
+    Op.SkillsAttachPrompt: SkillsAttachPromptRequest,
+    Op.SkillsBindTool: SkillsBindToolRequest,
+    Op.SkillsCreate: SkillsCreateRequest,
+    Op.SkillsDeactivate: SkillsDeactivateRequest,
+    Op.SkillsGet: SkillsGetRequest,
+    Op.SkillsList: SkillsListRequest,
+    Op.SkillsListFiles: SkillsListFilesRequest,
+    Op.SkillsParseMarkdown: SkillsParseMarkdownRequest,
+    Op.SkillsPrompt: SkillsPromptRequest,
+    Op.SkillsReadReference: SkillsReadReferenceRequest,
+    Op.SkillsRegister: SkillsRegisterRequest,
+    Op.SkillsRemove: SkillsRemoveRequest,
+    Op.SkillsSearch: SkillsSearchRequest,
+    Op.SqliteDsnParse: SqliteDsnParseRequest,
+    Op.SqlitePathIsMemory: SqlitePathIsMemoryRequest,
+    Op.SubagentDefinitionNormalize: SubagentDefinitionNormalizeRequest,
+    Op.SubagentGuardCheck: SubagentGuardCheckRequest,
+    Op.SubagentTaskNormalize: SubagentTaskNormalizeRequest,
+    Op.SubagentTaskPrepare: SubagentTaskPrepareRequest,
+    Op.SubagentTaskSchema: SubagentTaskSchemaRequest,
+    Op.ToolAcceptsSecretPath: ToolAcceptsSecretPathRequest,
+    Op.ToolExecutionMetadataNormalize: ToolExecutionMetadataNormalizeRequest,
+    Op.ToolFromDescriptors: ToolFromDescriptorsRequest,
+    Op.ToolNamesValidate: ToolNamesValidateRequest,
+    Op.ToolOpenaiTool: ToolOpenaiToolRequest,
+    Op.ToolOperationRequest: ToolOperationRequestRequest,
+    Op.ToolOperationResult: ToolOperationResultRequest,
+    Op.ToolSchemaFromSignature: ToolSchemaFromSignatureRequest,
+    Op.TraceContextChild: TraceContextChildRequest,
+    Op.TraceContextFormat: TraceContextFormatRequest,
+    Op.TraceContextParse: TraceContextParseRequest,
+    Op.TraceContextParseHeaders: TraceContextParseHeadersRequest,
+    Op.WebFetchPage: WebFetchPageRequest,
+    Op.WebTools: WebToolsRequest,
+    Op.WorkflowApprove: WorkflowApproveRequest,
+    Op.WorkflowCallbackStepFinish: WorkflowCallbackStepFinishRequest,
+    Op.WorkflowCallbackStepPrepare: WorkflowCallbackStepPrepareRequest,
+    Op.WorkflowGraphValidate: WorkflowGraphValidateRequest,
+    Op.WorkflowPositionsCreate: WorkflowPositionsCreateRequest,
+    Op.WorkflowPositionsNext: WorkflowPositionsNextRequest,
+    Op.WorkflowReconcileClaim: WorkflowReconcileClaimRequest,
+    Op.WorkflowReject: WorkflowRejectRequest,
+    Op.WorkflowRetryPolicy: WorkflowRetryPolicyRequest,
+    Op.WorkflowRunStep: WorkflowRunStepRequest,
+    Op.WorkflowStepCacheKey: WorkflowStepCacheKeyRequest,
+    Op.WorkflowStepDecision: WorkflowStepDecisionRequest,
+    Op.WorkflowStepInputMatches: WorkflowStepInputMatchesRequest,
+    Op.WorkflowStepKey: WorkflowStepKeyRequest,
+}
+
+#: The response class of every operation an SDK exposes (object when the response is not a JSON object).
+RESPONSE_TYPES: dict[str, type] = {
+    Op.A2aClear: A2aClearResponse,
+    Op.A2aCreate: A2aCreateResponse,
+    Op.A2aEndpointRegister: A2aEndpointRegisterResponse,
+    Op.A2aEndpointUnregister: A2aEndpointUnregisterResponse,
+    Op.A2aHistory: A2aHistoryResponse,
+    Op.A2aLimits: A2aLimitsResponse,
+    Op.A2aMessageAppend: A2aMessageAppendResponse,
+    Op.A2aMessageCreate: A2aMessageCreateResponse,
+    Op.A2aMessageRoute: A2aMessageRouteResponse,
+    Op.A2aMessageSend: A2aMessageSendResponse,
+    Op.A2aStats: A2aStatsResponse,
+    Op.AbiSchema: AbiSchemaResponse,
+    Op.AbiValidate: AbiValidation,
+    Op.AcpCompleteTurn: AcpCompleteTurnResponse,
+    Op.AcpCreate: AcpCreateResponse,
+    Op.AcpHandleRpc: AcpHandleRpcResponse,
+    Op.AcpServeRpc: AcpServeRpcResponse,
+    Op.AcpSessionStatus: AcpSessionStatusResponse,
+    Op.AgentHostRunnerPrepare: AgentHostRunnerPrepareResponse,
+    Op.AgentOptionsValidate: AgentOptionsValidateResponse,
+    Op.AgentRequestCompose: AgentRequestComposeResponse,
+    Op.AgentRequestPlan: AgentRequestPlanResponse,
+    Op.AgentResumePlan: AgentResumePlanResponse,
+    Op.AgentRun: AgentRunResponse,
+    Op.AgentStreamAdvance: AgentStreamAdvanceResponse,
+    Op.AgentStreamClose: AgentStreamCloseResponse,
+    Op.AgentStreamEvent: AgentStreamEventResponse,
+    Op.AgentStreamOpen: AgentStreamOpenResponse,
+    Op.AgentStreamResult: AgentStreamResultResponse,
+    Op.AgentsMdAppend: AgentsMdAppendResponse,
+    Op.AgentsMdAppendPitfall: AgentsMdAppendPitfallResponse,
+    Op.AgentsMdCreate: AgentsMdCreateResponse,
+    Op.AgentsMdLoad: AgentsMdLoadResponse,
+    Op.AguiEventSse: AguiEventSseResponse,
+    Op.AguiEventValidate: AguiEventValidateResponse,
+    Op.AguiStreamClose: AguiStreamCloseResponse,
+    Op.AguiStreamCreate: AguiStreamCreateResponse,
+    Op.AguiStreamEmit: AguiStreamEmitResponse,
+    Op.AguiStreamReceive: AguiStreamReceiveResponse,
+    Op.ApprovalActionsIndex: ApprovalActionsIndexResponse,
+    Op.ApprovalActionsValidate: ApprovalActionsValidateResponse,
+    Op.ApprovalResumeBegin: ApprovalResumeBeginResponse,
+    Op.ApprovalResumeFinish: ApprovalResumeFinishResponse,
+    Op.ApprovalResumeHistory: ApprovalResumeHistoryResponse,
+    Op.ApprovalResumeInspect: ApprovalResumeInspectResponse,
+    Op.ApprovalResumePersistReapproval: ApprovalResumePersistReapprovalResponse,
+    Op.ApprovalResumeSaveProgress: ApprovalResumeSaveProgressResponse,
+    Op.ApprovalResumeSessionBegin: ApprovalResumeSessionBeginResponse,
+    Op.ApprovalResumeSessionFinish: ApprovalResumeSessionFinishResponse,
+    Op.ApprovalResumeSessionInspect: ApprovalResumeSessionInspectResponse,
+    Op.ApprovalResumeSessionSaveProgress: ApprovalResumeSessionSaveProgressResponse,
+    Op.ApprovalResumeSessionSettle: ApprovalResumeSessionSettleResponse,
+    Op.ApprovalResumeSessionState: ApprovalResumeSessionStateResponse,
+    Op.ApprovalResumeSettle: ApprovalResumeSettleResponse,
+    Op.AsyncFleetCancel: AsyncFleetCancelResponse,
+    Op.AsyncFleetClose: AsyncFleetCloseResponse,
+    Op.AsyncFleetDrain: AsyncFleetDrainResponse,
+    Op.AsyncFleetGet: AsyncFleetGetResponse,
+    Op.AsyncFleetLaunch: AsyncFleetLaunchResponse,
+    Op.AsyncFleetList: AsyncFleetListResponse,
+    Op.AsyncFleetRegisterSubagent: AsyncFleetRegisterSubagentResponse,
+    Op.AsyncFleetToolAction: AsyncFleetToolActionResponse,
+    Op.AsyncFleetToolDefinitions: AsyncFleetToolDefinitionsResponse,
+    Op.AsyncJobFormat: AsyncJobFormatResponse,
+    Op.AsyncJobToolDefinitions: AsyncJobToolDefinitionsResponse,
+    Op.AsyncJobsCallbackResult: AsyncJobsCallbackResultResponse,
+    Op.AsyncJobsCancel: AsyncJobsCancelResponse,
+    Op.AsyncJobsCancelClaimed: AsyncJobsCancelClaimedResponse,
+    Op.AsyncJobsClaim: AsyncJobsClaimResponse,
+    Op.AsyncJobsComplete: AsyncJobsCompleteResponse,
+    Op.AsyncJobsCompleteClaimed: AsyncJobsCompleteClaimedResponse,
+    Op.AsyncJobsCreate: AsyncJobsCreateResponse,
+    Op.AsyncJobsFail: AsyncJobsFailResponse,
+    Op.AsyncJobsFailClaimed: AsyncJobsFailClaimedResponse,
+    Op.AsyncJobsGet: AsyncJobsGetResponse,
+    Op.AsyncJobsLaunch: AsyncJobsLaunchResponse,
+    Op.AsyncJobsList: AsyncJobsListResponse,
+    Op.AsyncJobsReconcile: AsyncJobsReconcileResponse,
+    Op.AsyncJobsRelease: AsyncJobsReleaseResponse,
+    Op.AsyncJobsRenew: AsyncJobsRenewResponse,
+    Op.AsyncJobsToolAction: AsyncJobsToolActionResponse,
+    Op.AsyncJobsUpdate: AsyncJobsUpdateResponse,
+    Op.AsyncJobsUpdateClaimed: AsyncJobsUpdateClaimedResponse,
+    Op.Bm25Add: Bm25AddResponse,
+    Op.Bm25Create: Bm25CreateResponse,
+    Op.Bm25NumDocs: Bm25NumDocsResponse,
+    Op.Bm25Search: Bm25SearchResponse,
+    Op.Bm25Tokenize: Bm25TokenizeResponse,
+    Op.ContextAgentTools: ContextAgentToolsResponse,
+    Op.ContextAppend: ContextAppendResponse,
+    Op.ContextBlackboardAction: ContextBlackboardActionResponse,
+    Op.ContextCheckStoragePath: ContextCheckStoragePathResponse,
+    Op.ContextClear: ContextClearResponse,
+    Op.ContextCompactMessages: object,
+    Op.ContextCreate: ContextCreateResponse,
+    Op.ContextDelete: ContextDeleteResponse,
+    Op.ContextDocumentCompare: ContextDocumentCompareResponse,
+    Op.ContextDocumentInspect: ContextDocumentInspectResponse,
+    Op.ContextDocumentRead: ContextDocumentReadResponse,
+    Op.ContextDocumentSearch: ContextDocumentSearchResponse,
+    Op.ContextDocumentStats: ContextDocumentStatsResponse,
+    Op.ContextFileRead: ContextFileReadResponse,
+    Op.ContextFileWrite: ContextFileWriteResponse,
+    Op.ContextGet: ContextGetResponse,
+    Op.ContextGrep: ContextGrepResponse,
+    Op.ContextHas: ContextHasResponse,
+    Op.ContextList: ContextListResponse,
+    Op.ContextListFormatted: ContextListFormattedResponse,
+    Op.ContextOffloadOutput: ContextOffloadOutputResponse,
+    Op.ContextPatch: ContextPatchResponse,
+    Op.ContextProject: ContextProjectResponse,
+    Op.ContextPrompt: ContextPromptResponse,
+    Op.ContextPromptProjection: ContextPromptProjectionResponse,
+    Op.ContextReadBytes: ContextReadBytesResponse,
+    Op.ContextReadFormatted: ContextReadFormattedResponse,
+    Op.ContextReadLines: ContextReadLinesResponse,
+    Op.ContextReplaceLines: ContextReplaceLinesResponse,
+    Op.ContextSearchFormatted: ContextSearchFormattedResponse,
+    Op.ContextSection: ContextSectionResponse,
+    Op.ContextSections: ContextSectionsResponse,
+    Op.ContextSet: ContextSetResponse,
+    Op.ContextStorageCreate: ContextStorageCreateResponse,
+    Op.ContextToolAction: ContextToolActionResponse,
+    Op.ControlPlaneStart: ControlPlaneStartResult,
+    Op.ControlPlaneStatus: ControlPlaneStatus,
+    Op.ControlPlaneStop: ControlPlaneStopResult,
+    Op.CryptoInfo: CryptoInfoResponse,
+    Op.CryptoSha256: CryptoSha256Response,
+    Op.CycleDetectorBeforeTool: CycleDetectorBeforeToolResponse,
+    Op.CycleDetectorCreate: CycleDetectorCreateResponse,
+    Op.CycleDetectorHistory: CycleDetectorHistoryResponse,
+    Op.CycleDetectorRecord: CycleDetectorRecordResponse,
+    Op.CycleDetectorRecordEvent: CycleDetectorRecordEventResponse,
+    Op.DataBlobCacheStats: DataBlobCacheStatsResponse,
+    Op.DataBlobClear: DataBlobClearResponse,
+    Op.DataBlobClearCache: DataBlobClearCacheResponse,
+    Op.DataBlobContains: DataBlobContainsResponse,
+    Op.DataBlobCreate: DataBlobCreateResponse,
+    Op.DataBlobDelete: DataBlobDeleteResponse,
+    Op.DataBlobGet: DataBlobGetResponse,
+    Op.DataBlobLen: DataBlobLenResponse,
+    Op.DataBlobMetadata: DataBlobMetadataResponse,
+    Op.DataBlobPath: DataBlobPathResponse,
+    Op.DataBlobPurge: DataBlobPurgeResponse,
+    Op.DataBlobStore: DataBlobStoreResponse,
+    Op.DataObjectClear: DataObjectClearResponse,
+    Op.DataObjectContains: DataObjectContainsResponse,
+    Op.DataObjectCreate: DataObjectCreateResponse,
+    Op.DataObjectDelete: DataObjectDeleteResponse,
+    Op.DataObjectGet: DataObjectGetResponse,
+    Op.DataObjectGetStr: DataObjectGetStrResponse,
+    Op.DataObjectLen: DataObjectLenResponse,
+    Op.DataObjectStore: DataObjectStoreResponse,
+    Op.DataPolicyCheck: DataPolicyCheckResponse,
+    Op.DataPolicyCreate: DataPolicyCreateResponse,
+    Op.DataPolicyDescribe: DataPolicyDescribeResponse,
+    Op.DataPolicyEngineCheck: DataPolicyEngineCheckResponse,
+    Op.DataPolicyEngineSanitize: DataPolicyEngineSanitizeResponse,
+    Op.DataPolicyEngineUnmask: DataPolicyEngineUnmaskResponse,
+    Op.DataPolicyNormalizeCallbackResult: PolicyDecision,
+    Op.DataPolicyPayloadLength: DataPolicyPayloadLengthResponse,
+    Op.DataPolicySanitize: DataPolicySanitizeResponse,
+    Op.DataPolicySanitizeNested: DataPolicySanitizeNestedResponse,
+    Op.DocumentIndexCompare: DocumentIndexCompareResponse,
+    Op.DocumentIndexCreate: DocumentIndexCreateResponse,
+    Op.DocumentIndexInspect: DocumentIndexInspectResponse,
+    Op.DocumentIndexRead: DocumentIndexReadResponse,
+    Op.DocumentIndexSearch: DocumentIndexSearchResponse,
+    Op.DocumentIndexStats: DocumentIndexStatsResponse,
+    Op.EnvFingerprint: EnvironmentFingerprint,
+    Op.EnvVerify: EnvVerifyResponse,
+    Op.EvalAggregate: EvalAggregateResponse,
+    Op.EvalAggregateByTag: EvalAggregateByTagResponse,
+    Op.EvalAssert: EvalAssertResponse,
+    Op.EvalCase: EvalCaseResponse,
+    Op.EvalCaseId: EvalCaseIdResponse,
+    Op.EvalDiff: EvalDiffResponse,
+    Op.EvalFormatScoreboard: EvalFormatScoreboardResponse,
+    Op.EvalNormalizeConcurrency: EvalNormalizeConcurrencyResponse,
+    Op.EvalParseJsonl: EvalParseJsonlResponse,
+    Op.EvalQualityGate: EvalQualityGateResponse,
+    Op.EvalReplayArtifact: EvalReplayArtifactResponse,
+    Op.EvalRunClaim: EvalRunClaimResponse,
+    Op.EvalRunFinish: EvalRunFinishResponse,
+    Op.EvalRunGet: EvalRunGetResponse,
+    Op.EvalRunList: EvalRunListResponse,
+    Op.EvalRunPrepare: EvalRunPrepareResponse,
+    Op.EvalRunRecordCase: EvalRunRecordCaseResponse,
+    Op.EvalRunRelease: EvalRunReleaseResponse,
+    Op.EvalRunSave: EvalRunSaveResponse,
+    Op.EvalRunSaveClaimed: EvalRunSaveClaimedResponse,
+    Op.EvalSuite: EvalSuiteResponse,
+    Op.EvalValidateCases: EvalValidateCasesResponse,
+    Op.EventsAgentTools: EventsAgentToolsResponse,
+    Op.EventsClearFailures: EventsClearFailuresResponse,
+    Op.EventsClearHistory: EventsClearHistoryResponse,
+    Op.EventsCreate: EventsCreateResponse,
+    Op.EventsDurableMailboxAck: EventsDurableMailboxAckResponse,
+    Op.EventsDurableMailboxClaim: EventsDurableMailboxClaimResponse,
+    Op.EventsDurableMailboxClose: EventsDurableMailboxCloseResponse,
+    Op.EventsDurableMailboxOpen: EventsDurableMailboxOpenResponse,
+    Op.EventsDurableMailboxPop: EventsDurableMailboxPopResponse,
+    Op.EventsDurableMailboxSend: EventsDurableMailboxSendResponse,
+    Op.EventsDurableMailboxStats: EventsDurableMailboxStatsResponse,
+    Op.EventsFailures: EventsFailuresResponse,
+    Op.EventsHistory: EventsHistoryResponse,
+    Op.EventsInbox: EventsInboxResponse,
+    Op.EventsMailboxCreate: EventsMailboxCreateResponse,
+    Op.EventsMailboxDeliveryGaps: EventsMailboxDeliveryGapsResponse,
+    Op.EventsMailboxPop: EventsMailboxPopResponse,
+    Op.EventsMailboxSend: EventsMailboxSendResponse,
+    Op.EventsMailboxStats: EventsMailboxStatsResponse,
+    Op.EventsMailboxTelemetryTags: EventsMailboxTelemetryTagsResponse,
+    Op.EventsMatchesTopic: EventsMatchesTopicResponse,
+    Op.EventsPoll: EventsPollResponse,
+    Op.EventsPublish: EventsPublishResponse,
+    Op.EventsPublishBatch: EventsPublishBatchResponse,
+    Op.EventsSubscribe: EventsSubscribeResponse,
+    Op.EventsToolAction: EventsToolActionResponse,
+    Op.EventsUnsubscribe: EventsUnsubscribeResponse,
+    Op.GuardrailCheck: GuardrailCheckResponse,
+    Op.GuardrailCheckAll: GuardrailCheckAllResponse,
+    Op.GuardrailCreate: GuardrailCreateResponse,
+    Op.HandleClose: HandleCloseResponse,
+    Op.HostBlockingCallInAsyncContext: HostBlockingCallInAsyncContextResponse,
+    Op.HostHandlersAdd: HostHandlersAddResponse,
+    Op.HttpServerAddress: HttpServerAddressResponse,
+    Op.HttpServerStart: HttpServerStartResponse,
+    Op.HttpServerStop: HttpServerStopResponse,
+    Op.IdGenerate: IdGenerateResponse,
+    Op.McpClientCatalog: McpClientCatalogResponse,
+    Op.McpClientCatalogContinue: McpClientCatalogContinueResponse,
+    Op.McpClientCatalogPage: McpClientCatalogPageResponse,
+    Op.McpClientNotification: McpClientNotificationResponse,
+    Op.McpClientRequest: McpClientRequestResponse,
+    Op.McpClientResult: object,
+    Op.McpClientRouteResponse: McpClientRouteResponseResponse,
+    Op.McpClientToolText: McpClientToolTextResponse,
+    Op.McpClientTools: McpClientToolsResponse,
+    Op.McpServerCompleteResult: McpServerCompleteResultResponse,
+    Op.McpServerCompleteTool: McpServerCompleteToolResponse,
+    Op.McpServerDispatch: McpServerDispatchResponse,
+    Op.McpServerError: McpServerErrorResponse,
+    Op.McpServerHandle: McpServerHandleResponse,
+    Op.McpServerServeStdio: McpServerServeStdioResponse,
+    Op.McpTransportAgentTools: McpTransportAgentToolsResponse,
+    Op.McpTransportCall: McpTransportCallResponse,
+    Op.McpTransportCallTool: McpTransportCallToolResponse,
+    Op.McpTransportClose: McpTransportCloseResponse,
+    Op.McpTransportGetPrompt: McpTransportGetPromptResponse,
+    Op.McpTransportListPrompts: McpTransportListPromptsResponse,
+    Op.McpTransportListResources: McpTransportListResourcesResponse,
+    Op.McpTransportListTools: McpTransportListToolsResponse,
+    Op.McpTransportNotify: McpTransportNotifyResponse,
+    Op.McpTransportReadResource: McpTransportReadResourceResponse,
+    Op.McpTransportRequest: McpTransportRequestResponse,
+    Op.McpTransportStart: McpTransportStartResponse,
+    Op.McpTransportStartHttp: McpTransportStartHttpResponse,
+    Op.McpTransportStartStdio: McpTransportStartStdioResponse,
+    Op.MemoryAgentTools: MemoryAgentToolsResponse,
+    Op.MemoryClear: MemoryClearResponse,
+    Op.MemoryCreate: MemoryCreateResponse,
+    Op.MemoryGet: MemoryGetResponse,
+    Op.MemoryPrompt: MemoryPromptResponse,
+    Op.MemoryRecall: MemoryRecallResponse,
+    Op.MemorySearch: MemorySearchResponse,
+    Op.MemoryStore: MemoryStoreResponse,
+    Op.MetricsCreate: MetricsCreateResponse,
+    Op.MetricsObserver: MetricsObserverResponse,
+    Op.MetricsOnLifecycle: MetricsOnLifecycleResponse,
+    Op.MetricsRecordCall: MetricsRecordCallResponse,
+    Op.MetricsRecordError: MetricsRecordErrorResponse,
+    Op.MetricsSnapshot: MetricsSnapshotResponse,
+    Op.ModelCacheableText: ModelCacheableTextResponse,
+    Op.ModelCascadeNormalize: ModelCascadeNormalizeResponse,
+    Op.ModelConfig: ModelConfigResponse,
+    Op.ModelDecide: ModelDecideResponse,
+    Op.ModelGenerate: ModelGenerateResponse,
+    Op.ModelProviderNormalize: ModelProviderNormalizeResponse,
+    Op.ModelProviderResolve: ModelProviderResolveResponse,
+    Op.ModelSupportsTemperature: ModelSupportsTemperatureResponse,
+    Op.OtelBuildSpan: OtelBuildSpanResponse,
+    Op.OtelExporterCreate: OtelExporterCreateResponse,
+    Op.OtelExporterDescribe: OtelExporterDescribeResponse,
+    Op.OtelExporterObserver: OtelExporterObserverResponse,
+    Op.OtelExporterOnLifecycle: OtelExporterOnLifecycleResponse,
+    Op.OtelExporterSpans: OtelExporterSpansResponse,
+    Op.OtelHex: OtelHexResponse,
+    Op.OtelProject: OtelProjectResponse,
+    Op.OutputExtractStructuredJson: OutputExtractStructuredJsonResponse,
+    Op.PermissionsCheck: PermissionsCheckResponse,
+    Op.PermissionsCheckFileTool: PermissionsCheckFileToolResponse,
+    Op.PermissionsCheckToolCall: PermissionsCheckToolCallResponse,
+    Op.PermissionsCreate: PermissionsCreateResponse,
+    Op.PermissionsDescribe: PermissionsDescribeResponse,
+    Op.PermissionsExplainFileTool: PermissionsExplainFileToolResponse,
+    Op.PermissionsRemove: PermissionsRemoveResponse,
+    Op.PersistenceAwaitDurableAck: PersistenceAwaitDurableAckResponse,
+    Op.PersistenceCreate: PersistenceCreateResponse,
+    Op.PersistenceFlush: PersistenceFlushResponse,
+    Op.PersistenceInfo: PersistenceInfoResponse,
+    Op.PersistenceIntentClaimIrreversible: PersistenceIntentClaimIrreversibleResponse,
+    Op.PersistenceIntentGet: PersistenceIntentGetResponse,
+    Op.PersistenceIntentGetByKey: PersistenceIntentGetByKeyResponse,
+    Op.PersistenceIntentSave: PersistenceIntentSaveResponse,
+    Op.PersistenceIntentUpdate: PersistenceIntentUpdateResponse,
+    Op.PersistenceLatencySamples: PersistenceLatencySamplesResponse,
+    Op.PersistencePlanRunSpans: PersistencePlanRunSpansResponse,
+    Op.PersistenceResolve: PersistenceResolveResponse,
+    Op.PersistenceRingBufferStats: PersistenceRingBufferStatsResponse,
+    Op.PersistenceSessionGetMessages: PersistenceSessionGetMessagesResponse,
+    Op.PersistenceSessionSaveMessage: PersistenceSessionSaveMessageResponse,
+    Op.PersistenceSnapshotClaimResume: PersistenceSnapshotClaimResumeResponse,
+    Op.PersistenceSnapshotFinishResume: PersistenceSnapshotFinishResumeResponse,
+    Op.PersistenceSnapshotGet: PersistenceSnapshotGetResponse,
+    Op.PersistenceSnapshotGetResumeClaim: PersistenceSnapshotGetResumeClaimResponse,
+    Op.PersistenceSnapshotReconcileResume: PersistenceSnapshotReconcileResumeResponse,
+    Op.PersistenceSnapshotSave: PersistenceSnapshotSaveResponse,
+    Op.PersistenceSnapshotSaveClaimed: PersistenceSnapshotSaveClaimedResponse,
+    Op.PersistenceSpanList: PersistenceSpanListResponse,
+    Op.PersistenceSpanListAll: PersistenceSpanListAllResponse,
+    Op.PersistenceSpanLog: PersistenceSpanLogResponse,
+    Op.PersistenceStepGet: PersistenceStepGetResponse,
+    Op.PersistenceStepResult: PersistenceStepResultResponse,
+    Op.PersistenceStepSave: PersistenceStepSaveResponse,
+    Op.PersistenceTelemetry: PersistenceTelemetryResponse,
+    Op.PersistenceTraceFinish: PersistenceTraceFinishResponse,
+    Op.PersistenceTraceList: PersistenceTraceListResponse,
+    Op.PersistenceTraceStart: PersistenceTraceStartResponse,
+    Op.PersistenceWorkflowList: PersistenceWorkflowListResponse,
+    Op.PersistenceWorkflowSteps: PersistenceWorkflowStepsResponse,
+    Op.PlanAgentTools: PlanAgentToolsResponse,
+    Op.PlanCreate: PlanCreateResponse,
+    Op.PlanMarkdown: PlanMarkdownResponse,
+    Op.PlanSteps: PlanStepsResponse,
+    Op.PlanUpdate: PlanUpdateResponse,
+    Op.PromptAssemble: PromptAssembleResponse,
+    Op.RemoteAgentRun: RemoteAgentRunResponse,
+    Op.RunnerCheckpointFingerprint: RunnerCheckpointFingerprintResponse,
+    Op.RunnerCheckpointGet: RunnerCheckpointGetResponse,
+    Op.RunnerCheckpointReconcile: RunnerCheckpointReconcileResponse,
+    Op.RunnerCheckpointValidateControls: RunnerCheckpointValidateControlsResponse,
+    Op.RunnerOptionsValidate: RunnerOptionsValidateResponse,
+    Op.RunnerTranscriptAfterPersistedPrefix: RunnerTranscriptAfterPersistedPrefixResponse,
+    Op.RunnerTranscriptNewRunMessages: RunnerTranscriptNewRunMessagesResponse,
+    Op.SandboxAssess: SandboxAssessResponse,
+    Op.SandboxCreate: SandboxCreateResponse,
+    Op.SandboxDelete: SandboxDeleteResponse,
+    Op.SandboxEditFile: SandboxEditFileResponse,
+    Op.SandboxEvalExpression: SandboxEvalExpressionResponse,
+    Op.SandboxExecute: SandboxExecuteResponse,
+    Op.SandboxGlob: SandboxGlobResponse,
+    Op.SandboxGrep: SandboxGrepResponse,
+    Op.SandboxLs: SandboxLsResponse,
+    Op.SandboxProcessExecute: ProcessExecution,
+    Op.SandboxProcessFormat: SandboxProcessFormatResponse,
+    Op.SandboxProcessOptions: SandboxProcessOptionsResponse,
+    Op.SandboxReadFile: SandboxReadFileResponse,
+    Op.SandboxResolve: SandboxResolveResponse,
+    Op.SandboxTools: SandboxToolsResponse,
+    Op.SandboxWasmExecute: SandboxWasmExecuteResponse,
+    Op.SandboxWriteFile: SandboxWriteFileResponse,
+    Op.SchemaMinify: SchemaMinifyResponse,
+    Op.SchemaProviderNormalize: SchemaProviderNormalizeResponse,
+    Op.ScratchpadCreate: ScratchpadCreateResponse,
+    Op.ScratchpadExport: ScratchpadExportResponse,
+    Op.ScratchpadGet: ScratchpadGetResponse,
+    Op.ScratchpadMerge: ScratchpadMergeResponse,
+    Op.ScratchpadSet: ScratchpadSetResponse,
+    Op.SecurityCheckDomain: SecurityCheckDomainResponse,
+    Op.SecurityFindForgedSecret: SecurityFindForgedSecretResponse,
+    Op.SecurityMaskerCreate: SecurityMaskerCreateResponse,
+    Op.SecurityMaskerHas: SecurityMaskerHasResponse,
+    Op.SecurityMaskerInfo: SecurityMaskerInfoResponse,
+    Op.SecurityMaskerMask: SecurityMaskerMaskResponse,
+    Op.SecurityMaskerRegister: SecurityMaskerRegisterResponse,
+    Op.SecurityMaskerRegisterCapability: SecurityMaskerRegisterCapabilityResponse,
+    Op.SecurityMaskerResolve: SecurityMaskerResolveResponse,
+    Op.SecurityMaskerRevoke: SecurityMaskerRevokeResponse,
+    Op.SecurityMaskerUnmask: SecurityMaskerUnmaskResponse,
+    Op.SecurityMaskerUnmaskNested: object,
+    Op.SecurityMaskerUnmaskNestedHost: SecurityMaskerUnmaskNestedHostResponse,
+    Op.SecurityMaskerValid: SecurityMaskerValidResponse,
+    Op.SecuritySanitize: SecuritySanitizeResponse,
+    Op.ServerConfigureWebhooks: ServerConfigureWebhooksResponse,
+    Op.ServerJsonBody: ServerJsonBodyResponse,
+    Op.ServerNotifyWebhook: ServerNotifyWebhookResponse,
+    Op.ServerResponsePlan: ServerResponsePlanResponse,
+    Op.ServerRoute: HttpRoutePlan,
+    Op.ServerSseFrame: ServerSseFrameResponse,
+    Op.ServerStreamPlan: ServerStreamPlanResponse,
+    Op.ServerStreamRecord: ServerStreamRecordResponse,
+    Op.ServerValidateBind: ServerValidateBindResponse,
+    Op.ServerValidateRequest: ServerValidateRequestResponse,
+    Op.SkillsActivate: SkillActivation,
+    Op.SkillsActivateStateless: SkillsActivateStatelessResponse,
+    Op.SkillsActivationFormat: SkillsActivationFormatResponse,
+    Op.SkillsActivationTransition: SkillsActivationTransitionResponse,
+    Op.SkillsActive: SkillsActiveResponse,
+    Op.SkillsAddSearchPath: SkillLoadResult,
+    Op.SkillsAgentTools: SkillsAgentToolsResponse,
+    Op.SkillsAttachPrompt: SkillsAttachPromptResponse,
+    Op.SkillsBindTool: SkillsBindToolResponse,
+    Op.SkillsCreate: SkillsCreateResponse,
+    Op.SkillsDeactivate: SkillsDeactivateResponse,
+    Op.SkillsGet: SkillsGetResponse,
+    Op.SkillsList: SkillsListResponse,
+    Op.SkillsListFiles: SkillsListFilesResponse,
+    Op.SkillsParseMarkdown: SkillsParseMarkdownResponse,
+    Op.SkillsPrompt: SkillsPromptResponse,
+    Op.SkillsReadReference: SkillsReadReferenceResponse,
+    Op.SkillsRegister: SkillsRegisterResponse,
+    Op.SkillsRemove: SkillsRemoveResponse,
+    Op.SkillsSearch: SkillsSearchResponse,
+    Op.SqliteDsnParse: SqliteDsnParseResponse,
+    Op.SqlitePathIsMemory: SqlitePathIsMemoryResponse,
+    Op.SubagentDefinitionNormalize: SubagentDefinitionNormalizeResponse,
+    Op.SubagentGuardCheck: SubagentGuardCheckResponse,
+    Op.SubagentTaskNormalize: SubagentTaskNormalizeResponse,
+    Op.SubagentTaskPrepare: SubagentTaskPrepareResponse,
+    Op.SubagentTaskSchema: SubagentTaskSchemaResponse,
+    Op.ToolAcceptsSecretPath: ToolAcceptsSecretPathResponse,
+    Op.ToolExecutionMetadataNormalize: ToolExecutionMetadataNormalizeResponse,
+    Op.ToolFromDescriptors: ToolFromDescriptorsResponse,
+    Op.ToolNamesValidate: ToolNamesValidateResponse,
+    Op.ToolOpenaiTool: ToolOpenaiToolResponse,
+    Op.ToolOperationRequest: ToolOperationRequestResponse,
+    Op.ToolOperationResult: ToolOperationResultResponse,
+    Op.ToolSchemaFromSignature: ToolSchemaFromSignatureResponse,
+    Op.TraceContextChild: TraceContextChildResponse,
+    Op.TraceContextFormat: TraceContextFormatResponse,
+    Op.TraceContextParse: TraceContextParseResponse,
+    Op.TraceContextParseHeaders: TraceContextParseHeadersResponse,
+    Op.WebFetchPage: WebFetchPageResponse,
+    Op.WebTools: WebToolsResponse,
+    Op.WorkflowApprove: WorkflowApproveResponse,
+    Op.WorkflowCallbackStepFinish: WorkflowCallbackStepFinishResponse,
+    Op.WorkflowCallbackStepPrepare: WorkflowCallbackStepPrepareResponse,
+    Op.WorkflowGraphValidate: WorkflowGraphValidateResponse,
+    Op.WorkflowPositionsCreate: WorkflowPositionsCreateResponse,
+    Op.WorkflowPositionsNext: WorkflowPositionsNextResponse,
+    Op.WorkflowReconcileClaim: WorkflowReconcileClaimResponse,
+    Op.WorkflowReject: WorkflowRejectResponse,
+    Op.WorkflowRetryPolicy: WorkflowRetryPolicyResponse,
+    Op.WorkflowRunStep: WorkflowRunStepResponse,
+    Op.WorkflowStepCacheKey: WorkflowStepCacheKeyResponse,
+    Op.WorkflowStepDecision: WorkflowStepDecisionResponse,
+    Op.WorkflowStepInputMatches: WorkflowStepInputMatchesResponse,
+    Op.WorkflowStepKey: WorkflowStepKeyResponse,
+}
 
 __all__ = [
-    'ConditionAll',
-    'ConditionAny',
-    'ConditionCompare',
-    'ConditionNot',
-    'ConditionUnary',
-    'ConditionalBranch',
-    'ConditionalEdges',
-    'GraphNode',
-    'LifecycleObserver',
-    'ModelConfig',
-    'WorkflowGraph',
     'A2aClearRequest',
     'A2aClearResponse',
     'A2aCreateRequest',
@@ -8486,23 +13444,30 @@ __all__ = [
     'A2aEndpointUnregisterResponse',
     'A2aHistoryRequest',
     'A2aHistoryResponse',
+    'A2aLimitsRequest',
     'A2aLimitsResponse',
     'A2aMessageAppendRequest',
     'A2aMessageAppendResponse',
     'A2aMessageCreateRequest',
     'A2aMessageCreateResponse',
+    'A2aMessageCreateResponseMessage',
     'A2aMessageRouteRequest',
     'A2aMessageRouteResponse',
+    'A2aMessageRouteResponseStatus',
     'A2aMessageSendRequest',
     'A2aMessageSendResponse',
+    'A2aMessageSendResponseStatus',
     'A2aStatsRequest',
     'A2aStatsResponse',
     'AbiSchemaRequest',
     'AbiSchemaResponse',
     'AbiValidateRequest',
-    'AbiValidateResponse',
+    'AbiValidation',
     'AcpCompleteTurnRequest',
     'AcpCompleteTurnResponse',
+    'AcpCompleteTurnResponseError',
+    'AcpCompleteTurnResponseResult',
+    'AcpCreateRequest',
     'AcpCreateResponse',
     'AcpHandleRpcRequest',
     'AcpHandleRpcResponse',
@@ -8511,39 +13476,75 @@ __all__ = [
     'AcpSessionStatusRequest',
     'AcpSessionStatusResponse',
     'AgentHostRunnerPrepareRequest',
+    'AgentHostRunnerPrepareRequestHandles',
     'AgentHostRunnerPrepareResponse',
     'AgentOptionsValidateRequest',
     'AgentOptionsValidateResponse',
+    'AgentRequestComposeRequest',
+    'AgentRequestComposeResponse',
     'AgentRequestPlanRequest',
+    'AgentRequestPlanRequestContextProjectionsItem',
     'AgentRequestPlanResponse',
     'AgentResumePlanRequest',
     'AgentResumePlanResponse',
     'AgentRunRequest',
+    'AgentRunRequestApprovedActionsItem',
+    'AgentRunRequestContextProjectionsItem',
+    'AgentRunRequestCostRateProvenance',
+    'AgentRunRequestDelegation',
+    'AgentRunRequestGuardrails',
+    'AgentRunRequestGuardrailsInputItem',
+    'AgentRunRequestGuardrailsOutputItem',
+    'AgentRunRequestGuardrailsToolInputItem',
+    'AgentRunRequestGuardrailsToolOutputItem',
+    'AgentRunRequestHostSubagentsItem',
+    'AgentRunRequestOnBudgetExceeded',
+    'AgentRunRequestSubagentsItem',
+    'AgentRunRequestToolErrors',
+    'AgentRunRequestToolsItem',
+    'AgentRunRequestToolsItemUnfoldStrategy',
+    'AgentRunRequestTraceContext',
+    'AgentRunRequestWorkflowsItem',
+    'AgentRunRequestWorkflowsItemUnfoldStrategy',
     'AgentRunResponse',
+    'AgentRunResponseModelUsagesItem',
+    'AgentStreamAdvanceRequest',
+    'AgentStreamAdvanceResponse',
     'AgentStreamCloseRequest',
+    'AgentStreamCloseRequestFailure',
     'AgentStreamCloseResponse',
-    'AgentStreamNextRequest',
-    'AgentStreamNextResponse',
+    'AgentStreamEventRequest',
+    'AgentStreamEventResponse',
+    'AgentStreamOpenRequest',
     'AgentStreamOpenResponse',
-    'AgentsMdAppendRequest',
-    'AgentsMdAppendResponse',
+    'AgentStreamResultRequest',
+    'AgentStreamResultResponse',
     'AgentsMdAppendPitfallRequest',
     'AgentsMdAppendPitfallResponse',
+    'AgentsMdAppendRequest',
+    'AgentsMdAppendResponse',
     'AgentsMdCreateRequest',
     'AgentsMdCreateResponse',
     'AgentsMdLoadRequest',
     'AgentsMdLoadResponse',
     'AguiEventSseRequest',
+    'AguiEventSseRequestEventType',
     'AguiEventSseResponse',
     'AguiEventValidateRequest',
+    'AguiEventValidateRequestEventType',
     'AguiEventValidateResponse',
     'AguiStreamCloseRequest',
     'AguiStreamCloseResponse',
+    'AguiStreamCreateRequest',
     'AguiStreamCreateResponse',
     'AguiStreamEmitRequest',
+    'AguiStreamEmitRequestEventType',
     'AguiStreamEmitResponse',
     'AguiStreamReceiveRequest',
     'AguiStreamReceiveResponse',
+    'AguiStreamReceiveResponseEvent',
+    'AguiStreamReceiveResponseEventEventType',
+    'AguiStreamReceiveResponseStatus',
     'ApprovalActionsIndexRequest',
     'ApprovalActionsIndexResponse',
     'ApprovalActionsValidateRequest',
@@ -8553,29 +13554,39 @@ __all__ = [
     'ApprovalResumeFinishRequest',
     'ApprovalResumeFinishResponse',
     'ApprovalResumeHistoryRequest',
+    'ApprovalResumeHistoryRequestActionResultsItem',
+    'ApprovalResumeHistoryRequestActionsItem',
     'ApprovalResumeHistoryResponse',
     'ApprovalResumeInspectRequest',
     'ApprovalResumeInspectResponse',
     'ApprovalResumePersistReapprovalRequest',
+    'ApprovalResumePersistReapprovalRequestAction',
     'ApprovalResumePersistReapprovalResponse',
     'ApprovalResumeSaveProgressRequest',
     'ApprovalResumeSaveProgressResponse',
     'ApprovalResumeSessionBeginRequest',
     'ApprovalResumeSessionBeginResponse',
     'ApprovalResumeSessionFinishRequest',
+    'ApprovalResumeSessionFinishRequestStatus',
     'ApprovalResumeSessionFinishResponse',
     'ApprovalResumeSessionInspectRequest',
+    'ApprovalResumeSessionInspectRequestOnDrift',
     'ApprovalResumeSessionInspectResponse',
     'ApprovalResumeSessionSaveProgressRequest',
     'ApprovalResumeSessionSaveProgressResponse',
     'ApprovalResumeSessionSettleRequest',
+    'ApprovalResumeSessionSettleRequestOutcome',
     'ApprovalResumeSessionSettleResponse',
     'ApprovalResumeSessionStateRequest',
     'ApprovalResumeSessionStateResponse',
     'ApprovalResumeSettleRequest',
+    'ApprovalResumeSettleRequestOutcome',
     'ApprovalResumeSettleResponse',
+    'ApprovalSnapshotPrepareRequest',
+    'ApprovalSnapshotPrepareResponse',
     'AsyncFleetCancelRequest',
     'AsyncFleetCancelResponse',
+    'AsyncFleetCancelResponseAction',
     'AsyncFleetCloseRequest',
     'AsyncFleetCloseResponse',
     'AsyncFleetDrainRequest',
@@ -8584,53 +13595,73 @@ __all__ = [
     'AsyncFleetGetResponse',
     'AsyncFleetLaunchRequest',
     'AsyncFleetLaunchResponse',
+    'AsyncFleetLaunchResponseJob',
     'AsyncFleetListRequest',
     'AsyncFleetListResponse',
+    'AsyncFleetListResponseJobsItem',
     'AsyncFleetRegisterSubagentRequest',
     'AsyncFleetRegisterSubagentResponse',
     'AsyncFleetToolActionRequest',
     'AsyncFleetToolActionResponse',
+    'AsyncFleetToolActionResponseAction',
     'AsyncFleetToolDefinitionsRequest',
     'AsyncFleetToolDefinitionsResponse',
+    'AsyncFleetToolDefinitionsResponseToolsItem',
+    'AsyncJob',
     'AsyncJobFormatRequest',
     'AsyncJobFormatResponse',
+    'AsyncJobToolDefinitionsRequest',
     'AsyncJobToolDefinitionsResponse',
     'AsyncJobsCallbackResultRequest',
     'AsyncJobsCallbackResultResponse',
-    'AsyncJobsCancelRequest',
-    'AsyncJobsCancelResponse',
+    'AsyncJobsCallbackResultResponseStatus',
     'AsyncJobsCancelClaimedRequest',
     'AsyncJobsCancelClaimedResponse',
+    'AsyncJobsCancelRequest',
+    'AsyncJobsCancelResponse',
+    'AsyncJobsCancelResponseJob',
     'AsyncJobsClaimRequest',
     'AsyncJobsClaimResponse',
-    'AsyncJobsCompleteRequest',
-    'AsyncJobsCompleteResponse',
     'AsyncJobsCompleteClaimedRequest',
     'AsyncJobsCompleteClaimedResponse',
+    'AsyncJobsCompleteRequest',
+    'AsyncJobsCompleteResponse',
+    'AsyncJobsCompleteResponseJob',
     'AsyncJobsCreateRequest',
     'AsyncJobsCreateResponse',
-    'AsyncJobsFailRequest',
-    'AsyncJobsFailResponse',
     'AsyncJobsFailClaimedRequest',
     'AsyncJobsFailClaimedResponse',
+    'AsyncJobsFailRequest',
+    'AsyncJobsFailResponse',
+    'AsyncJobsFailResponseJob',
     'AsyncJobsGetRequest',
     'AsyncJobsGetResponse',
+    'AsyncJobsGetResponseJob',
     'AsyncJobsLaunchRequest',
     'AsyncJobsLaunchResponse',
+    'AsyncJobsLaunchResponseJob',
     'AsyncJobsListRequest',
     'AsyncJobsListResponse',
+    'AsyncJobsListResponseJobsItem',
+    'AsyncJobsOpenFleetRequest',
+    'AsyncJobsOpenFleetResponse',
     'AsyncJobsReconcileRequest',
+    'AsyncJobsReconcileRequestOutcome',
     'AsyncJobsReconcileResponse',
+    'AsyncJobsReconcileResponseJob',
     'AsyncJobsReleaseRequest',
     'AsyncJobsReleaseResponse',
     'AsyncJobsRenewRequest',
     'AsyncJobsRenewResponse',
     'AsyncJobsToolActionRequest',
+    'AsyncJobsToolActionRequestToolName',
     'AsyncJobsToolActionResponse',
-    'AsyncJobsUpdateRequest',
-    'AsyncJobsUpdateResponse',
+    'AsyncJobsToolActionResponseAction',
     'AsyncJobsUpdateClaimedRequest',
     'AsyncJobsUpdateClaimedResponse',
+    'AsyncJobsUpdateRequest',
+    'AsyncJobsUpdateResponse',
+    'AsyncJobsUpdateResponseJob',
     'Bm25AddRequest',
     'Bm25AddResponse',
     'Bm25CreateRequest',
@@ -8639,24 +13670,35 @@ __all__ = [
     'Bm25NumDocsResponse',
     'Bm25SearchRequest',
     'Bm25SearchResponse',
+    'Bm25SearchResponseResultsItem',
     'Bm25TokenizeRequest',
     'Bm25TokenizeResponse',
+    'CallWithHandlersRequest',
+    'CallWithHandlersRequestOperation',
+    'CallWithHandlersResponse',
+    'ChatMessage',
+    'ConditionalBranch',
+    'ConditionalEdges',
     'ContextAgentToolsRequest',
     'ContextAgentToolsResponse',
     'ContextAppendRequest',
     'ContextAppendResponse',
     'ContextBlackboardActionRequest',
+    'ContextBlackboardActionRequestAction',
     'ContextBlackboardActionResponse',
     'ContextCheckStoragePathRequest',
     'ContextCheckStoragePathResponse',
     'ContextClearRequest',
     'ContextClearResponse',
     'ContextCompactMessagesRequest',
+    'ContextCompactMessagesRequestMessagesItem',
+    'ContextCompactMessagesRequestMessagesItemToolCallsItem',
     'ContextCreateRequest',
     'ContextCreateResponse',
     'ContextDeleteRequest',
     'ContextDeleteResponse',
     'ContextDocumentCompareRequest',
+    'ContextDocumentCompareRequestQueriesItem',
     'ContextDocumentCompareResponse',
     'ContextDocumentInspectRequest',
     'ContextDocumentInspectResponse',
@@ -8666,36 +13708,45 @@ __all__ = [
     'ContextDocumentSearchResponse',
     'ContextDocumentStatsRequest',
     'ContextDocumentStatsResponse',
+    'ContextEntry',
     'ContextFileReadRequest',
     'ContextFileReadResponse',
     'ContextFileWriteRequest',
     'ContextFileWriteResponse',
+    'ContextFormatHostEntriesRequest',
+    'ContextFormatHostEntriesRequestEntriesItem',
+    'ContextFormatHostEntriesResponse',
+    'ContextFormatHostEntriesResponseEntriesItem',
     'ContextGetRequest',
     'ContextGetResponse',
     'ContextGrepRequest',
     'ContextGrepResponse',
+    'ContextGrepResponseMatchesItem',
     'ContextHasRequest',
     'ContextHasResponse',
-    'ContextListRequest',
-    'ContextListResponse',
     'ContextListFormattedRequest',
     'ContextListFormattedResponse',
+    'ContextListRequest',
+    'ContextListResponse',
+    'ContextListResponseEntriesItem',
     'ContextOffloadOutputRequest',
     'ContextOffloadOutputResponse',
     'ContextPatchRequest',
     'ContextPatchResponse',
     'ContextProjectRequest',
     'ContextProjectResponse',
-    'ContextPromptRequest',
-    'ContextPromptResponse',
     'ContextPromptProjectionRequest',
     'ContextPromptProjectionResponse',
+    'ContextPromptRequest',
+    'ContextPromptResponse',
     'ContextReadBytesRequest',
     'ContextReadBytesResponse',
+    'ContextReadBytesResponseSlice',
     'ContextReadFormattedRequest',
     'ContextReadFormattedResponse',
     'ContextReadLinesRequest',
     'ContextReadLinesResponse',
+    'ContextReadLinesResponseSlice',
     'ContextReplaceLinesRequest',
     'ContextReplaceLinesResponse',
     'ContextSearchFormattedRequest',
@@ -8709,32 +13760,37 @@ __all__ = [
     'ContextStorageCreateRequest',
     'ContextStorageCreateResponse',
     'ContextToolActionRequest',
+    'ContextToolActionRequestTool',
     'ContextToolActionResponse',
     'ControlPlaneStartRequest',
-    'ControlPlaneStartResponse',
+    'ControlPlaneStartResult',
+    'ControlPlaneStatus',
     'ControlPlaneStatusRequest',
-    'ControlPlaneStatusResponse',
     'ControlPlaneStopRequest',
-    'ControlPlaneStopResponse',
+    'ControlPlaneStopResult',
     'CryptoInfoRequest',
     'CryptoInfoResponse',
     'CryptoSha256Request',
+    'CryptoSha256RequestForcedBackend',
     'CryptoSha256Response',
     'CycleDetectorBeforeToolRequest',
+    'CycleDetectorBeforeToolResponse',
     'CycleDetectorCreateRequest',
     'CycleDetectorCreateResponse',
     'CycleDetectorHistoryRequest',
     'CycleDetectorHistoryResponse',
-    'CycleDetectorRecordRequest',
-    'CycleDetectorRecordResponse',
+    'CycleDetectorHistoryResponseCyclesItem',
     'CycleDetectorRecordEventRequest',
     'CycleDetectorRecordEventResponse',
+    'CycleDetectorRecordEventResponseRecord',
+    'CycleDetectorRecordRequest',
+    'CycleDetectorRecordResponse',
     'DataBlobCacheStatsRequest',
     'DataBlobCacheStatsResponse',
-    'DataBlobClearRequest',
-    'DataBlobClearResponse',
     'DataBlobClearCacheRequest',
     'DataBlobClearCacheResponse',
+    'DataBlobClearRequest',
+    'DataBlobClearResponse',
     'DataBlobContainsRequest',
     'DataBlobContainsResponse',
     'DataBlobCreateRequest',
@@ -8747,12 +13803,14 @@ __all__ = [
     'DataBlobLenResponse',
     'DataBlobMetadataRequest',
     'DataBlobMetadataResponse',
+    'DataBlobMetadataResponseMetadata',
     'DataBlobPathRequest',
     'DataBlobPathResponse',
     'DataBlobPurgeRequest',
     'DataBlobPurgeResponse',
     'DataBlobStoreRequest',
     'DataBlobStoreResponse',
+    'DataBlobStoreResponseMetadata',
     'DataObjectClearRequest',
     'DataObjectClearResponse',
     'DataObjectContainsRequest',
@@ -8775,6 +13833,7 @@ __all__ = [
     'DataPolicyCreateResponse',
     'DataPolicyDescribeRequest',
     'DataPolicyDescribeResponse',
+    'DataPolicyDescribeResponseRulesItem',
     'DataPolicyEngineCheckRequest',
     'DataPolicyEngineCheckResponse',
     'DataPolicyEngineSanitizeRequest',
@@ -8782,14 +13841,15 @@ __all__ = [
     'DataPolicyEngineUnmaskRequest',
     'DataPolicyEngineUnmaskResponse',
     'DataPolicyNormalizeCallbackResultRequest',
-    'DataPolicyNormalizeCallbackResultResponse',
+    'DataPolicyNormalizeCallbackResultRequestAction',
     'DataPolicyPayloadLengthRequest',
     'DataPolicyPayloadLengthResponse',
-    'DataPolicySanitizeRequest',
-    'DataPolicySanitizeResponse',
     'DataPolicySanitizeNestedRequest',
     'DataPolicySanitizeNestedResponse',
+    'DataPolicySanitizeRequest',
+    'DataPolicySanitizeResponse',
     'DocumentIndexCompareRequest',
+    'DocumentIndexCompareRequestQueriesItem',
     'DocumentIndexCompareResponse',
     'DocumentIndexCreateRequest',
     'DocumentIndexCreateResponse',
@@ -8801,28 +13861,38 @@ __all__ = [
     'DocumentIndexSearchResponse',
     'DocumentIndexStatsRequest',
     'DocumentIndexStatsResponse',
+    'DurableStepOptions',
+    'EntityType',
     'EnvFingerprintRequest',
-    'EnvFingerprintResponse',
     'EnvVerifyRequest',
     'EnvVerifyResponse',
-    'EvalAggregateRequest',
-    'EvalAggregateResponse',
+    'EnvironmentFingerprint',
     'EvalAggregateByTagRequest',
     'EvalAggregateByTagResponse',
+    'EvalAggregateByTagResponseGroupsItem',
+    'EvalAggregateRequest',
+    'EvalAggregateResponse',
+    'EvalArtifactCase',
     'EvalAssertRequest',
+    'EvalAssertRequestExpectedToolCallsItem',
+    'EvalAssertRequestObservedToolCallsItem',
     'EvalAssertResponse',
-    'EvalCaseRequest',
-    'EvalCaseResponse',
+    'EvalCase',
     'EvalCaseIdRequest',
     'EvalCaseIdResponse',
+    'EvalCaseRequest',
+    'EvalCaseRequestExpectedToolCallsItem',
+    'EvalCaseResponse',
     'EvalDiffRequest',
     'EvalDiffResponse',
+    'EvalDiffResponseAggregateDelta',
     'EvalFormatScoreboardRequest',
     'EvalFormatScoreboardResponse',
     'EvalNormalizeConcurrencyRequest',
     'EvalNormalizeConcurrencyResponse',
     'EvalParseJsonlRequest',
     'EvalParseJsonlResponse',
+    'EvalParseJsonlResponseCasesItem',
     'EvalQualityGateRequest',
     'EvalQualityGateResponse',
     'EvalReplayArtifactRequest',
@@ -8830,101 +13900,168 @@ __all__ = [
     'EvalRunClaimRequest',
     'EvalRunClaimResponse',
     'EvalRunFinishRequest',
+    'EvalRunFinishRequestStatus',
     'EvalRunFinishResponse',
+    'EvalRunFinishResponseStatus',
     'EvalRunGetRequest',
     'EvalRunGetResponse',
     'EvalRunListRequest',
     'EvalRunListResponse',
+    'EvalRunListResponseRunsItem',
     'EvalRunPrepareRequest',
     'EvalRunPrepareResponse',
+    'EvalRunPrepareResponseAssignmentsItem',
     'EvalRunRecordCaseRequest',
     'EvalRunRecordCaseResponse',
+    'EvalRunRecordCaseResponseCapture',
     'EvalRunReleaseRequest',
     'EvalRunReleaseResponse',
-    'EvalRunSaveRequest',
-    'EvalRunSaveResponse',
     'EvalRunSaveClaimedRequest',
     'EvalRunSaveClaimedResponse',
+    'EvalRunSaveRequest',
+    'EvalRunSaveResponse',
     'EvalSuiteRequest',
+    'EvalSuiteRequestCapturesItem',
     'EvalSuiteResponse',
+    'EvalSuiteResponseCasesItem',
     'EvalValidateCasesRequest',
     'EvalValidateCasesResponse',
     'EventsAgentToolsRequest',
     'EventsAgentToolsResponse',
+    'EventsCallbackFailureRequest',
+    'EventsCallbackFailureResponse',
+    'EventsCallbackPlanRequest',
+    'EventsCallbackPlanResponse',
+    'EventsCallbackPlanResponseCallbacksItem',
+    'EventsCallbackRegisterRequest',
+    'EventsCallbackRegisterResponse',
+    'EventsCallbackUnregisterRequest',
+    'EventsCallbackUnregisterResponse',
     'EventsClearFailuresRequest',
     'EventsClearFailuresResponse',
     'EventsClearHistoryRequest',
     'EventsClearHistoryResponse',
     'EventsCreateRequest',
     'EventsCreateResponse',
+    'EventsCreateResponseGrammar',
     'EventsDurableMailboxAckRequest',
     'EventsDurableMailboxAckResponse',
     'EventsDurableMailboxClaimRequest',
     'EventsDurableMailboxClaimResponse',
+    'EventsDurableMailboxClaimResponseClaim',
+    'EventsDurableMailboxClaimResponseClaimMessage',
     'EventsDurableMailboxCloseRequest',
     'EventsDurableMailboxCloseResponse',
     'EventsDurableMailboxOpenRequest',
     'EventsDurableMailboxOpenResponse',
+    'EventsDurableMailboxOpenResponseQuota',
     'EventsDurableMailboxPopRequest',
     'EventsDurableMailboxPopResponse',
     'EventsDurableMailboxSendRequest',
     'EventsDurableMailboxSendResponse',
     'EventsDurableMailboxStatsRequest',
     'EventsDurableMailboxStatsResponse',
+    'EventsDurableMailboxStatsResponseQuota',
     'EventsFailuresRequest',
     'EventsFailuresResponse',
     'EventsHistoryRequest',
     'EventsHistoryResponse',
+    'EventsHistoryResponseEventsItem',
     'EventsInboxRequest',
     'EventsInboxResponse',
+    'EventsInboxResponseEventsItem',
     'EventsMailboxCreateRequest',
+    'EventsMailboxCreateRequestOverflowPolicy',
     'EventsMailboxCreateResponse',
+    'EventsMailboxCreateResponseQuota',
     'EventsMailboxDeliveryGapsRequest',
     'EventsMailboxDeliveryGapsResponse',
+    'EventsMailboxDeliveryGapsResponseDeliveryGapsItem',
     'EventsMailboxPopRequest',
     'EventsMailboxPopResponse',
+    'EventsMailboxPopResponseMessage',
+    'EventsMailboxPopResponseMessageClass',
     'EventsMailboxSendRequest',
     'EventsMailboxSendResponse',
     'EventsMailboxStatsRequest',
     'EventsMailboxStatsResponse',
+    'EventsMailboxStatsResponseOverflowPolicy',
+    'EventsMailboxStatsResponseQuota',
     'EventsMailboxTelemetryTagsRequest',
     'EventsMailboxTelemetryTagsResponse',
+    'EventsMailboxTelemetryTagsResponseTags',
     'EventsMatchesTopicRequest',
     'EventsMatchesTopicResponse',
     'EventsPollRequest',
     'EventsPollResponse',
+    'EventsPublishBatchRequest',
+    'EventsPublishBatchRequestEventsItem',
+    'EventsPublishBatchResponse',
+    'EventsPublishBatchResponseEventsItem',
     'EventsPublishRequest',
     'EventsPublishResponse',
-    'EventsPublishBatchRequest',
-    'EventsPublishBatchResponse',
+    'EventsPublishResponseEvent',
+    'EventsRecordFailureRequest',
+    'EventsRecordFailureResponse',
     'EventsSubscribeRequest',
     'EventsSubscribeResponse',
     'EventsToolActionRequest',
     'EventsToolActionResponse',
     'EventsUnsubscribeRequest',
     'EventsUnsubscribeResponse',
+    'GraphNode',
+    'GraphNodeKind',
+    'GuardrailCheckAllRequest',
+    'GuardrailCheckAllRequestStage',
+    'GuardrailCheckAllResponse',
+    'GuardrailCheckAllResponseViolation',
     'GuardrailCheckRequest',
     'GuardrailCheckResponse',
-    'GuardrailCheckAllRequest',
-    'GuardrailCheckAllResponse',
+    'GuardrailCheckResponseViolation',
+    'GuardrailCheckResponseViolationType',
     'GuardrailCreateRequest',
     'GuardrailCreateResponse',
     'HandleCloseRequest',
     'HandleCloseResponse',
     'HostBlockingCallInAsyncContextRequest',
+    'HostBlockingCallInAsyncContextResponse',
+    'HostCallbackOpenRequest',
+    'HostCallbackOpenResponse',
+    'HostDurableStepOptions',
+    'HostHandlersAddRequest',
+    'HostHandlersAddResponse',
+    'HostModelRequest',
+    'HostPersistenceRequest',
+    'HostPersistenceRequestEntityType',
+    'HostPersistenceRequestHook',
+    'HttpRoutePlan',
     'HttpServerAddressRequest',
     'HttpServerAddressResponse',
+    'HttpServerOpenRequest',
+    'HttpServerOpenRequestHandlersItem',
+    'HttpServerOpenResponse',
+    'HttpServerOptions',
     'HttpServerStartRequest',
     'HttpServerStartResponse',
     'HttpServerStopRequest',
     'HttpServerStopResponse',
     'IdGenerateRequest',
     'IdGenerateResponse',
-    'McpClientCatalogRequest',
+    'LifecycleContext',
+    'LifecycleEvent',
+    'LifecycleObserver',
+    'LifecycleObserverEntityTypesItem',
+    'LifecycleObserverEventsItem',
+    'LifecycleObserverKind',
+    'LifecycleRequest',
     'McpClientCatalogContinueRequest',
     'McpClientCatalogContinueResponse',
     'McpClientCatalogPageRequest',
+    'McpClientCatalogPageRequestKind',
     'McpClientCatalogPageResponse',
+    'McpClientCatalogRequest',
+    'McpClientCatalogRequestKind',
+    'McpClientCatalogResponse',
     'McpClientNotificationRequest',
     'McpClientNotificationResponse',
     'McpClientRequestRequest',
@@ -8937,16 +14074,28 @@ __all__ = [
     'McpClientToolsRequest',
     'McpClientToolsResponse',
     'McpServerCompleteResultRequest',
+    'McpServerCompleteResultRequestAction',
+    'McpServerCompleteResultRequestActionAction',
+    'McpServerCompleteResultRequestKind',
+    'McpServerCompleteResultResponse',
     'McpServerCompleteToolRequest',
+    'McpServerCompleteToolRequestToolError',
+    'McpServerCompleteToolResponse',
     'McpServerDispatchRequest',
+    'McpServerDispatchResponse',
     'McpServerErrorRequest',
+    'McpServerErrorRequestFailureKind',
+    'McpServerErrorResponse',
     'McpServerHandleRequest',
     'McpServerHandleResponse',
     'McpServerServeStdioRequest',
     'McpServerServeStdioResponse',
     'McpTransportAgentToolsRequest',
     'McpTransportAgentToolsResponse',
+    'McpTransportAgentToolsResponseToolsItem',
     'McpTransportCallRequest',
+    'McpTransportCallRequestAction',
+    'McpTransportCallResponse',
     'McpTransportCallToolRequest',
     'McpTransportCallToolResponse',
     'McpTransportCloseRequest',
@@ -8965,18 +14114,21 @@ __all__ = [
     'McpTransportReadResourceResponse',
     'McpTransportRequestRequest',
     'McpTransportRequestResponse',
-    'McpTransportStartRequest',
-    'McpTransportStartResponse',
     'McpTransportStartHttpRequest',
     'McpTransportStartHttpResponse',
+    'McpTransportStartRequest',
+    'McpTransportStartResponse',
+    'McpTransportStartResponseTransport',
     'McpTransportStartStdioRequest',
     'McpTransportStartStdioResponse',
     'MemoryAgentToolsRequest',
     'MemoryAgentToolsResponse',
+    'MemoryAgentToolsResponseToolsItem',
     'MemoryClearRequest',
     'MemoryClearResponse',
     'MemoryCreateRequest',
     'MemoryCreateResponse',
+    'MemoryEntry',
     'MemoryGetRequest',
     'MemoryGetResponse',
     'MemoryPromptRequest',
@@ -8987,8 +14139,12 @@ __all__ = [
     'MemorySearchResponse',
     'MemoryStoreRequest',
     'MemoryStoreResponse',
+    'MessageClass',
+    'MetricsCreateRequest',
     'MetricsCreateResponse',
     'MetricsObserverRequest',
+    'MetricsObserverRequestEntityTypesItem',
+    'MetricsObserverRequestEventsItem',
     'MetricsObserverResponse',
     'MetricsOnLifecycleRequest',
     'MetricsOnLifecycleResponse',
@@ -9000,27 +14156,46 @@ __all__ = [
     'MetricsSnapshotResponse',
     'ModelCacheableTextRequest',
     'ModelCacheableTextResponse',
+    'ModelCacheableTextResponseBlock',
+    'ModelCacheableTextResponseBlockCacheControl',
     'ModelCascadeNormalizeRequest',
     'ModelCascadeNormalizeResponse',
+    'ModelConfig',
+    'ModelConfigCostRateProvenance',
+    'ModelConfigProvider',
+    'ModelConfigProvidersItem',
+    'ModelConfigProvidersItemProvider',
     'ModelConfigRequest',
+    'ModelConfigRequestProvider',
     'ModelConfigResponse',
     'ModelDecideRequest',
+    'ModelDecideRequestQuestionsItem',
+    'ModelDecideRequestQuestionsItemType',
     'ModelDecideResponse',
+    'ModelDecideResponseAnswersItem',
     'ModelGenerateRequest',
     'ModelGenerateResponse',
     'ModelProviderNormalizeRequest',
     'ModelProviderNormalizeResponse',
     'ModelProviderResolveRequest',
     'ModelProviderResolveResponse',
+    'ModelResponse',
     'ModelSupportsTemperatureRequest',
     'ModelSupportsTemperatureResponse',
     'OtelBuildSpanRequest',
     'OtelBuildSpanResponse',
+    'OtelBuildSpanResponseAttributesItem',
+    'OtelBuildSpanResponseAttributesItemValue',
+    'OtelBuildSpanResponseStatus',
+    'OtelExportPayloadRequest',
+    'OtelExportPayloadResponse',
     'OtelExporterCreateRequest',
     'OtelExporterCreateResponse',
     'OtelExporterDescribeRequest',
     'OtelExporterDescribeResponse',
     'OtelExporterObserverRequest',
+    'OtelExporterObserverRequestEntityTypesItem',
+    'OtelExporterObserverRequestEventsItem',
     'OtelExporterObserverResponse',
     'OtelExporterOnLifecycleRequest',
     'OtelExporterOnLifecycleResponse',
@@ -9028,19 +14203,26 @@ __all__ = [
     'OtelExporterSpansResponse',
     'OtelHexRequest',
     'OtelHexResponse',
+    'OtelLifecycleSpanRequest',
+    'OtelLifecycleSpanResponse',
     'OtelProjectRequest',
     'OtelProjectResponse',
+    'OtelResolveExporterRequest',
+    'OtelResolveExporterResponse',
     'OutputExtractStructuredJsonRequest',
     'OutputExtractStructuredJsonResponse',
-    'PermissionsCheckRequest',
-    'PermissionsCheckResponse',
+    'PermissionRule',
     'PermissionsCheckFileToolRequest',
     'PermissionsCheckFileToolResponse',
+    'PermissionsCheckRequest',
+    'PermissionsCheckResponse',
     'PermissionsCheckToolCallRequest',
+    'PermissionsCheckToolCallResponse',
     'PermissionsCreateRequest',
     'PermissionsCreateResponse',
     'PermissionsDescribeRequest',
     'PermissionsDescribeResponse',
+    'PermissionsDescribeResponseRulesItem',
     'PermissionsExplainFileToolRequest',
     'PermissionsExplainFileToolResponse',
     'PermissionsRemoveRequest',
@@ -9048,80 +14230,138 @@ __all__ = [
     'PersistenceAwaitDurableAckRequest',
     'PersistenceAwaitDurableAckResponse',
     'PersistenceCreateRequest',
+    'PersistenceCreateRequestMode',
+    'PersistenceCreateRequestOverflowPolicy',
     'PersistenceCreateResponse',
+    'PersistenceCreateResponseWalMode',
     'PersistenceFlushRequest',
     'PersistenceFlushResponse',
     'PersistenceInfoRequest',
     'PersistenceInfoResponse',
+    'PersistenceInfoResponseWalMode',
     'PersistenceIntentClaimIrreversibleRequest',
+    'PersistenceIntentClaimIrreversibleRequestIntent',
+    'PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier',
     'PersistenceIntentClaimIrreversibleResponse',
-    'PersistenceIntentGetRequest',
-    'PersistenceIntentGetResponse',
     'PersistenceIntentGetByKeyRequest',
     'PersistenceIntentGetByKeyResponse',
+    'PersistenceIntentGetByKeyResponseIntent',
+    'PersistenceIntentGetByKeyResponseIntentCapabilityTier',
+    'PersistenceIntentGetByKeyResponseIntentStatus',
+    'PersistenceIntentGetRequest',
+    'PersistenceIntentGetResponse',
+    'PersistenceIntentGetResponseIntent',
+    'PersistenceIntentGetResponseIntentCapabilityTier',
+    'PersistenceIntentGetResponseIntentStatus',
     'PersistenceIntentSaveRequest',
     'PersistenceIntentSaveResponse',
     'PersistenceIntentUpdateRequest',
+    'PersistenceIntentUpdateRequestStatus',
     'PersistenceIntentUpdateResponse',
     'PersistenceLatencySamplesRequest',
     'PersistenceLatencySamplesResponse',
+    'PersistenceOpenConnectorRequest',
+    'PersistenceOpenConnectorRequestMode',
+    'PersistenceOpenConnectorRequestOverflowPolicy',
+    'PersistenceOpenConnectorResponse',
     'PersistencePlanRunSpansRequest',
+    'PersistencePlanRunSpansResponse',
     'PersistenceResolveRequest',
+    'PersistenceResolveRequestMode',
+    'PersistenceResolveRequestOverflowPolicy',
     'PersistenceResolveResponse',
+    'PersistenceResolveResponseWalMode',
     'PersistenceRingBufferStatsRequest',
     'PersistenceRingBufferStatsResponse',
     'PersistenceSessionGetMessagesRequest',
     'PersistenceSessionGetMessagesResponse',
+    'PersistenceSessionGetMessagesResponseMessagesItem',
     'PersistenceSessionSaveMessageRequest',
     'PersistenceSessionSaveMessageResponse',
+    'PersistenceSideEffectFinishRequest',
+    'PersistenceSideEffectFinishResponse',
+    'PersistenceSideEffectPrepareRequest',
+    'PersistenceSideEffectPrepareResponse',
+    'PersistenceSideEffectPrepareResponseAction',
+    'PersistenceSideEffectResolveStatusRequest',
+    'PersistenceSideEffectResolveStatusResponse',
+    'PersistenceSideEffectResolveStatusResponseAction',
     'PersistenceSnapshotClaimResumeRequest',
     'PersistenceSnapshotClaimResumeResponse',
     'PersistenceSnapshotFinishResumeRequest',
+    'PersistenceSnapshotFinishResumeRequestStatus',
     'PersistenceSnapshotFinishResumeResponse',
     'PersistenceSnapshotGetRequest',
     'PersistenceSnapshotGetResponse',
     'PersistenceSnapshotGetResumeClaimRequest',
     'PersistenceSnapshotGetResumeClaimResponse',
+    'PersistenceSnapshotGetResumeClaimResponseClaim',
     'PersistenceSnapshotReconcileResumeRequest',
+    'PersistenceSnapshotReconcileResumeRequestResolution',
     'PersistenceSnapshotReconcileResumeResponse',
-    'PersistenceSnapshotSaveRequest',
-    'PersistenceSnapshotSaveResponse',
     'PersistenceSnapshotSaveClaimedRequest',
     'PersistenceSnapshotSaveClaimedResponse',
-    'PersistenceSpanListRequest',
-    'PersistenceSpanListResponse',
+    'PersistenceSnapshotSaveRequest',
+    'PersistenceSnapshotSaveResponse',
     'PersistenceSpanListAllRequest',
     'PersistenceSpanListAllResponse',
+    'PersistenceSpanListAllResponseTracesItem',
+    'PersistenceSpanListAllResponseTracesItemSpansItem',
+    'PersistenceSpanListAllResponseTracesItemSpansItemStatus',
+    'PersistenceSpanListRequest',
+    'PersistenceSpanListResponse',
+    'PersistenceSpanListResponseSpansItem',
+    'PersistenceSpanListResponseSpansItemStatus',
     'PersistenceSpanLogRequest',
     'PersistenceSpanLogResponse',
     'PersistenceStepGetRequest',
     'PersistenceStepGetResponse',
+    'PersistenceStepGetResponseStep',
     'PersistenceStepResultRequest',
     'PersistenceStepResultResponse',
+    'PersistenceStepResultResponseStep',
     'PersistenceStepSaveRequest',
     'PersistenceStepSaveResponse',
     'PersistenceTelemetryRequest',
+    'PersistenceTelemetryRequestAction',
+    'PersistenceTelemetryResponse',
     'PersistenceTraceFinishRequest',
     'PersistenceTraceFinishResponse',
     'PersistenceTraceListRequest',
     'PersistenceTraceListResponse',
+    'PersistenceTraceListResponseTracesItem',
     'PersistenceTraceStartRequest',
     'PersistenceTraceStartResponse',
     'PersistenceWorkflowListRequest',
     'PersistenceWorkflowListResponse',
+    'PersistenceWorkflowListResponseWorkflowsItem',
     'PersistenceWorkflowStepsRequest',
     'PersistenceWorkflowStepsResponse',
+    'PersistenceWorkflowStepsResponseExecutionClaimsItem',
+    'PersistenceWorkflowStepsResponseStepsItem',
+    'PersistentStateOptions',
     'PlanAgentToolsRequest',
     'PlanAgentToolsResponse',
+    'PlanAgentToolsResponseToolsItem',
+    'PlanCreateRequest',
     'PlanCreateResponse',
     'PlanMarkdownRequest',
     'PlanMarkdownResponse',
+    'PlanMarkdownResponseToolsItem',
     'PlanStepsRequest',
     'PlanStepsResponse',
+    'PlanStepsResponseStepsItem',
+    'PlanStepsResponseStepsItemStatus',
     'PlanUpdateRequest',
+    'PlanUpdateRequestStepsItem',
     'PlanUpdateResponse',
+    'PolicyDecision',
+    'ProcessExecution',
     'PromptAssembleRequest',
+    'PromptAssembleRequestContextProjectionsItem',
+    'PromptAssembleRequestSubagentsItem',
     'PromptAssembleResponse',
+    'RegisterAccessRule',
     'RemoteAgentRunRequest',
     'RemoteAgentRunResponse',
     'RunnerCheckpointFingerprintRequest',
@@ -9157,8 +14397,8 @@ __all__ = [
     'SandboxLsRequest',
     'SandboxLsResponse',
     'SandboxProcessExecuteRequest',
-    'SandboxProcessExecuteResponse',
     'SandboxProcessFormatRequest',
+    'SandboxProcessFormatResponse',
     'SandboxProcessOptionsRequest',
     'SandboxProcessOptionsResponse',
     'SandboxReadFileRequest',
@@ -9174,13 +14414,17 @@ __all__ = [
     'SchemaMinifyRequest',
     'SchemaMinifyResponse',
     'SchemaProviderNormalizeRequest',
+    'SchemaProviderNormalizeResponse',
     'ScratchpadCreateRequest',
     'ScratchpadCreateResponse',
     'ScratchpadExportRequest',
+    'ScratchpadExportResponse',
     'ScratchpadGetRequest',
     'ScratchpadGetResponse',
     'ScratchpadMergeRequest',
     'ScratchpadMergeResponse',
+    'ScratchpadNormalizeEntriesRequest',
+    'ScratchpadNormalizeEntriesResponse',
     'ScratchpadSetRequest',
     'ScratchpadSetResponse',
     'SecurityCheckDomainRequest',
@@ -9195,19 +14439,19 @@ __all__ = [
     'SecurityMaskerInfoResponse',
     'SecurityMaskerMaskRequest',
     'SecurityMaskerMaskResponse',
-    'SecurityMaskerRegisterRequest',
-    'SecurityMaskerRegisterResponse',
     'SecurityMaskerRegisterCapabilityRequest',
     'SecurityMaskerRegisterCapabilityResponse',
+    'SecurityMaskerRegisterRequest',
+    'SecurityMaskerRegisterResponse',
     'SecurityMaskerResolveRequest',
     'SecurityMaskerResolveResponse',
     'SecurityMaskerRevokeRequest',
     'SecurityMaskerRevokeResponse',
-    'SecurityMaskerUnmaskRequest',
-    'SecurityMaskerUnmaskResponse',
-    'SecurityMaskerUnmaskNestedRequest',
     'SecurityMaskerUnmaskNestedHostRequest',
     'SecurityMaskerUnmaskNestedHostResponse',
+    'SecurityMaskerUnmaskNestedRequest',
+    'SecurityMaskerUnmaskRequest',
+    'SecurityMaskerUnmaskResponse',
     'SecurityMaskerValidRequest',
     'SecurityMaskerValidResponse',
     'SecuritySanitizeRequest',
@@ -9219,49 +14463,65 @@ __all__ = [
     'ServerNotifyWebhookRequest',
     'ServerNotifyWebhookResponse',
     'ServerResponsePlanRequest',
+    'ServerResponsePlanRequestOutcome',
     'ServerResponsePlanResponse',
     'ServerRouteRequest',
-    'ServerRouteResponse',
+    'ServerRouteResponseAction',
     'ServerSseFrameRequest',
     'ServerSseFrameResponse',
     'ServerStreamPlanRequest',
+    'ServerStreamPlanRequestFormat',
     'ServerStreamPlanResponse',
+    'ServerStreamPlanResponseConnection',
+    'ServerStreamPlanResponseContentType',
     'ServerStreamRecordRequest',
+    'ServerStreamRecordRequestEventSource',
+    'ServerStreamRecordRequestFormat',
     'ServerStreamRecordResponse',
     'ServerValidateBindRequest',
     'ServerValidateBindResponse',
     'ServerValidateRequestRequest',
     'ServerValidateRequestResponse',
+    'SideEffectCapabilityTier',
+    'SideEffectIntent',
+    'SideEffectStatus',
+    'Skill',
+    'SkillActivation',
+    'SkillLoadResult',
     'SkillsActivateRequest',
-    'SkillsActivateResponse',
     'SkillsActivateStatelessRequest',
     'SkillsActivateStatelessResponse',
     'SkillsActivationFormatRequest',
     'SkillsActivationFormatResponse',
     'SkillsActivationTransitionRequest',
+    'SkillsActivationTransitionRequestAction',
     'SkillsActivationTransitionResponse',
     'SkillsActiveRequest',
     'SkillsActiveResponse',
     'SkillsAddSearchPathRequest',
-    'SkillsAddSearchPathResponse',
     'SkillsAgentToolsRequest',
     'SkillsAgentToolsResponse',
     'SkillsAttachPromptRequest',
     'SkillsAttachPromptResponse',
     'SkillsBindToolRequest',
     'SkillsBindToolResponse',
+    'SkillsBindToolResponseTool',
+    'SkillsCreateRequest',
     'SkillsCreateResponse',
     'SkillsDeactivateRequest',
     'SkillsDeactivateResponse',
     'SkillsGetRequest',
     'SkillsGetResponse',
-    'SkillsListRequest',
-    'SkillsListResponse',
+    'SkillsGetResponseRecord',
     'SkillsListFilesRequest',
     'SkillsListFilesResponse',
+    'SkillsListRequest',
+    'SkillsListResponse',
+    'SkillsListResponseRecordsItem',
     'SkillsParseMarkdownRequest',
     'SkillsParseMarkdownResponse',
     'SkillsPromptRequest',
+    'SkillsPromptRequestCatalogFormat',
     'SkillsPromptResponse',
     'SkillsReadReferenceRequest',
     'SkillsReadReferenceResponse',
@@ -9271,42 +14531,75 @@ __all__ = [
     'SkillsRemoveResponse',
     'SkillsSearchRequest',
     'SkillsSearchResponse',
+    'SkillsSearchResponseRecordsItem',
     'SqliteDsnParseRequest',
     'SqliteDsnParseResponse',
     'SqlitePathIsMemoryRequest',
     'SqlitePathIsMemoryResponse',
+    'StateReducer',
+    'StatisticsPercentilesRequest',
+    'StatisticsPercentilesResponse',
+    'SubagentDefinitionNormalizeRequest',
+    'SubagentDefinitionNormalizeResponse',
     'SubagentGuardCheckRequest',
     'SubagentGuardCheckResponse',
+    'SubagentGuardCheckResponseReason',
+    'SubagentTaskFormatReportRequest',
+    'SubagentTaskFormatReportResponse',
     'SubagentTaskNormalizeRequest',
     'SubagentTaskNormalizeResponse',
     'SubagentTaskPrepareRequest',
+    'SubagentTaskPrepareRequestSourceDataItem',
     'SubagentTaskPrepareResponse',
     'SubagentTaskSchemaRequest',
+    'SubagentTaskSchemaRequestHostSubagentsItem',
     'SubagentTaskSchemaResponse',
+    'SubagentTaskSchemaResponseParameters',
+    'SubagentTaskSchemaResponseTool',
+    'SubagentTaskVirtualizationPlanRequest',
+    'SubagentTaskVirtualizationPlanResponse',
+    'SubagentTaskVirtualizedReferenceRequest',
+    'SubagentTaskVirtualizedReferenceResponse',
     'ToolAcceptsSecretPathRequest',
     'ToolAcceptsSecretPathResponse',
+    'ToolCall',
     'ToolExecutionMetadataNormalizeRequest',
     'ToolExecutionMetadataNormalizeResponse',
+    'ToolFromDescriptorsRequest',
+    'ToolFromDescriptorsRequestDescriptorsItem',
+    'ToolFromDescriptorsResponse',
+    'ToolFromDescriptorsResponseToolsItem',
     'ToolNamesValidateRequest',
     'ToolNamesValidateResponse',
     'ToolOpenaiToolRequest',
     'ToolOpenaiToolResponse',
+    'ToolOpenaiToolResponseTool',
+    'ToolOpenaiToolResponseToolFunction',
     'ToolOperationRequestRequest',
+    'ToolOperationRequestRequestTool',
     'ToolOperationRequestResponse',
     'ToolOperationResultRequest',
+    'ToolOperationResultRequestTool',
     'ToolOperationResultResponse',
     'ToolSchemaFromSignatureRequest',
+    'ToolSchemaFromSignatureRequestFunction',
+    'ToolSchemaFromSignatureRequestFunctionParametersItem',
     'ToolSchemaFromSignatureResponse',
     'TraceContextChildRequest',
     'TraceContextChildResponse',
+    'TraceContextChildResponseTraceparent',
     'TraceContextFormatRequest',
     'TraceContextFormatResponse',
-    'TraceContextParseRequest',
-    'TraceContextParseResponse',
     'TraceContextParseHeadersRequest',
     'TraceContextParseHeadersResponse',
+    'TraceContextParseRequest',
+    'TraceContextParseResponse',
+    'TraceContextParseResponseTraceparent',
+    'TransactionalSideEffectRunRequest',
+    'TransactionalSideEffectRunRequestCapabilityTier',
     'WebFetchPageRequest',
     'WebFetchPageResponse',
+    'WebToolsRequest',
     'WebToolsResponse',
     'WorkflowApproveRequest',
     'WorkflowApproveResponse',
@@ -9314,13 +14607,24 @@ __all__ = [
     'WorkflowCallbackStepFinishResponse',
     'WorkflowCallbackStepPrepareRequest',
     'WorkflowCallbackStepPrepareResponse',
+    'WorkflowCallbackStepRunRequest',
+    'WorkflowCallbackStepRunResponse',
+    'WorkflowGraph',
+    'WorkflowGraphRunRequest',
+    'WorkflowGraphRunResponse',
+    'WorkflowGraphRunResponseApproval',
+    'WorkflowGraphRunResponseApprovalAction',
+    'WorkflowGraphRunResponseStatus',
     'WorkflowGraphValidateRequest',
     'WorkflowGraphValidateResponse',
+    'WorkflowPositionsCreateRequest',
     'WorkflowPositionsCreateResponse',
     'WorkflowPositionsNextRequest',
     'WorkflowPositionsNextResponse',
     'WorkflowReconcileClaimRequest',
+    'WorkflowReconcileClaimRequestResolution',
     'WorkflowReconcileClaimResponse',
+    'WorkflowReconcileClaimResponseResolution',
     'WorkflowRejectRequest',
     'WorkflowRejectResponse',
     'WorkflowRetryPolicyRequest',
@@ -9331,8 +14635,11 @@ __all__ = [
     'WorkflowStepCacheKeyResponse',
     'WorkflowStepDecisionRequest',
     'WorkflowStepDecisionResponse',
+    'WorkflowStepDecisionResponseDecision',
     'WorkflowStepInputMatchesRequest',
     'WorkflowStepInputMatchesResponse',
     'WorkflowStepKeyRequest',
     'WorkflowStepKeyResponse',
+    'REQUEST_TYPES',
+    'RESPONSE_TYPES',
 ]

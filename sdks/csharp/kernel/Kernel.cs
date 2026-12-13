@@ -111,6 +111,10 @@ internal sealed class KernelClient : IDisposable
 
     private static void Cancel(CancellationTokenSource source) { try { source.Cancel(); } catch (ObjectDisposedException) { } }
 
+    // The partial-output sink (ish_ffi_callback_chunk) of the request the calling handler serves, null outside one.
+    private static readonly AsyncLocal<Action<string>?> RequestChunks = new();
+    public static Action<string>? Chunks => RequestChunks.Value;
+
     // Every completion request and notice lands here and returns at once; nothing may escape into Rust. A request runs
     // its handler on the thread pool under its own token (linked to the call's) and is completed, or failed with the
     // failure report (the exception kept under the request id). Notices have id 0: `__ish_cancel` {id} cancels a
@@ -134,10 +138,14 @@ internal sealed class KernelClient : IDisposable
                 var request = session.Pending[id] = CancellationTokenSource.CreateLinkedTokenSource(session.Cancellation);
                 _ = Task.Run(async () =>
                 {
+                    RequestChunks.Value = text => session.Lib.CallbackChunk(Encoding.UTF8.GetBytes(text), id);
+                    var refused = false;
                     try { session.Lib.CallbackComplete(Encoding.UTF8.GetBytes(await session.Serve(name, args, request.Token).ConfigureAwait(false) ?? "null"), id); }
-                    catch (AsyncHandlerInSyncCall) { Cancel(request); session.Lib.CallbackRejectAsync(id); }
+                    // Rust refuses the request (async_handler_in_sync_call) and ends it on its side; the handler's token
+                    // stays as it is (the pending handler may still watch it, and only the caller's cancellation reaches it).
+                    catch (AsyncHandlerInSyncCall) { refused = true; session.Lib.CallbackRejectAsync(id); }
                     catch (Exception error) { session.Failures[id] = error; session.Lib.CallbackFail(Encoding.UTF8.GetBytes(IshException.Report(error)), id); }
-                    finally { if (session.Pending.TryRemove(id, out _)) request.Dispose(); }
+                    finally { if (session.Pending.TryRemove(id, out _) && !refused) request.Dispose(); }
                 });
             }
         }

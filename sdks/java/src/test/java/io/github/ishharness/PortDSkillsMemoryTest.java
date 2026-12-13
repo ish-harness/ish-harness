@@ -24,7 +24,7 @@ class PortDSkillsMemoryTest {
 
   @Test
   void skillCatalogRegisterGetSearchAndPromptAreServedByRustTest() throws Exception {
-    try (var ish = IshClient.load(); var catalog = new SkillCatalog(ish.ops())) {
+    try (var ish = new IshClient(); var catalog = new SkillCatalog(ish)) {
       catalog.register(skill("incident-review", "Review an incident", "Check the timeline and evidence."));
       assertEquals("Check the timeline and evidence.", catalog.get(SkillsGetRequest.builder().name("incident-review").build()));
       assertEquals("incident-review", catalog.search(SkillsSearchRequest.builder().query("incident").build()).getFirst());
@@ -39,7 +39,7 @@ class PortDSkillsMemoryTest {
 
   @Test
   void skillCatalogListFilesDefaultsToTheReferencesSubdirectoryTest() throws Exception {
-    try (var ish = IshClient.load(); var catalog = new SkillCatalog(ish.ops())) {
+    try (var ish = new IshClient(); var catalog = new SkillCatalog(ish)) {
       Path root = Files.createTempDirectory("ish-skill-references-");
       Path referenceFile = Files.createDirectories(root.resolve("references")).resolve("details.md");
       try {
@@ -59,7 +59,7 @@ class PortDSkillsMemoryTest {
 
   @Test
   void skillCatalogActivationUsesRustEvictionRulesTest() {
-    try (var ish = IshClient.load(); var catalog = new SkillCatalog(ish.ops())) {
+    try (var ish = new IshClient(); var catalog = new SkillCatalog(ish)) {
       catalog.register(skill("incident-review", "Review an incident", "Check the timeline and evidence."));
       var activated = catalog.activateStateless(SkillsActivateStatelessRequest.builder()
           .name("incident-review").activeSkills(List.of("legacy")).maxActive(1L).build());
@@ -91,8 +91,8 @@ class PortDSkillsMemoryTest {
 
   @Test
   void skillCatalogAgentToolsAndSearchPathAreServedByRustTest() throws Exception {
-    try (var ish = IshClient.load(); var catalog = new SkillCatalog(ish.ops())) {
-      var tools = ish.ops().skillsAgentTools(SkillsAgentToolsRequest.builder().handle(catalog.handle()).maxActive(1L).build()).tools();
+    try (var ish = new IshClient(); var catalog = new SkillCatalog(ish)) {
+      var tools = ish.skillsAgentTools(SkillsAgentToolsRequest.builder().handle(catalog.handle()).maxActive(1L).build()).tools();
       assertEquals("skills.activate", tools.get(2).get("operation"));
       assertEquals(catalog.handle(), ((Map<?, ?>) tools.get(0).get("base_payload")).get("handle"));
 
@@ -116,17 +116,17 @@ class PortDSkillsMemoryTest {
 
   @Test
   void skillCatalogToolsAreMountedOnAnAgentRunTest() {
-    try (var ish = IshClient.load(); var catalog = new SkillCatalog(ish.ops())) {
-      var tools = ish.ops().skillsAgentTools(SkillsAgentToolsRequest.builder().handle(catalog.handle()).maxActive(1L).build()).tools();
+    try (var ish = new IshClient(); var catalog = new SkillCatalog(ish)) {
+      var tools = ish.skillsAgentTools(SkillsAgentToolsRequest.builder().handle(catalog.handle()).maxActive(1L).build()).tools();
       var request = new IshClient.AgentRequest("mock", "Use catalog tools", "Find the release skill")
           .skillCatalogHandle(catalog.handle()).maxActiveSkills(1);
       for (Map<String, Object> tool : tools) {
-        var operationTool = new IshClient.AgentOperationTool(String.valueOf(tool.get("name")), String.valueOf(tool.get("operation")))
+        var operationTool = new IshClient.Tool(String.valueOf(tool.get("name"))).operation(String.valueOf(tool.get("operation")))
             .description(String.valueOf(tool.get("description")));
         if (tool.get("parameters") != null) operationTool.parameters(obj(tool.get("parameters")));
         if (tool.get("base_payload") != null) operationTool.basePayload(obj(tool.get("base_payload")));
         if (tool.get("result_text_field") != null) operationTool.resultTextField(String.valueOf(tool.get("result_text_field")));
-        request.operationTool(operationTool);
+        request.addTool(operationTool);
       }
       var run = MockModelSupport.run(ish, request, turn -> MockModelSupport.finalAnswer("done"));
       assertEquals(tools.stream().map(tool -> String.valueOf(tool.get("name"))).sorted().toList(), run.toolNames(0));
@@ -135,7 +135,7 @@ class PortDSkillsMemoryTest {
 
   @Test
   void memoryStoreServesRecallSearchAndPromptBlockFromRustTest() {
-    try (var ish = IshClient.load(); var memory = new MemoryStore(ish.ops())) {
+    try (var ish = new IshClient(); var memory = new MemoryStore(ish)) {
       memory.store(MemoryStoreRequest.builder().key("crimson-router").content("Preserve the crimson router configuration.").scope("ops").build());
       assertEquals("Preserve the crimson router configuration.",
           memory.get(MemoryGetRequest.builder().key("crimson-router").scope("ops").build()));
@@ -144,7 +144,7 @@ class PortDSkillsMemoryTest {
       assertEquals("[OPS] crimson-router: Preserve the crimson router configuration.",
           memory.recallFormatted(MemoryRecallRequest.builder().query("crimson-router").scope("ops").build()));
       assertTrue(memory.getSystemPromptBlock().contains("recall_memory"));
-      var tools = ish.ops().memoryAgentTools(MemoryAgentToolsRequest.builder().handle(memory.handle()).build()).tools();
+      var tools = ish.memoryAgentTools(MemoryAgentToolsRequest.builder().handle(memory.handle()).build()).tools();
       assertEquals("memory.recall", tools.get(0).operation());
       assertEquals("text", tools.get(0).resultTextField());
       assertEquals("memory.store", tools.get(1).operation());
@@ -155,7 +155,7 @@ class PortDSkillsMemoryTest {
 
   @Test
   void nativeUtilitiesFingerprintSecretPathAndIdsAreServedByRustTest() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       Path directory = Files.createTempDirectory("ish-fingerprint-");
       Path file = directory.resolve("source.txt");
       try {
@@ -179,7 +179,7 @@ class PortDSkillsMemoryTest {
 
   @Test
   void nativeUtilitiesTraceContextAndOtelProjectionAreServedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
       assertEquals("0123456789abcdef0123456789abcdef",
           ish.invoke("trace.context.parse", obj(Map.of("traceparent", traceparent))).path("traceparent").path("trace_id").asText());

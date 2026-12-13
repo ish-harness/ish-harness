@@ -11,25 +11,25 @@ public static class RestoredFacadeTests
     private static Dictionary<string, object?> State() => new() { ["count"] = 0 };
 
     [Test]
-    public static void DurableWorkflowRunsInlineAndFallbackSteps()
+    public static void DurableWorkflowRunsBlockingAndAsyncSteps()
     {
         using var client = new IshClient();
+        var seen = new List<string>();
         using var workflow = new DurableWorkflow(client, "cs-durable-graph")
             .Entry("a")
             .AddStep("a", input => new Dictionary<string, object?> { ["a"] = input.GetProperty("count").GetInt32() + 1 })
-            .AddStep("b", "named")
+            .AddStep("b", (input, token) => { seen.Add("b"); return ValueTask.FromResult<object?>(new Dictionary<string, object?> { ["b"] = true }); })
             .AddEdge("a", "b").AddEdge("b", "END")
             .SetReducer("a", StateReducer.Replace)
             .MaxSteps(10);
         Check.That(workflow.Validate().Valid, "Validate goes through workflow.graph.validate");
         Check.Equal(2, workflow.Graph.Nodes!.Count, "Graph exposes the built graph");
-        var seen = new List<string>();
-        var result = workflow.Run(State(), (name, _) => { seen.Add(name); return new Dictionary<string, object?> { ["b"] = true }; });
+        var result = workflow.Run(State());
         Check.Equal(WorkflowGraphRunResponseStatus.Completed, result.Status, "status");
         var state = (JsonElement)result.State!;
         Check.Equal(1, state.GetProperty("a").GetInt32(), "inline callback output merged");
-        Check.That(state.GetProperty("b").GetBoolean(), "fallback output merged");
-        Check.Equal("named", string.Join(",", seen), "only the named handler reaches the fallback");
+        Check.That(state.GetProperty("b").GetBoolean(), "asynchronous callback output merged");
+        Check.Equal("b", string.Join(",", seen), "the asynchronous callback ran once");
         Check.Equal("cs-durable-graph", workflow.WorkflowId, "WorkflowId");
     }
 
@@ -42,7 +42,7 @@ public static class RestoredFacadeTests
             .AddStep("start", async (input, token) => { await Task.Yield(); return new Dictionary<string, object?> { ["items"] = new[] { 1, 2, 3 } }; })
             .AddMapStep("each", input => input.GetProperty("item").GetInt32() * 2, "items", "doubled", 2)
             .AddJoinStep("join", input => new Dictionary<string, object?> { ["joined"] = true })
-            .AddParallelEdges("start", "each")
+            .AddParallel("start", "each")
             .AddEdge("each", "join").AddEdge("join", "END")
             .CompensateOnFailure(false)
             .MaxSteps(20);
@@ -59,8 +59,8 @@ public static class RestoredFacadeTests
         Check.That(state.GetProperty("joined").GetBoolean(), "join step ran");
 
         var conditional = new DurableWorkflow(client, "cs-durable-cond")
-            .Entry("a").AddStep("a", "h", node => node with { OutputKey = "out" }).AddJoinStep("j", "h").AddMapStep("m", "h", "xs", "ys")
-            .AddConditionalEdges("a", [new ConditionalBranch { When = Condition.Eq("out", 1), To = "j" }], "END").AddParallelEdges("j", "m");
+            .Entry("a").AddStep("a", _ => null, new WorkflowStepOptions { OutputKey = "out" }).AddJoinStep("j", _ => null).AddMapStep("m", _ => null, "xs", "ys")
+            .AddConditional("a", [new ConditionalBranch { When = Condition.Eq("out", 1), To = "j" }], "END").AddParallel("j", "m");
         using (conditional)
         {
             Check.Equal("j", conditional.Graph.ConditionalEdges!["a"].Branches[0].To, "AddConditionalEdges");
@@ -138,13 +138,13 @@ public static class RestoredFacadeTests
     {
         using var client = new IshClient();
         using var workflow = new DurableWorkflow(client, "cs-durable-approval")
-            .Entry("gate").AddStep("gate", _ => 1, node => node with { RequiresApproval = true }).AddEdge("gate", "END");
+            .Entry("gate").AddStep("gate", _ => 1, new WorkflowStepOptions { RequiresApproval = true }).AddEdge("gate", "END");
         var paused = workflow.Run(State());
         Check.Equal(WorkflowGraphRunResponseStatus.PendingApproval, paused.Status, "Run returns pending_approval by default");
         Check.That(paused.Approval is not null, "the response carries Rust's approval request");
 
-        using var raising = new DurableWorkflow(client, "cs-durable-approval-2") { RaiseOnPendingApproval = true }
-            .Entry("gate").AddStep("gate", _ => 1, node => node with { RequiresApproval = true }).AddEdge("gate", "END");
+        using var raising = new DurableWorkflow(client, "cs-durable-approval-2").RaiseOnPendingApproval(true)
+            .Entry("gate").AddStep("gate", _ => 1, new WorkflowStepOptions { RequiresApproval = true }).AddEdge("gate", "END");
         var error = Check.Throws<ApprovalRequiredException>(() => raising.Run(State()), "RaiseOnPendingApproval");
         Check.Equal("Workflow step 'gate' requires manual approval.", error.Reason, "reason is Rust's");
         Check.Equal("Approval required: " + error.Reason, error.Message, "message is Rust's approval text");
@@ -193,7 +193,7 @@ public static class RestoredFacadeTests
             .AddStep("a", _ => { ran.Add("a"); source.Cancel(); return new { a = 1 }; })
             .AddStep("b", _ => { ran.Add("b"); return new { b = 1 }; })
             .AddEdge("a", "b").AddEdge("b", "END");
-        var error = await Check.ThrowsAsync<Exception>(() => workflow.RunAsync(State(), null, source.Token), "RunAsync");
+        var error = await Check.ThrowsAsync<Exception>(() => workflow.RunAsync(State(), source.Token), "RunAsync");
         Check.Equal("a", string.Join(",", ran), "step b never runs");
         Check.That(error.Message.Contains(Cancelled), $"Rust's cancellation error: {error.GetType().Name}: {error.Message}");
     }
@@ -206,7 +206,7 @@ public static class RestoredFacadeTests
         Check.That(checkpoints.Get(new RunnerCheckpointGetRequest { RunId = "missing" }) is null, "no checkpoint");
         checkpoints.Flush();
         // A failed model call leaves the checkpoint in flight; Rust reconciles it to ready.
-        Check.Throws<Exception>(() => PortSupport.RunMockModel(client, new AgentRunRequest { PersistenceHandle = checkpoints.Handle, CheckpointRunId = "cs-run" },
+        Check.Throws<Exception>(() => PortSupport.RunMockModel(client, new AgentRequest { PersistenceHandle = checkpoints.Handle, CheckpointRunId = "cs-run" },
             _ => throw new InvalidOperationException("outage")), "the model fails");
         var uncertain = checkpoints.Get(new RunnerCheckpointGetRequest { RunId = "cs-run" })!;
         Check.Equal("model_in_flight", uncertain["status"]?.ToString(), "in-flight checkpoint");

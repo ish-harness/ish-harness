@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param entityTypes the entity_types member (optional)
+ * @param events the events member (optional)
+ * @param handle A OTel exporter handle.
+ */
 public record OtelExporterObserverRequest(
     @JsonProperty("entity_types") @JsonInclude(JsonInclude.Include.NON_NULL) List<OtelExporterObserverRequestEntityTypesItem> entityTypes,
     @JsonProperty("events") @JsonInclude(JsonInclude.Include.NON_NULL) List<OtelExporterObserverRequestEventsItem> events,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.entityTypes = entityTypes;
@@ -31,21 +45,46 @@ public record OtelExporterObserverRequest(
     private List<OtelExporterObserverRequestEventsItem> events;
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets entityTypes.
+     *
+     * @param value the entity_types member (optional)
+     * @return this builder
+     */
     public Builder entityTypes(List<OtelExporterObserverRequestEntityTypesItem> value) {
       this.entityTypes = value;
       return this;
     }
 
+    /**
+     * Sets events.
+     *
+     * @param value the events member (optional)
+     * @return this builder
+     */
     public Builder events(List<OtelExporterObserverRequestEventsItem> value) {
       this.events = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value A OTel exporter handle.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Builds the OtelExporterObserverRequest.
+     *
+     * @return the value
+     */
     public OtelExporterObserverRequest build() {
       return new OtelExporterObserverRequest(entityTypes, events, handle);
     }

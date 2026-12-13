@@ -13,7 +13,7 @@ func TestFacadeBPermissionsCheckToolCallAndClose(t *testing.T) {
 	c := open(t)
 	allow, deny, ro := "allow", "deny", []string{"read"}
 	manager, err := ish.NewPermissionsManager(c, ish.PermissionsCreateRequest{
-		Rules: []ish.PermissionsCreateRequestRulesItem{
+		Rules: []ish.PermissionRule{
 			{Paths: []string{"/safe/**"}, Operations: ro, Mode: &allow},
 			{Paths: []string{"/vault/**"}, Operations: ro, Mode: &deny},
 		},

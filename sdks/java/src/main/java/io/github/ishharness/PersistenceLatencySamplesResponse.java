@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param samples the samples member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceLatencySamplesResponse(
     @JsonProperty("samples") @JsonInclude(JsonInclude.Include.ALWAYS) List<Double> samples
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.samples = samples;
@@ -26,11 +38,24 @@ public record PersistenceLatencySamplesResponse(
   public static final class Builder {
     private List<Double> samples = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets samples.
+     *
+     * @param value the samples member
+     * @return this builder
+     */
     public Builder samples(List<Double> value) {
       this.samples = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceLatencySamplesResponse.
+     *
+     * @return the value
+     */
     public PersistenceLatencySamplesResponse build() {
       return new PersistenceLatencySamplesResponse(samples);
     }

@@ -16,6 +16,8 @@ import json
 import re
 from pathlib import Path
 
+from surface_spec import SurfaceSpec
+
 ROOT = Path(__file__).resolve().parents[2]
 OPS_JSON = ROOT / "sdks/c/abi/operations.json"
 SCHEMAS_JSON = ROOT / "crates/ish-core/schemas/operation-schemas.json"
@@ -56,80 +58,6 @@ def pascal(name: str) -> str:
 def camel(name: str) -> str:
     p = pascal(name)
     return p[:1].lower() + p[1:]
-
-
-# --------------------------------------------------------------------------------------
-# Host conveniences derived from schema shapes (no per-operation code)
-# --------------------------------------------------------------------------------------
-
-
-def _nonnull(schema):
-    t = schema.get("type") if isinstance(schema, dict) else None
-    ts = [t] if isinstance(t, str) else list(t or [])
-    return [x for x in ts if x != "null"]
-
-
-def duration_unit(name: str, schema) -> str | None:
-    """Unit ("ms" or "s") of a numeric duration field, derived from its name: `*_ms`, `*_seconds`, `*_secs`, and a bare
-    `timeout` / `*_timeout` (Rust documents these as seconds). None when the field is not a duration."""
-    if _nonnull(schema) not in (["integer"], ["number"]):
-        return None
-    if name.endswith("_ms"):
-        return "ms"
-    if name.endswith(("_seconds", "_secs")):
-        return "s"
-    if name == "timeout" or name.endswith("_timeout"):
-        return "s"
-    return None
-
-
-def conveniences(schema):
-    """Convenience accessors derivable from one object schema: [{kind, prop, stem, unit?}].
-
-    kind `bytes_b64`   a string with `contentEncoding: base64` (host sees bytes, the wire carries base64)
-         `bytes_array` an array of integers 0..255 (host sees bytes, the wire carries a JSON number array)
-         `duration`    a numeric `*_ms` / `*_seconds` / `timeout` field (host sees its native duration type)
-         `kv_map`      an array of {key, value} string objects (host sees a string map)
-    `stem` is the host-facing name: the property without its unit/encoding suffix, made unique within the schema."""
-    props = schema.get("properties") or {}
-    items = []
-    for pname in sorted(props):
-        ps = props[pname]
-        if not isinstance(ps, dict):
-            continue
-        kinds = _nonnull(ps)
-        if kinds == ["string"] and ps.get("contentEncoding") == "base64":
-            stem = re.sub(r"_(b64|base64)$", "", pname)
-            items.append({"kind": "bytes_b64", "prop": pname, "stem": stem or "raw"})
-        elif kinds == ["array"] and _is_byte_items(ps.get("items")):
-            items.append({"kind": "bytes_array", "prop": pname, "stem": "raw"})
-        elif kinds == ["array"] and _is_kv_items(ps.get("items")):
-            items.append({"kind": "kv_map", "prop": pname, "stem": pname})
-        else:
-            unit = duration_unit(pname, ps)
-            if unit:
-                stem = re.sub(r"_(ms|seconds|secs)$", "", pname)
-                items.append({"kind": "duration", "prop": pname, "stem": stem, "unit": unit, "number": kinds == ["number"]})
-    # A stem used twice (timeout / timeout_ms, or two byte fields) falls back to the whole property name.
-    counts = {}
-    for it in items:
-        counts[(it["kind"], it["stem"])] = counts.get((it["kind"], it["stem"]), 0) + 1
-    for it in items:
-        if counts[(it["kind"], it["stem"])] > 1:
-            it["stem"] = it["prop"]
-    return items
-
-
-def _is_byte_items(items):
-    return (isinstance(items, dict) and _nonnull(items) == ["integer"] and items.get("minimum") == 0 and items.get("maximum") == 255)
-
-
-def _is_kv_items(items):
-    if not isinstance(items, dict) or _nonnull(items) != ["object"]:
-        return False
-    props = items.get("properties") or {}
-    return (sorted(props) == ["key", "value"] and sorted(items.get("required", [])) == ["key", "value"]
-            and all(_nonnull(v) == ["string"] for v in props.values()) and items.get("additionalProperties") is False)
 
 
 # --------------------------------------------------------------------------------------
@@ -176,6 +104,7 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_persistence_open_connector_completion",
     "ish_ffi_async_jobs_open_fleet_completion",
     "ish_ffi_http_server_open_completion",
+    "ish_ffi_host_callback_open_completion",
     "ish_ffi_spawn_completion",
     "ish_ffi_cancellation_token_create",
     "ish_ffi_cancellation_token_cancel_id",
@@ -267,6 +196,25 @@ class Spec:
             raise SystemExit("operations.json operation_count mismatch")
         self.abi_major = self.ops_doc["abi_version"]["major"]
         self.schemas = json.loads(SCHEMAS_JSON.read_text())["operations"]
+        # `registered_handlers` of a host-handler operation (ish_ffi_call_with_handlers) is the kernel's own bookkeeping
+        # of the handler functions a call was given (every SDK sends the names of the functions it passes): no SDK
+        # request type of such an operation carries it as a field. Elsewhere (workflow.graph.validate) it is an input.
+        handler_ops = set(json.loads(HOST_CALLBACKS_JSON.read_text())["entry_points"]["ish_ffi_call_with_handlers"]["operations"])
+        for op, info in self.schemas.items():
+            if op in handler_ops:
+                (info.get("request_schema") or {}).get("properties", {}).pop("registered_handlers", None)
+        # A value type with a string shorthand (`x-ish-string-shorthand: <member>`: a bare string is the value naming only
+        # that member, which Rust resolves) is typed as the value type wherever a property accepts either: every SDK takes
+        # the type there and realizes the shorthand its own way (string-accepting members, a `from_<member>` constructor).
+        for info in self.schemas.values():
+            for schema in (info.get("request_schema"), info.get("response_schema")):
+                defs = (schema or {}).get("$defs", {})
+                for name, prop in list((schema or {}).get("properties", {}).items()):
+                    refs = [b["$ref"] for b in prop.get("anyOf", []) if "$ref" in b] if isinstance(prop, dict) else []
+                    rest = [b for b in prop.get("anyOf", []) if "$ref" not in b] if isinstance(prop, dict) else []
+                    if (len(refs) == 1 and rest == [b for b in rest if b.get("type") == "string"] and len(rest) == 1
+                            and defs.get(refs[0].removeprefix("#/$defs/"), {}).get("x-ish-string-shorthand")):
+                        schema["properties"][name] = {"$ref": refs[0], **{k: prop[k] for k in ("description",) if k in prop}}
         unknown = [o for o in self.schemas if o not in self.ops]
         if unknown:
             raise SystemExit(f"schemas for operations not in the manifest: {unknown}")
@@ -275,27 +223,11 @@ class Spec:
         self.facades = json.loads(FACADES_JSON.read_text())
         self.host = json.loads(HOST_CALLBACKS_JSON.read_text())
         self.error_codes = json.loads(ERROR_CODES_JSON.read_text())
-        self.error_types = self._error_types()
+        self.surface = SurfaceSpec.load(operations_doc=self.ops_doc, error_codes_doc=self.error_codes)
+        self.error_types = self.surface.error_types_dict()
         self.host_ops = self._host_ops()
         self.fleet = self._fleet()
         self.server = self._server()
-
-    def _error_types(self):
-        """The typed errors of crates/ish-core/schemas/error-codes.json: type name -> {codes, details, python_builtin}, in
-        catalogue order. `details` is the union of the members of every code of the type (each a JSON Schema); a member
-        listed with different schemas is typed as any JSON value. The callback members (`callback_details`) are on
-        every error and are not repeated here. `python_builtin` is the Python builtin exception the type's Python class also
-        subclasses (every code of a type names the same one, or none)."""
-        types = {}
-        for code, entry in self.error_codes["codes"].items():
-            info = types.setdefault(entry["type"], {"codes": [], "details": {}, "python_builtin": entry.get("python_builtin")})
-            if info["python_builtin"] != entry.get("python_builtin"):
-                raise SystemExit(f"error-codes.json: the codes of type {entry['type']!r} name different python_builtin values")
-            info["codes"].append(code)
-            for name, schema in entry["details"].items():
-                if info["details"].setdefault(name, schema) != schema:
-                    info["details"][name] = {}
-        return types
 
     def _host_ops(self):
         """Operations dispatched through ish_ffi_call_with_handlers, from host-callbacks.json.
@@ -306,6 +238,8 @@ class Spec:
         out = {}
         for op, info in entry["operations"].items():
             d = info["dispatch"]
+            if d.get("by") == "kept":  # answered by a callback a Rust handle keeps: the generated agent policy path calls it
+                continue
             kinds = []
             for kind, ref in d.get("kinds", {}).items():
                 field, key = ref.split("[].")
@@ -348,3 +282,43 @@ def facade_field_note(response_schema, field):
         return ""
     desc = response_schema.get("properties", {}).get(field, {}).get("description", "").strip().rstrip(".")
     return f" Returns the response's '{field}' field" + (f": {desc[0].lower() + desc[1:]}." if desc else ".")
+
+
+def canonical_struct_names() -> dict[str, str]:
+    """Surface value types that are exactly one Rust object schema (sdks/generator/surface/abi_structs.json): the struct
+    name the schema namer derives -> the canonical surface type name every SDK declares for it."""
+    import json
+    return json.loads((ROOT / "sdks/generator/surface/abi_structs.json").read_text(encoding="utf-8"))["structs"]
+
+
+def canonical_enum_names() -> dict[str, str]:
+    """Surface enums that are exactly one Rust string enum (sdks/generator/surface/abi_structs.json `enums`): the enum name
+    the schema namer derives -> the canonical surface type name every SDK declares for it."""
+    import json
+    return json.loads((ROOT / "sdks/generator/surface/abi_structs.json").read_text(encoding="utf-8")).get("enums", {})
+
+
+def surface_value_types() -> dict[str, dict]:
+    """The value types no Rust operation payload spells exactly (sdks/generator/surface/value_types.json): name -> object
+    schema. Every SDK declares each one from the same schema."""
+    import json
+    return json.loads((ROOT / "sdks/generator/surface/value_types.json").read_text(encoding="utf-8"))["structs"]
+
+
+def surface_functions() -> list[dict]:
+    """The stateless module functions of every SDK (sdks/generator/surface/functions.json): {name, op, result}."""
+    import json
+    return json.loads((ROOT / "sdks/generator/surface/functions.json").read_text(encoding="utf-8"))["functions"]
+
+
+def surface_constants() -> list[dict]:
+    """The module constants of every SDK (sdks/generator/surface/functions.json `constants`): {name, type, value}, with the
+    version resolved from the workspace Cargo.toml."""
+    import json
+    import re
+    out = []
+    for c in json.loads((ROOT / "sdks/generator/surface/functions.json").read_text(encoding="utf-8"))["constants"]:
+        if c["value"] == "workspace":
+            c = {**c, "value": re.search(r'(?m)^version\s*=\s*"([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8")).group(1)}
+        out.append(c)
+    return out

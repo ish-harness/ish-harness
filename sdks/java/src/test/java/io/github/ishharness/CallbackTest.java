@@ -34,12 +34,12 @@ class CallbackTest {
 
   @Test
   void modelToolAndLifecycleRequestsAreDrivenByRust() {
-    try (IshClient client = IshClient.load()) {
+    try (IshClient client = new IshClient()) {
       AtomicInteger modelCalls = new AtomicInteger(), lifecycleCalls = new AtomicInteger();
       List<String> seen = new CopyOnWriteArrayList<>();
       JsonNode result = client.run(request("java-host-model")
-          .modelProvider(r -> modelCalls.incrementAndGet() == 1 ? toolCall("hello") : finalAnswer("42"))
-          .addTool(IshClient.AgentTool.of("echo", "Echo text", ECHO_PARAMETERS, arguments -> {
+          .modelProvider(JsonModels.json(r -> modelCalls.incrementAndGet() == 1 ? toolCall("hello") : finalAnswer("42")))
+          .addTool(new IshClient.Tool("echo").description("Echo text").parameters(ECHO_PARAMETERS).execute(arguments -> {
             seen.add("echo:" + arguments.get("text").asText());
             return "echoed";
           }))
@@ -57,32 +57,32 @@ class CallbackTest {
 
   @Test
   void streamReceivesEvents() {
-    try (IshClient client = IshClient.load()) {
-      List<JsonNode> events = new CopyOnWriteArrayList<>();
-      JsonNode result = client.stream(request("java-stream").modelProvider(r -> finalAnswer("done")), events::add);
+    try (IshClient client = new IshClient()) {
+      List<StreamEvent> events = new CopyOnWriteArrayList<>();
+      JsonNode result = client.streamTo(request("java-stream").modelProvider(JsonModels.json(r -> finalAnswer("done"))), events::add);
       assertEquals("done", result.get("content").asText());
-      assertTrue(!events.isEmpty() && events.stream().allMatch(JsonNode::isObject), "stream events: " + events.size());
+      assertTrue(!events.isEmpty() && events.stream().allMatch(java.util.Objects::nonNull), "stream events: " + events.size());
     }
   }
 
   @Test
   void policyDecisionIsAppliedByRust() {
-    try (IshClient client = IshClient.load()) {
+    try (IshClient client = new IshClient()) {
       AtomicInteger asked = new AtomicInteger(), calls = new AtomicInteger();
       List<String> seen = new CopyOnWriteArrayList<>();
-      IshClient.AgentRequest request = request("java-policy").options(Map.of("sanitize_literal_arguments", true))
-          .addTool(IshClient.AgentTool.of("echo", "Echo text", ECHO_PARAMETERS, arguments -> {
+      IshClient.AgentRequest request = request("java-policy").extra(Map.of("sanitize_literal_arguments", true))
+          .addTool(new IshClient.Tool("echo").description("Echo text").parameters(ECHO_PARAMETERS).execute(arguments -> {
             seen.add(arguments.get("text").asText());
             return "ok";
           }))
-          .modelProvider(r -> calls.incrementAndGet() == 1 ? toolCall("password=hunter2") : finalAnswer("ok"));
-      try (DataPlanePolicyEngine policy = new DataPlanePolicyEngine(client, decision -> {
+          .modelProvider(JsonModels.json(r -> calls.incrementAndGet() == 1 ? toolCall("password=hunter2") : finalAnswer("ok")));
+      try (DataPlanePolicy policy = new DataPlanePolicy(client, null).withEngine(decision -> {
         asked.incrementAndGet();
         if (decision.path("action").asText().equals("sanitize"))
           return Map.of("allowed", true, "sanitized_payload", decision.get("payload").asText().replace("password=hunter2", "password=[REDACTED_PASSWORD]"));
         return Map.of("allowed", true);
       })) {
-        client.runWithPolicy(request, policy);
+        client.run(request.dataPolicyHandle(policy.handle()));
       }
       assertTrue(asked.get() > 0, "Rust never asked the host policy");
       assertEquals(List.of("password=[REDACTED_PASSWORD]"), seen);
@@ -91,60 +91,60 @@ class CallbackTest {
 
   @Test
   void toolFailureIsReportedToTheModelAndModelFailureFailsTheRun() {
-    try (IshClient client = IshClient.load()) {
+    try (IshClient client = new IshClient()) {
       AtomicInteger calls = new AtomicInteger();
       List<JsonNode> second = new ArrayList<>();
       JsonNode result = client.run(request("java-tool-failure")
-          .addTool(IshClient.AgentTool.of("echo", "Echo text", ECHO_PARAMETERS, arguments -> {
+          .addTool(new IshClient.Tool("echo").description("Echo text").parameters(ECHO_PARAMETERS).execute(arguments -> {
             throw new IllegalStateException("tool exploded");
           }))
-          .modelProvider(r -> {
+          .modelProvider(JsonModels.json(r -> {
             if (calls.incrementAndGet() == 1) return toolCall("x");
             second.add(r);
             return finalAnswer("recovered");
-          }));
+          })));
       assertEquals("recovered", result.get("content").asText(), "a tool failure is not fatal");
       assertTrue(second.get(0).toString().contains("tool exploded"), "the model did not see the tool failure text");
 
-      IshException error = assertThrows(IshException.class, () -> client.run(request("java-model-failure").modelProvider(r -> {
+      IshException error = assertThrows(IshException.class, () -> client.run(request("java-model-failure").modelProvider(JsonModels.json(r -> {
         throw new IllegalStateException("model callback boom");
-      })));
+      }))));
       assertTrue(error.getMessage().contains("model callback boom") && error.getCause() instanceof IllegalStateException, error.getMessage());
     }
   }
 
   @Test
   void cancellationCancelsTheRunInRust() {
-    try (IshClient client = IshClient.load()) {
+    try (IshClient client = new IshClient()) {
       IshClient.CancellationToken cancellation = new IshClient.CancellationToken();
       AtomicInteger calls = new AtomicInteger();
       IshException error = assertThrows(IshException.class, () -> client.run(request("java-cancel")
-          .addTool(IshClient.AgentTool.of("echo", "Echo text", ECHO_PARAMETERS, arguments -> "again"))
-          .modelProvider(r -> {
+          .addTool(new IshClient.Tool("echo").description("Echo text").parameters(ECHO_PARAMETERS).execute(arguments -> "again"))
+          .modelProvider(JsonModels.json(r -> {
             if (calls.incrementAndGet() == 2) cancellation.cancel(); // from inside a request: must reach Rust before it returns
             return calls.get() > 50 ? finalAnswer("never cancelled") : toolCall("loop");
-          }), cancellation));
+          })), cancellation));
       assertTrue(calls.get() < 50, "Rust kept running after cancellation (" + calls.get() + " model calls)");
       assertTrue(error.getMessage().toLowerCase().contains("cancel"), error.getMessage());
 
       IshClient.CancellationToken already = new IshClient.CancellationToken();
       already.cancel();
       AtomicInteger modelCalls = new AtomicInteger();
-      assertThrows(IshException.class, () -> client.run(request("java-precancelled").modelProvider(r -> {
+      assertThrows(IshException.class, () -> client.run(request("java-precancelled").modelProvider(JsonModels.json(r -> {
         modelCalls.incrementAndGet();
         return finalAnswer("ran");
-      }), already));
+      })), already));
       assertEquals(0, modelCalls.get(), "model calls after a pre-cancelled token");
     }
   }
 
   @Test
   void requestsMayCallBackIntoTheClient() {
-    try (IshClient client = IshClient.load()) {
+    try (IshClient client = new IshClient()) {
       AtomicInteger calls = new AtomicInteger();
       JsonNode result = client.run(request("java-reentrant")
-          .addTool(IshClient.AgentTool.of("echo", "Echo text", ECHO_PARAMETERS, arguments -> IshJson.text(client.ops().idGenerate())))
-          .modelProvider(r -> calls.incrementAndGet() == 1 ? toolCall("x") : finalAnswer("done")));
+          .addTool(new IshClient.Tool("echo").description("Echo text").parameters(ECHO_PARAMETERS).execute(arguments -> IshJson.text(client.idGenerate())))
+          .modelProvider(JsonModels.json(r -> calls.incrementAndGet() == 1 ? toolCall("x") : finalAnswer("done"))));
       assertEquals("done", result.get("content").asText());
     }
   }
@@ -152,8 +152,8 @@ class CallbackTest {
   @Test
   void aRequestForAnUnknownSessionIsIgnored() throws Exception {
     // Rust's user data is a session id: a stale or forged id is looked up, never dereferenced, and nothing is served.
-    try (IshClient client = IshClient.load()) {
-      var notify = io.github.ishharness.ffi.NativeLib.notify;
+    try (IshClient client = new IshClient()) {
+      var notify = NativeLib.notify;
       for (long user : new long[] {0, 8, 0x7fff0001L}) notify.notify(user, 1, "anything", "{}");
     }
   }

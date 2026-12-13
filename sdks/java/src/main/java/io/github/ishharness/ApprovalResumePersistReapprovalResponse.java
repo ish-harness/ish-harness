@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param saved the saved member
+ * @param snapshotId the snapshot_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ApprovalResumePersistReapprovalResponse(
     @JsonProperty("saved") @JsonInclude(JsonInclude.Include.ALWAYS) Object saved,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.saved = saved;
@@ -29,16 +42,35 @@ public record ApprovalResumePersistReapprovalResponse(
     private Object saved;
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets saved.
+     *
+     * @param value the saved member
+     * @return this builder
+     */
     public Builder saved(Object value) {
       this.saved = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumePersistReapprovalResponse.
+     *
+     * @return the value
+     */
     public ApprovalResumePersistReapprovalResponse build() {
       return new ApprovalResumePersistReapprovalResponse(saved, snapshotId);
     }

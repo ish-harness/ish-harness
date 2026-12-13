@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Sandbox handle from sandbox.create
+ * @param limit Maximum number of lines
+ * @param offset 1-based first line
+ * @param path the path member
+ */
 public record SandboxReadFileRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("limit") @JsonInclude(JsonInclude.Include.NON_NULL) Long limit,
     @JsonProperty("offset") @JsonInclude(JsonInclude.Include.NON_NULL) Long offset,
     @JsonProperty("path") @JsonInclude(JsonInclude.Include.ALWAYS) String path
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -34,26 +49,57 @@ public record SandboxReadFileRequest(
     private Long offset;
     private String path = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Sandbox handle from sandbox.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets limit.
+     *
+     * @param value Maximum number of lines
+     * @return this builder
+     */
     public Builder limit(Long value) {
       this.limit = value;
       return this;
     }
 
+    /**
+     * Sets offset.
+     *
+     * @param value 1-based first line
+     * @return this builder
+     */
     public Builder offset(Long value) {
       this.offset = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value the path member
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxReadFileRequest.
+     *
+     * @return the value
+     */
     public SandboxReadFileRequest build() {
       return new SandboxReadFileRequest(handle, limit, offset, path);
     }

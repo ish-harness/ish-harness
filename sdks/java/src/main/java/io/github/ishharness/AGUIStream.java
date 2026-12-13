@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust agui_stream handle: the handle member of every request is filled by the facade and close releases it. */
 public final class AGUIStream implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'agui.stream.create' and owns the returned handle. A null req is an empty request. */
-  public AGUIStream(Ops client, AguiStreamCreateRequest req) {
+  private AGUIStream(IshClient client, AguiStreamCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'agui.stream.create' with an empty request and owns the returned handle. */
-  public AGUIStream(Ops client) {
+  public AGUIStream(IshClient client) {
     this(client, (AguiStreamCreateRequest) null);
   }
 
-  private AGUIStream(Ops client, String handle) {
+  private AGUIStream(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static AGUIStream fromHandle(Ops client, String handle) {
+  public static AGUIStream fromHandle(IshClient client, String handle) {
     return new AGUIStream(client, handle);
   }
 
-  private static String open(Ops client, AguiStreamCreateRequest source) {
+  private static String open(IshClient client, AguiStreamCreateRequest source) {
     AguiStreamCreateRequest request = source == null ? AguiStreamCreateRequest.builder().build() : source;
     return client.aguiStreamCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class AGUIStream implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

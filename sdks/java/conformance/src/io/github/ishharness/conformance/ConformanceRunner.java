@@ -128,7 +128,7 @@ public final class ConformanceRunner {
         testCase.path("omit_system_prompt").asBoolean()
             ? new IshClient.AgentRequest(
                     testCase.path("user_prompt").asText("Return the expected response."))
-                .model(testCase.path("root_model").asText("gpt-4.1"))
+                .model(JSON.createObjectNode().put("name", testCase.path("root_model").asText("gpt-4.1")))
             : new IshClient.AgentRequest(
                 testCase.path("root_model").asText("gpt-4.1"),
                 "Follow the user instruction exactly.",
@@ -164,18 +164,12 @@ public final class ConformanceRunner {
       request.speculativeDraftModel(draftModel).speculativeGate("read_only");
       ObjectNode emptySchema = JSON.createObjectNode().put("type", "object");
       emptySchema.set("properties", JSON.createObjectNode());
-      request.addTool(IshClient.AgentTool.of("read_metrics", "Read system metrics", emptySchema,
-          arguments -> { toolArguments.add("read_metrics"); return "CPU: 42%"; }).options(new IshClient.AgentToolOptions().readOnly(true)));
-      request.addTool(IshClient.AgentTool.of("write_metrics", "Write system metrics", emptySchema,
-          arguments -> { toolArguments.add("write_metrics"); return "written"; }).options(new IshClient.AgentToolOptions().readOnly(false)));
+      request.addTool(new IshClient.Tool("read_metrics").description("Read system metrics").parameters(emptySchema).execute(arguments -> { toolArguments.add("read_metrics"); return "CPU: 42%"; }).readOnly(true));
+      request.addTool(new IshClient.Tool("write_metrics").description("Write system metrics").parameters(emptySchema).execute(arguments -> { toolArguments.add("write_metrics"); return "written"; }).readOnly(false));
     }
     if (kind.equals("context_result_publication")) {
-      request.addTool(IshClient.AgentTool.of(
-          "echo",
-          "Echo the supplied value",
-          JSON.readTree(
-              "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}"),
-          arguments -> {
+      request.addTool(new IshClient.Tool("echo").description("Echo the supplied value").parameters(JSON.readTree(
+              "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}")).execute(arguments -> {
             String value = arguments.path("value").asText();
             toolArguments.add(value);
             return "received:" + value;
@@ -185,9 +179,9 @@ public final class ConformanceRunner {
     if (kind.equals("duplicate_tool_names")) {
       var duplicateSchema = JSON.createObjectNode().put("type", "object");
       IshClient.ToolHandler duplicateHandler = arguments -> "unused";
-      request.addTool(IshClient.AgentTool.of("duplicate_lookup", "First", duplicateSchema, duplicateHandler));
+      request.addTool(new IshClient.Tool("duplicate_lookup").description("First").parameters(duplicateSchema).execute(duplicateHandler));
       try {
-        request.addTool(IshClient.AgentTool.of("duplicate_lookup", "Second", duplicateSchema, duplicateHandler));
+        request.addTool(new IshClient.Tool("duplicate_lookup").description("Second").parameters(duplicateSchema).execute(duplicateHandler));
       } catch (IllegalArgumentException error) {
         duplicateToolError = error.getMessage();
       }
@@ -203,21 +197,26 @@ public final class ConformanceRunner {
                 configured.put("api_key", "conformance-test-key");
                 cascadeProviders.add(configured);
               });
-      request.modelCascade(new ModelCascade(cascadeProviders));
+      ObjectNode modelNode = (ObjectNode) new ModelCascade(cascadeProviders).toModelConfig().deepCopy();
+      if (testCase.has("model_options")) {
+        testCase.path("model_options").fields().forEachRemaining(e -> modelNode.set(e.getKey(), e.getValue().deepCopy()));
+      }
+      if (testCase.hasNonNull("temperature")) modelNode.put("temperature", testCase.path("temperature").asDouble());
+      request.model(modelNode);
     } else {
-      request
-          .provider(testCase.path("provider").asText("openai_chat"))
-          .baseUrl(System.getenv("ISH_CONFORMANCE_MOCK_URL"))
-          .apiKey("conformance-test-key")
-          .modelOptions(
-              !kind.equals("model_decisions_api") && testCase.hasNonNull("retry_attempts")
-                  ? Map.of("retry_attempts", testCase.path("retry_attempts").asInt())
-                  : Map.of());
-    }
-    if (testCase.has("model_options")) {
-      request.modelOptions(
-          JSON.convertValue(
-              testCase.path("model_options"), new TypeReference<Map<String, Object>>() {}));
+      ObjectNode modelNode = JSON.createObjectNode()
+          .put("provider", testCase.path("provider").asText("openai_chat"))
+          .put("base_url", System.getenv("ISH_CONFORMANCE_MOCK_URL"))
+          .put("api_key", "conformance-test-key");
+      modelNode.put("model", testCase.hasNonNull("model") ? testCase.path("model").asText() : testCase.path("root_model").asText("gpt-4.1"));
+      if (!kind.equals("model_decisions_api") && testCase.hasNonNull("retry_attempts")) {
+        modelNode.put("retry_attempts", testCase.path("retry_attempts").asInt());
+      }
+      if (testCase.has("model_options")) {
+        testCase.path("model_options").fields().forEachRemaining(e -> modelNode.set(e.getKey(), e.getValue().deepCopy()));
+      }
+      if (testCase.hasNonNull("temperature")) modelNode.put("temperature", testCase.path("temperature").asDouble());
+      request.model(modelNode);
     }
     if (testCase.hasNonNull("preset")) request.preset(testCase.path("preset").asText());
     if (testCase.hasNonNull("tombstone_threshold"))
@@ -258,11 +257,7 @@ public final class ConformanceRunner {
     if (testCase.hasNonNull("virtualize_threshold"))
       request.virtualizeThreshold(testCase.path("virtualize_threshold").asInt());
     if (testCase.has("context_offload") && testCase.path("context_offload").isObject()) {
-      var offload = testCase.path("context_offload");
-      request.contextOffload(
-          offload.path("max_bytes").asInt(10_240),
-          offload.path("offload_dir").asText(".offload"),
-          offload.path("preview_chars").asInt(500));
+      request.contextOffload(testCase.path("context_offload").deepCopy());
     }
     if (testCase.hasNonNull("resolve_source_data_in_rust"))
       request.resolveSourceDataInRust(testCase.path("resolve_source_data_in_rust").asBoolean());
@@ -276,33 +271,27 @@ public final class ConformanceRunner {
       // A descriptor with neither an operation nor a Java handler: Rust rejects it before any model call.
       ObjectNode lookup = JSON.createObjectNode().put("name", "lookup").put("description", "Look up a record.");
       lookup.set("parameters", JSON.readTree("{\"type\":\"object\",\"properties\":{}}"));
-      request.operationTool(lookup);
+      request.addTools(IshClient.Tool.fromDescriptors(JSON.createArrayNode().add(lookup)));
     }
     if (kind.equals("host_subagent_normalized_arguments")) {
       request.addSubagents(
           List.of(
-              new IshClient.AgentSubagent("reviewer", "Review source evidence")
-                  .description("Review source evidence")
-                  .returnDirect(true)
-                  .hostExecute(
-                      (arguments, cancellationToken) -> {
-                        var delegation = arguments.path("delegation");
-                        toolArguments.add(arguments.path("prompt").asText());
-                        hostSubagentResults.put("subagent_name", arguments.path("subagent_name").asText());
-                        hostSubagentResults.put("prompt", arguments.path("prompt").asText());
-                        hostSubagentResults.put("context", arguments.path("context").asText());
+              new IshClient.HostSubagent("reviewer", "Review source evidence", (String task, String context, IshClient.CancellationToken cancellationToken) -> {
+                        // Rust normalised the invocation; the delegation it forwarded is ambient while the handler runs.
+                        var delegation = AgentDelegation.delegationFromContext();
+                        toolArguments.add(task);
+                        hostSubagentResults.put("subagent_name", "reviewer");
+                        hostSubagentResults.put("prompt", task);
+                        hostSubagentResults.put("context", context == null ? "" : context);
                         hostSubagentResults.put("delegation_depth", delegation.path("depth").asInt());
                         hostSubagentResults.set("delegation_chain", delegation.path("chain").deepCopy());
                         return "host-child-result";
-                      })));
+                      }, Map.of("return_direct", true))));
     } else if (kind.equals("host_subagent_unknown_name")) {
       hostSubagentResults.put("host_invocations", 0);
       request.addSubagents(
           List.of(
-              new IshClient.AgentSubagent("reviewer", "Review source evidence")
-                  .description("Review source evidence")
-                  .hostExecute(
-                      (arguments, cancellationToken) -> {
+              new IshClient.HostSubagent("reviewer", "Review source evidence", (String task, String context, IshClient.CancellationToken cancellationToken) -> {
                         hostSubagentResults.put(
                             "host_invocations", hostSubagentResults.path("host_invocations").asInt() + 1);
                         return "host-child-result";
@@ -311,21 +300,20 @@ public final class ConformanceRunner {
       hostSubagentResults.put("outer_invocations", 0);
       request.addSubagents(
           List.of(
-              new IshClient.AgentSubagent("reviewer", "Review source evidence")
-                  .description("Review source evidence")
-                  .hostExecute(
-                      (arguments, cancellationToken) -> {
+              new IshClient.HostSubagent("reviewer", "Review source evidence", (String task, String context, IshClient.CancellationToken cancellationToken) -> {
                         hostSubagentResults.put(
                             "outer_invocations", hostSubagentResults.path("outer_invocations").asInt() + 1);
                         // The invocation's delegation is forwarded to this nested run automatically; Rust refuses it.
-                        try (var nested = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
+                        try (var nested = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
                           nested.run(
                               new IshClient.AgentRequest(
                                       "gpt-4.1", "Follow the user instruction exactly.", "nested")
                                   .agentName("reviewer")
-                                  .provider("openai_chat")
-                                  .baseUrl(System.getenv("ISH_CONFORMANCE_MOCK_URL"))
-                                  .apiKey("conformance-test-key"));
+                                  .model(JSON.createObjectNode()
+                                      .put("provider", "openai_chat")
+                                      .put("model", "gpt-4.1")
+                                      .put("base_url", System.getenv("ISH_CONFORMANCE_MOCK_URL"))
+                                      .put("api_key", "conformance-test-key")));
                         } catch (IshException error) {
                           hostSubagentResults.put("nested_error", error.getMessage());
                           hostSubagentResults.put("nested_error_code", error.code());
@@ -335,14 +323,10 @@ public final class ConformanceRunner {
     } else if (kind.equals("host_subagent_callback")) {
       request.addSubagents(
           List.of(
-              new IshClient.AgentSubagent("reviewer", "Review the source evidence.")
-                  .description("Review source evidence")
-                  .returnDirect(true)
-                  .hostExecute(
-                      (arguments, cancellationToken) -> {
-                        toolArguments.add(arguments.path("prompt").asText());
+              new IshClient.HostSubagent("reviewer", "Review source evidence", (String task, String context, IshClient.CancellationToken cancellationToken) -> {
+                        toolArguments.add(task);
                         return "host-child-result";
-                      })));
+                      }, Map.of("return_direct", true))));
     } else if (kind.equals("portable_subagent")
         || kind.equals("portable_subagent_tool_allowlist")
         || kind.equals("portable_subagent_defaults")) {
@@ -366,16 +350,12 @@ public final class ConformanceRunner {
       }
       request.addSubagents(
           List.of(
-              new IshClient.AgentSubagent("reviewer", "Review the source evidence.")
-                  .description("Review source evidence")
-                  .model(childModel)
-                  .tools(
+              new IshClient.SubagentDefinition("reviewer").instructions("Review the source evidence.").description("Review source evidence").model(childModel).tools(
                       kind.equals("portable_subagent_tool_allowlist")
                           ? JSON.convertValue(
                               testCase.path("child_tool_names"),
                               new TypeReference<List<String>>() {})
-                          : List.of())
-                  .returnDirect(true)));
+                          : List.of()).returnDirect(true)));
     }
     if (kind.equals("portable_subagent_nested") || kind.equals("portable_subagent_depth")) {
       var childModel =
@@ -391,11 +371,7 @@ public final class ConformanceRunner {
               .put("base_url", System.getenv("ISH_CONFORMANCE_MOCK_URL"))
               .put("api_key", "conformance-test-key");
       var verifier =
-          new IshClient.AgentSubagent("verifier", "Verify invoice records.")
-              .description("Verify invoice records")
-              .model(grandchildModel)
-              .tools(List.of())
-              .returnDirect(true);
+          new IshClient.SubagentDefinition("verifier").instructions("Verify invoice records.").description("Verify invoice records").model(grandchildModel).tools(List.of()).returnDirect(true);
       if (testCase.hasNonNull("verifier_max_depth"))
         verifier.maxDepth(testCase.path("verifier_max_depth").asInt());
       if (testCase.hasNonNull("verifier_pass_by_reference"))
@@ -409,18 +385,10 @@ public final class ConformanceRunner {
                 .put("api_key", "conformance-test-key");
         verifier.subagents(
             List.of(
-                new IshClient.AgentSubagent("auditor", "Audit invoice records.")
-                    .description("Audit invoice records")
-                    .model(auditorModel)
-                    .tools(List.of())
-                    .returnDirect(true)));
+                new IshClient.SubagentDefinition("auditor").instructions("Audit invoice records.").description("Audit invoice records").model(auditorModel).tools(List.of()).returnDirect(true)));
       }
       var reviewer =
-          new IshClient.AgentSubagent("reviewer", "Review source evidence.")
-              .description("Review source evidence")
-              .model(childModel)
-              .tools(List.of())
-              .returnDirect(true);
+          new IshClient.SubagentDefinition("reviewer").instructions("Review source evidence.").description("Review source evidence").model(childModel).tools(List.of()).returnDirect(true);
       if (testCase.hasNonNull("reviewer_max_depth"))
         reviewer.maxDepth(testCase.path("reviewer_max_depth").asInt());
       if (testCase.hasNonNull("reviewer_pass_by_reference"))
@@ -451,17 +419,13 @@ public final class ConformanceRunner {
       var flakySchema =
           JSON.readTree(
               "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "flaky_query",
-          "Look up a record.",
-          flakySchema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("flaky_query").description("Look up a record.").parameters(flakySchema).execute(arguments -> {
             toolArguments.add(arguments.path("query").asText());
             return "Not found";
           }));
     }
     if (testCase.hasNonNull("max_total_tokens"))
-      request.maxTokens(testCase.path("max_total_tokens").asLong());
+      request.maxTotalTokens(testCase.path("max_total_tokens").asLong());
     if (testCase.hasNonNull("max_cost_usd"))
       request.maxCostUsd(testCase.path("max_cost_usd").asDouble());
     if (testCase.hasNonNull("cost_rate_provenance"))
@@ -474,17 +438,13 @@ public final class ConformanceRunner {
           .structuredOutputSchema(testCase.get("structured_output_schema"))
           .structuredOutputRetries(testCase.path("structured_output_retries").asInt(1));
     if (kind.equals("host_model_callback")) {
-      request.addTool(IshClient.AgentTool.of(
-          "lookup",
-          "Look up a host model callback fixture.",
-          JSON.readTree("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}"),
-          arguments -> {
+      request.addTool(new IshClient.Tool("lookup").description("Look up a host model callback fixture.").parameters(JSON.readTree("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}")).execute(arguments -> {
             String key = arguments.path("key").asText();
             toolArguments.add(key);
             return "value:" + key;
           }));
       request.modelProvider(
-          modelRequest -> {
+          JsonModels.json(modelRequest -> {
             int callbackCalls = hostModelCallbackCalls.incrementAndGet();
             hostModelRequests.add(modelRequest.deepCopy());
             JsonNode firstRequest = hostModelRequests.getFirst();
@@ -523,7 +483,7 @@ public final class ConformanceRunner {
                 "total_tokens", 5,
                 "provider", "host",
                 "model", "host-fixture");
-          });
+          }));
     }
     if (kind.equals("artifact_barrier") || kind.equals("artifact_barrier_complete"))
       request
@@ -531,11 +491,10 @@ public final class ConformanceRunner {
           .expectedArtifacts(List.of(testCase.path("artifact_path").asText()))
           .maxArtifactRetries(testCase.path("max_artifact_retries").asInt(1));
     JsonNode temperature = testCase.get("temperature");
-    if (temperature != null && !temperature.isNull()) request.temperature(temperature.asDouble());
     if (kind.equals("model_providers_facade")) {
       // The run's model is what ModelProviders builds, passed to the agent unchanged.
-      try (var providersClient = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
-        request.model(new ModelProviders(providersClient.ops()).openaiChat(ModelConfigRequest.builder()
+      try (var providersClient = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
+        request.model(new ModelProviders(providersClient).openaiChat(ModelConfigRequest.builder()
             .model("gpt-4.1").baseUrl(System.getenv("ISH_CONFORMANCE_MOCK_URL")).apiKey("conformance-test-key")
             .temperature(temperature.asDouble()).build()));
       }
@@ -547,24 +506,16 @@ public final class ConformanceRunner {
       var querySchema =
           JSON.readTree(
               "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "echo",
-          "Echo the supplied value",
-          valueSchema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("echo").description("Echo the supplied value").parameters(valueSchema).execute(arguments -> {
             String value = arguments.path("value").asText();
             toolArguments.add(value);
             return "received:" + value;
-          }).options(new IshClient.AgentToolOptions()));
-      request.addTool(IshClient.AgentTool.of(
-          "flaky_query",
-          "Look up a record.",
-          querySchema,
-          arguments -> {
+          }));
+      request.addTool(new IshClient.Tool("flaky_query").description("Look up a record.").parameters(querySchema).execute(arguments -> {
             String query = arguments.path("query").asText();
             toolArguments.add(query);
             return "Not found";
-          }).options(new IshClient.AgentToolOptions()));
+          }));
     }
     if (kind.equals("tool_metadata_batch")) {
       JsonNode flags = testCase.path("tool_flags");
@@ -572,16 +523,12 @@ public final class ConformanceRunner {
           JSON.readTree(
               "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}");
       for (String name : List.of("metadata_a", "metadata_b")) {
-        var options = new IshClient.AgentToolOptions();
-        if (flags.has("read_only")) options.readOnly(flags.path("read_only").asBoolean());
-        if (flags.has("mutates")) options.mutates(flags.path("mutates").asBoolean());
+        var observed = new IshClient.Tool(name).description("Observe tool metadata scheduling.").parameters(metadataSchema);
+        if (flags.has("read_only")) observed.readOnly(flags.path("read_only").asBoolean());
+        if (flags.has("mutates")) observed.mutates(flags.path("mutates").asBoolean());
         if (flags.has("parallel_safe"))
-          options.parallelSafe(flags.path("parallel_safe").asBoolean());
-        request.addTool(IshClient.AgentTool.of(
-            name,
-            "Observe tool metadata scheduling.",
-            metadataSchema,
-            arguments -> {
+          observed.parallelSafe(flags.path("parallel_safe").asBoolean());
+        request.addTool(observed.execute(arguments -> {
               int active = toolMetadataActive.incrementAndGet();
               toolMetadataMaxActive.accumulateAndGet(active, Math::max);
               String value = arguments.path("value").asText();
@@ -592,21 +539,17 @@ public final class ConformanceRunner {
                 toolMetadataActive.decrementAndGet();
               }
               return "metadata:" + value;
-            }).options(options));
+            }));
       }
     }
     if (kind.equals("approved_action_tool")) {
       var schema = JSON.readTree(
           "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "echo",
-          "Execute an approved action.",
-          schema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("echo").description("Execute an approved action.").parameters(schema).execute(arguments -> {
             String value = arguments.path("value").asText();
             toolArguments.add(value);
             return "received:" + value;
-          }).options(new IshClient.AgentToolOptions().requiresApproval(true)));
+          }).requiresApproval(true));
     }
     if (kind.equals("tool_lifecycle")
         || kind.equals("tool_input_guardrail")
@@ -627,20 +570,14 @@ public final class ConformanceRunner {
               kind.equals("source_register_resolution")
                   ? "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"},\"worker_id\":{\"type\":\"integer\"}},\"required\":[\"value\"]}"
                   : "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "echo",
-          "Echo the supplied value",
-          schema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("echo").description("Echo the supplied value").parameters(schema).execute(arguments -> {
             JsonNode valueNode = arguments.path("value");
             String value = valueNode.isArray() ? valueNode.toString() : valueNode.asText();
             toolArguments.add(value);
             return kind.equals("sovereign_secret_masking")
                 ? "password=\"" + value + "\""
                 : "received:" + value;
-          }).options(kind.equals("source_register_resolution")
-              ? new IshClient.AgentToolOptions().rawHandles(true)
-              : new IshClient.AgentToolOptions()));
+          }).rawHandles(kind.equals("source_register_resolution")));
     }
     if (kind.equals("tool_array_strategies")
         || kind.equals("tool_array_zip_unequal")
@@ -648,78 +585,54 @@ public final class ConformanceRunner {
       var pairSchema =
           JSON.readTree(
               "{\"type\":\"object\",\"properties\":{\"left\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"right\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"left\",\"right\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "zip_pairs",
-          "Pair corresponding entries.",
-          pairSchema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("zip_pairs").description("Pair corresponding entries.").parameters(pairSchema).execute(arguments -> {
             String pair = arguments.path("left").asText() + "/" + arguments.path("right").asText();
             toolArguments.add(pair);
             return "pair:" + pair;
-          }).options(new IshClient.AgentToolOptions().unfoldable(true).unfoldStrategy("zip")));
+          }).unfoldable(true).unfoldStrategy("zip"));
       if (kind.equals("tool_array_strategies")) {
-        request.addTool(IshClient.AgentTool.of(
-            "cartesian_pairs",
-            "Pair every left and right entry.",
-            pairSchema,
-            arguments -> {
+        request.addTool(new IshClient.Tool("cartesian_pairs").description("Pair every left and right entry.").parameters(pairSchema).execute(arguments -> {
               String pair =
                   arguments.path("left").asText() + "/" + arguments.path("right").asText();
               toolArguments.add(pair);
               return "pair:" + pair;
-            }).options(new IshClient.AgentToolOptions().unfoldable(true).unfoldStrategy("cartesian_product")));
+            }).unfoldable(true).unfoldStrategy("cartesian_product"));
       }
     }
     if (kind.equals("tool_array_invalid_strategy")) {
       var pairSchema =
           JSON.readTree(
               "{\"type\":\"object\",\"properties\":{\"left\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"right\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"left\",\"right\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "invalid_pairs",
-          "Pair arrays with an invalid strategy.",
-          pairSchema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("invalid_pairs").description("Pair arrays with an invalid strategy.").parameters(pairSchema).execute(arguments -> {
             String pair = arguments.path("left").asText() + "/" + arguments.path("right").asText();
             toolArguments.add(pair);
             return "pair:" + pair;
-          }).options(new IshClient.AgentToolOptions().unfoldable(true).unfoldStrategy("invalid")));
+          }).unfoldable(true).unfoldStrategy("invalid"));
     }
     if (kind.equals("tool_errors")) {
-      request.addTool(IshClient.AgentTool.of(
-          "failing_lookup",
-          "Look up a record; this one always fails.",
-          JSON.readTree(
-              "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}"),
-          arguments -> {
+      request.addTool(new IshClient.Tool("failing_lookup").description("Look up a record; this one always fails.").parameters(JSON.readTree(
+              "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}")).execute(arguments -> {
             toolArguments.add(arguments.path("value").asText());
             failedToolError = new IllegalStateException("conformance tool failure");
             throw failedToolError;
-          }).options(new IshClient.AgentToolOptions()));
+          }));
     }
     if (kind.equals("tool_array_fanout") || kind.equals("tool_array_fanout_limit")) {
       var schema =
           JSON.readTree(
               "{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"items\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "batch_lookup",
-          "Look up each supplied record.",
-          schema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("batch_lookup").description("Look up each supplied record.").parameters(schema).execute(arguments -> {
             String item = arguments.path("items").asText();
             toolArguments.add(item);
             return "lookup:" + item;
-          }).options(new IshClient.AgentToolOptions().unfoldable(true)));
+          }).unfoldable(true));
     }
     if (kind.equals("auto_virtualize_large_tool_output")
         || kind.equals("context_offload_tool_output")) {
       var schema =
           JSON.readTree(
               "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}");
-      request.addTool(IshClient.AgentTool.of(
-          "large_output",
-          "Return a long record body.",
-          schema,
-          arguments -> {
+      request.addTool(new IshClient.Tool("large_output").description("Return a long record body.").parameters(schema).execute(arguments -> {
             String value = arguments.path("value").asText();
             toolArguments.add(value);
             return "large-output:" + "x".repeat(128);
@@ -806,7 +719,7 @@ public final class ConformanceRunner {
     Boolean otelDirectMetricsClosedRejected = null;
     boolean failed = duplicateToolError != null;
     String errorMessage = duplicateToolError;
-    try (var ish = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")));
+    try (var ish = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"));
         var attachedSecretMasker =
             kind.equals("secret_masker_attachment")
                 ? new SecretMasker(ish, List.of("private-token-456"))
@@ -844,9 +757,9 @@ public final class ConformanceRunner {
       }
       if (kind.equals("agent_checkpoint_stream") && runnerCheckpointStore != null) {
         try {
-          JsonNode firstResult = ish.stream(request, event -> {});
+          JsonNode firstResult = ish.streamTo(request, event -> {});
           request.resumeCheckpoint(true);
-          result = ish.stream(request, event -> {});
+          result = ish.streamTo(request, event -> {});
           String runId = testCase.path("agent_options").path("checkpoint_run_id").asText();
           JsonNode checkpoint = runnerCheckpointStore.get(runId);
           runnerCheckpointStore.persistence().flush();
@@ -935,16 +848,12 @@ public final class ConformanceRunner {
       abi = ish.invoke("abi.schema", JSON.createObjectNode());
       IshClient planningCallbackClient =
           kind.equals("plan_agent_tool")
-              ? new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))
+              ? new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))
               : null;
       Plan planningPlan = planningCallbackClient == null ? null : new Plan(planningCallbackClient);
       if (planningPlan != null) {
         JsonNode planTool = planningPlan.agentTools().get(0);
-        request.addTool(IshClient.AgentTool.of(
-            planTool.path("name").asText(),
-            planTool.path("description").asText(),
-            planTool.path("parameters"),
-            arguments -> {
+        request.addTool(new IshClient.Tool(planTool.path("name").asText()).description(planTool.path("description").asText()).parameters(planTool.path("parameters")).execute(arguments -> {
               List<JsonNode> steps = new ArrayList<>();
               arguments.path("steps").forEach(step -> steps.add(step.deepCopy()));
               String markdown = planningPlan.update(steps);
@@ -1023,15 +932,10 @@ public final class ConformanceRunner {
           ObjectNode parameters = JSON.createObjectNode().put("type", "object");
           parameters.putObject("properties").putObject("case_id").put("type", "string");
           parameters.putArray("required").add("case_id");
-          var toolOptions = agentSkillCatalog.bindTool(new IshClient.AgentToolOptions(), "incident-review");
-          request.addTool(IshClient.AgentTool.of(
-              "review_document",
-              "Review a case document.",
-              parameters,
-              (arguments, cancellationToken) -> {
+          request.addTool(agentSkillCatalog.bindTool(new IshClient.Tool("review_document"), "incident-review").description("Review a case document.").parameters(parameters).execute((arguments, cancellationToken) -> {
                 toolArguments.add(arguments.path("case_id").asText());
                 return "bundle-tool-result";
-              }).options(toolOptions));
+              }));
         }
       }
       if (testCase.path("context_state").asBoolean()) {
@@ -2552,7 +2456,7 @@ public final class ConformanceRunner {
                 .put("second_tool_calls", secondToolCalls);
       } else if (kind.equals("context_result_publication")) {
         try (var context = new ContextStore(ish)) {
-          request.context(context);
+          request.contextHandle(context.handle());
           result = ish.run(request);
           JsonNode entry = context.get("echo");
           ObjectNode observed = JSON.createObjectNode();
@@ -2570,7 +2474,7 @@ public final class ConformanceRunner {
               .fields()
               .forEachRemaining(entry -> context.set(entry.getKey(), entry.getValue().asText()));
           request.systemPrompt("Follow the user instruction exactly.");
-          request.context(context);
+          request.contextHandle(context.handle());
           result = ish.run(request);
         }
       } else if (kind.equals("fractional_model_options") || kind.equals("model_option_probes")) {
@@ -2581,15 +2485,15 @@ public final class ConformanceRunner {
         try {
           ArrayNode captured = JSON.createArrayNode();
           result =
-              ish.stream(
+              ish.streamTo(
                   request,
                   event -> {
                     var normalized =
                         JSON.createObjectNode()
-                            .put("event_type", event.path("event_type").asText());
-                    if (event.has("data")) {
-                      JsonNode data = event.get("data");
-                      if ("done".equals(event.path("event_type").asText()) && data.isObject()) {
+                            .put("event_type", event.eventType());
+                    if (event.data() != null) {
+                      JsonNode data = event.data();
+                      if ("done".equals(event.eventType()) && data.isObject()) {
                         var stableData = JSON.createObjectNode();
                         for (String field :
                             List.of(
@@ -2684,10 +2588,11 @@ public final class ConformanceRunner {
                         callbackRequest
                             .path("payload")
                             .asText()
-                            .replace("password=hunter2", "password=[REDACTED_PASSWORD]"));
+                            .replace("ticket=ISH-7731", "ticket=[KEPT_ENGINE]"));
                   return Map.of("allowed", true);
                 })) {
-          result = ish.runWithPolicy(request, literalSanitizerPolicy.engine());
+          // The run names the data policy that keeps the sanitizer as its engine; Rust asks it.
+          result = ish.run(request.dataPolicyHandle(literalSanitizerPolicy.handle()));
         } catch (RuntimeException error) {
           failed = true;
           errorMessage = error.toString();
@@ -3573,7 +3478,7 @@ public final class ConformanceRunner {
                             "scope", entry.scope(), "key", entry.key(), "content", entry.content()))
                 .toList();
         List<String> toolNames = new ArrayList<>();
-        request.toJson().path("tools").forEach(tool -> toolNames.add(tool.path("name").asText()));
+        portableMemory.tools().forEach(tool -> toolNames.add(tool.path("name").asText()));
         String defaultValue = portableMemory.get("default-note");
         String overrideValue = portableMemory.get("invoice", "project");
         String persistedValue = portableMemory.get("model-note");
@@ -3646,7 +3551,7 @@ public final class ConformanceRunner {
       }
     }
     if (kind.equals("http_server_policy")) {
-      try (var policyClient = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
+      try (var policyClient = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
         var policy = new HttpServerPolicy(policyClient);
         ObjectNode policyResult = JSON.createObjectNode();
         boolean bindDefaultAllowed = true;
@@ -3815,7 +3720,7 @@ public final class ConformanceRunner {
                 .put("cause_is_original", raisedError != null && failedToolError != null && raisedError.getCause() == failedToolError)
                 .put("error_type", raisedError == null ? null : UErrors.errorType(raisedError))
             : null);
-    try (IshClient probe = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
+    try (IshClient probe = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
       output.set("host_tool_approval_results", kind.equals("host_tool_approval") ? UErrors.hostToolApproval(probe) : null);
       output.set("stream_pull_results", kind.equals("stream_pull") ? UErrors.streamPull(probe) : null);
       output.set("cancel_code_results", kind.equals("cancel_code") ? UErrors.cancelCode(probe) : null);
@@ -3875,10 +3780,10 @@ public final class ConformanceRunner {
         return Map.of("n", 1);
       }
     };
-    var defaultsServer = new AgentHttpServer(ish, new HttpAgentAdapter(run, null, null, null, null, null), null);
+    var defaultsServer = new AgentHttpServer(ish, new HttpAgentAdapter(run, null, null, null, null, null, null, null, null, null, null, null), null);
     HttpServerOpenResponse defaults = defaultsServer.settings();
     defaultsServer.stop();
-    var server = new AgentHttpServer(ish, new HttpAgentAdapter(run, stream, null, null, null, null),
+    var server = new AgentHttpServer(ish, new HttpAgentAdapter(run, stream, null, null, null, null, null, null, null, null, null, null),
         JSON.treeToValue(spec.path("options"), HttpServerOptions.class));
     HttpServerAddressResponse before = server.address();
     HttpServerStartResponse started = server.start();
@@ -4197,7 +4102,7 @@ public final class ConformanceRunner {
     return result;
   }
 
-  private static final class ConformanceStorageConnector implements StorageConnector {
+  private static final class ConformanceStorageConnector implements HostStorageConnector {
     private final Map<String, JsonNode> rows = new LinkedHashMap<>();
     private static String key(String collection, String recordKey) { return collection + "\u0000" + recordKey; }
 
@@ -4314,7 +4219,7 @@ public final class ConformanceRunner {
     if (steps == null || !steps.isArray()) return JSON.nullNode();
     Map<String, JsonNode> results = new LinkedHashMap<>();
     ObjectNode recorded = JSON.createObjectNode();
-    try (var client = new IshClient(Path.of(System.getenv("ISH_NATIVE_LIBRARY")))) {
+    try (var client = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
       for (JsonNode step : steps) {
         String key = step.path("key").asText();
         String operation = step.path("operation").asText();

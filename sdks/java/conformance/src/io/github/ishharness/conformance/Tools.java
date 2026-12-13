@@ -24,9 +24,9 @@ final class Sandbox implements AutoCloseable {
 
   Sandbox(IshClient client, String rootDir) {
     this.client = client;
-    SandboxCreateResponse created = J.translate(() -> client.ops().sandboxCreate(J.req(SandboxCreateRequest.class, "root_dir", rootDir)));
+    SandboxCreateResponse created = J.translate(() -> client.sandboxCreate(J.req(SandboxCreateRequest.class, "root_dir", rootDir)));
     backend = created.kernelIsolationBackend();
-    facade = io.github.ishharness.Sandbox.fromHandle(client.ops(), created.handle());
+    facade = io.github.ishharness.Sandbox.fromHandle(client, created.handle());
   }
 
   String kernelIsolationBackend() {
@@ -78,7 +78,7 @@ final class Sandbox implements AutoCloseable {
   }
 
   List<JsonNode> agentTools() {
-    return EventBus.list(J.translate(() -> J.node(client.ops().sandboxTools(J.req(SandboxToolsRequest.class)))).path("tools"));
+    return EventBus.list(J.translate(() -> J.node(client.sandboxTools(J.req(SandboxToolsRequest.class)))).path("tools"));
   }
 
   ProcessExecution executeProcess(String command, long timeoutMs, Long cpuTimeSeconds, Long memoryBytes) {
@@ -86,7 +86,7 @@ final class Sandbox implements AutoCloseable {
   }
 
   ProcessExecution executeProcess(String command, ProcessOptions options) {
-    SandboxProcessExecuteResponse result = J.translate(() -> facade.executeProcess(J.req(SandboxProcessExecuteRequest.class, "command", command,
+    io.github.ishharness.ProcessExecution result = J.translate(() -> facade.executeProcess(J.req(SandboxProcessExecuteRequest.class, "command", command,
         "timeout_ms", options.timeoutMs(), "cpu_time_seconds", options.cpuTimeSeconds(), "memory_bytes", options.memoryBytes(),
         "process_sandbox", options.processSandbox(), "kernel_isolation", options.kernelIsolation(), "network", options.network())));
     JsonNode json = J.node(result);
@@ -110,11 +110,11 @@ final class WebTools {
   private WebTools() {}
 
   static String fetchPage(IshClient client, String url, Integer maxChars) {
-    return J.translate(() -> client.ops().webFetchPage(J.req(WebFetchPageRequest.class, "url", url, "max_chars", maxChars)).output());
+    return J.translate(() -> client.webFetchPage(J.req(WebFetchPageRequest.class, "url", url, "max_chars", maxChars)).output());
   }
 
   static List<JsonNode> agentTools(IshClient client) {
-    return EventBus.list(J.translate(() -> J.node(client.ops().webTools(J.req(WebToolsRequest.class)))).path("tools"));
+    return EventBus.list(J.translate(() -> J.node(client.webTools(J.req(WebToolsRequest.class)))).path("tools"));
   }
 }
 
@@ -126,7 +126,7 @@ final class SecurityClient {
   }
 
   boolean checkDomain(String url, List<String> allowedDomains, boolean defaultAllow) {
-    return J.translate(() -> J.node(client.ops().securityCheckDomain(J.req(SecurityCheckDomainRequest.class,
+    return J.translate(() -> J.node(client.securityCheckDomain(J.req(SecurityCheckDomainRequest.class,
         "url", url, "allowed_domains", allowedDomains, "default_allow", defaultAllow)))).path("allowed").asBoolean();
   }
 }
@@ -139,14 +139,14 @@ final class NativeUtilities {
   record Drift(String expected, String current) {}
 
   static EnvironmentFingerprint captureEnvironmentFingerprint(IshClient client, String baseDir, Long maxFiles) {
-    JsonNode result = J.translate(() -> J.node(client.ops().envFingerprint(J.req(EnvFingerprintRequest.class, "base_dir", baseDir, "max_files", maxFiles))));
+    JsonNode result = J.translate(() -> J.node(client.envFingerprint(J.req(EnvFingerprintRequest.class, "base_dir", baseDir, "max_files", maxFiles))));
     Map<String, String> hashes = new LinkedHashMap<>();
     result.path("file_hashes").fields().forEachRemaining(entry -> hashes.put(entry.getKey(), entry.getValue().asText()));
     return new EnvironmentFingerprint(hashes, result.path("timestamp").asDouble());
   }
 
   static Map<String, Drift> verifyEnvironmentIntegrity(IshClient client, Map<String, String> fileHashes, String baseDir) {
-    JsonNode result = J.translate(() -> J.node(client.ops().envVerify(J.req(EnvVerifyRequest.class, "file_hashes", fileHashes, "base_dir", baseDir))));
+    JsonNode result = J.translate(() -> J.node(client.envVerify(J.req(EnvVerifyRequest.class, "file_hashes", fileHashes, "base_dir", baseDir))));
     Map<String, Drift> drift = new LinkedHashMap<>();
     result.path("drift").fields().forEachRemaining(entry -> drift.put(entry.getKey(), new Drift(entry.getValue().get(0).asText(), entry.getValue().get(1).asText())));
     return drift;
@@ -157,7 +157,7 @@ final class ContextOffloader {
   private ContextOffloader() {}
 
   static Optional<String> offload(IshClient client, String output, Integer maxBytes, String directory, String entityName, String spanId, Integer previewChars) {
-    return Optional.ofNullable(J.translate(() -> client.ops().contextOffloadOutput(J.req(ContextOffloadOutputRequest.class, "output", output,
+    return Optional.ofNullable(J.translate(() -> client.contextOffloadOutput(J.req(ContextOffloadOutputRequest.class, "output", output,
         "max_bytes", maxBytes, "directory", directory, "entity_name", entityName, "span_id", spanId, "preview_chars", previewChars)).offloaded()));
   }
 }

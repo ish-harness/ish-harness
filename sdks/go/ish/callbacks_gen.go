@@ -6,17 +6,17 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/ish-harness/ish-harness/sdks/go/kernel"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/kernel"
 	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
 // Handler serves one request of a completion entry point: ctx is the request's own context, cancelled when Rust
 // abandons the request (its "__ish_cancel" notice), when the call's ctx is cancelled or when the call ends; name and args
 // are Rust's. It returns the result text (JSON for named handlers) or the request's failure.
-type Handler = kernel.Handler
+type Handler = func(ctx context.Context, name, args string) (string, error)
 
-// Handlers maps a request name to its Handler; "*" serves every other name.
-type Handlers = kernel.Handlers
+// kernelHandlers maps a request name to its Handler; "*" serves every other name.
+type kernelHandlers = kernel.Handlers
 
 func decodeArg(s string) (map[string]any, error) {
 	if s == "" {
@@ -48,7 +48,7 @@ func jsonHandler(fn func(context.Context, map[string]any) (any, error)) Handler 
 }
 
 // runEntry runs a completion entry point with handlers (bits: its handler bits) and returns the envelope's data.
-func (c *Client) runEntry(ctx context.Context, entry kernel.Entry, req any, handlers Handlers, bits uint32) (json.RawMessage, error) {
+func (c *Client) runEntry(ctx context.Context, entry kernel.Entry, req any, handlers kernelHandlers, bits uint32) (json.RawMessage, error) {
 	payload, err := encodeJSON(req)
 	if err != nil {
 		return nil, err
@@ -77,12 +77,12 @@ func awaitIn(h Handler) Handler {
 
 // retainEntry runs a completion entry point whose handlers outlive the call: they stay registered until Rust's closed
 // notice. A rejected call keeps nothing.
-func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers Handlers) (*T, error) {
+func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers kernelHandlers) (*T, error) {
 	payload, err := encodeJSON(req)
 	if err != nil {
 		return nil, err
 	}
-	awaited := Handlers{}
+	awaited := kernelHandlers{}
 	for name, h := range handlers {
 		awaited[name] = awaitIn(h)
 	}
@@ -101,75 +101,132 @@ func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers Handler
 	return &out, nil
 }
 
-// AsyncJobsOpenFleet calls ish_ffi_async_jobs_open_fleet_completion; handlers serve Rust's requests until the handle it returns is closed. The request
-// and the result are typed from crates/ish-core/schemas/host-callbacks.json.
-func (c *Client) AsyncJobsOpenFleet(req AsyncJobsOpenFleetRequest, handlers Handlers) (*AsyncJobsOpenFleetResponse, error) {
+// asyncJobsOpenFleet calls ish_ffi_async_jobs_open_fleet_completion; handlers serve Rust's requests until the handle it returns is closed.
+func (c *Client) asyncJobsOpenFleet(req AsyncJobsOpenFleetRequest, handlers kernelHandlers) (*AsyncJobsOpenFleetResponse, error) {
 	return retainEntry[AsyncJobsOpenFleetResponse](c, (*native.Lib).AsyncJobsOpenFleetCompletion, req, handlers)
 }
 
-// CallWithHandlers calls ish_ffi_call_with_completion_handlers; handlers serve Rust's requests and cancelling ctx cancels the call. The request and
-// the result are typed from crates/ish-core/schemas/host-callbacks.json.
-func (c *Client) CallWithHandlers(ctx context.Context, req CallWithHandlersRequest, handlers Handlers) (*CallWithHandlersResponse, error) {
+// callWithHandlersRaw calls ish_ffi_call_with_completion_handlers with raw Handlers.
+func (c *Client) callWithHandlersRaw(ctx context.Context, req CallWithHandlersRequest, handlers kernelHandlers) (*CallWithHandlersResponse, error) {
 	return decodeData[CallWithHandlersResponse](c.runEntry(ctx, (*native.Lib).CallWithCompletionHandlers, req, handlers, 0))
 }
 
-// HttpServerOpen calls ish_ffi_http_server_open_completion; handlers serve Rust's requests until the handle it returns is closed. The request
-// and the result are typed from crates/ish-core/schemas/host-callbacks.json.
-func (c *Client) HttpServerOpen(req HttpServerOpenRequest, handlers Handlers) (*HttpServerOpenResponse, error) {
+// CallWithHandlers calls ish_ffi_call_with_completion_handlers; handlers serve Rust's requests and cancelling ctx cancels the call.
+func (c *Client) CallWithHandlers(ctx context.Context, operation string, payload any, handlers HostHandlers) (json.RawMessage, error) {
+	if err := handlers.check(); err != nil {
+		return nil, err
+	}
+	body, err := encodeJSON(payload)
+	if err != nil {
+		return nil, err
+	}
+	var obj map[string]any
+	if err := decodeJSON(body, &obj); err != nil {
+		return nil, err
+	}
+	if obj == nil {
+		obj = map[string]any{}
+	}
+	obj["registered_handlers"] = handlers.Names()
+	resp, err := c.callWithHandlersRaw(ctx, CallWithHandlersRequest{Operation: CallWithHandlersRequestOperation(operation), Payload: obj}, handlers.table())
+	if err != nil {
+		return nil, err
+	}
+	return encodeJSON(resp)
+}
+
+// hostCallbackOpen calls ish_ffi_host_callback_open_completion; handlers serve Rust's requests until the handle it returns is closed.
+func (c *Client) hostCallbackOpen(req HostCallbackOpenRequest, handlers kernelHandlers) (*HostCallbackOpenResponse, error) {
+	return retainEntry[HostCallbackOpenResponse](c, (*native.Lib).HostCallbackOpenCompletion, req, handlers)
+}
+
+// httpServerOpen calls ish_ffi_http_server_open_completion; handlers serve Rust's requests until the handle it returns is closed.
+func (c *Client) httpServerOpen(req HttpServerOpenRequest, handlers kernelHandlers) (*HttpServerOpenResponse, error) {
 	return retainEntry[HttpServerOpenResponse](c, (*native.Lib).HttpServerOpenCompletion, req, handlers)
 }
 
-// PersistenceOpenConnector calls ish_ffi_persistence_open_connector_completion; handlers serve Rust's requests until the handle it returns is closed. The request
-// and the result are typed from crates/ish-core/schemas/host-callbacks.json.
-func (c *Client) PersistenceOpenConnector(req PersistenceOpenConnectorRequest, handlers Handlers) (*PersistenceOpenConnectorResponse, error) {
+// persistenceOpenConnector calls ish_ffi_persistence_open_connector_completion; handlers serve Rust's requests until the handle it returns is closed.
+func (c *Client) persistenceOpenConnector(req PersistenceOpenConnectorRequest, handlers kernelHandlers) (*PersistenceOpenConnectorResponse, error) {
 	return retainEntry[PersistenceOpenConnectorResponse](c, (*native.Lib).PersistenceOpenConnectorCompletion, req, handlers)
 }
 
-// TransactionalSideEffectRun calls ish_ffi_transactional_side_effect_run_completion; handlers serve Rust's requests and cancelling ctx cancels the call. The request and
+// TransactionalSideEffectRun calls ish_ffi_transactional_side_effect_run_completion; handlers serve Rust's requests by handler name and cancelling ctx cancels the call. The request and
 // the result are typed from crates/ish-core/schemas/host-callbacks.json.
-func (c *Client) TransactionalSideEffectRun(ctx context.Context, req TransactionalSideEffectRunRequest, handlers Handlers) (*TransactionalSideEffectRunResponse, error) {
-	return decodeData[TransactionalSideEffectRunResponse](c.runEntry(ctx, (*native.Lib).TransactionalSideEffectRunCompletion, req, handlers, 0))
+func (c *Client) TransactionalSideEffectRun(ctx context.Context, req TransactionalSideEffectRunRequest, handlers HostHandlers) (*json.RawMessage, error) {
+	if err := handlers.check(); err != nil {
+		return nil, err
+	}
+	return c.transactionalSideEffectRunRaw(ctx, req, handlers.table())
 }
 
-// WorkflowCallbackStepRun calls ish_ffi_workflow_callback_step_run_completion; handlers serve Rust's requests and cancelling ctx cancels the call. The request and
+// transactionalSideEffectRunRaw is TransactionalSideEffectRun with the raw kernelHandlers of a step dispatcher.
+func (c *Client) transactionalSideEffectRunRaw(ctx context.Context, req TransactionalSideEffectRunRequest, handlers kernelHandlers) (*json.RawMessage, error) {
+	return decodeData[json.RawMessage](c.runEntry(ctx, (*native.Lib).TransactionalSideEffectRunCompletion, req, handlers, 0))
+}
+
+// WorkflowCallbackStepRun calls ish_ffi_workflow_callback_step_run_completion; handlers serve Rust's requests by handler name and cancelling ctx cancels the call. The request and
 // the result are typed from crates/ish-core/schemas/host-callbacks.json.
-func (c *Client) WorkflowCallbackStepRun(ctx context.Context, req WorkflowCallbackStepRunRequest, handlers Handlers) (*WorkflowCallbackStepRunResponse, error) {
+func (c *Client) WorkflowCallbackStepRun(ctx context.Context, req WorkflowCallbackStepRunRequest, handlers HostHandlers) (*WorkflowCallbackStepRunResponse, error) {
+	if err := handlers.check(); err != nil {
+		return nil, err
+	}
+	return c.workflowCallbackStepRunRaw(ctx, req, handlers.table())
+}
+
+// workflowCallbackStepRunRaw is WorkflowCallbackStepRun with the raw kernelHandlers of a step dispatcher.
+func (c *Client) workflowCallbackStepRunRaw(ctx context.Context, req WorkflowCallbackStepRunRequest, handlers kernelHandlers) (*WorkflowCallbackStepRunResponse, error) {
 	return decodeData[WorkflowCallbackStepRunResponse](c.runEntry(ctx, (*native.Lib).WorkflowCallbackStepRunCompletion, req, handlers, 0))
 }
 
-// WorkflowGraphRun calls ish_ffi_workflow_graph_run_completion; handlers serve Rust's requests and cancelling ctx cancels the call. The request and
+// WorkflowGraphRun calls ish_ffi_workflow_graph_run_completion; handlers serve Rust's requests by handler name and cancelling ctx cancels the call. The request and
 // the result are typed from crates/ish-core/schemas/host-callbacks.json.
-func (c *Client) WorkflowGraphRun(ctx context.Context, req WorkflowGraphRunRequest, handlers Handlers) (*WorkflowGraphRunResponse, error) {
+func (c *Client) WorkflowGraphRun(ctx context.Context, req WorkflowGraphRunRequest, handlers HostHandlers) (*WorkflowGraphRunResponse, error) {
+	if err := handlers.check(); err != nil {
+		return nil, err
+	}
+	return c.workflowGraphRunRaw(ctx, req, handlers.table())
+}
+
+// workflowGraphRunRaw is WorkflowGraphRun with the raw kernelHandlers of a step dispatcher.
+func (c *Client) workflowGraphRunRaw(ctx context.Context, req WorkflowGraphRunRequest, handlers kernelHandlers) (*WorkflowGraphRunResponse, error) {
 	return decodeData[WorkflowGraphRunResponse](c.runEntry(ctx, (*native.Lib).WorkflowGraphRunCompletion, req, handlers, 0))
 }
 
-// WorkflowSequenceRun calls ish_ffi_workflow_sequence_run_completion; handlers serve Rust's requests and cancelling ctx cancels the call. The request is
+// WorkflowSequenceRun calls ish_ffi_workflow_sequence_run_completion; handlers serve Rust's requests by handler name and cancelling ctx cancels the call. The request is
 // JSON-encoded; the result is the envelope's data.
-func (c *Client) WorkflowSequenceRun(ctx context.Context, request any, handlers Handlers) (json.RawMessage, error) {
+func (c *Client) WorkflowSequenceRun(ctx context.Context, request any, handlers HostHandlers) (json.RawMessage, error) {
+	if err := handlers.check(); err != nil {
+		return nil, err
+	}
+	return c.workflowSequenceRunRaw(ctx, request, handlers.table())
+}
+
+// workflowSequenceRunRaw is WorkflowSequenceRun with the raw kernelHandlers of a step dispatcher.
+func (c *Client) workflowSequenceRunRaw(ctx context.Context, request any, handlers kernelHandlers) (json.RawMessage, error) {
 	return c.runEntry(ctx, (*native.Lib).WorkflowSequenceRunCompletion, request, handlers, 0)
 }
 
 // CallWithHandlersAsync is the asynchronous form of CallWithHandlers: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (c *Client) CallWithHandlersAsync(ctx context.Context, req CallWithHandlersRequest, handlers Handlers) *Future[*CallWithHandlersResponse] {
+func (c *Client) CallWithHandlersAsync(ctx context.Context, operation string, payload any, handlers HostHandlers) *Future[json.RawMessage] {
 	ctx = asyncCall(ctx)
-	return Go(func() (*CallWithHandlersResponse, error) {
-		return c.CallWithHandlers(ctx, req, handlers)
+	return Go(func() (json.RawMessage, error) {
+		return c.CallWithHandlers(ctx, operation, payload, handlers)
 	})
 }
 
 // TransactionalSideEffectRunAsync is the asynchronous form of TransactionalSideEffectRun: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (c *Client) TransactionalSideEffectRunAsync(ctx context.Context, req TransactionalSideEffectRunRequest, handlers Handlers) *Future[*TransactionalSideEffectRunResponse] {
+func (c *Client) TransactionalSideEffectRunAsync(ctx context.Context, req TransactionalSideEffectRunRequest, handlers HostHandlers) *Future[*json.RawMessage] {
 	ctx = asyncCall(ctx)
-	return Go(func() (*TransactionalSideEffectRunResponse, error) {
+	return Go(func() (*json.RawMessage, error) {
 		return c.TransactionalSideEffectRun(ctx, req, handlers)
 	})
 }
 
 // WorkflowCallbackStepRunAsync is the asynchronous form of WorkflowCallbackStepRun: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (c *Client) WorkflowCallbackStepRunAsync(ctx context.Context, req WorkflowCallbackStepRunRequest, handlers Handlers) *Future[*WorkflowCallbackStepRunResponse] {
+func (c *Client) WorkflowCallbackStepRunAsync(ctx context.Context, req WorkflowCallbackStepRunRequest, handlers HostHandlers) *Future[*WorkflowCallbackStepRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*WorkflowCallbackStepRunResponse, error) {
 		return c.WorkflowCallbackStepRun(ctx, req, handlers)
@@ -178,7 +235,7 @@ func (c *Client) WorkflowCallbackStepRunAsync(ctx context.Context, req WorkflowC
 
 // WorkflowGraphRunAsync is the asynchronous form of WorkflowGraphRun: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (c *Client) WorkflowGraphRunAsync(ctx context.Context, req WorkflowGraphRunRequest, handlers Handlers) *Future[*WorkflowGraphRunResponse] {
+func (c *Client) WorkflowGraphRunAsync(ctx context.Context, req WorkflowGraphRunRequest, handlers HostHandlers) *Future[*WorkflowGraphRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*WorkflowGraphRunResponse, error) {
 		return c.WorkflowGraphRun(ctx, req, handlers)
@@ -187,7 +244,7 @@ func (c *Client) WorkflowGraphRunAsync(ctx context.Context, req WorkflowGraphRun
 
 // WorkflowSequenceRunAsync is the asynchronous form of WorkflowSequenceRun: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (c *Client) WorkflowSequenceRunAsync(ctx context.Context, request any, handlers Handlers) *Future[json.RawMessage] {
+func (c *Client) WorkflowSequenceRunAsync(ctx context.Context, request any, handlers HostHandlers) *Future[json.RawMessage] {
 	ctx = asyncCall(ctx)
 	return Go(func() (json.RawMessage, error) {
 		return c.WorkflowSequenceRun(ctx, request, handlers)

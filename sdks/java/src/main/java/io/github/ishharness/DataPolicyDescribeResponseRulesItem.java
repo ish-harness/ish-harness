@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param agentPattern the agent_pattern member
+ * @param mode the mode member
+ * @param sourceToolPattern the source_tool_pattern member
+ * @param targetToolPattern the target_tool_pattern member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataPolicyDescribeResponseRulesItem(
     @JsonProperty("agent_pattern") @JsonInclude(JsonInclude.Include.ALWAYS) String agentPattern,
@@ -13,12 +20,20 @@ public record DataPolicyDescribeResponseRulesItem(
     @JsonProperty("source_tool_pattern") @JsonInclude(JsonInclude.Include.ALWAYS) String sourceToolPattern,
     @JsonProperty("target_tool_pattern") @JsonInclude(JsonInclude.Include.ALWAYS) String targetToolPattern
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentPattern = agentPattern;
@@ -35,26 +50,57 @@ public record DataPolicyDescribeResponseRulesItem(
     private String sourceToolPattern = "";
     private String targetToolPattern = "";
 
+    private Builder() {}
+
+    /**
+     * Sets agentPattern.
+     *
+     * @param value the agent_pattern member
+     * @return this builder
+     */
     public Builder agentPattern(String value) {
       this.agentPattern = value;
       return this;
     }
 
+    /**
+     * Sets mode.
+     *
+     * @param value the mode member
+     * @return this builder
+     */
     public Builder mode(String value) {
       this.mode = value;
       return this;
     }
 
+    /**
+     * Sets sourceToolPattern.
+     *
+     * @param value the source_tool_pattern member
+     * @return this builder
+     */
     public Builder sourceToolPattern(String value) {
       this.sourceToolPattern = value;
       return this;
     }
 
+    /**
+     * Sets targetToolPattern.
+     *
+     * @param value the target_tool_pattern member
+     * @return this builder
+     */
     public Builder targetToolPattern(String value) {
       this.targetToolPattern = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyDescribeResponseRulesItem.
+     *
+     * @return the value
+     */
     public DataPolicyDescribeResponseRulesItem build() {
       return new DataPolicyDescribeResponseRulesItem(agentPattern, mode, sourceToolPattern, targetToolPattern);
     }

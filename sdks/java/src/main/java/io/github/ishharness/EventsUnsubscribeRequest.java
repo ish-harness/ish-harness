@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Optional event bus handle; when set the subscription must belong to it.
+ * @param subscription the subscription member
+ */
 public record EventsUnsubscribeRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
     @JsonProperty("subscription") @JsonInclude(JsonInclude.Include.ALWAYS) String subscription
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record EventsUnsubscribeRequest(
     private String handle;
     private String subscription = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Optional event bus handle; when set the subscription must belong to it.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets subscription.
+     *
+     * @param value the subscription member
+     * @return this builder
+     */
     public Builder subscription(String value) {
       this.subscription = value;
       return this;
     }
 
+    /**
+     * Builds the EventsUnsubscribeRequest.
+     *
+     * @return the value
+     */
     public EventsUnsubscribeRequest build() {
       return new EventsUnsubscribeRequest(handle, subscription);
     }

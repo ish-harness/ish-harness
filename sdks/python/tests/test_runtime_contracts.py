@@ -1,5 +1,7 @@
 """Runtime contracts of the generated Python SDK: persistence resolution, awaited callbacks, cancellation, runner
 options and tool-error reporting."""
+from mock_model import host_model
+from ish import AgentRequest
 import json
 
 import ish
@@ -76,11 +78,11 @@ async def test_custom_model_response_fields_are_coerced():
         def __init__(self, response):
             self.response = response
 
-        async def generate(self, messages, **kwargs):
+        async def generate_async(self, messages, tools=None, chunks=None, **kwargs):
             return self.response
 
     async def run(**fields):
-        return await Agent(model=Once(SimpleNamespace(tool_calls=[], **fields))).run_async("hi")
+        return await Agent(request=AgentRequest(model_provider=host_model(Once(SimpleNamespace(tool_calls=[], **fields))))).run_async("hi")
 
     result = await run(content="x", prompt_tokens=2.0, completion_tokens=3)
     assert (result.content, result.prompt_tokens, result.completion_tokens) == ("x", 0, 3)
@@ -89,7 +91,7 @@ async def test_custom_model_response_fields_are_coerced():
         assert (await run(content="x", estimated_cost_usd=cost)).content == "x"
     assert (await run(content=5)).content == ""
     assert (await run(content="x", provider="", model=5)).content == "x"
-    assert (await Agent(model=Once(SimpleNamespace())).run_async("hi")).content == ""
+    assert (await Agent(request=AgentRequest(model_provider=host_model(Once(SimpleNamespace())))).run_async("hi")).content == ""
 
 
 async def test_cancelling_a_sandbox_command_kills_the_process(tmp_path):
@@ -116,18 +118,18 @@ async def test_invalid_lifecycle_observers_raise_value_error():
     import pytest
 
     class Model:
-        async def generate(self, messages, **kwargs):
+        async def generate_async(self, messages, tools=None, chunks=None, **kwargs):
             return ModelResponse(content="ok")
 
     with pytest.raises(ValueError, match="Invalid lifecycle_observers configuration"):
-        await Agent(model=Model(), lifecycle_observers=[{"handle": "x"}]).run_async("hi")
+        await Agent(request=AgentRequest(model_provider=host_model(Model()), lifecycle_observers=[{"handle": "x"}])).run_async("hi")
 
 
 class _OneToolCallModel:
     def __init__(self):
         self.turn = 0
 
-    def _generate_sync(self, messages, tools=None, **kwargs):
+    def generate(self, messages, tools=None, chunks=None, **kwargs):
         from types import SimpleNamespace
 
         self.turn += 1
@@ -155,16 +157,16 @@ def test_native_runner_async_tool_failure_and_non_string_result_are_recoverable(
     async def fails():
         raise ValueError("boom")
 
-    result = NativeRunner(_OneToolCallModel(), [_CallableTool(fails)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
+    result = NativeRunner(host_model(_OneToolCallModel()), [_CallableTool(fails)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
     assert result["content"] == "final:Error executing tool 't': boom"
-    result = NativeRunner(_OneToolCallModel(), [_CallableTool(lambda: 42)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
+    result = NativeRunner(host_model(_OneToolCallModel()), [_CallableTool(lambda: 42)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
     assert result["content"] == "final:Error executing tool 't': 'int' object is not an instance of 'str'"
 
     def raises():
         raise KeyError("k")
 
     # Any plain tool exception is reported to the model, not fatal.
-    result = NativeRunner(_OneToolCallModel(), [_CallableTool(raises)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
+    result = NativeRunner(host_model(_OneToolCallModel()), [_CallableTool(raises)]).run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
     assert result["content"] == "final:Error executing tool 't': 'k'"
 
 
@@ -177,7 +179,7 @@ async def test_native_runner_sync_run_on_the_loop_is_refused_with_rusts_coded_er
     async def inner():
         return "x"
 
-    runner = NativeRunner(_OneToolCallModel(), [_CallableTool(lambda: inner())])
+    runner = NativeRunner(host_model(_OneToolCallModel()), [_CallableTool(lambda: inner())])
     with pytest.raises(BlockingCallInAsyncContextError) as raised:  # on the event-loop thread: refused, never a deadlock
         runner.run_sync({"trace_id": "tr", "system_prompt": "sys", "user_prompt": "hi"})
     assert raised.value.code == "blocking_call_in_async_context" and raised.value.details == {"call": "NativeRunner.run_sync"}
@@ -235,24 +237,24 @@ def test_native_runner_config_text_and_max_turns():
     from ish._ish_core import NativeRunner
 
     class Model:
-        def _generate_sync(self, messages, tools=None, **kwargs):
+        def generate(self, messages, tools=None, chunks=None, **kwargs):
             from types import SimpleNamespace
 
             return SimpleNamespace(content="ok", tool_calls=[])
 
-    assert NativeRunner(Model(), [], config_json="{bad").run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == "ok"
-    assert NativeRunner(Model(), [], config_json="[1]").run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == "ok"
-    assert NativeRunner(Model(), [], max_turns=0).run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == ""
+    assert NativeRunner(host_model(Model()), [], config_json="{bad").run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == "ok"
+    assert NativeRunner(host_model(Model()), [], config_json="[1]").run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == "ok"
+    assert NativeRunner(host_model(Model()), [], max_turns=0).run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == ""
     with pytest.raises(ValueError, match="non-negative integer"):
-        NativeRunner(Model(), [], max_turns=-1)
+        NativeRunner(host_model(Model()), [], max_turns=-1)
 
 
 async def test_agent_max_turns_zero_runs_no_model_turn():
     class Model:
-        async def generate(self, messages, **kwargs):
+        async def generate_async(self, messages, tools=None, chunks=None, **kwargs):
             return ModelResponse(content="ok")
 
-    assert (await Agent(model=Model(), max_turns=0).run_async("hi")).content == ""
+    assert (await Agent(request=AgentRequest(model_provider=host_model(Model()), max_turns=0)).run_async("hi")).content == ""
 
 
 def test_native_wal_logger_stays_usable_after_close_and_runner_tools_last_wins():
@@ -268,7 +270,7 @@ def test_native_wal_logger_stays_usable_after_close_and_runner_tools_last_wins()
     assert logger.get_snapshot("s") == '{"a": 1}'
 
     class Model:
-        def _generate_sync(self, messages, tools=None, **kwargs):
+        def generate(self, messages, tools=None, chunks=None, **kwargs):
             return SimpleNamespace(content="ok", tool_calls=[])
 
     class Tool:
@@ -277,15 +279,15 @@ def test_native_wal_logger_stays_usable_after_close_and_runner_tools_last_wins()
         def __call__(self, **kwargs):
             return "x"
 
-    assert NativeRunner(Model(), [Tool(), Tool()]).run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == "ok"
+    assert NativeRunner(host_model(Model()), [Tool(), Tool()]).run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == "ok"
 
 
 async def test_invalid_on_budget_exceeded_is_ignored():
     class Model:
-        async def generate(self, messages, **kwargs):
+        async def generate_async(self, messages, tools=None, chunks=None, **kwargs):
             return ModelResponse(content="done")
 
-    assert (await Agent(model=Model(), on_budget_exceeded="warn", max_total_tokens=1).run_async("hi")).content == "done"
+    assert (await Agent(request=AgentRequest(model_provider=host_model(Model()), on_budget_exceeded="warn", max_total_tokens=1)).run_async("hi")).content == "done"
 
 
 def test_workflow_callback_step_finish_with_a_bad_status_is_a_value_error():

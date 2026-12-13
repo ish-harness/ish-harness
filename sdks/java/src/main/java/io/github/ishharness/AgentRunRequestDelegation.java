@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param chain the chain member
+ * @param depth the depth member
+ * @param maxDepth the max_depth member (optional)
+ */
 public record AgentRunRequestDelegation(
     @JsonProperty("chain") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> chain,
     @JsonProperty("depth") @JsonInclude(JsonInclude.Include.ALWAYS) Long depth,
     @JsonProperty("max_depth") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxDepth
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.chain = chain;
@@ -31,21 +45,46 @@ public record AgentRunRequestDelegation(
     private Long depth;
     private Long maxDepth;
 
+    private Builder() {}
+
+    /**
+     * Sets chain.
+     *
+     * @param value the chain member
+     * @return this builder
+     */
     public Builder chain(List<String> value) {
       this.chain = value;
       return this;
     }
 
+    /**
+     * Sets depth.
+     *
+     * @param value the depth member
+     * @return this builder
+     */
     public Builder depth(Long value) {
       this.depth = value;
       return this;
     }
 
+    /**
+     * Sets maxDepth.
+     *
+     * @param value the max_depth member (optional)
+     * @return this builder
+     */
     public Builder maxDepth(Long value) {
       this.maxDepth = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunRequestDelegation.
+     *
+     * @return the value
+     */
     public AgentRunRequestDelegation build() {
       return new AgentRunRequestDelegation(chain, depth, maxDepth);
     }

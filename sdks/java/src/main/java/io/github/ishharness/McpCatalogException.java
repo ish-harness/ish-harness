@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) catalog_page_limit, catalog_cursor_repeated (crates/ish-core/schemas/error-codes.json). MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the &lt;n&gt;-page limit'. An MCP catalog returned a pagination cursor it had already returned (mcp.client.catalog_continue, or an MCP client listing a catalog). The error text is 'MCP catalog returned a repeated pagination cursor'. */
+/** The failure of error code(s) catalog_page_limit, catalog_cursor_repeated (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the &lt;n&gt;-page limit'. An MCP catalog returned a pagination cursor it had already returned (mcp.client.catalog_continue, or an MCP client listing a catalog). The error text is 'MCP catalog returned a repeated pagination cursor'. */
 public final class McpCatalogException extends IshException {
   private static final long serialVersionUID = 1L;
 

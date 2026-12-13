@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param endLine the end_line member (optional)
+ * @param full the full member (optional)
+ * @param handle the handle member
+ * @param path the path member (optional)
+ * @param startLine the start_line member (optional)
+ */
 public record DocumentIndexReadRequest(
     @JsonProperty("end_line") @JsonInclude(JsonInclude.Include.NON_NULL) Object endLine,
     @JsonProperty("full") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean full,
@@ -13,12 +21,20 @@ public record DocumentIndexReadRequest(
     @JsonProperty("path") @JsonInclude(JsonInclude.Include.NON_NULL) String path,
     @JsonProperty("start_line") @JsonInclude(JsonInclude.Include.NON_NULL) Long startLine
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.endLine = endLine;
@@ -37,31 +53,68 @@ public record DocumentIndexReadRequest(
     private String path;
     private Long startLine;
 
+    private Builder() {}
+
+    /**
+     * Sets endLine.
+     *
+     * @param value the end_line member (optional)
+     * @return this builder
+     */
     public Builder endLine(Object value) {
       this.endLine = value;
       return this;
     }
 
+    /**
+     * Sets full.
+     *
+     * @param value the full member (optional)
+     * @return this builder
+     */
     public Builder full(Boolean value) {
       this.full = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value the path member (optional)
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Sets startLine.
+     *
+     * @param value the start_line member (optional)
+     * @return this builder
+     */
     public Builder startLine(Long value) {
       this.startLine = value;
       return this;
     }
 
+    /**
+     * Builds the DocumentIndexReadRequest.
+     *
+     * @return the value
+     */
     public DocumentIndexReadRequest build() {
       return new DocumentIndexReadRequest(endLine, full, handle, path, startLine);
     }

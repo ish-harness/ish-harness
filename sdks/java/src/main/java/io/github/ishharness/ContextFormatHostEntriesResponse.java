@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param entries the entries member
+ * @param prompt the prompt member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextFormatHostEntriesResponse(
     @JsonProperty("entries") @JsonInclude(JsonInclude.Include.ALWAYS) List<ContextFormatHostEntriesResponseEntriesItem> entries,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.ALWAYS) String prompt
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.entries = entries;
@@ -29,16 +42,35 @@ public record ContextFormatHostEntriesResponse(
     private List<ContextFormatHostEntriesResponseEntriesItem> entries = List.of();
     private String prompt = "";
 
+    private Builder() {}
+
+    /**
+     * Sets entries.
+     *
+     * @param value the entries member
+     * @return this builder
+     */
     public Builder entries(List<ContextFormatHostEntriesResponseEntriesItem> value) {
       this.entries = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Builds the ContextFormatHostEntriesResponse.
+     *
+     * @return the value
+     */
     public ContextFormatHostEntriesResponse build() {
       return new ContextFormatHostEntriesResponse(entries, prompt);
     }

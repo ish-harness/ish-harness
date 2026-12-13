@@ -16,11 +16,11 @@ class ControlPlaneTest {
 
   @Test
   void startsOnAFreePortReportsStatusAndStops(@TempDir Path dir) throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       ControlPlaneServer server = new ControlPlaneServer(
           ops, ControlPlaneStartRequest.builder().port(0L).workspace(dir.toString()).adminApiKey(ADMIN_KEY).build());
-      ControlPlaneStatusResponse status = server.status();
+      ControlPlaneStatus status = server.status();
       assertTrue(status.running());
       assertTrue(status.port() > 0);
       assertEquals(server.url(), status.url());
@@ -32,7 +32,7 @@ class ControlPlaneTest {
       assertEquals(200, health.statusCode());
       server.close();
       assertThrows(IshException.class, server::status);
-      ControlPlaneStopResponse again = ops.controlPlaneStop(ControlPlaneStopRequest.builder().handle(server.handle()).build());
+      ControlPlaneStopResult again = ops.controlPlaneStop(ControlPlaneStopRequest.builder().handle(server.handle()).build());
       assertFalse(again.stopped());
       assertFalse(again.drained());
     }
@@ -40,9 +40,9 @@ class ControlPlaneTest {
 
   @Test
   void rejectsAnInvalidPort() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       IshException error = assertThrows(IshException.class, () -> new ControlPlaneServer(
-          ish.ops(), ControlPlaneStartRequest.builder().port(70000L).adminApiKey(ADMIN_KEY).build()));
+          ish, ControlPlaneStartRequest.builder().port(70000L).adminApiKey(ADMIN_KEY).build()));
       assertEquals("invalid_argument", error.code());
     }
   }
@@ -50,8 +50,8 @@ class ControlPlaneTest {
   @Test
   void withoutAKeyRustGeneratesOne(@TempDir Path dir) throws Exception {
     org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("ISH_ADMIN_API_KEY") == null, "Rust would use ISH_ADMIN_API_KEY");
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       try (ControlPlaneServer server = new ControlPlaneServer(
           ops, ControlPlaneStartRequest.builder().port(0L).workspace(dir.toString()).build())) {
         assertEquals(64, server.adminApiKey().length());

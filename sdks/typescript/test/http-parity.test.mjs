@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import test from "node:test";
 import { Agent, AgentHttpServer, ApprovalRequiredError, IshClient } from "../dist/index.js";
+import { hostModel } from "./fixtures/host-model.mjs";
 
 /** The status line answered to a request head alone (the body is never sent), and the milliseconds it took. */
 function head(port, text) {
@@ -45,7 +46,7 @@ test("an unauthenticated huge body is refused before the body is sent", async ()
     assert.match((await head(port, "POST /elsewhere HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer s3cret\r\nContent-Length: 10\r\n\r\n"))[0],
       /^HTTP\/1\.1 404/);
   } finally {
-    await server.stop();
+    await server.stopAsync();
     ish.close();
   }
 });
@@ -67,7 +68,7 @@ test("the deadline, the keepalive and a resume needing approval come from Rust",
     assert.match(new TextDecoder().decode(value), /^: keepalive\n/);
     await reader.cancel();
   } finally {
-    await server.stop();
+    await server.stopAsync();
     ish.close();
   }
 });
@@ -86,14 +87,14 @@ test("without events GET /events is an empty stream and without lookupApproval t
     assert.equal(lookup.status, 501);
     assert.deepEqual(await lookup.json(), { error: "Approval lookup is not configured" });
   } finally {
-    await server.stop();
+    await server.stopAsync();
     ish.close();
   }
 });
 
 test("Agent.streamSse yields Rust's StreamEvent SSE frames", async () => {
   const frames = [];
-  for await (const frame of new Agent().streamSseAsync("hi", { model: { async generate() { return { content: "done" }; } } })) {
+  for await (const frame of new Agent(new IshClient(), { model_provider: hostModel({ async generate() { return { content: "done" }; } }) }).streamSseAsync("hi")) {
     frames.push(frame);
   }
   assert.ok(frames.length > 0);
@@ -164,7 +165,7 @@ test("run, auth, body limit, approvals, an SSE producer error and events without
     assert.equal(await exchange(port, "GET /events?topic=t HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\n\r\n"),
       "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
   } finally {
-    await server.stop();
+    await server.stopAsync();
     ish.close();
   }
 });
@@ -175,7 +176,7 @@ test("a client that leaves cancels its handler; Rust's defaults; stop is idempot
   assert.equal(defaults.settings.host, "127.0.0.1");
   assert.equal(defaults.settings.port, 8000);
   assert.equal(defaults.address().listening, false);
-  await defaults.stop();
+  await defaults.stopAsync();
   let cancelled;
   const aborted = new Promise((resolve) => { cancelled = resolve; });
   const server = new AgentHttpServer(ish, {
@@ -189,8 +190,8 @@ test("a client that leaves cancels its handler; Rust's defaults; stop is idempot
     socket.destroy();
     assert.equal(await Promise.race([aborted, new Promise((resolve) => setTimeout(() => resolve(false), 5000))]), true);
   } finally {
-    assert.deepEqual(await server.stop(), { stopped: true, drained: true });
-    assert.equal((await server.stop()).stopped, true);
+    assert.deepEqual(await server.stopAsync(), { stopped: true, drained: true });
+    assert.equal((await server.stopAsync()).stopped, true);
     ish.close();
   }
 });
@@ -211,7 +212,7 @@ test("Rust's deadline answers a handler that ignores its signal: the SDK keeps n
     assert.ok(Date.now() - started < 3000);
     assert.equal(aborted, true);
   } finally {
-    await server.stop();
+    await server.stopAsync();
     ish.close();
   }
 });
@@ -225,7 +226,7 @@ test("an explicit handlerTimeoutMs is Rust's 504", async () => {
     const response = await fetch(`http://127.0.0.1:${port}/run`, { method: "POST", body: '{"prompt":"p"}' });
     assert.equal(response.status, 504);
   } finally {
-    await server.stop();
+    await server.stopAsync();
     ish.close();
   }
 });
@@ -250,7 +251,7 @@ test("a synchronous adapter (plain values and Iterables) serves run, stream, eve
     const lookup = await fetch(`${base}/v1/approvals/s1`);
     assert.deepEqual(await lookup.json(), { snapshot_id: "s1", status: "pending" });
   } finally {
-    await server.stop();
+    await server.stopAsync();
     ish.close();
   }
 });

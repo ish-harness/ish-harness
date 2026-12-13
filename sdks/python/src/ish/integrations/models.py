@@ -2,55 +2,87 @@
 from ish._ops_gen import Op
 import json
 from dataclasses import dataclass
-from typing import Any, Callable, Optional, Protocol
+from typing import Any, Awaitable, Callable, Optional, Protocol, Union
 from ish import _ish_core
+from ish.dto import HostModelRequest
 from ish.primitives.types import ChatMessage, ModelResponse
 
 
+class ModelChunks:
+    """The partial output of a streaming model request: send passes each chunk of the answer to Rust as it is produced. A model receives one for a streaming request and none otherwise."""
+
+    __slots__ = ("_request",)
+
+    def send(self, text: str) -> None:
+        """Passes the next chunk of the answer to Rust."""
+        _ish_core._model_chunk(self._request, text)
+
+
+def _model_chunks(request: int) -> ModelChunks:
+    """The ModelChunks of Rust's streaming model request `request` (its request id)."""
+    chunks = object.__new__(ModelChunks)
+    chunks._request = request
+    return chunks
+
+
 class ModelProvider(Protocol):
-    async def generate(self, messages: list[ChatMessage], **kwargs: Any) -> ModelResponse: ...
+    """A message-based model of the host (blocking): the conversation and the run's tools in, the model's response out; chunks takes the partial output of a streaming request."""
+
+    def generate(self, messages: list[ChatMessage], tools: list[dict[str, Any]], chunks: Optional[ModelChunks] = None) -> ModelResponse: ...
 
 
-@dataclass
-class HostModelRequest:
-    """The shared Rust-prepared request for a host-defined model provider."""
-    messages: list[ChatMessage]
-    tools: list[dict[str, Any]]
-    output_schema: Optional[dict[str, Any]]
-    options: dict[str, Any]
+class AsyncModelProvider(Protocol):
+    """The asynchronous form of ModelProvider: it answers with the future of the response."""
+
+    async def generate_async(self, messages: list[ChatMessage], tools: list[dict[str, Any]], chunks: Optional[ModelChunks] = None) -> ModelResponse: ...
+
+
+HostModelHandler = Callable[[HostModelRequest], Union[ModelResponse, Awaitable[ModelResponse]]]
 
 
 class HostModelProvider:
-    """Opt into the cross-SDK host-model request contract.
+    """A model the host serves for a run (model_provider, draft_model_provider): Rust keeps orchestrating the run and sends each model request to it."""
 
-    Existing ModelProvider implementations keep receiving messages and keyword
-    arguments. This adapter receives the complete Rust-built request, including
-    tool schemas, structured-output schema, and caller-supplied model options.
-    """
-    __ish_host_model_provider__ = True
+    options: Optional[dict[str, Any]]
 
-    # glue:begin HostModelProvider.__init__
-    def __init__(self, generate: Callable[[HostModelRequest], Any], options: Optional[dict[str, Any]] = None):
+    def __init__(self, generate: HostModelHandler, options: Optional[dict[str, Any]] = None):
+        """A provider answering each model request with generate (a function or a coroutine function); options is the
+        model configuration of the run."""
         if not callable(generate):
             raise TypeError("generate must be callable")
-        self._generate, self.options = generate, dict(_ish_core._or(options, {}))
-    # glue:end
+        self._serve: Callable[[HostModelRequest, Optional[ModelChunks]], Any] = lambda request, _chunks: generate(request)
+        self.options = options
 
-    def generate(self, request: HostModelRequest) -> Any:
-        return self._generate(request)
+    @staticmethod
+    def of(provider: Union[ModelProvider, AsyncModelProvider], options: Optional[dict[str, Any]] = None) -> "HostModelProvider":
+        """A provider answering each model request with a message-based model: its generate (or generate_async)
+        receives the messages, the tools and, on a streaming request, the ModelChunks."""
+        generate = getattr(provider, "generate_async", None) or getattr(provider, "generate", None)
+        if not callable(generate):
+            raise TypeError("provider must implement generate or generate_async")
+        model = HostModelProvider(generate, options)
+        model._serve = lambda request, chunks: generate(request.messages, request.tools or [], chunks)
+        return model
 
 
 class ModelCascade:
+    # Rust's normalized provider objects (the `providers` of the model configuration)
+    providers: list[dict[str, Any]]
+
     def __init__(self, providers):
         # Rust validates and normalizes the members (model.cascade.normalize): each is a model configuration mapping
         # (agent.run `model`), as in every SDK.
         self.providers = self._normalized_configs(providers)
         self.model_name = "cascade"
 
-    def _ish_rust_model_config(self):
-        return {"providers": list(self.providers)}
+    def to_model_config(self):
+        """The model configuration of an agent request: Rust's normalization of the providers."""
+        return {"providers": self._normalized_configs(self.providers)}
 
     @staticmethod
     def _normalized_configs(providers):
         raw = _ish_core.ish_invoke_json_py(Op.ModelCascadeNormalize, json.dumps({"providers": list(providers)}))
         return _ish_core._unwrap(Op.ModelCascadeNormalize, raw)["providers"]
+
+    def _ish_rust_model_config(self):
+        return self.to_model_config()

@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param expectedRev the expected_rev member (optional)
+ * @param handle the handle member
+ * @param key the key member
+ * @param requireExisting A missing key is an error (as with expected_rev) instead of deleted: false
+ * @param snapshot The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+ */
 public record ContextDeleteRequest(
     @JsonProperty("expected_rev") @JsonInclude(JsonInclude.Include.NON_NULL) Long expectedRev,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -13,12 +21,20 @@ public record ContextDeleteRequest(
     @JsonProperty("require_existing") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean requireExisting,
     @JsonProperty("snapshot") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> snapshot
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.expectedRev = expectedRev;
@@ -37,31 +53,68 @@ public record ContextDeleteRequest(
     private Boolean requireExisting;
     private Map<String, Object> snapshot;
 
+    private Builder() {}
+
+    /**
+     * Sets expectedRev.
+     *
+     * @param value the expected_rev member (optional)
+     * @return this builder
+     */
     public Builder expectedRev(Long value) {
       this.expectedRev = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets requireExisting.
+     *
+     * @param value A missing key is an error (as with expected_rev) instead of deleted: false
+     * @return this builder
+     */
     public Builder requireExisting(Boolean value) {
       this.requireExisting = value;
       return this;
     }
 
+    /**
+     * Sets snapshot.
+     *
+     * @param value The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+     * @return this builder
+     */
     public Builder snapshot(Map<String, Object> value) {
       this.snapshot = value;
       return this;
     }
 
+    /**
+     * Builds the ContextDeleteRequest.
+     *
+     * @return the value
+     */
     public ContextDeleteRequest build() {
       return new ContextDeleteRequest(expectedRev, handle, key, requireExisting, snapshot);
     }

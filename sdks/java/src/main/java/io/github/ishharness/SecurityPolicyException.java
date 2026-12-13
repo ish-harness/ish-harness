@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) security_policy_violation (crates/ish-core/schemas/error-codes.json). agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it). */
+/** The failure of error code(s) security_policy_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it). */
 public final class SecurityPolicyException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -43,7 +43,7 @@ public final class SecurityPolicyException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

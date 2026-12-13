@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param results the results member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record Bm25SearchResponse(
     @JsonProperty("results") @JsonInclude(JsonInclude.Include.ALWAYS) List<Bm25SearchResponseResultsItem> results
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.results = results;
@@ -26,11 +38,24 @@ public record Bm25SearchResponse(
   public static final class Builder {
     private List<Bm25SearchResponseResultsItem> results = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets results.
+     *
+     * @param value the results member
+     * @return this builder
+     */
     public Builder results(List<Bm25SearchResponseResultsItem> value) {
       this.results = value;
       return this;
     }
 
+    /**
+     * Builds the Bm25SearchResponse.
+     *
+     * @return the value
+     */
     public Bm25SearchResponse build() {
       return new Bm25SearchResponse(results);
     }

@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param action the action member
+ * @param reason the reason member
+ * @param snapshotId the snapshot_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record WorkflowGraphRunResponseApproval(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowGraphRunResponseApprovalAction action,
     @JsonProperty("reason") @JsonInclude(JsonInclude.Include.ALWAYS) String reason,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -32,21 +46,46 @@ public record WorkflowGraphRunResponseApproval(
     private String reason = "";
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(WorkflowGraphRunResponseApprovalAction value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets reason.
+     *
+     * @param value the reason member
+     * @return this builder
+     */
     public Builder reason(String value) {
       this.reason = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowGraphRunResponseApproval.
+     *
+     * @return the value
+     */
     public WorkflowGraphRunResponseApproval build() {
       return new WorkflowGraphRunResponseApproval(action, reason, snapshotId);
     }

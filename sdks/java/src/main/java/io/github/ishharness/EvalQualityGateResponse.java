@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param cases the cases member
+ * @param checks the checks member
+ * @param failedCaseIds the failed_case_ids member
+ * @param failedCases the failed_cases member
+ * @param gateVersion the gate_version member
+ * @param passRatePct the pass_rate_pct member
+ * @param passed the passed member
+ * @param passedCases the passed_cases member
+ * @param total the total member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalQualityGateResponse(
     @JsonProperty("cases") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> cases,
@@ -18,12 +30,20 @@ public record EvalQualityGateResponse(
     @JsonProperty("passed_cases") @JsonInclude(JsonInclude.Include.ALWAYS) Long passedCases,
     @JsonProperty("total") @JsonInclude(JsonInclude.Include.ALWAYS) Long total
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.cases = cases;
@@ -50,51 +70,112 @@ public record EvalQualityGateResponse(
     private Long passedCases;
     private Long total;
 
+    private Builder() {}
+
+    /**
+     * Sets cases.
+     *
+     * @param value the cases member
+     * @return this builder
+     */
     public Builder cases(List<Map<String, Object>> value) {
       this.cases = value;
       return this;
     }
 
+    /**
+     * Sets checks.
+     *
+     * @param value the checks member
+     * @return this builder
+     */
     public Builder checks(List<Map<String, Object>> value) {
       this.checks = value;
       return this;
     }
 
+    /**
+     * Sets failedCaseIds.
+     *
+     * @param value the failed_case_ids member
+     * @return this builder
+     */
     public Builder failedCaseIds(List<String> value) {
       this.failedCaseIds = value;
       return this;
     }
 
+    /**
+     * Sets failedCases.
+     *
+     * @param value the failed_cases member
+     * @return this builder
+     */
     public Builder failedCases(Long value) {
       this.failedCases = value;
       return this;
     }
 
+    /**
+     * Sets gateVersion.
+     *
+     * @param value the gate_version member
+     * @return this builder
+     */
     public Builder gateVersion(Long value) {
       this.gateVersion = value;
       return this;
     }
 
+    /**
+     * Sets passRatePct.
+     *
+     * @param value the pass_rate_pct member
+     * @return this builder
+     */
     public Builder passRatePct(Double value) {
       this.passRatePct = value;
       return this;
     }
 
+    /**
+     * Sets passed.
+     *
+     * @param value the passed member
+     * @return this builder
+     */
     public Builder passed(Boolean value) {
       this.passed = value;
       return this;
     }
 
+    /**
+     * Sets passedCases.
+     *
+     * @param value the passed_cases member
+     * @return this builder
+     */
     public Builder passedCases(Long value) {
       this.passedCases = value;
       return this;
     }
 
+    /**
+     * Sets total.
+     *
+     * @param value the total member
+     * @return this builder
+     */
     public Builder total(Long value) {
       this.total = value;
       return this;
     }
 
+    /**
+     * Builds the EvalQualityGateResponse.
+     *
+     * @return the value
+     */
     public EvalQualityGateResponse build() {
       return new EvalQualityGateResponse(cases, checks, failedCaseIds, failedCases, gateVersion, passRatePct, passed, passedCases, total);
     }

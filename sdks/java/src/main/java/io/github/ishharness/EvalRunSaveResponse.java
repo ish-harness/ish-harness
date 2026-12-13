@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param runId the run_id member
+ * @param saved the saved member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalRunSaveResponse(
     @JsonProperty("run_id") @JsonInclude(JsonInclude.Include.ALWAYS) String runId,
     @JsonProperty("saved") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean saved
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.runId = runId;
@@ -29,16 +42,35 @@ public record EvalRunSaveResponse(
     private String runId = "";
     private Boolean saved;
 
+    private Builder() {}
+
+    /**
+     * Sets runId.
+     *
+     * @param value the run_id member
+     * @return this builder
+     */
     public Builder runId(String value) {
       this.runId = value;
       return this;
     }
 
+    /**
+     * Sets saved.
+     *
+     * @param value the saved member
+     * @return this builder
+     */
     public Builder saved(Boolean value) {
       this.saved = value;
       return this;
     }
 
+    /**
+     * Builds the EvalRunSaveResponse.
+     *
+     * @return the value
+     */
     public EvalRunSaveResponse build() {
       return new EvalRunSaveResponse(runId, saved);
     }

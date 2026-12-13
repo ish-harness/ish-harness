@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param id the id member
+ * @param notes the notes member
+ * @param status the status member
+ * @param title the title member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PlanStepsResponseStepsItem(
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) String id,
@@ -13,12 +20,20 @@ public record PlanStepsResponseStepsItem(
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) PlanStepsResponseStepsItemStatus status,
     @JsonProperty("title") @JsonInclude(JsonInclude.Include.ALWAYS) String title
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.id = id;
@@ -35,26 +50,57 @@ public record PlanStepsResponseStepsItem(
     private PlanStepsResponseStepsItemStatus status;
     private String title = "";
 
+    private Builder() {}
+
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets notes.
+     *
+     * @param value the notes member
+     * @return this builder
+     */
     public Builder notes(String value) {
       this.notes = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(PlanStepsResponseStepsItemStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets title.
+     *
+     * @param value the title member
+     * @return this builder
+     */
     public Builder title(String value) {
       this.title = value;
       return this;
     }
 
+    /**
+     * Builds the PlanStepsResponseStepsItem.
+     *
+     * @return the value
+     */
     public PlanStepsResponseStepsItem build() {
       return new PlanStepsResponseStepsItem(id, notes, status, title);
     }

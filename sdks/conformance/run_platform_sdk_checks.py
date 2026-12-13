@@ -36,10 +36,10 @@ def run(label: str, commands: list[list[str]], cwd: Path) -> tuple[str, int, str
 
 
 def export_java_package() -> None:
-    source = Path.home() / ".m2/repository/io/github/ish-harness/ish-harness/0.1.3"
+    source = Path.home() / ".m2/repository/io/github/ish-harness/ish-harness/0.1.4"
     destination = ROOT / "dist/java-package"
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ("ish-harness-0.1.3.jar", "ish-harness-0.1.3.pom"):
+    for name in ("ish-harness-0.1.4.jar", "ish-harness-0.1.4.pom"):
         shutil.copy2(source / name, destination / name)
 
 

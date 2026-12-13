@@ -33,8 +33,8 @@ class PortAPolicyTest {
     assertEquals(30_000L, MAPPER.valueToTree(SandboxProcessExecuteRequest.builder().command("echo hi").timeoutMs(30_000L).build())
         .path("timeout_ms").asLong());
     Path root = Files.createTempDirectory("ish-sandbox-no-timeout-");
-    try (IshClient ish = IshClient.load(); Sandbox sandbox = new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir(root.toString()).build())) {
-      SandboxProcessExecuteResponse result = sandbox.executeProcess(SandboxProcessExecuteRequest.builder().command("echo hello").build());
+    try (IshClient ish = new IshClient(); Sandbox sandbox = new Sandbox(ish, SandboxCreateRequest.builder().rootDir(root.toString()).build())) {
+      ProcessExecution result = sandbox.executeProcess(SandboxProcessExecuteRequest.builder().command("echo hello").build());
       assertTrue(MAPPER.valueToTree(result).toString().contains("hello"), MAPPER.valueToTree(result).toString());
     } finally {
       Files.deleteIfExists(root);
@@ -46,7 +46,7 @@ class PortAPolicyTest {
     Path root = Files.createTempDirectory("ish-sandbox-delete-default-");
     Path nested = Files.createDirectories(root.resolve("nested"));
     Path child = Files.writeString(nested.resolve("keep.txt"), "keep");
-    try (IshClient ish = IshClient.load(); Sandbox sandbox = new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir(root.toString()).build())) {
+    try (IshClient ish = new IshClient(); Sandbox sandbox = new Sandbox(ish, SandboxCreateRequest.builder().rootDir(root.toString()).build())) {
       assertTrue(sandbox.delete(SandboxDeleteRequest.builder().path("nested").build()).startsWith("Error deleting 'nested':"));
       assertTrue(Files.exists(child));
       assertTrue(sandbox.delete(SandboxDeleteRequest.builder().path("nested").recursive(true).build()).startsWith("Successfully deleted directory"));
@@ -64,7 +64,7 @@ class PortAPolicyTest {
     Files.writeString(root.resolve("root.txt"), "Needle on line one\nneedle on line two\n");
     Path nested = Files.createDirectories(root.resolve("nested"));
     Files.writeString(nested.resolve("child.txt"), "needle in child\n");
-    try (IshClient ish = IshClient.load(); Sandbox sandbox = new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir(root.toString()).build())) {
+    try (IshClient ish = new IshClient(); Sandbox sandbox = new Sandbox(ish, SandboxCreateRequest.builder().rootDir(root.toString()).build())) {
       assertTrue(sandbox.readFile(SandboxReadFileRequest.builder().path("root.txt").offset(2L).build()).contains("2: needle on line two"));
       String limited = sandbox.readFile(SandboxReadFileRequest.builder().path("root.txt").limit(1L).build());
       assertTrue(limited.contains("1: Needle on line one"), limited);
@@ -75,7 +75,7 @@ class PortAPolicyTest {
       IshException negativeFileLimit = assertThrows(IshException.class,
           () -> sandbox.readFile(SandboxReadFileRequest.builder().path("root.txt").offset(1L).limit(-1L).build()));
       assertTrue(negativeFileLimit.getMessage().contains("limit must be a non-negative integer"), negativeFileLimit.getMessage());
-      try (ContextStore context = new ContextStore(ish.ops())) {
+      try (ContextStore context = new ContextStore(ish)) {
         context.set(ContextSetRequest.builder().key("document").value("first passage\nsecond passage\n").build());
         IshException negativeSearchLimit = assertThrows(IshException.class, () -> context.searchDocument(
             ContextDocumentSearchRequest.builder().key("document").query("passage").limit(-1L).build()));
@@ -105,50 +105,50 @@ class PortAPolicyTest {
 
   @Test
   void dataPlanePolicyExposesRawHostCallbackResultForRustNormalization() {
-    try (IshClient ish = IshClient.load();
-        DataPlanePolicyEngine policy = new DataPlanePolicyEngine(ish, request -> {
+    try (IshClient ish = new IshClient();
+        DataPlanePolicy policy = new DataPlanePolicy(ish, null).withEngine(request -> {
           if (request.path("action").asText().equals("sanitize"))
             return Map.of("allowed", true, "sanitized_payload", "[CUSTOM_REDACTION]");
           return Map.of("allowed", request.path("target_tool").asText().equals("safe_export"), "reason", "blocked by policy");
         });
-        DataPlanePolicyEngine broken = new DataPlanePolicyEngine(ish, request -> {
+        DataPlanePolicy broken = new DataPlanePolicy(ish, null).withEngine(request -> {
           throw new IllegalStateException("policy unavailable");
         })) {
-      JsonNode decision = policy.evaluateHostCallback(MAPPER.createObjectNode().put("action", "authorize").put("target_tool", "safe_export"));
+      JsonNode decision = PolicyTestSupport.raw(policy, MAPPER.createObjectNode().put("action", "authorize").put("target_tool", "safe_export"));
       assertTrue(decision.path("allowed").asBoolean());
       // The raw host answer is handed to Rust unmodified; Rust normalises it.
-      JsonNode denied = policy.evaluateHostCallback(MAPPER.createObjectNode().put("action", "authorize").put("target_tool", "other"));
+      JsonNode denied = PolicyTestSupport.raw(policy, MAPPER.createObjectNode().put("action", "authorize").put("target_tool", "other"));
       assertFalse(denied.path("allowed").asBoolean());
-      DataPolicyNormalizeCallbackResultResponse normalized = ish.ops().dataPolicyNormalizeCallbackResult(
+      PolicyDecision normalized = ish.dataPolicyNormalizeCallbackResult(
           DataPolicyNormalizeCallbackResultRequest.builder().action(DataPolicyNormalizeCallbackResultRequestAction.AUTHORIZE)
               .result(MAPPER.convertValue(denied, Map.class)).build());
       assertFalse(normalized.allowed());
       assertEquals("blocked by policy", normalized.reason());
-      JsonNode sanitized = policy.evaluateHostCallback(MAPPER.createObjectNode().put("action", "sanitize"));
+      JsonNode sanitized = PolicyTestSupport.raw(policy, MAPPER.createObjectNode().put("action", "sanitize"));
       assertEquals("[CUSTOM_REDACTION]", sanitized.path("sanitized_payload").asText());
-      assertEquals("[CUSTOM_REDACTION]", ish.ops().dataPolicyNormalizeCallbackResult(
+      assertEquals("[CUSTOM_REDACTION]", ish.dataPolicyNormalizeCallbackResult(
           DataPolicyNormalizeCallbackResultRequest.builder().action(DataPolicyNormalizeCallbackResultRequestAction.SANITIZE)
               .result(MAPPER.convertValue(sanitized, Map.class)).build()).sanitizedPayload());
 
-      // The host exception propagates unchanged; Rust decides what a failing engine means for the run.
-      assertThrows(IllegalStateException.class,
-          () -> broken.evaluateHostCallback(MAPPER.createObjectNode().put("action", "authorize")));
-      assertThrows(IllegalStateException.class,
-          () -> broken.evaluateHostCallback(MAPPER.createObjectNode().put("action", "sanitize")));
+      // The host exception is the cause of the failed call; Rust decides what a failing engine means for the run.
+      assertInstanceOf(IllegalStateException.class, assertThrows(IshException.class,
+          () -> PolicyTestSupport.raw(broken, MAPPER.createObjectNode().put("action", "authorize"))).getCause());
+      assertInstanceOf(IllegalStateException.class, assertThrows(IshException.class,
+          () -> PolicyTestSupport.raw(broken, MAPPER.createObjectNode().put("action", "sanitize"))).getCause());
     }
   }
 
   @Test
   void dataPlanePolicyUsesRustAllowDefaultAndHonorsExplicitOverrides() {
-    try (IshClient ish = IshClient.load();
-        DataPlanePolicyEngine defaultPolicy = new DataPlanePolicyEngine(ish);
-        DataPlanePolicyEngine allowPolicy = new DataPlanePolicyEngine(ish, DataPolicyCreateRequest.builder().rules(List.of())
-            .defaultMode("allow").maskPii(false).maskSecrets(false).customPatterns(List.of()).build(), null);
-        DataPlanePolicyEngine denyPolicy = new DataPlanePolicyEngine(ish, DataPolicyCreateRequest.builder().rules(List.of())
-            .defaultMode("deny").maskPii(false).maskSecrets(false).customPatterns(List.of()).build(), null)) {
-      assertTrue(defaultPolicy.check("agent", "source", "target"));
-      assertTrue(allowPolicy.check("agent", "source", "target"));
-      assertFalse(denyPolicy.check("agent", "source", "target"));
+    try (IshClient ish = new IshClient();
+        DataPlanePolicy defaultPolicy = new DataPlanePolicy(ish);
+        DataPlanePolicy allowPolicy = new DataPlanePolicy(ish, DataPolicyCreateRequest.builder().rules(List.of())
+            .defaultMode("allow").maskPii(false).maskSecrets(false).customPatterns(List.of()).build());
+        DataPlanePolicy denyPolicy = new DataPlanePolicy(ish, DataPolicyCreateRequest.builder().rules(List.of())
+            .defaultMode("deny").maskPii(false).maskSecrets(false).customPatterns(List.of()).build())) {
+      assertTrue(PolicyTestSupport.check(defaultPolicy, "agent", "source", "target"));
+      assertTrue(PolicyTestSupport.check(allowPolicy, "agent", "source", "target"));
+      assertFalse(PolicyTestSupport.check(denyPolicy, "agent", "source", "target"));
       String handle = allowPolicy.handle();
       assertFalse(handle.isBlank());
       allowPolicy.close();
@@ -158,8 +158,8 @@ class PortAPolicyTest {
 
   @Test
   void policyCallbackNormalizationIsExposedByRustOperations() {
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       List<Long> lengths = new ArrayList<>();
       for (String payload : List.of("data", "é🙂", "", ""))
         lengths.add(ops.dataPolicyPayloadLength(DataPolicyPayloadLengthRequest.builder().payload(payload).build()).payloadLength());
@@ -206,8 +206,8 @@ class PortAPolicyTest {
       }
     });
     server.start();
-    try (IshClient ish = IshClient.load();
-        DataPlanePolicyEngine policy = new DataPlanePolicyEngine(ish, request -> CompletableFuture.supplyAsync(() -> {
+    try (IshClient ish = new IshClient();
+        DataPlanePolicy policy = new DataPlanePolicy(ish, null).withEngine(request -> CompletableFuture.supplyAsync(() -> {
           if (request.path("action").asText().equals("sanitize"))
             return Map.of("allowed", true, "sanitized_payload", "[CUSTOM_REDACTION]");
           return Map.of("allowed", true);
@@ -215,17 +215,17 @@ class PortAPolicyTest {
       JsonNode parameters = MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}");
       List<String> lifecycleEvents = new CopyOnWriteArrayList<>();
       var request = new IshClient.AgentRequest("java-sanitize-model", "Use hash_data.", "Hash vault data.")
-          .provider("openai_chat").apiKey("test").baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
-          .modelOptions(Map.of("retry_attempts", 0))
+          .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "java-sanitize-model")
+              .put("api_key", "test").put("base_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1").put("retry_attempts", 0))
           .maxTurns(3)
           .sanitizeLiteralArguments(true)
           .inheritedSourceData(MAPPER.createObjectNode().put("vault", "unredacted"))
-          .addTool(IshClient.AgentTool.of("hash_data", "Hash a string.", parameters, arguments -> sha256(arguments.path("text").asText())))
-          .lifecycleAsync(event -> CompletableFuture.supplyAsync(() -> {
+          .addTool(new IshClient.Tool("hash_data").description("Hash a string.").parameters(parameters).execute(arguments -> sha256(arguments.path("text").asText())))
+          .lifecycle((IshClient.LifecycleHook.Async) event -> CompletableFuture.supplyAsync(() -> {
             lifecycleEvents.add(event.path("event").asText());
             return null;
           }));
-      JsonNode result = ish.runWithPolicyAsync(request, policy).toCompletableFuture().join();
+      JsonNode result = ish.runAsync(request.dataPolicyHandle(policy.handle())).toCompletableFuture().join();
       assertEquals("done", result.path("content").asText());
       String expectedHash = sha256("[CUSTOM_REDACTION]");
       assertTrue(result.path("history").toString().contains(expectedHash), result.toPrettyString());

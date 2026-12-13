@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param allowed the allowed member
+ * @param matchedPattern the matched_pattern member
+ * @param matchedRuleIndex the matched_rule_index member
+ * @param operation the operation member
+ * @param reason the reason member
+ * @param source the source member
+ * @param targetPath the target_path member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PermissionsCheckResponse(
     @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean allowed,
@@ -16,12 +26,20 @@ public record PermissionsCheckResponse(
     @JsonProperty("source") @JsonInclude(JsonInclude.Include.ALWAYS) String source,
     @JsonProperty("target_path") @JsonInclude(JsonInclude.Include.ALWAYS) String targetPath
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowed = allowed;
@@ -44,41 +62,90 @@ public record PermissionsCheckResponse(
     private String source = "";
     private String targetPath = "";
 
+    private Builder() {}
+
+    /**
+     * Sets allowed.
+     *
+     * @param value the allowed member
+     * @return this builder
+     */
     public Builder allowed(Boolean value) {
       this.allowed = value;
       return this;
     }
 
+    /**
+     * Sets matchedPattern.
+     *
+     * @param value the matched_pattern member
+     * @return this builder
+     */
     public Builder matchedPattern(String value) {
       this.matchedPattern = value;
       return this;
     }
 
+    /**
+     * Sets matchedRuleIndex.
+     *
+     * @param value the matched_rule_index member
+     * @return this builder
+     */
     public Builder matchedRuleIndex(Long value) {
       this.matchedRuleIndex = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value the operation member
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets reason.
+     *
+     * @param value the reason member
+     * @return this builder
+     */
     public Builder reason(String value) {
       this.reason = value;
       return this;
     }
 
+    /**
+     * Sets source.
+     *
+     * @param value the source member
+     * @return this builder
+     */
     public Builder source(String value) {
       this.source = value;
       return this;
     }
 
+    /**
+     * Sets targetPath.
+     *
+     * @param value the target_path member
+     * @return this builder
+     */
     public Builder targetPath(String value) {
       this.targetPath = value;
       return this;
     }
 
+    /**
+     * Builds the PermissionsCheckResponse.
+     *
+     * @return the value
+     */
     public PermissionsCheckResponse build() {
       return new PermissionsCheckResponse(allowed, matchedPattern, matchedRuleIndex, operation, reason, source, targetPath);
     }

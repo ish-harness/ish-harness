@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param arguments the arguments member
+ * @param id the id member
+ * @param name the name member
+ * @param extra members the schema does not name
+ */
 public record ApprovalResumePersistReapprovalRequestAction(
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> arguments,
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) String id,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.arguments = arguments;
@@ -40,26 +59,57 @@ public record ApprovalResumePersistReapprovalRequestAction(
     private String name = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets arguments.
+     *
+     * @param value the arguments member
+     * @return this builder
+     */
     public Builder arguments(Map<String, Object> value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumePersistReapprovalRequestAction.
+     *
+     * @return the value
+     */
     public ApprovalResumePersistReapprovalRequestAction build() {
       return new ApprovalResumePersistReapprovalRequestAction(arguments, id, name, extra);
     }

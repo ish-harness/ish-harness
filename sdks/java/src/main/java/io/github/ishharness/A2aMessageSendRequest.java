@@ -5,23 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle A2A message log handle.
+ * @param message Message from a2a.message.create. Its recipient names the host handler.
+ */
 public record A2aMessageSendRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
-    @JsonProperty("message") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> message,
-    @JsonProperty("registered_handlers") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> registeredHandlers
+    @JsonProperty("message") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> message
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
     $b.message = message;
-    $b.registeredHandlers = registeredHandlers;
     return $b;
   }
 
@@ -29,25 +40,38 @@ public record A2aMessageSendRequest(
   public static final class Builder {
     private String handle = "";
     private Map<String, Object> message = Map.of();
-    private List<String> registeredHandlers;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value A2A message log handle.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets message.
+     *
+     * @param value Message from a2a.message.create. Its recipient names the host handler.
+     * @return this builder
+     */
     public Builder message(Map<String, Object> value) {
       this.message = value;
       return this;
     }
 
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
+    /**
+     * Builds the A2aMessageSendRequest.
+     *
+     * @return the value
+     */
     public A2aMessageSendRequest build() {
-      return new A2aMessageSendRequest(handle, message, registeredHandlers);
+      return new A2aMessageSendRequest(handle, message);
     }
   }
 }

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param executionFingerprint Explicit fingerprint; wins over model_config.
+ * @param modelConfig Model configuration to hash; secret fields are removed first.
+ */
 public record RunnerCheckpointFingerprintRequest(
     @JsonProperty("execution_fingerprint") @JsonInclude(JsonInclude.Include.NON_NULL) String executionFingerprint,
     @JsonProperty("model_config") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> modelConfig
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.executionFingerprint = executionFingerprint;
@@ -28,16 +41,35 @@ public record RunnerCheckpointFingerprintRequest(
     private String executionFingerprint;
     private Map<String, Object> modelConfig;
 
+    private Builder() {}
+
+    /**
+     * Sets executionFingerprint.
+     *
+     * @param value Explicit fingerprint; wins over model_config.
+     * @return this builder
+     */
     public Builder executionFingerprint(String value) {
       this.executionFingerprint = value;
       return this;
     }
 
+    /**
+     * Sets modelConfig.
+     *
+     * @param value Model configuration to hash; secret fields are removed first.
+     * @return this builder
+     */
     public Builder modelConfig(Map<String, Object> value) {
       this.modelConfig = value;
       return this;
     }
 
+    /**
+     * Builds the RunnerCheckpointFingerprintRequest.
+     *
+     * @return the value
+     */
     public RunnerCheckpointFingerprintRequest build() {
       return new RunnerCheckpointFingerprintRequest(executionFingerprint, modelConfig);
     }

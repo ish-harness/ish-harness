@@ -166,7 +166,7 @@ internal static class RestoredCases
     {
         using var policy = new Gen.DataPlanePolicy(client, Req<Gen.DataPolicyCreateRequest>(
             """{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"}],"default_mode":"allow","mask_secrets":true}"""));
-        using var masker = client.SecurityMaskerCreateHandle();
+        using var masker = new Gen.SecretMasker(client);
         List<JsonElement> seenCheck = [], seenSanitize = [], seenUnmask = [], ignored = [];
         var check = Req<Gen.DataPolicyEngineCheckRequest>("""{"handle":"","agent_name":"worker","source_tool":"fetch","target_tool":"summarize","payload":"hello"}""");
         var without = policy.CheckWithEngine(check);
@@ -181,9 +181,9 @@ internal static class RestoredCases
                 Engine(ignored, _ => new Dictionary<string, object?> { ["allowed"] = false, ["reason"] = "blocked by engine" }));
         }
         catch (Gen.IshException error) { denial = (error.Code, error.Message); }
-        var reference = masker.Register(new() { Secret = "hunter2-secret" }).Reference;
-        var unmasked = policy.UnmaskWithEngine(new() { MaskerHandle = masker.Id, Value = new Dictionary<string, object?> { ["a"] = reference, ["b"] = new[] { reference } } });
-        var unmaskedEngine = policy.UnmaskWithEngine(new() { MaskerHandle = masker.Id, Value = new Dictionary<string, object?> { ["a"] = reference } },
+        var reference = masker.Register(new() { Secret = "hunter2-secret" });
+        var unmasked = policy.UnmaskWithEngine(new() { MaskerHandle = masker.Handle, Value = new Dictionary<string, object?> { ["a"] = reference, ["b"] = new[] { reference } } });
+        var unmaskedEngine = policy.UnmaskWithEngine(new() { MaskerHandle = masker.Handle, Value = new Dictionary<string, object?> { ["a"] = reference } },
             Engine(seenUnmask, _ => new Dictionary<string, object?> { ["allowed"] = true, ["sanitized_payload"] = "[engine]" }));
         return new Dictionary<string, object?>
         {

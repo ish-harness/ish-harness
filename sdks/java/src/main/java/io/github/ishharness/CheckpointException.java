@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) checkpoint_error (crates/ish-core/schemas/error-codes.json). agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message. */
+/** The failure of error code(s) checkpoint_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message. */
 public final class CheckpointException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -33,7 +33,7 @@ public final class CheckpointException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

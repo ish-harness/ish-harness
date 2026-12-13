@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param keepFirst the keep_first member (optional)
+ * @param keepLast the keep_last member (optional)
+ * @param maxMessages the max_messages member (optional)
+ * @param messages the messages member (optional)
+ */
 public record ContextCompactMessagesRequest(
     @JsonProperty("keep_first") @JsonInclude(JsonInclude.Include.NON_NULL) Long keepFirst,
     @JsonProperty("keep_last") @JsonInclude(JsonInclude.Include.NON_NULL) Long keepLast,
     @JsonProperty("max_messages") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxMessages,
     @JsonProperty("messages") @JsonInclude(JsonInclude.Include.NON_NULL) List<ContextCompactMessagesRequestMessagesItem> messages
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.keepFirst = keepFirst;
@@ -34,26 +49,57 @@ public record ContextCompactMessagesRequest(
     private Long maxMessages;
     private List<ContextCompactMessagesRequestMessagesItem> messages;
 
+    private Builder() {}
+
+    /**
+     * Sets keepFirst.
+     *
+     * @param value the keep_first member (optional)
+     * @return this builder
+     */
     public Builder keepFirst(Long value) {
       this.keepFirst = value;
       return this;
     }
 
+    /**
+     * Sets keepLast.
+     *
+     * @param value the keep_last member (optional)
+     * @return this builder
+     */
     public Builder keepLast(Long value) {
       this.keepLast = value;
       return this;
     }
 
+    /**
+     * Sets maxMessages.
+     *
+     * @param value the max_messages member (optional)
+     * @return this builder
+     */
     public Builder maxMessages(Long value) {
       this.maxMessages = value;
       return this;
     }
 
+    /**
+     * Sets messages.
+     *
+     * @param value the messages member (optional)
+     * @return this builder
+     */
     public Builder messages(List<ContextCompactMessagesRequestMessagesItem> value) {
       this.messages = value;
       return this;
     }
 
+    /**
+     * Builds the ContextCompactMessagesRequest.
+     *
+     * @return the value
+     */
     public ContextCompactMessagesRequest build() {
       return new ContextCompactMessagesRequest(keepFirst, keepLast, maxMessages, messages);
     }

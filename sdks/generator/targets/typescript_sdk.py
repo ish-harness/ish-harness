@@ -46,6 +46,11 @@ import json
 import re
 from pathlib import Path
 
+import callbacks
+import runner
+import streams
+import module_items
+import sandboxes
 import typescript_client
 from spec import BANNER, HOST_CALLBACKS_JSON, ROOT
 
@@ -187,9 +192,8 @@ class Emitter:
     def accessors(self, members: dict) -> list[str]:
         out = []
         for name, schema in members.items():
-            if name in ERROR_MEMBERS:
-                continue
-            camel = re.sub(r"_([a-z0-9])", lambda m: m.group(1).upper(), name)
+            # a detail named like a member of the error (its message) is the `detail_<name>` accessor in every SDK
+            camel = re.sub(r"_([a-z0-9])", lambda m: m.group(1).upper(), f"detail_{name}" if name in ERROR_MEMBERS else name)
             ty = self.json_type(schema)
             doc = schema.get("description") or f"details.{name}"
             out += ["", f"  /** {doc} */",
@@ -201,54 +205,52 @@ class Emitter:
         return " | ".join(json.dumps(c) for c in codes)
 
     def error_classes(self) -> str:
-        cat = self.spec.error_codes
-        types = self.spec.error_types
-        out = ["", "", "/** An error envelope's `code` and `details` (crates/ish-core/schemas/error-codes.json) with Rust's message; `cause` is",
+        surface = self.spec.surface
+        out = ["", "", "/** An error envelope's `code` and `details` (sdks/generator/surface/surface.json + error-codes.json) with Rust's message; `cause` is",
                " * the host error of the failed callback the envelope names (details.callback_id). Each code throws its typed",
                " * subclass; an envelope without a catalogued code throws IshError. */",
                "export class IshError extends Error {",
                "  declare code?: string;",
                "  declare details?: JsonValue;",
                "",
-               "  constructor(message: string, code?: string, details?: JsonValue, options?: ErrorOptions) {",
-               "    super(message, options);",
+               "  constructor(message: string, code?: string, details?: JsonValue, cause?: unknown) {",
+               "    super(message, cause === undefined ? undefined : { cause });",
                "    this.name = new.target.name;",
                "    if (code !== undefined) this.code = code;",
                "    if (details !== undefined) this.details = details;",
                "  }",
-               *self.accessors(cat["callback_details"]),
+               *self.accessors(surface.callback_details),
                "}",
                "",
                "function errorDetail(details: JsonValue | undefined, name: string): JsonValue | undefined {",
                "  return details !== null && typeof details === \"object\" && !Array.isArray(details) ? details[name] : undefined;",
                "}"]
         table = []
-        for ty, info in types.items():
-            cls = f"{ty}Error"
-            first = json.dumps(info["codes"][0])
-            table += [f"  {json.dumps(code)}: {cls}," for code in info["codes"]]
-            out += ["", "", f"/** The typed error of {', '.join(info['codes'])} (error-codes.json). */",
+        for rec in surface.error_records:
+            cls = rec.native_name("typescript")
+            first = json.dumps(rec.codes[0])
+            table += [f"  {json.dumps(code)}: {cls}," for code in rec.codes]
+            out += ["", "", f"/** The typed error of {', '.join(rec.codes)} (error-codes.json). */",
                     f"export class {cls} extends IshError {{",
-                    f"  declare readonly code: {self.code_type(info['codes'])};",
+                    f"  declare readonly code: {self.code_type(rec.codes)};",
                     "",
                     f"  /** An error of this type raised by host code (Rust reads its code, {first}, and details). */",
-                    "  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {",
-                    f"    super(message, {first}, details, options);",
+                    "  constructor(message: string, details: JsonObject = {}, cause?: unknown) {",
+                    f"    super(message, {first}, details, cause);",
                     "  }",
-                    *self.accessors(info["details"]), "}"]
+                    *self.accessors(rec.details), "}"]
         out += ["", "", "/** The typed error class of each code of crates/ish-core/schemas/error-codes.json. */",
-                "const ERROR_TYPES: Record<string, new (message: string, details: JsonObject, options?: ErrorOptions) => IshError> = {",
+                "const ERROR_TYPES: Record<string, new (message: string, details: JsonObject, cause?: unknown) => IshError> = {",
                 *table, "};",
                 "",
                 "/** The exception of a failed envelope: the typed error of its code with Rust's message, code and details (IshError",
                 " * without a catalogued code); `cause` is the host error the envelope names. */",
                 "function ishError(failure: { error?: string | undefined; code?: string | undefined; details?: unknown }, cause: unknown): Error {",
-                "  const options = cause === undefined ? undefined : { cause };",
                 "  const type = failure.code === undefined ? undefined : ERROR_TYPES[failure.code];",
                 "  const details = failure.details as JsonValue | undefined;",
-                "  if (!type) return new IshError(failure.error as string, failure.code, details, options);",
+                "  if (!type) return new IshError(failure.error as string, failure.code, details, cause);",
                 "  const object = details !== null && typeof details === \"object\" && !Array.isArray(details) ? details : {};",
-                "  return Object.assign(new type(failure.error as string, object, options), { code: failure.code });",
+                "  return Object.assign(new type(failure.error as string, object, cause), { code: failure.code });",
                 "}",
                 "install({ errors: ishError, base: IshError, parse: parseJson, stringify: stringifyJson });"]
         return "\n".join(out)
@@ -296,6 +298,20 @@ class Emitter:
             return self.error_classes()
         if "interface" in it:
             return self.interface(it)
+        if it.get("generated") == "functions":  # targets/typescript_client.py
+            return typescript_client.render_functions(self.spec)
+        if it.get("generated") == "host_handlers":  # targets/callbacks.py
+            return callbacks.typescript_host_handlers()
+        if it.get("generated") == "model_types":  # targets/callbacks.py
+            return callbacks.typescript_model_types()
+        if it.get("generated") == "sandboxes":  # targets/sandboxes.py
+            return sandboxes.typescript(self.spec)
+        if it.get("generated") == "streams":  # targets/streams.py
+            return streams.typescript(self.spec)
+        if it.get("generated") == "module_items":  # targets/module_items.py
+            return module_items.typescript(self.spec)
+        if it.get("generated") == "runner":  # targets/runner.py
+            return runner.typescript(self.spec)
         if it.get("generated") == "protocol_hosts":  # targets/typescript_client.py
             return typescript_client.render_hosts(self.spec)
         if it.get("facades"):  # the classes of sdks/c/abi/facades.json (targets/typescript_facades.py)

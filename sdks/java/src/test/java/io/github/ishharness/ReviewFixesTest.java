@@ -22,9 +22,9 @@ class ReviewFixesTest {
   // and the consumer's exception is the cause.
   @Test
   void streamHandlerThatThrowsEndsTheRunWithStreamHandlerFailed() {
-    try (IshClient client = IshClient.load()) {
-      IshException error = assertThrows(IshException.class, () -> client.stream(
-          new IshClient.AgentRequest("hi").agentName("java-stream-fail").modelProvider(r -> finalAnswer("done")), event -> {
+    try (IshClient client = new IshClient()) {
+      IshException error = assertThrows(IshException.class, () -> client.streamTo(
+          new IshClient.AgentRequest("hi").agentName("java-stream-fail").modelProvider(JsonModels.json(r -> finalAnswer("done"))), event -> {
             throw new IllegalStateException("on_event exploded");
           }));
       assertEquals("stream_handler_failed", error.code(), String.valueOf(error.responseJson()));
@@ -48,7 +48,7 @@ class ReviewFixesTest {
   // Every line, a blank one included, goes to Rust: it answers a blank line with its parse error and the loop keeps serving.
   @Test
   void mcpStdioSkipsBlankLinesAndKeepsServing() throws Exception {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       McpServer server = new McpServer(client);
       StringWriter out = new StringWriter();
       assertEquals(2L, server.serveStdio(new StringReader("\n\r\n{bad\n{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n"), out));
@@ -62,8 +62,8 @@ class ReviewFixesTest {
   // A failed close leaves the fleet open: close is retried instead of becoming a silent no-op.
   @Test
   void fleetCloseIsRetryableAfterAFailure() {
-    try (Ops client = new Ops()) {
-      var fleet = new AsyncDelegationFleet(client, Map.of("worker", (text, job) -> "ok"));
+    try (IshClient client = new IshClient()) {
+      var fleet = new AsyncDelegationFleet(Map.of("worker", (text, job) -> "ok"));
       client.closeHandle(fleet.handle()); // the native fleet is gone behind the wrapper's back
       assertThrows(IshException.class, fleet::close);
       assertThrows(IshException.class, fleet::close, "the failure did not mark the fleet closed");
@@ -82,9 +82,9 @@ class ReviewFixesTest {
   // Closing a client releases client state only; the native library stays loaded, so another client still works.
   @Test
   void closingAClientKeepsTheLibraryLoadedForTheNextOne() {
-    Ops first = new Ops();
+    IshClient first = new IshClient();
     first.close();
-    try (Ops second = new Ops()) {
+    try (IshClient second = new IshClient()) {
       assertTrue(second.abiVersion() > 0);
     }
   }

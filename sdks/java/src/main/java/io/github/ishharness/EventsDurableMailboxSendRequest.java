@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Handle returned by events.durable_mailbox.open.
+ * @param payload the payload member
+ * @param topic the topic member
+ */
 public record EventsDurableMailboxSendRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.ALWAYS) Object payload,
     @JsonProperty("topic") @JsonInclude(JsonInclude.Include.ALWAYS) String topic
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record EventsDurableMailboxSendRequest(
     private Object payload;
     private String topic = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Handle returned by events.durable_mailbox.open.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets topic.
+     *
+     * @param value the topic member
+     * @return this builder
+     */
     public Builder topic(String value) {
       this.topic = value;
       return this;
     }
 
+    /**
+     * Builds the EventsDurableMailboxSendRequest.
+     *
+     * @return the value
+     */
     public EventsDurableMailboxSendRequest build() {
       return new EventsDurableMailboxSendRequest(handle, payload, topic);
     }

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Agent, ApprovalRequiredError, CancelledError, DurableWorkflow, EventBus, InvalidArgumentError, IshClient, PersistenceStore }
   from "../dist/index.js";
+import { hostModel } from "./fixtures/host-model.mjs";
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const reply = (content, calls = []) => ({ content, tool_calls: calls, prompt_tokens: 1, completion_tokens: 1 });
@@ -19,9 +20,11 @@ function scripted(name) {
   return counter;
 }
 
+const ishClient = new IshClient();
+
 test("Agent.stream starts nothing until the first pull and yields Rust's events in order", async () => {
   const model = scripted("lookup");
-  const stream = new Agent().streamAsync("go", { model: model.model, tools: [tool("lookup", () => "found")] });
+  const stream = new Agent(ishClient, { model_provider: hostModel(model.model), tools: [tool("lookup", () => "found")] }).streamAsync("go");
   await delay(100);
   assert.equal(model.calls, 0);
   const types = [];
@@ -36,14 +39,14 @@ test("leaving a stream early stops the run and waits for it; the consumer's own 
     started = true;
     signal.addEventListener("abort", () => { sawAbort = true; reject(signal.reason); }, { once: true });
   }));
-  for await (const _event of new Agent().streamAsync("go", { model: scripted("lookup").model, tools: [slow] })) break;
+  for await (const _event of new Agent(ishClient, { model_provider: hostModel(scripted("lookup").model), tools: [slow] }).streamAsync("go")) break;
   // The loop exits only after Rust ended the run: a tool it had started was cancelled; none starts later.
   assert.equal(sawAbort, started);
   await delay(200);
   assert.equal(sawAbort, started);
   const mine = new Error("consumer stopped");
   await assert.rejects((async () => {
-    for await (const _event of new Agent().streamAsync("go", { model: scripted("lookup").model, tools: [slow] })) throw mine;
+    for await (const _event of new Agent(ishClient, { model_provider: hostModel(scripted("lookup").model), tools: [slow] }).streamAsync("go")) throw mine;
   })(), (error) => error === mine);
 });
 
@@ -51,8 +54,8 @@ test("an aborted signal gives Rust's stream_cancelled, before or during a call",
   const aborted = AbortSignal.abort();
   let modelCalled = false;
   const model = { generate: async () => { modelCalled = true; return reply("x"); } };
-  await assert.rejects(new Agent().runAsync("go", { model }, aborted), (error) => error instanceof CancelledError && error.code === "stream_cancelled");
-  await assert.rejects((async () => { for await (const _event of new Agent().streamAsync("go", { model }, aborted)); })(),
+  await assert.rejects(new Agent(ishClient, { model_provider: hostModel(model) }).runAsync("go", aborted), (error) => error instanceof CancelledError && error.code === "stream_cancelled");
+  await assert.rejects((async () => { for await (const _event of new Agent(ishClient, { model_provider: hostModel(model) }).streamAsync("go", aborted)); })(),
     (error) => error instanceof CancelledError && error.code === "stream_cancelled");
   assert.equal(modelCalled, false);
   const controller = new AbortController();
@@ -61,7 +64,7 @@ test("an aborted signal gives Rust's stream_cancelled, before or during a call",
     signal.addEventListener("abort", () => { sawAbort = true; reject(signal.reason); }, { once: true });
     controller.abort();
   }));
-  await assert.rejects(new Agent().runAsync("go", { model: scripted("wait").model, tools: [wait] }, controller.signal),
+  await assert.rejects(new Agent(ishClient, { model_provider: hostModel(scripted("wait").model), tools: [wait] }).runAsync("go", controller.signal),
     (error) => error instanceof CancelledError && error.code === "stream_cancelled");
   assert.equal(sawAbort, true);
 });
@@ -104,8 +107,8 @@ test("JSON numbers: bigint beyond 2^53 is exact both ways; NaN and Infinity reac
 test("a workflow step needing approval: pending by default, Rust's ApprovalRequiredError with raiseOnPendingApproval", async () => {
   const client = new IshClient();
   const store = new PersistenceStore(client);
-  const gate = (id, raise) => DurableWorkflow.withPersistenceStore(store, id).raiseOnPendingApproval(raise).entry("gate")
-    .addStep("gate", (input) => input, { requires_approval: true }).addEdge("gate", "END").runAsync({ n: 0 });
+  const gate = (id, raise) => new DurableWorkflow(new IshClient(), id, { persistence: store }).raiseOnPendingApproval(raise).entry("gate")
+    .addStep("gate", (input) => input, { requiresApproval: true }).addEdge("gate", "END").runAsync({ n: 0 });
   try {
     assert.equal((await gate("pending-default", undefined)).status, "pending_approval");
     await assert.rejects(gate("pending-raise", true), (error) => error instanceof ApprovalRequiredError

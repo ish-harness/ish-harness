@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param maxActive the max_active member (optional)
+ * @param name the name member
+ */
 public record SkillsActivateRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("max_active") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxActive,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record SkillsActivateRequest(
     private Long maxActive;
     private String name = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets maxActive.
+     *
+     * @param value the max_active member (optional)
+     * @return this builder
+     */
     public Builder maxActive(Long value) {
       this.maxActive = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsActivateRequest.
+     *
+     * @return the value
+     */
     public SkillsActivateRequest build() {
       return new SkillsActivateRequest(handle, maxActive, name);
     }

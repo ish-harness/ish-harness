@@ -4,10 +4,12 @@
 // tokens NaN, Infinity and -Infinity, which Rust rejects). Records, revisions, query semantics and every storage decision
 // are Rust's; this module only calls the host connector and encodes its values.
 import type {
+  AsyncStorageConnector,
+  AsyncWorkflowStepStore,
   StorageConnector,
   StorageInteger,
   StorageJsonObject,
-  WorkflowPersistenceAdapter,
+  WorkflowStepStore,
 } from "../index.js";
 
 /** Parse Rust JSON, keeping integers beyond Number.MAX_SAFE_INTEGER (literals without fraction or exponent) exact as bigint. */
@@ -81,26 +83,30 @@ export function storageInteger(value: unknown, field: string): StorageInteger | 
   throw new RangeError(`${field} must be a non-negative safe integer, bigint, or decimal string`);
 }
 
+/** The host method serving `name`: `<name>Async` of an Async* interface, else `<name>` of the synchronous one. */
+const host = (target: object, name: string) => (...args: unknown[]) => {
+  const t = target as Record<string, ((...a: unknown[]) => unknown) | undefined>;
+  return (t[`${name}Async`] ?? t[name])!.apply(target, args);
+};
+
 /** Rust's storage-connector callback request -> the host connector method; the result is encoded for Rust. */
 export function storageConnectorDispatch(
-  connector: StorageConnector,
+  connector: StorageConnector | AsyncStorageConnector,
 ): (requestJson: string) => string | Promise<string> {
   return (requestJson: string): string | Promise<string> => {
     const request = parseJson(requestJson) as StorageJsonObject;
-    const collection = String(request.collection ?? "");
-    const key = String(request.key ?? "");
-    const operation = String(request.op ?? "");
+    const [collection, key] = [String(request.collection ?? ""), String(request.key ?? "")];
+    const call = (method: string, ...rest: unknown[]) => host(connector, method)(collection, ...rest);
     const invoke = () => {
-      switch (operation) {
-        case "get": return connector.get(collection, key);
-        case "put": return connector.put(collection, key, request.record as StorageJsonObject);
-        case "put_if": return connector.putIf(collection, key, request.record as StorageJsonObject,
-          storageInteger(request.expected_revision, "expected_revision"));
-        case "query": return connector.query!(collection, request.filters as StorageJsonObject,
-          request.order_by == null ? undefined : String(request.order_by), Boolean(request.descending), storageInteger(request.limit, "limit"));
-        case "scan": return connector.scan!(collection);
-        case "delete": return connector.delete(collection, key);
-        default: throw new Error(`Unknown storage connector operation '${operation}'`);
+      switch (request.op) {
+        case "get": return call("get", key);
+        case "put": return call("put", key, request.record);
+        case "put_if": return call("putIf", key, request.record, storageInteger(request.expected_revision, "expected_revision"));
+        case "query": return call("query", request.filters, request.order_by == null ? undefined : String(request.order_by),
+          Boolean(request.descending), storageInteger(request.limit, "limit"));
+        case "scan": return call("scan");
+        case "delete": return call("delete", key);
+        default: throw new Error(`Unknown storage connector operation '${String(request.op)}'`);
       }
     };
     return mapResult(invoke(), (result) => stringifyStorageJson(result ?? null, true));
@@ -109,17 +115,13 @@ export function storageConnectorDispatch(
 
 /** Rust's workflow-persistence callback request -> the host adapter method. */
 export function workflowAdapterDispatch(
-  adapter: WorkflowPersistenceAdapter,
+  adapter: WorkflowStepStore | AsyncWorkflowStepStore,
 ): (requestJson: string) => string | Promise<string> {
+  const methods: Record<string, string> = { "get_step_result": "getStepResult",
+    "claim_workflow_step": "claimWorkflowStep", "save_step_result": "saveStepResult" };
   return (requestJson: string): string | Promise<string> => {
     const request = parseJson(requestJson);
-    let result: unknown;
-    switch (request.method) {
-      case "get_step_result": result = adapter.getStepResult(request.arguments); break;
-      case "claim_workflow_step": result = adapter.claimWorkflowStep(request.arguments); break;
-      case "save_step_result": result = adapter.saveStepResult(request.arguments); break;
-      default: throw new Error(`Unknown workflow persistence callback '${request.method}'`);
-    }
-    return jsonAnswer(result);
+    if (!(request.method in methods)) throw new Error(`Unknown workflow persistence callback '${request.method}'`);
+    return jsonAnswer(host(adapter, methods[request.method]!)(request.arguments));
   };
 }

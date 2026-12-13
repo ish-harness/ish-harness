@@ -5,24 +5,42 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param error the error member (optional)
+ * @param status the status member (optional)
+ * @param extra members the schema does not name
+ */
 public record A2aMessageRouteResponse(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.NON_NULL) A2aMessageRouteResponseStatus status,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -37,21 +55,46 @@ public record A2aMessageRouteResponse(
     private A2aMessageRouteResponseStatus status;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member (optional)
+     * @return this builder
+     */
     public Builder status(A2aMessageRouteResponseStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the A2aMessageRouteResponse.
+     *
+     * @return the value
+     */
     public A2aMessageRouteResponse build() {
       return new A2aMessageRouteResponse(error, status, extra);
     }

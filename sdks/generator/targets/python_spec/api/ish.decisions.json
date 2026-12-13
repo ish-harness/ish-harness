@@ -34,7 +34,7 @@
   },
   {
    "stmt": [
-    "from ish.facades import DecisionsClient"
+    "from ish.facades import DecisionsClient, DecisionsClientDefaults"
    ]
   }
  ]

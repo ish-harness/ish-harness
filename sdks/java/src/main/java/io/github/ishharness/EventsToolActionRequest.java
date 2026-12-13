@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param agentName the agent_name member (optional)
+ * @param arguments the arguments member (optional)
+ * @param handle the handle member
+ * @param name the name member
+ */
 public record EventsToolActionRequest(
     @JsonProperty("agent_name") @JsonInclude(JsonInclude.Include.NON_NULL) String agentName,
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> arguments,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentName = agentName;
@@ -34,26 +49,57 @@ public record EventsToolActionRequest(
     private String handle = "";
     private String name = "";
 
+    private Builder() {}
+
+    /**
+     * Sets agentName.
+     *
+     * @param value the agent_name member (optional)
+     * @return this builder
+     */
     public Builder agentName(String value) {
       this.agentName = value;
       return this;
     }
 
+    /**
+     * Sets arguments.
+     *
+     * @param value the arguments member (optional)
+     * @return this builder
+     */
     public Builder arguments(Map<String, Object> value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Builds the EventsToolActionRequest.
+     *
+     * @return the value
+     */
     public EventsToolActionRequest build() {
       return new EventsToolActionRequest(agentName, arguments, handle, name);
     }

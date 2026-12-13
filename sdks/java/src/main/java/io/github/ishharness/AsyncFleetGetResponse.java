@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param job the job member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncFleetGetResponse(
-    @JsonProperty("job") @JsonInclude(JsonInclude.Include.ALWAYS) AsyncFleetGetResponseJob job
+    @JsonProperty("job") @JsonInclude(JsonInclude.Include.ALWAYS) AsyncJob job
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.job = job;
@@ -24,13 +36,26 @@ public record AsyncFleetGetResponse(
 
   /** Builder of {@link AsyncFleetGetResponse}. */
   public static final class Builder {
-    private AsyncFleetGetResponseJob job;
+    private AsyncJob job;
 
-    public Builder job(AsyncFleetGetResponseJob value) {
+    private Builder() {}
+
+    /**
+     * Sets job.
+     *
+     * @param value the job member
+     * @return this builder
+     */
+    public Builder job(AsyncJob value) {
       this.job = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetGetResponse.
+     *
+     * @return the value
+     */
     public AsyncFleetGetResponse build() {
       return new AsyncFleetGetResponse(job);
     }

@@ -7,39 +7,39 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust agents_md handle: the handle member of every request is filled by the facade and close releases it. */
 public final class AgentsMdMemory implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final String path;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'agents_md.create' and owns the returned handle. A null req is an empty request. */
-  public AgentsMdMemory(Ops client, AgentsMdCreateRequest req) {
+  public AgentsMdMemory(IshClient client, AgentsMdCreateRequest req) {
     this(client, open(client, req));
   }
 
-  private AgentsMdMemory(Ops client, AgentsMdCreateResponse created) {
+  private AgentsMdMemory(IshClient client, AgentsMdCreateResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.path = created.path();
   }
 
   /** Calls Rust operation 'agents_md.create' with an empty request and owns the returned handle. */
-  public AgentsMdMemory(Ops client) {
+  public AgentsMdMemory(IshClient client) {
     this(client, (AgentsMdCreateRequest) null);
   }
 
-  private AgentsMdMemory(Ops client, String handle) {
+  private AgentsMdMemory(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.path = null;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static AgentsMdMemory fromHandle(Ops client, String handle) {
+  public static AgentsMdMemory fromHandle(IshClient client, String handle) {
     return new AgentsMdMemory(client, handle);
   }
 
-  private static AgentsMdCreateResponse open(Ops client, AgentsMdCreateRequest source) {
+  private static AgentsMdCreateResponse open(IshClient client, AgentsMdCreateRequest source) {
     AgentsMdCreateRequest request = source == null ? AgentsMdCreateRequest.builder().build() : source;
     return client.agentsMdCreate(request);
   }
@@ -51,7 +51,7 @@ public final class AgentsMdMemory implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

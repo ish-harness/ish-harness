@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param leaseToken the lease_token member
+ * @param leaseUntil the lease_until member
+ * @param message the message member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsDurableMailboxClaimResponseClaim(
     @JsonProperty("lease_token") @JsonInclude(JsonInclude.Include.ALWAYS) String leaseToken,
     @JsonProperty("lease_until") @JsonInclude(JsonInclude.Include.ALWAYS) Double leaseUntil,
     @JsonProperty("message") @JsonInclude(JsonInclude.Include.ALWAYS) EventsDurableMailboxClaimResponseClaimMessage message
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.leaseToken = leaseToken;
@@ -32,21 +46,46 @@ public record EventsDurableMailboxClaimResponseClaim(
     private Double leaseUntil;
     private EventsDurableMailboxClaimResponseClaimMessage message;
 
+    private Builder() {}
+
+    /**
+     * Sets leaseToken.
+     *
+     * @param value the lease_token member
+     * @return this builder
+     */
     public Builder leaseToken(String value) {
       this.leaseToken = value;
       return this;
     }
 
+    /**
+     * Sets leaseUntil.
+     *
+     * @param value the lease_until member
+     * @return this builder
+     */
     public Builder leaseUntil(Double value) {
       this.leaseUntil = value;
       return this;
     }
 
+    /**
+     * Sets message.
+     *
+     * @param value the message member
+     * @return this builder
+     */
     public Builder message(EventsDurableMailboxClaimResponseClaimMessage value) {
       this.message = value;
       return this;
     }
 
+    /**
+     * Builds the EventsDurableMailboxClaimResponseClaim.
+     *
+     * @return the value
+     */
     public EventsDurableMailboxClaimResponseClaim build() {
       return new EventsDurableMailboxClaimResponseClaim(leaseToken, leaseUntil, message);
     }

@@ -4,7 +4,7 @@
 namespace Ish.Harness;
 
 /// <summary>Operation names exposed by the Rust core ABI.</summary>
-public static class Ops
+internal static class Ops
 {
     public const string A2aClear = "a2a.clear";
     public const string A2aCreate = "a2a.create";
@@ -26,12 +26,15 @@ public static class Ops
     public const string AcpSessionStatus = "acp.session_status";
     public const string AgentHostRunnerPrepare = "agent.host_runner.prepare";
     public const string AgentOptionsValidate = "agent.options.validate";
+    public const string AgentRequestCompose = "agent.request.compose";
     public const string AgentRequestPlan = "agent.request.plan";
     public const string AgentResumePlan = "agent.resume.plan";
     public const string AgentRun = "agent.run";
+    public const string AgentStreamAdvance = "agent.stream.advance";
     public const string AgentStreamClose = "agent.stream.close";
-    public const string AgentStreamNext = "agent.stream.next";
+    public const string AgentStreamEvent = "agent.stream.event";
     public const string AgentStreamOpen = "agent.stream.open";
+    public const string AgentStreamResult = "agent.stream.result";
     public const string AgentsMdAppend = "agents_md.append";
     public const string AgentsMdAppendPitfall = "agents_md.append_pitfall";
     public const string AgentsMdCreate = "agents_md.create";
@@ -235,6 +238,7 @@ public static class Ops
     public const string GuardrailCreate = "guardrail.create";
     public const string HandleClose = "handle.close";
     public const string HostBlockingCallInAsyncContext = "host.blocking_call_in_async_context";
+    public const string HostHandlersAdd = "host.handlers.add";
     public const string HttpServerAddress = "http_server.address";
     public const string HttpServerStart = "http_server.start";
     public const string HttpServerStop = "http_server.stop";
@@ -433,6 +437,7 @@ public static class Ops
     public const string SqliteDsnParse = "sqlite.dsn.parse";
     public const string SqlitePathIsMemory = "sqlite.path_is_memory";
     public const string StatisticsPercentiles = "statistics.percentiles";
+    public const string SubagentDefinitionNormalize = "subagent.definition.normalize";
     public const string SubagentGuardCheck = "subagent.guard.check";
     public const string SubagentTaskFormatReport = "subagent.task.format_report";
     public const string SubagentTaskNormalize = "subagent.task.normalize";
@@ -442,6 +447,7 @@ public static class Ops
     public const string SubagentTaskVirtualizedReference = "subagent.task.virtualized_reference";
     public const string ToolAcceptsSecretPath = "tool.accepts_secret_path";
     public const string ToolExecutionMetadataNormalize = "tool.execution_metadata.normalize";
+    public const string ToolFromDescriptors = "tool.from_descriptors";
     public const string ToolNamesValidate = "tool.names.validate";
     public const string ToolOpenaiTool = "tool.openai_tool";
     public const string ToolOperationRequest = "tool.operation.request";
@@ -491,12 +497,15 @@ public static class Ops
         AcpSessionStatus,
         AgentHostRunnerPrepare,
         AgentOptionsValidate,
+        AgentRequestCompose,
         AgentRequestPlan,
         AgentResumePlan,
         AgentRun,
+        AgentStreamAdvance,
         AgentStreamClose,
-        AgentStreamNext,
+        AgentStreamEvent,
         AgentStreamOpen,
+        AgentStreamResult,
         AgentsMdAppend,
         AgentsMdAppendPitfall,
         AgentsMdCreate,
@@ -700,6 +709,7 @@ public static class Ops
         GuardrailCreate,
         HandleClose,
         HostBlockingCallInAsyncContext,
+        HostHandlersAdd,
         HttpServerAddress,
         HttpServerStart,
         HttpServerStop,
@@ -898,6 +908,7 @@ public static class Ops
         SqliteDsnParse,
         SqlitePathIsMemory,
         StatisticsPercentiles,
+        SubagentDefinitionNormalize,
         SubagentGuardCheck,
         SubagentTaskFormatReport,
         SubagentTaskNormalize,
@@ -907,6 +918,7 @@ public static class Ops
         SubagentTaskVirtualizedReference,
         ToolAcceptsSecretPath,
         ToolExecutionMetadataNormalize,
+        ToolFromDescriptors,
         ToolNamesValidate,
         ToolOpenaiTool,
         ToolOperationRequest,

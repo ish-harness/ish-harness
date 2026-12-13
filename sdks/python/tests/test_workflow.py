@@ -122,7 +122,7 @@ async def test_graph_workflow_is_rust_driven_and_keeps_async_loop_retries_and_re
         return {**state, "value": state["value"] + 1}
 
     def graph():
-        workflow = DurableWorkflow.with_persistence_store(store, "graph-sequence").entry("first")
+        workflow = DurableWorkflow("graph-sequence", persistence=store).entry("first")
         workflow.add_step("first", first).add_step("second", second)
         return workflow.add_edge("first", "second").add_edge("second", "END")
 
@@ -141,7 +141,7 @@ async def test_graph_workflow_is_rust_driven_and_keeps_async_loop_retries_and_re
         assert [row["step_name"] for row in replay_steps] == ["first", "second"]
 
         # Rust's retry policy re-runs a failed host step on the caller loop; a completed step replays.
-        retry = DurableWorkflow.with_persistence_store(store, "graph-sequence")
+        retry = DurableWorkflow("graph-sequence", persistence=store)
         done = await retry.run_host_step_async("retry", "retry-1", retry_once, input={"value": 2}, retries=1, backoff_seconds=0)
         assert done["output"] == {"value": 3}
         again = await retry.run_host_step_async("retry", "retry-1", retry_once, input={"value": 2}, retries=1, backoff_seconds=0)
@@ -165,7 +165,7 @@ async def test_graph_workflow_reports_original_python_callback_error_as_cause(tm
     async def broken(_state):
         raise original
 
-    workflow = DurableWorkflow.with_persistence_store(store, "graph-error").entry("broken")
+    workflow = DurableWorkflow("graph-error", persistence=store).entry("broken")
     workflow.add_step("broken", broken).add_edge("broken", "END")
     try:
         with pytest.raises(HostCallbackFailedError, match="^original callback exception$") as raised:

@@ -113,7 +113,9 @@ pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
 /// Like [`validate_json`] for schemas published in the ABI catalog, which may also use
 /// `$defs`, local `$ref`, `oneOf`, `anyOf`, `minItems` and the `contentEncoding: "base64"` annotation
 /// (a string carrying standard-alphabet base64 bytes; SDK generators derive byte overloads from it, validation
-/// ignores it). Host-supplied schemas (MCP tools,
+/// ignores it) and the `x-ish-string-shorthand: <member>` annotation of a value type (a bare string is the value naming
+/// only that member, which the operation resolves; a property taking either says so with `anyOf`, and SDK generators
+/// derive the string-taking forms from it; validation ignores it). Host-supplied schemas (MCP tools,
 /// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
 pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
@@ -162,6 +164,7 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "anyOf",
     "minItems",
     "contentEncoding",
+    "x-ish-string-shorthand",
 ];
 
 /// Validate schema structure and supported keywords without checking an
@@ -678,7 +681,7 @@ fn value_type_name(value: &Value) -> &'static str {
 /// The encoded C ABI version (major << 16 | minor) of this workspace. ish-core's
 /// `ish_ffi_abi_version` returns the same value (a test there keeps them equal); the standalone
 /// `ish-server` binary, which does not link ish-core, reports it.
-pub const C_ABI_VERSION: u32 = 0x0001_0076;
+pub const C_ABI_VERSION: u32 = 0x0002_0000;
 
 #[cfg(test)]
 mod catalog_tests {

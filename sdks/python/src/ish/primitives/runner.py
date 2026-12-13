@@ -3,12 +3,15 @@ from ish._ops_gen import Op
 import asyncio, inspect, json, os, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
-from types import MappingProxyType, SimpleNamespace
+from types import MappingProxyType
 from typing import Any, AsyncIterator, Callable, Iterator, Optional
+from dataclasses import dataclass
 from ish import _ish_core
 from ish.facades import BlobTable, ObjectTable
 from ish.facades import PersistenceStore
+from ish.integrations.models import HostModelProvider
 from .base import _normalize_tool_execution_metadata, _provider_json_schema
+from .streams import AgentStream, AsyncAgentStream
 from .types import (
     AgentResult,
     ApprovalRequiredError,
@@ -66,7 +69,7 @@ class _WrappedTool:
     unfoldable=False,
     unfold_strategy=None,
     exposed_to_model=True,
-    parameters_schema=None,
+    parameters=None,
     return_direct=False,
     read_only=None,
     defer_source_publication=False,
@@ -75,7 +78,7 @@ class _WrappedTool:
 ):
         metadata = _normalize_tool_execution_metadata(read_only, mutates, parallel_safe_override)
         self.name, self.description, self.func, self.rref, self.req = name, desc, func, rref, req
-        self.exposed_to_model, self.return_direct, self.parameters_schema = exposed_to_model, return_direct, parameters_schema
+        self.exposed_to_model, self.return_direct, self.parameters = exposed_to_model, return_direct, parameters
         self.read_only, self.mutates, self._parallel_safe_override = metadata["read_only"], metadata["mutates"], metadata["parallel_safe"]
         self.defer_source_publication, self._pending_source_values = bool(defer_source_publication), []
         self.raw_handles, self.approval_granted, self._declared_approval = bool(raw_handles), False, req
@@ -95,7 +98,7 @@ class _WrappedTool:
     def to_openai_tool(self, minify: bool = True) -> dict[str, Any]:
         if callable(getattr(self.func, "to_openai_tool", None)):
             return self.func.to_openai_tool(minify=minify)
-        return {"type": "function", "function": {"name": self.name, "description": self.description, **_ish_core._drop({"parameters": _ish_core._opt(_provider_json_schema, self.parameters_schema)})}}
+        return {"type": "function", "function": {"name": self.name, "description": self.description, **_ish_core._drop({"parameters": _ish_core._opt(_provider_json_schema, self.parameters)})}}
     # glue:end
 
     def is_approval_required(self):
@@ -169,104 +172,139 @@ class _WrappedTool:
         return sr
 
 
-class _WrappedModel:
-    def __init__(self, inner, rref):
-        self.inner, self.rref = (inner, rref)
-        self._sync_generate, self._async_generate = (
-            getattr(inner, "_generate_sync", None),
-            getattr(inner, "generate", None),
-        )
+@dataclass(slots=True)
+class RunnerOptions:
+    """Configures a Runner: the agent.run request fields its runs start from, and the host objects it serves.
+    An unset (None) option keeps Rust's default."""
 
-    def _before_native_model(self, _messages):
-        return None
+    model: Any = None
+    model_provider: Optional[HostModelProvider] = None
+    primitives: Optional[dict[str, Any]] = None
+    persistence: Optional[Any] = None
+    context_store: Optional[Any] = None
+    blob_table: Optional[Any] = None
+    object_table: Optional[Any] = None
+    data_plane_policy: Optional[Any] = None
+    secret_masker: Optional[Any] = None
+    policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None
+    lifecycle: Optional[Callable[[dict[str, Any]], Any]] = None
+    workflows: Optional[dict[str, Any]] = None
+    host_subagents: Optional[list[Any]] = None
+    max_turns: Optional[int] = None
+    artifact_barrier: Optional[bool] = None
+    expected_artifacts: Optional[list[str]] = None
+    max_artifact_retries: Optional[int] = None
+    auto_virtualize: Optional[bool] = None
+    virtualize_threshold: Optional[int] = None
+    tombstone_observations: Optional[bool] = None
+    tombstone_threshold: Optional[int] = None
+    max_unfolded_calls: Optional[int] = None
+    context_window_tokens: Optional[int] = None
+    timeout: Optional[float] = None
+    resolve_source_data_in_rust: Optional[bool] = None
+    skip_rust_deref: Optional[bool] = None
+    structured_output_schema: Optional[dict[str, Any]] = None
+    structured_output_retries: Optional[int] = None
+    context_offload: Optional[Any] = None
+    sanitize_literal_arguments: Optional[bool] = None
+    lifecycle_observers: Optional[list[Any]] = None
+    max_cost_usd: Optional[float] = None
+    max_total_tokens: Optional[int] = None
+    on_budget_exceeded: Optional[str] = None
+    tool_errors: Optional[str] = None
+    enable_circuit_breaker: Optional[bool] = None
+    circuit_breaker_threshold: Optional[int] = None
+    prompt_cost_per_million_tokens: Optional[float] = None
+    completion_cost_per_million_tokens: Optional[float] = None
+    cached_prompt_cost_per_million_tokens: Optional[float] = None
+    cache_write_cost_per_million_tokens: Optional[float] = None
+    cost_rate_provenance: Optional[dict[str, Any]] = None
+    guardrails: Optional[dict[str, Any]] = None
+    reasoning_effort: Optional[str] = None
+    max_depth: Optional[int] = None
+    pass_by_reference: Optional[bool] = None
+    preset: Optional[str] = None
+    sovereign: Optional[bool] = None
+    known_secrets: Optional[list[str]] = None
+    speculative_draft_model: Optional[Any] = None
+    speculative_gate: Optional[str] = None
+    context_compaction: Optional[bool] = None
+    compaction_turn_threshold: Optional[int] = None
+    agent_name: Optional[str] = None
 
-    def _after_native_model(self, _response):
-        return None
 
-    def _on_native_model_error(self, _event):
-        return None
+@dataclass(slots=True)
+class RunnerRunRequest:
+    """One Runner run: the agent.run request fields of the run, over the runner's configuration. An unset (None)
+    field keeps the runner's value, else Rust's default."""
 
-    def _generate_sync(self, messages, tools=None, **kwargs):
-        return self.generate(messages, tools=tools, **kwargs)
+    agent_name: Optional[str] = None
+    system_prompt: Optional[str] = None
+    user_prompt: Optional[str] = None
+    trace_id: Optional[str] = None
+    history: Optional[list[Any]] = None
+    session_id: Optional[str] = None
+    expected_artifacts: Optional[list[str]] = None
+    artifact_barrier: Optional[bool] = None
+    checkpoint_run_id: Optional[str] = None
+    resume_checkpoint: Optional[bool] = None
+    execution_fingerprint: Optional[str] = None
+    trace_context: Optional[dict[str, Any]] = None
+    worker_id: Optional[int] = None
+    approved_actions: Optional[list[Any]] = None
+    structured_output_schema: Optional[dict[str, Any]] = None
+    structured_output_retries: Optional[int] = None
+    timeout: Optional[float] = None
+    known_secrets: Optional[list[str]] = None
+    delegation: Optional[dict[str, Any]] = None
+    policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None
 
-    # glue:begin _WrappedModel.generate
-    def generate(self, messages, tools=None, **kwargs):
-        if hasattr(messages, "messages") and hasattr(messages, "output_schema"):
-            request = type(messages)(messages=messages.messages, tools=messages.tools, output_schema=messages.output_schema, options=messages.options)
-            return _run_python_awaitable(self._async_generate(request))
-        if callable(self._sync_generate):
-            return self._sync_generate(messages, tools=tools, **kwargs)
-        if callable(self._async_generate):
-            return _run_python_awaitable(self._async_generate(messages, tools=tools, **kwargs))
-        raise TypeError("Model must provide a callable generate method")
-    # glue:end
-
-    def _ish_rust_model_config(self):
-        return _ish_core._model_config(self.inner)
-
-    def __getattr__(self, name):
-        return getattr(self.inner, name)
+    def _arguments(self) -> tuple:
+        """The fields in the order of Runner._prepare_run."""
+        return (self.agent_name, self.system_prompt, self.user_prompt, self.trace_id, self.history, self.session_id, self.expected_artifacts, self.artifact_barrier, self.checkpoint_run_id, self.resume_checkpoint, self.execution_fingerprint, self.trace_context, self.worker_id, self.approved_actions, self.structured_output_schema, self.structured_output_retries, self.timeout, self.known_secrets, self.delegation, self.policy_engine,)
 
 
 class Runner:
-    def __init__(
-    self,
-    model: Any,
-    primitives: Optional[dict[str, Any]] = None,
-    persistence: Optional[Any] = None,
-    context_store: Optional[Any] = None,
-    max_turns: Optional[int] = None,
-    artifact_barrier: Optional[bool] = None,
-    expected_artifacts: Optional[list[str]] = None,
-    max_artifact_retries: Optional[int] = None,
-    auto_virtualize: Optional[bool] = None,
-    virtualize_threshold: Optional[int] = None,
-    tombstone_observations: Optional[bool] = None,
-    tombstone_threshold: Optional[int] = None,
-    data_plane_policy: Optional[Any] = None,
-    blob_table: Optional[Any] = None,
-    object_table: Optional[Any] = None,
-    max_unfolded_calls: Optional[int] = None,
-    **kwargs: Any,
-):
-        _ish_core.validate_agent_config_options_py(json.dumps({"max_unfolded_calls": max_unfolded_calls, "context_window_tokens": kwargs.get("context_window_tokens")}))
-        self._init_host_state(blob_table, object_table)
-        self.model, self.primitives, self.persistence, self.context_store = model, _ish_core._or(primitives, {}), persistence, context_store
-        self.max_turns, self.max_unfolded_calls, self.timeout = max_turns, max_unfolded_calls, kwargs.get("timeout")
-        self.artifact_barrier, self.expected_artifacts, self.max_artifact_retries = artifact_barrier, _ish_core._or(expected_artifacts, []), max_artifact_retries
-        self.auto_virtualize, self.virtualize_threshold = auto_virtualize, virtualize_threshold
-        self.tombstone_observations, self.tombstone_threshold = tombstone_observations, tombstone_threshold
-        self.data_plane_policy, self.skill_catalog, self.policy_engine = data_plane_policy, None, kwargs.get("policy_engine")
-        self.context_window_tokens = kwargs.get("context_window_tokens")
-        self.resolve_source_data_in_rust_override = kwargs.get("resolve_source_data_in_rust")
-        self.skip_rust_deref_override = kwargs.get("skip_rust_deref")
-        self.structured_output_schema = kwargs.get("structured_output_schema")
-        self.structured_output_retries = kwargs.get("structured_output_retries")
-        self.context_offload = kwargs.get("context_offload")
-        self.sanitize_literal_arguments = kwargs.get("sanitize_literal_arguments")
-        self.native_lifecycle = kwargs.get("native_lifecycle")
-        self.lifecycle_observers = kwargs.get("lifecycle_observers")
-        self.max_cost_usd, self.max_total_tokens = kwargs.get("max_cost_usd"), kwargs.get("max_total_tokens")
-        self.on_budget_exceeded = kwargs.get("on_budget_exceeded")
-        self.tool_errors = kwargs.get("tool_errors")
-        self.enable_circuit_breaker = kwargs.get("enable_circuit_breaker")
-        self.circuit_breaker_threshold = kwargs.get("circuit_breaker_threshold")
-        self.prompt_cost_per_million_tokens = kwargs.get("prompt_cost_per_million_tokens")
-        self.completion_cost_per_million_tokens = kwargs.get("completion_cost_per_million_tokens")
-        self.cached_prompt_cost_per_million_tokens = kwargs.get("cached_prompt_cost_per_million_tokens")
-        self.cache_write_cost_per_million_tokens = kwargs.get("cache_write_cost_per_million_tokens")
-        self.cost_rate_provenance = kwargs.get("cost_rate_provenance")
-        self.guardrails = kwargs.get("guardrails")
-        self.native_subagents, self.workflows = _ish_core._or(kwargs.get("native_subagents"), []), _ish_core._or(kwargs.get("workflows"), {})
-        self.reasoning_effort = kwargs.get("reasoning_effort")
-        self.max_depth, self.pass_by_reference = kwargs.get("max_depth"), kwargs.get("pass_by_reference")
-        self.preset, self.sovereign = kwargs.get("preset"), kwargs.get("sovereign")
-        self.secret_masker, self.known_secrets = kwargs.get("secret_masker"), kwargs.get("known_secrets")
-        self.speculative_draft_model, self.speculative_gate = kwargs.get("speculative_draft_model"), kwargs.get("speculative_gate")
-        self.context_compaction, self.compaction_turn_threshold = kwargs.get("context_compaction"), kwargs.get("compaction_turn_threshold")
-        self._agent_name, self._last_current_history = kwargs.get("agent_name"), []
-        self.host_subagent_callback, self.host_subagents = kwargs.get("host_subagent_callback"), _ish_core._or(kwargs.get("host_subagents"), [])
-        self.last_history, self.planner_options = [], _ish_core._or(kwargs.get("planner_options"), {})
+    def __init__(self, options: Optional[RunnerOptions] = None):
+        options = _ish_core._or(options, RunnerOptions())
+        _ish_core.validate_agent_config_options_py(json.dumps({"max_unfolded_calls": options.max_unfolded_calls, "context_window_tokens": options.context_window_tokens}))
+        self._init_host_state(options.blob_table, options.object_table)
+        self.model, self.primitives, self.persistence, self.context_store = _ish_core._or(options.model_provider, options.model), _ish_core._or(options.primitives, {}), options.persistence, options.context_store
+        self.max_turns, self.max_unfolded_calls, self.timeout = options.max_turns, options.max_unfolded_calls, options.timeout
+        self.artifact_barrier, self.expected_artifacts, self.max_artifact_retries = options.artifact_barrier, _ish_core._or(options.expected_artifacts, []), options.max_artifact_retries
+        self.auto_virtualize, self.virtualize_threshold = options.auto_virtualize, options.virtualize_threshold
+        self.tombstone_observations, self.tombstone_threshold = options.tombstone_observations, options.tombstone_threshold
+        self.data_plane_policy, self.skill_catalog, self.policy_engine = options.data_plane_policy, None, options.policy_engine
+        self.context_window_tokens = options.context_window_tokens
+        self.resolve_source_data_in_rust_override = options.resolve_source_data_in_rust
+        self.skip_rust_deref_override = options.skip_rust_deref
+        self.structured_output_schema = options.structured_output_schema
+        self.structured_output_retries = options.structured_output_retries
+        self.context_offload = options.context_offload
+        self.sanitize_literal_arguments = options.sanitize_literal_arguments
+        self.lifecycle_observers = options.lifecycle_observers
+        self.max_cost_usd, self.max_total_tokens = options.max_cost_usd, options.max_total_tokens
+        self.on_budget_exceeded = options.on_budget_exceeded
+        self.tool_errors = options.tool_errors
+        self.enable_circuit_breaker = options.enable_circuit_breaker
+        self.circuit_breaker_threshold = options.circuit_breaker_threshold
+        self.prompt_cost_per_million_tokens = options.prompt_cost_per_million_tokens
+        self.completion_cost_per_million_tokens = options.completion_cost_per_million_tokens
+        self.cached_prompt_cost_per_million_tokens = options.cached_prompt_cost_per_million_tokens
+        self.cache_write_cost_per_million_tokens = options.cache_write_cost_per_million_tokens
+        self.cost_rate_provenance = options.cost_rate_provenance
+        self.guardrails = options.guardrails
+        self.workflows = _ish_core._or(options.workflows, {})
+        self.reasoning_effort = options.reasoning_effort
+        self.max_depth, self.pass_by_reference = options.max_depth, options.pass_by_reference
+        self.preset, self.sovereign = options.preset, options.sovereign
+        self.secret_masker, self.known_secrets = options.secret_masker, options.known_secrets
+        self.speculative_draft_model, self.speculative_gate = options.speculative_draft_model, options.speculative_gate
+        self.context_compaction, self.compaction_turn_threshold = options.context_compaction, options.compaction_turn_threshold
+        self._agent_name, self._last_current_history = options.agent_name, []
+        self.host_subagents = _ish_core._or(options.host_subagents, [])
+        self.last_history = []
+        self.native_lifecycle, self.host_subagent_callback, self.native_subagents, self.planner_options = options.lifecycle, None, [], {}
 
     # glue:begin Runner._init_host_state
     def _init_host_state(self, blob_table, object_table):
@@ -380,7 +418,7 @@ class Runner:
         config = self._native_config(known_secrets, structured_output_schema, structured_output_retries, draft_config)
         options = _ish_core._drop({"artifact_barrier": _ish_core._nonempty(barrier_active), "expected_artifacts": _ish_core._nonempty(artifacts), "max_artifact_retries": self.max_artifact_retries})
         return _ish_core.NativeRunner(
-            model=_WrappedModel(self.model, self), tools=list(self._wrapped_tools().values()), workflows=list(self._wrapped_tools(self.workflows).values()),
+            model=self.model, tools=list(self._wrapped_tools().values()), workflows=list(self._wrapped_tools(self.workflows).values()),
             max_turns=self.max_turns, config_json=config, secret_masker=self.secret_masker, policy=native_policy,
             blob_table=self.blob_table, object_table=self.object_table, persistence=persistence,
             speculative_draft_model=None if draft_config is not None else draft, policy_engine=engine,
@@ -391,7 +429,7 @@ class Runner:
 
     def _wrapped_tools(self, primitives=None):
         """Host primitives (the runner's tools, or the given workflows) as the tool objects the native runner serves."""
-        return {name: _WrappedTool(getattr(p, 'name', str(p)), getattr(p, 'description', ''), (f := getattr(p, 'func', p)), self, getattr(p, 'requires_approval', False), raw_handles=getattr(p, 'raw_handles', False), secret_inputs=getattr(p, 'secret_inputs', None), unfoldable=getattr(p, 'unfoldable', False), unfold_strategy=getattr(p, 'unfold_strategy', None), exposed_to_model=getattr(p, 'entity_type', None) != EntityType.SUBAGENT, parameters_schema=getattr(p, 'parameters_schema', None), return_direct=getattr(p, 'return_direct', False), read_only=getattr(p, 'read_only', None), defer_source_publication=True, mutates=getattr(p, 'mutates', None), parallel_safe_override=getattr(p, 'parallel_safe', None)) for (name, p) in (self.primitives if primitives is None else primitives).items()}
+        return {name: _WrappedTool(getattr(p, 'name', str(p)), getattr(p, 'description', ''), (f := getattr(p, 'func', p)), self, getattr(p, 'requires_approval', False), raw_handles=getattr(p, 'raw_handles', False), secret_inputs=getattr(p, 'secret_inputs', None), unfoldable=getattr(p, 'unfoldable', False), unfold_strategy=getattr(p, 'unfold_strategy', None), exposed_to_model=getattr(p, 'entity_type', None) != EntityType.SUBAGENT, parameters=getattr(p, 'parameters', None), return_direct=getattr(p, 'return_direct', False), read_only=getattr(p, 'read_only', None), defer_source_publication=True, mutates=getattr(p, 'mutates', None), parallel_safe_override=getattr(p, 'parallel_safe', None)) for (name, p) in (self.primitives if primitives is None else primitives).items()}
 
     # glue:begin Runner._get_active_tool_schemas
     def _get_active_tool_schemas(self):
@@ -465,110 +503,63 @@ class Runner:
         """The AgentResult of Rust's run result (recorded for the push form of a stream driving it); its history is this runner's current and last history."""
         history = _chat_messages(res.get("history", []))
         self.current_history, self._last_current_history, self.last_history = list(history), list(history), list(history)
-        return _ish_core._record_result(self._agent_result(res.get("trace_id"), res, history))
+        return self._agent_result(res.get("trace_id"), res, history)
 
     @staticmethod
     def _stream_event(event):
         return StreamEvent(event_type=event["event_type"], data=event.get("data"), event_id=event.get("event_id"), trace_id=event.get("trace_id"), session_id=event.get("session_id"), sequence=event.get("sequence"), tool_call_id=event.get("tool_call_id"))
 
     # glue:begin Runner.run
-    def run(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-            history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-            expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-            checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-            trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-            approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-            structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-            known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-            policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AgentResult:
+    def run(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentResult:
         """The blocking form of run_async, the same request: host handlers answer synchronously on Rust's request threads (an
         awaitable answer ends the run with code async_handler_in_sync_call, as in every SDK)."""
         _ish_core._refuse_on_loop("Runner.run")
         cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
-        fields, native = context.run(self._prepare_run, None, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                     session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                     trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                     known_secrets, delegation, policy_engine)
+        fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
         return self._result(context.run(native.run_sync, fields, cancellation))
     # glue:end
 
     # glue:begin Runner.run_async
-    async def run_async(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-            history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-            expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-            checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-            trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-            approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-            structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-            known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-            policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AgentResult:
+    async def run_async(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentResult:
         """One agent.run request: Rust validates it, plans it, runs it and calls the host persistence hooks it declares."""
         loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
-        fields, native = context.run(self._prepare_run, loop, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                     session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                     trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                     known_secrets, delegation, policy_engine)
+        fields, native = context.run(self._prepare_run, loop, cancellation, *request._arguments())
         # Cancelling the awaiting task stops the run in Rust; its answer (stream_cancelled) is the cancellation's cause.
         return self._result(await _ish_core._await_blocking(self._get_native_executor(), cancellation, context.run, native.run_sync, fields, cancellation))
     # glue:end
 
     # glue:begin Runner.stream
-    def stream(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-            history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-            expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-            checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-            trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-            approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-            structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-            known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-            policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> Iterator[StreamEvent]:
+    def stream(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentStream:
         """The blocking form of stream_async, the same request and events; host handlers answer synchronously (see run)."""
         _ish_core._refuse_on_loop("Runner.stream")
         cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
-        fields, native = context.run(self._prepare_run, None, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                     session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                     trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                     known_secrets, delegation, policy_engine)
-        stream, ended = context.run(native._stream, fields, cancellation), False
-        try:
-            while (events := stream.next()) is not None:
-                for event in events:
-                    yield self._stream_event(event)
-            ended = True
-        finally:
-            if ended is False:  # stopped early: Rust cancels the run and abandons its pending host requests
-                cancellation.cancel()
-                stream.close()
-        self._result(stream.result)
+        fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
+        return AgentStream._of(context.run(native._stream, fields, cancellation), self._stream_event, self._result)
     # glue:end
 
     # glue:begin Runner.stream_async
-    async def stream_async(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-            history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-            expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-            checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-            trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-            approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-            structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-            known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-            policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AsyncIterator[StreamEvent]:
-        """The same agent.run request as run_async(), over Rust's pull stream: each event as Rust sends it; stopping early
-        closes the stream and waits for the run (its cancellation is not raised); a run failure is raised after the events."""
+    def stream_async(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AsyncAgentStream:
+        """The same agent.run request as run_async(), over a Rust agent stream (agent.stream.*): the run starts now and Rust
+        holds it until the first next(); each event as Rust sends it, then the run's result or failure."""
         loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
-        fields, native = context.run(self._prepare_run, loop, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                     session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                     trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                     known_secrets, delegation, policy_engine)
-        executor, ended = self._get_native_executor(), False
-        stream = context.run(native._stream, fields, cancellation)
-        try:
-            while (events := await loop.run_in_executor(executor, stream.next)) is not None:
-                for event in events:
-                    yield self._stream_event(event)
-            ended = True
-        finally:
-            if ended is False:  # stopped early: Rust cancels the run and abandons its pending host requests
-                cancellation.cancel()
-                await asyncio.shield(loop.run_in_executor(executor, stream.close))
-        self._result(stream.result)
+        fields, native = context.run(self._prepare_run, loop, cancellation, *request._arguments())
+        return AsyncAgentStream._of(context.run(native._stream, fields, cancellation), self._stream_event, self._result)
+    # glue:end
+
+    # glue:begin Runner._stream_to
+    def _stream_to(self, request: RunnerRunRequest, on_event: Any, cancellation: Optional[Any] = None) -> AgentResult:
+        """The blocking form of _stream_to_async; host handlers and on_event answer synchronously (see run)."""
+        _ish_core._refuse_on_loop("Runner.stream")
+        cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
+        fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
+        return self._result(context.run(native.run_sync, fields, cancellation, lambda event: on_event(self._stream_event(event))))
+    # glue:end
+
+    # glue:begin Runner._stream_to_async
+    async def _stream_to_async(self, request: RunnerRunRequest, on_event: Any, cancellation: Optional[Any] = None) -> AgentResult:
+        """run_async() whose stream events Rust hands to `on_event` (awaited when it returns an awaitable), one at a time;
+        a failing on_event ends the run with stream_handler_failed, whose cause it is."""
+        loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
+        fields, native = context.run(self._prepare_run, loop, cancellation, *request._arguments())
+        return self._result(await _ish_core._await_blocking(self._get_native_executor(), cancellation, context.run, native.run_sync, fields, cancellation, lambda event: on_event(self._stream_event(event))))
     # glue:end

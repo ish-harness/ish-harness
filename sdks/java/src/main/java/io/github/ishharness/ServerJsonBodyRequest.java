@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param data the data member
+ */
 public record ServerJsonBodyRequest(
     @JsonProperty("data") @JsonInclude(JsonInclude.Include.ALWAYS) Object data
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.data = data;
@@ -25,11 +37,24 @@ public record ServerJsonBodyRequest(
   public static final class Builder {
     private Object data;
 
+    private Builder() {}
+
+    /**
+     * Sets data.
+     *
+     * @param value the data member
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Builds the ServerJsonBodyRequest.
+     *
+     * @return the value
+     */
     public ServerJsonBodyRequest build() {
       return new ServerJsonBodyRequest(data);
     }

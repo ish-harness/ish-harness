@@ -396,10 +396,10 @@ func fmSurfaceProbes(P map[string]fmProbe) {
 	}
 	P["AGUIStream.close_stream"] = func(e *fmEnv) (any, error) { return e.aguiStream().CloseStream() }
 	P["AGUIEvent.validate"] = func(e *fmEnv) (any, error) {
-		return ish.NewAGUIEvent(e.c, ish.AguiEventValidateRequestEventTypeToken, map[string]any{"t": "hi"}, ptr(12.5)).Validate()
+		return ish.NewAGUIEvent(e.c, ish.AguiEventValidateRequestEventTypeToken, map[string]any{"t": "hi"}, ptr(12.5)).Validate(ish.AguiEventValidateRequest{})
 	}
 	P["AGUIEvent.to_sse"] = func(e *fmEnv) (any, error) {
-		return ish.NewAGUIEvent(e.c, ish.AguiEventValidateRequestEventTypeToken, map[string]any{"t": "hi"}, ptr(12.5)).ToSse()
+		return ish.NewAGUIEvent(e.c, ish.AguiEventValidateRequestEventTypeToken, map[string]any{"t": "hi"}, ptr(12.5)).ToSse(ish.AguiEventSseRequest{})
 	}
 	// ---------------- AgentsMdMemory ----------------
 	P["AgentsMdMemory.load"] = func(e *fmEnv) (any, error) {

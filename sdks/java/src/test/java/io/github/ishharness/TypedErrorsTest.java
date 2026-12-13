@@ -67,14 +67,14 @@ class TypedErrorsTest {
   @Test
   void anAgentRunPausedForApprovalThrowsApprovalRequiredWithAllSixFields() {
     var hostCalls = new AtomicInteger();
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = new IshClient.AgentRequest("fixture", "Use the tool.", "Charge the card")
           .agentName("java-approval").maxTurns(2)
           .initialSourceData(MAPPER.createObjectNode().put("card", "4242"))
-          .addTool(IshClient.AgentTool.of("charge", "Charge a card", objectSchema(), arguments -> {
+          .addTool(new IshClient.Tool("charge").description("Charge a card").parameters(objectSchema()).execute(arguments -> {
             hostCalls.incrementAndGet();
             return "charged";
-          }).options(new IshClient.AgentToolOptions().requiresApproval(true)));
+          }).requiresApproval(true));
       var error = assertThrows(ApprovalRequiredException.class,
           () -> MockModelSupport.run(ish, request, turn -> MockModelSupport.toolCall("charge", Map.of("amount", 5))));
       assertEquals("approval_required", error.code());
@@ -94,8 +94,8 @@ class TypedErrorsTest {
 
   @Test
   void anAgentRunOverItsTokenBudgetThrowsBudgetExceeded() {
-    try (var ish = IshClient.load()) {
-      var request = new IshClient.AgentRequest("fixture", "Answer.", "Hello").agentName("java-budget").maxTokens(1).onBudgetExceeded("raise");
+    try (var ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("fixture", "Answer.", "Hello").agentName("java-budget").maxTotalTokens(1).onBudgetExceeded("raise");
       var error = assertThrows(BudgetExceededException.class, () -> MockModelSupport.run(ish, request, turn -> MockModelSupport.finalAnswer("done")));
       assertEquals("budget_exceeded", error.code());
       assertNotNull(error.reason());
@@ -107,9 +107,9 @@ class TypedErrorsTest {
 
   @Test
   void aRecoveredToolFailureIsNotTheCause() {
-    try (var ish = IshClient.load()) {
-      var request = new IshClient.AgentRequest("fixture", "Answer.", "Hello").agentName("java-recovered").maxTokens(3).onBudgetExceeded("raise")
-          .addTool(IshClient.AgentTool.of("flaky", "Fails", objectSchema(), arguments -> {
+    try (var ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("fixture", "Answer.", "Hello").agentName("java-recovered").maxTotalTokens(3).onBudgetExceeded("raise")
+          .addTool(new IshClient.Tool("flaky").description("Fails").parameters(objectSchema()).execute(arguments -> {
             throw new IllegalStateException("tool exploded");
           }));
       // The tool failure is shown to the model; the run then fails on its budget, which no callback caused.
@@ -122,7 +122,7 @@ class TypedErrorsTest {
 
   @Test
   void theDefaultTraceIdIsRustGenerated() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = new IshClient.AgentRequest("fixture", "Answer.", "Hello").agentName("java-trace");
       var run = MockModelSupport.run(ish, request, turn -> MockModelSupport.finalAnswer("done"));
       assertTrue(run.result().path("trace_id").asText().matches("^tr_[0-9a-f]{32}$"), run.result().path("trace_id").toString());
@@ -131,11 +131,11 @@ class TypedErrorsTest {
 
   @Test
   void aFailingWorkflowStepIsExactlyTheCause() {
-    try (var ish = IshClient.load(); var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var store = new PersistenceStore(ish)) {
       var thrown = new IllegalStateException("card declined");
       var request = WorkflowCallbackStepRunRequest.builder().handle(store.handle()).workflowId("java-identity").stepName("charge")
           .stepKey("charge-1").input(Map.of("v", 1)).retries(0L).build();
-      var error = assertThrows(IshException.class, () -> ish.ops().workflowCallbackStepRunHandler(request, input -> {
+      var error = assertThrows(IshException.class, () -> ish.workflowCallbackStepRunHandler(request, (Callbacks.JsonHandler) input -> {
         throw thrown;
       }));
       assertSame(thrown, error.getCause(), error.responseJson());
@@ -149,13 +149,13 @@ class TypedErrorsTest {
 
   @Test
   void aFailingTransactionalSideEffectIsExactlyTheCause() {
-    try (var ish = IshClient.load()) {
-      var support = TransactionalSideEffect.fromHandle(ish.ops(), memoryPersistence(ish));
+    try (var ish = new IshClient()) {
+      var support = TransactionalSideEffect.fromHandle(ish, memoryPersistence(ish));
       var thrown = new IllegalStateException("provider refused");
       var request = TransactionalSideEffectRunRequest.builder().intentId("intent-identity").stepId("step").idempotencyKey("key-identity").toolName("charge")
           .arguments(MAPPER.createObjectNode().put("amount", 1)).capabilityTier(TransactionalSideEffectRunRequestCapabilityTier.STABLEIDEMPOTENCY).build();
       var failure = assertThrows(CompletionException.class,
-          () -> support.executeAsync(request, (input, token) -> CompletableFuture.failedFuture(thrown), null).toCompletableFuture().join());
+          () -> support.executeAsync(request, (input, token) -> CompletableFuture.failedFuture(thrown)).toCompletableFuture().join());
       var error = assertInstanceOf(IshException.class, failure.getCause());
       assertSame(thrown, error.getCause(), error.responseJson());
       assertEquals("charge", error.callbackName());
@@ -164,13 +164,12 @@ class TypedErrorsTest {
 
   @Test
   void aFailingA2AEndpointIsExactlyTheCause() {
-    try (var ish = IshClient.load(); var router = new A2ARouter(ish.ops())) {
+    try (var ish = new IshClient(); var router = new A2ARouter(ish)) {
       var thrown = new IllegalStateException("endpoint failed");
       router.registerEndpoint("broken", args -> {
         throw thrown;
       });
-      Map<String, Object> message = IshJson.MAPPER.convertValue(router.createMessage(A2aMessageCreateRequest.builder().sender("client")
-          .recipient("broken").action("delegate").payload(Map.of()).build()).message(), Map.class);
+      Map<String, Object> message = router.createMessage("client", "broken", "delegate", Map.of(), null);
       var error = assertThrows(IshException.class, () -> router.send(message));
       assertTrue(error.getMessage().contains("endpoint failed"), error.getMessage());
       assertSame(thrown, error.getCause(), error.responseJson());
@@ -179,7 +178,7 @@ class TypedErrorsTest {
 
   @Test
   void noCallbackIdMeansNoCause() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var error = assertThrows(IshException.class, () -> ish.invoke("persistence.workflow.steps", MAPPER.createObjectNode().put("handle", "missing")));
       assertNull(error.callbackId());
       assertNull(error.getCause());

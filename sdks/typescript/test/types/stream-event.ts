@@ -1,4 +1,7 @@
-import type { StreamEvent } from "../../dist/index.js";
+import type { StreamEvent as Event } from "../../dist/index.js";
+
+// The event fields Rust sends; `toSse` is the class's own member.
+type StreamEvent = Omit<Event, "toSse">;
 
 const complete: StreamEvent = {
   event_type: "token",

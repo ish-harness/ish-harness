@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param job the job member
+ * @param text the text member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncFleetLaunchResponse(
     @JsonProperty("job") @JsonInclude(JsonInclude.Include.ALWAYS) AsyncFleetLaunchResponseJob job,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.job = job;
@@ -29,16 +42,35 @@ public record AsyncFleetLaunchResponse(
     private AsyncFleetLaunchResponseJob job;
     private String text = "";
 
+    private Builder() {}
+
+    /**
+     * Sets job.
+     *
+     * @param value the job member
+     * @return this builder
+     */
     public Builder job(AsyncFleetLaunchResponseJob value) {
       this.job = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value the text member
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetLaunchResponse.
+     *
+     * @return the value
+     */
     public AsyncFleetLaunchResponse build() {
       return new AsyncFleetLaunchResponse(job, text);
     }

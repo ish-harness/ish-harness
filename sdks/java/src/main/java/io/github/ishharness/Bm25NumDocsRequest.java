@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle BM25 index handle.
+ */
 public record Bm25NumDocsRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -25,11 +37,24 @@ public record Bm25NumDocsRequest(
   public static final class Builder {
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value BM25 index handle.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Builds the Bm25NumDocsRequest.
+     *
+     * @return the value
+     */
     public Bm25NumDocsRequest build() {
       return new Bm25NumDocsRequest(handle);
     }

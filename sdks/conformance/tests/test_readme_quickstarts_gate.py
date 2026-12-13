@@ -55,12 +55,12 @@ def test_removed_symbol_fails(language: str, code: str, symbol: str) -> None:
 def test_removed_imports_fail() -> None:
     assert any("not exported by ish" in p for p in check("python", "from ish import Agent, NoSuchThing\n"))
     assert any("not exported" in p for p in check("typescript", 'import { Agent, NoSuchThing } from "ish-harness";\n'))
-    go_root = 'import (\n    "github.com/ish-harness/ish-harness/sdks/go"\n)\nclient, err := ish.Open("")\n'
+    go_root = 'import (\n    "github.com/ish-harness/ish-harness/sdks/go"\n)\nclient, err := ish.NewClient("")\n'
     assert any("removed root package" in p for p in check("go", go_root))
 
 
 def test_current_symbols_pass() -> None:
-    assert check("go", 'client, err := ish.Open("")\nagent := ish.NewAgent(client)\n_ = agent') == []
+    assert check("go", 'client, err := ish.NewClient("")\nagent := ish.NewAgent(client)\n_ = agent') == []
     assert check("csharp", "using var client = new IshClient();\nvar agent = new Agent(client, new AgentRunRequest());") == []
     assert check("python", 'from ish import Agent\nagent = Agent(name="a", instructions="b")\nagent.close()\n') == []
     assert check("typescript", 'import { Agent } from "ish-harness";\nconst agent = new Agent();\nagent.close();\n') == []
@@ -73,5 +73,5 @@ def test_strings_comments_and_declarations_are_ignored() -> None:
 
 
 def test_code_blocks_only_take_checked_languages() -> None:
-    text = "```sh\nish.Gone()\n```\n\n```go\nish.Open(\"\")\n```\n"
+    text = "```sh\nish.Gone()\n```\n\n```go\nish.NewClient(\"\")\n```\n"
     assert [(language, line) for language, line, _ in load().code_blocks(text)] == [("go", 5)]

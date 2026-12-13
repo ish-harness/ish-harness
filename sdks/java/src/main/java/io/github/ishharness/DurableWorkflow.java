@@ -7,46 +7,46 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle that PersistenceStore owns: the handle member of every request is filled by the facade. Constructed over a PersistenceStore, it borrows that handle and close leaves it open; created (or wrapped with fromHandle), it owns the handle and close releases it. */
 public final class DurableWorkflow implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final boolean ownsHandle;
   private final String workflowId;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  private DurableWorkflow(boolean ownsHandle, Ops client, String handle, String workflowId) {
+  private DurableWorkflow(boolean ownsHandle, IshClient client, String handle, String workflowId) {
     this.client = Objects.requireNonNull(client, "client");
     this.handle = handle;
     this.ownsHandle = ownsHandle;
     this.workflowId = workflowId;
   }
 
-  private static String open(Ops client, PersistenceCreateRequest source) {
+  private static String open(IshClient client, PersistenceCreateRequest source) {
     PersistenceCreateRequest request = source == null ? PersistenceCreateRequest.builder().build() : source;
     return client.persistenceCreate(request).handle();
   }
 
   /** Calls Rust operation 'persistence.create' and owns the returned persistence handle. A null req is an empty request. */
-  public DurableWorkflow(Ops client, String workflowId, PersistenceCreateRequest req) {
+  public DurableWorkflow(IshClient client, String workflowId, PersistenceCreateRequest req) {
     this(true, client, open(client, req), workflowId);
   }
 
   /** Calls Rust operation 'persistence.create' with an empty request and owns the returned persistence handle. */
-  public DurableWorkflow(Ops client, String workflowId) {
+  public DurableWorkflow(IshClient client, String workflowId) {
     this(client, workflowId, (PersistenceCreateRequest) null);
   }
 
-  /** Borrows the persistence handle of owner; close leaves it open. */
-  public DurableWorkflow(Ops client, String workflowId, PersistenceStore owner) {
-    this(false, client, Objects.requireNonNull(owner, "owner").handle(), workflowId);
+  /** Borrows the persistence handle of persistence; close leaves it open. */
+  public DurableWorkflow(IshClient client, String workflowId, PersistenceStore persistence) {
+    this(false, client, Objects.requireNonNull(persistence, "persistence").handle(), workflowId);
   }
 
-  /** Borrows the persistence handle of owner and calls through owner's client; close leaves the handle open. */
-  public DurableWorkflow(PersistenceStore owner, String workflowId) {
-    this(false, Objects.requireNonNull(owner, "owner").ops(), owner.handle(), workflowId);
+  /** Borrows the persistence handle of persistence and calls through its client; close leaves the handle open. */
+  public DurableWorkflow(PersistenceStore persistence, String workflowId) {
+    this(false, Objects.requireNonNull(persistence, "persistence").ops(), persistence.handle(), workflowId);
   }
 
   /** Wraps a persistence handle Rust already issued; close releases it. */
-  public static DurableWorkflow fromHandle(Ops client, String handle, String workflowId) {
+  public static DurableWorkflow fromHandle(IshClient client, String handle, String workflowId) {
     return new DurableWorkflow(true, client, handle, workflowId);
   }
 
@@ -57,7 +57,7 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
   }
 
   /** True when close releases the handle (this facade created or wrapped it). */
-  public boolean ownsHandle() {
+  boolean ownsHandle() {
     return ownsHandle;
   }
 
@@ -133,32 +133,42 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
     return client.persistenceWorkflowSteps(withPersistenceWorkflowStepsRequestFields(PersistenceWorkflowStepsRequest.builder().build()).toBuilder().handle(handle).build()).executionClaims();
   }
 
-  /** Runs Rust entry point WorkflowCallbackStepRun on a worker thread; execute's stage is awaited on the step's handler thread under a token of that request (cancelled with the given token or when Rust abandons the request). Cancelling the token cancels the step in Rust and execute's stage. A null token is a fresh one. */
-  public java.util.concurrent.CompletionStage<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest req, IshClient.HostStepExecutor execute, WorkflowStepCancellationToken cancellation) {
+  private WorkflowCallbackStepRunResponse runHostStepNative(WorkflowCallbackStepRunRequest req, Callbacks.Handler handler, IshClient.CancellationToken cancellation) {
+    Cancellation signal = new Cancellation();
+    AutoCloseable subscription = cancellation == null ? null : cancellation.onCancel(signal::cancel);
+    try {
+      return client.workflowCallbackStepRunRaw(withWorkflowCallbackStepRunRequestFields(req).toBuilder().handle(handle).build(), Map.of("*", handler), signal);
+    } finally {
+      release(subscription);
+    }
+  }
+
+  /** Runs Rust entry point WorkflowCallbackStepRun, blocking; execute's stage is awaited on the step's handler thread under a token of that request (cancelled with the given token or when Rust abandons the request); a stage still pending in a blocking call is refused by Rust (async_handler_in_sync_call). Cancelling the token (may be null) cancels the step in Rust and execute's stage. */
+  public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest req, IshClient.HostStepExecutor execute, IshClient.CancellationToken cancellation) {
     Objects.requireNonNull(execute, "execute");
-    WorkflowStepCancellationToken token = cancellation == null ? new WorkflowStepCancellationToken() : cancellation;
-    return java.util.concurrent.CompletableFuture.supplyAsync(() -> runHostStepNative(req, (step, args, request) -> {
-      WorkflowStepCancellationToken attempt = new WorkflowStepCancellationToken();
+    IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
+    return runHostStepNative(req, (step, args, request) -> {
+      IshClient.CancellationToken attempt = new IshClient.CancellationToken();
       AutoCloseable link = token.onCancel(attempt::cancel);
       Runnable unlink = request.register(attempt::cancel);
       try {
-        return IshJson.text(awaitStage(execute.execute(IshJson.parse(args), attempt), attempt));
+        return IshJson.text(IshClient.awaitStage(execute.execute(IshJson.parse(args), attempt), attempt));
       } finally {
         release(link);
         unlink.run();
       }
-    }, token));
+    }, token);
   }
 
-  /** runHostStepAsync with a fresh cancellation token. */
-  public java.util.concurrent.CompletionStage<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest req, IshClient.HostStepExecutor execute) {
-    return runHostStepAsync(req, execute, null);
+  /** runHostStep without a cancellation token. */
+  public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest req, IshClient.HostStepExecutor execute) {
+    return runHostStep(req, execute, null);
   }
 
   /** Runs the step on this thread; execute receives the step input. Cancelling the token (may be null) cancels the Rust step. */
-  public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest req, Callbacks.JsonHandler execute, WorkflowStepCancellationToken cancellation) {
+  public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest req, Callbacks.JsonHandler execute, IshClient.CancellationToken cancellation) {
     Objects.requireNonNull(execute, "execute");
-    return runHostStepNative(req, Callbacks.json(execute), cancellation);
+    return runHostStepNative(req, IshJson.handler(execute), cancellation);
   }
 
   /** runHostStep without a cancellation token. */
@@ -166,24 +176,49 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
     return runHostStep(req, execute, null);
   }
 
-  private WorkflowCallbackStepRunResponse runHostStepNative(WorkflowCallbackStepRunRequest req, Callbacks.Handler handler, WorkflowStepCancellationToken cancellation) {
-    Cancellation signal = new Cancellation();
-    AutoCloseable subscription = cancellation == null ? null : cancellation.onCancel(signal::cancel);
-    try {
-      return client.workflowCallbackStepRun(withWorkflowCallbackStepRunRequestFields(req).toBuilder().handle(handle).build(), Map.of("*", handler), signal);
-    } finally {
-      release(subscription);
-    }
+  /** runHostStep on a worker thread; cancelling the future or the token (may be null) cancels the step in Rust. */
+  public java.util.concurrent.CompletableFuture<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest req, IshClient.HostStepExecutor execute, IshClient.CancellationToken cancellation) {
+    IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
+    return IshClient.background(token, () -> runHostStep(req, execute, token));
+  }
+
+  /** runHostStepAsync without a cancellation token. */
+  public java.util.concurrent.CompletableFuture<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest req, IshClient.HostStepExecutor execute) {
+    return runHostStepAsync(req, execute, null);
+  }
+
+  /** runHostStep on a worker thread; cancelling the future or the token (may be null) cancels the step in Rust. */
+  public java.util.concurrent.CompletableFuture<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest req, Callbacks.JsonHandler execute, IshClient.CancellationToken cancellation) {
+    IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
+    return IshClient.background(token, () -> runHostStep(req, execute, token));
+  }
+
+  /** runHostStepAsync without a cancellation token. */
+  public java.util.concurrent.CompletableFuture<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest req, Callbacks.JsonHandler execute) {
+    return runHostStepAsync(req, execute, null);
   }
 
   private final WorkflowGraphBuilder graph = new WorkflowGraphBuilder();
   private final Map<String, StepHandler> stepHandlers = new java.util.concurrent.ConcurrentHashMap<>();
   private volatile Boolean raiseOnPendingApproval;
 
-  private String registerStep(String id, Callbacks.JsonHandler handler) {
+  private DurableWorkflow node(String id, GraphNodeKind kind, StepHandler handler, WorkflowStepOptions options, java.util.function.UnaryOperator<GraphNode.Builder> fields) {
     Objects.requireNonNull(handler, "handler");
-    stepHandlers.put(id, (name, input) -> IshClient.settle(handler.handle(input), null));
-    return id;
+    stepHandlers.put(id, handler);
+    GraphNode.Builder node = GraphNode.builder().id(id).kind(kind).handler(id);
+    if (options != null) node = node.maxVisits(options.maxVisits()).requiresApproval(options.requiresApproval()).compensate(options.compensate()).outputKey(options.outputKey());
+    graph.addNode(fields.apply(node).build());
+    return this;
+  }
+
+  private static StepHandler blocking(Callbacks.JsonHandler handler) {
+    Objects.requireNonNull(handler, "handler");
+    return (name, input) -> IshClient.settle(handler.handle(input), null);
+  }
+
+  private static StepHandler async(Callbacks.AsyncJsonHandler handler) {
+    Objects.requireNonNull(handler, "handler");
+    return (name, input) -> IshClient.settle(handler.handle(input), null);
   }
 
   /** Sets the entry node. */
@@ -192,66 +227,34 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
     return this;
   }
 
-  /** Appends a step node served by the named handler (registered at run time or by the fallback). */
-  public DurableWorkflow addStep(String id, String handler) {
-    return addStep(id, handler, null);
+  /** Appends a step node served by handler, registered under the node id; options may be null. */
+  public DurableWorkflow addStep(String id, Callbacks.JsonHandler handler, WorkflowStepOptions options) {
+    return node(id, GraphNodeKind.STEP, blocking(handler), options, node -> node);
   }
 
-  /** Appends a step node; options sets its optional members (requiresApproval, maxVisits, compensate, ...). */
-  public DurableWorkflow addStep(String id, String handler, java.util.function.UnaryOperator<GraphNode> options) {
-    graph.addStep(id, handler, options);
-    return this;
+  /** Appends a join step node (it waits for every parallel branch) served by handler. */
+  public DurableWorkflow addJoinStep(String id, Callbacks.JsonHandler handler, WorkflowStepOptions options) {
+    return node(id, GraphNodeKind.STEP, blocking(handler), options, node -> node.join(true));
   }
 
-  /** Appends a step node served by handler, registered under the node id. */
-  public DurableWorkflow addStep(String id, Callbacks.JsonHandler handler) {
-    return addStep(id, handler, null);
+  /** Appends a map_fan_out node running handler once per item at itemsPath, collecting results under outputKey; maxConcurrency may be null. */
+  public DurableWorkflow addMapStep(String id, Callbacks.JsonHandler handler, String itemsPath, String outputKey, Long maxConcurrency, WorkflowStepOptions options) {
+    return node(id, GraphNodeKind.MAP_FAN_OUT, blocking(handler), options, node -> node.itemsPath(itemsPath).outputKey(options != null && options.outputKey() != null ? options.outputKey() : outputKey).maxConcurrency(maxConcurrency));
   }
 
-  /** Appends a step node served by handler (registered under the node id) with optional members. */
-  public DurableWorkflow addStep(String id, Callbacks.JsonHandler handler, java.util.function.UnaryOperator<GraphNode> options) {
-    return addStep(id, registerStep(id, handler), options);
+  /** Appends a step node served by an asynchronous handler, registered under the node id; options may be null. */
+  public DurableWorkflow addStepAsync(String id, Callbacks.AsyncJsonHandler handler, WorkflowStepOptions options) {
+    return node(id, GraphNodeKind.STEP, async(handler), options, node -> node);
   }
 
-  /** Appends a join step node (it waits for every parallel branch). */
-  public DurableWorkflow addJoinStep(String id, String handler) {
-    return addJoinStep(id, handler, null);
+  /** Appends a join step node (it waits for every parallel branch) served by an asynchronous handler. */
+  public DurableWorkflow addJoinStepAsync(String id, Callbacks.AsyncJsonHandler handler, WorkflowStepOptions options) {
+    return node(id, GraphNodeKind.STEP, async(handler), options, node -> node.join(true));
   }
 
-  /** Appends a join step node with optional members. */
-  public DurableWorkflow addJoinStep(String id, String handler, java.util.function.UnaryOperator<GraphNode> options) {
-    return addStep(id, handler, node -> { GraphNode joined = node.toBuilder().join(true).build(); return options == null ? joined : options.apply(joined); });
-  }
-
-  /** Appends a join step node served by handler. */
-  public DurableWorkflow addJoinStep(String id, Callbacks.JsonHandler handler) {
-    return addJoinStep(id, handler, null);
-  }
-
-  /** Appends a join step node served by handler with optional members. */
-  public DurableWorkflow addJoinStep(String id, Callbacks.JsonHandler handler, java.util.function.UnaryOperator<GraphNode> options) {
-    return addJoinStep(id, registerStep(id, handler), options);
-  }
-
-  /** Appends a map_fan_out node running handler once per item at itemsPath, collecting results under outputKey. */
-  public DurableWorkflow addMapStep(String id, String handler, String itemsPath, String outputKey, int maxConcurrency) {
-    return addMapStep(id, handler, itemsPath, outputKey, maxConcurrency, null);
-  }
-
-  /** Appends a map_fan_out node with optional members. */
-  public DurableWorkflow addMapStep(String id, String handler, String itemsPath, String outputKey, int maxConcurrency, java.util.function.UnaryOperator<GraphNode> options) {
-    graph.addMapFanOut(id, handler, node -> { GraphNode mapped = node.toBuilder().itemsPath(itemsPath).outputKey(outputKey).maxConcurrency((long) maxConcurrency).build(); return options == null ? mapped : options.apply(mapped); });
-    return this;
-  }
-
-  /** Appends a map_fan_out node served by handler. */
-  public DurableWorkflow addMapStep(String id, Callbacks.JsonHandler handler, String itemsPath, String outputKey, int maxConcurrency) {
-    return addMapStep(id, handler, itemsPath, outputKey, maxConcurrency, null);
-  }
-
-  /** Appends a map_fan_out node served by handler with optional members. */
-  public DurableWorkflow addMapStep(String id, Callbacks.JsonHandler handler, String itemsPath, String outputKey, int maxConcurrency, java.util.function.UnaryOperator<GraphNode> options) {
-    return addMapStep(id, registerStep(id, handler), itemsPath, outputKey, maxConcurrency, options);
+  /** Appends a map_fan_out node running an asynchronous handler once per item at itemsPath, collecting results under outputKey; maxConcurrency may be null. */
+  public DurableWorkflow addMapStepAsync(String id, Callbacks.AsyncJsonHandler handler, String itemsPath, String outputKey, Long maxConcurrency, WorkflowStepOptions options) {
+    return node(id, GraphNodeKind.MAP_FAN_OUT, async(handler), options, node -> node.itemsPath(itemsPath).outputKey(options != null && options.outputKey() != null ? options.outputKey() : outputKey).maxConcurrency(maxConcurrency));
   }
 
   /** Adds an edge. */
@@ -261,13 +264,13 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
   }
 
   /** Adds parallel edges: every target runs, then the join node. */
-  public DurableWorkflow addParallelEdges(String from, String... targets) {
+  public DurableWorkflow addParallel(String from, String... targets) {
     graph.addParallelEdge(from, targets);
     return this;
   }
 
   /** Routes from to the first branch whose condition holds, else to defaultTo. */
-  public DurableWorkflow addConditionalEdges(String from, List<ConditionalBranch> branches, String defaultTo) {
+  public DurableWorkflow addConditional(String from, List<ConditionalBranch> branches, String defaultTo) {
     graph.setConditionalEdge(from, ConditionalEdges.builder().branches(branches).default_(defaultTo).build());
     return this;
   }
@@ -279,8 +282,8 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
   }
 
   /** Caps the steps one run may execute. */
-  public DurableWorkflow maxSteps(int max) {
-    graph.maxSteps((long) max);
+  public DurableWorkflow maxSteps(long value) {
+    graph.maxSteps(value);
     return this;
   }
 
@@ -291,7 +294,7 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
   }
 
   /** The graph assembled so far. */
-  public WorkflowGraph buildGraph() {
+  public WorkflowGraph graph() {
     return graph.build();
   }
 
@@ -306,50 +309,25 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
     return this;
   }
 
-  /** The 'raise_on_pending_approval' value sent with each run (null: Rust's default). */
-  public Boolean raiseOnPendingApproval() {
-    return raiseOnPendingApproval;
-  }
-
-  /** Runs the graph from initialState; steps are served by the inline handlers. */
+  /** Runs the graph from initialState; each node's handler serves it. */
   public WorkflowGraphRunResponse run(Object initialState) {
-    return run(initialState, null, null);
+    return run(initialState, null);
   }
 
-  /** Runs the graph; a step with no inline handler goes to fallback (may be null). */
-  public WorkflowGraphRunResponse run(Object initialState, StepHandler fallback) {
-    return run(initialState, fallback, null);
+  /** Runs the graph through workflowGraphRunHandlers (Rust entry point ish_ffi_workflow_graph_run). Cancelling cancellation (may be null) stops the run in Rust before its next step. Parallel and map steps may run concurrently; handlers must be thread-safe. */
+  public WorkflowGraphRunResponse run(Object initialState, Cancellation cancellation) {
+    return client.workflowGraphRunHandlers(withWorkflowGraphRunRequestFields(WorkflowGraphRunRequest.builder().graph(graph.build()).initialState(initialState).raiseOnPendingApproval(raiseOnPendingApproval).build()).toBuilder().handle(handle).build(), new LinkedHashMap<>(stepHandlers), null, cancellation == null ? new Cancellation() : cancellation);
   }
 
-  /** Runs the graph through workflowGraphRunHandlers (Rust entry point ish_ffi_workflow_graph_run). Cancelling the token (may be null) stops the run in Rust before its next step. Parallel and map steps may run concurrently; handlers must be thread-safe. */
-  public WorkflowGraphRunResponse run(Object initialState, StepHandler fallback, WorkflowStepCancellationToken cancellation) {
-    Cancellation signal = new Cancellation();
-    AutoCloseable subscription = cancellation == null ? null : cancellation.onCancel(signal::cancel);
-    WorkflowGraphRunResponse out;
-    try {
-      out = client.workflowGraphRunHandlers(withWorkflowGraphRunRequestFields(WorkflowGraphRunRequest.builder().graph(graph.build()).initialState(initialState).raiseOnPendingApproval(raiseOnPendingApproval).build()).toBuilder().handle(handle).build(), new LinkedHashMap<>(stepHandlers), fallback, signal);
-    } finally {
-      release(subscription);
-    }
-    return out;
+  /** run on a worker thread: its step handlers may complete asynchronously; cancelling the future or cancellation stops the run in Rust. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphRunResponse> runAsync(Object initialState, Cancellation cancellation) {
+    Cancellation signal = cancellation == null ? new Cancellation() : cancellation;
+    return IshClient.background(new IshClient.CancellationToken(signal, null), () -> run(initialState, signal));
   }
 
-  /** run on a worker thread: its step handlers may complete asynchronously; cancelling the future or the token stops the run in Rust. */
-  public java.util.concurrent.CompletableFuture<WorkflowGraphRunResponse> runAsync(Object initialState, StepHandler fallback, WorkflowStepCancellationToken cancellation) {
-    WorkflowStepCancellationToken token = cancellation == null ? new WorkflowStepCancellationToken() : cancellation;
-    Cancellation signal = new Cancellation();
-    signal.register(token::cancel);
-    return IshClient.background(new IshClient.CancellationToken(signal, null), () -> run(initialState, fallback, token));
-  }
-
-  /** runAsync with a fallback and no token. */
-  public java.util.concurrent.CompletableFuture<WorkflowGraphRunResponse> runAsync(Object initialState, StepHandler fallback) {
-    return runAsync(initialState, fallback, null);
-  }
-
-  /** runAsync served by the inline handlers only. */
+  /** runAsync with no cancellation of its own. */
   public java.util.concurrent.CompletableFuture<WorkflowGraphRunResponse> runAsync(Object initialState) {
-    return runAsync(initialState, null, null);
+    return runAsync(initialState, null);
   }
 
   private static void release(AutoCloseable resource) {
@@ -394,18 +372,5 @@ public final class DurableWorkflow implements AutoCloseable, RustHandle {
     WorkflowGraphRunRequest.Builder b = r.toBuilder();
     if (r.workflowId() == null || r.workflowId().isEmpty()) b.workflowId(workflowId);
     return b.build();
-  }
-
-  private static Object awaitStage(java.util.concurrent.CompletionStage<?> stage, WorkflowStepCancellationToken token) throws Exception {
-    if (stage == null) return null;
-    java.util.concurrent.CompletableFuture<?> pending = stage.toCompletableFuture();
-    AutoCloseable abort = token.onCancel(() -> pending.cancel(true));
-    try {
-      return pending.get();
-    } catch (java.util.concurrent.ExecutionException failure) {
-      throw failure.getCause() instanceof Exception cause ? cause : failure;
-    } finally {
-      release(abort);
-    }
   }
 }

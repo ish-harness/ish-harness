@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -105,11 +106,11 @@ func runWorkflowAdapterSection(client *IshClient) (map[string]any, error) {
 	request := gen.WorkflowCallbackStepRunRequest{
 		Handle: store.Handle, WorkflowId: "adapter-workflow", StepName: "work", StepKey: "fixed", Input: map[string]any{"value": 1},
 	}
-	first, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
+	first, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
 	if err != nil {
 		return nil, err
 	}
-	replay, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
+	replay, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +138,7 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (map[string]any,
 		StepKey: "callback-lifecycle-key", Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
 		BackoffSeconds: ref(0.0), BackoffFactor: ref(2.0),
 	}
-	paused, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
+	paused, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
 	if err != nil {
 		return nil, err
 	}
@@ -148,11 +149,11 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (map[string]any,
 	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: *paused.SnapshotId}); err != nil {
 		return nil, err
 	}
-	resumed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
+	resumed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
 	if err != nil {
 		return nil, err
 	}
-	replayed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, execute)
+	replayed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
 	if err != nil {
 		return nil, err
 	}
@@ -1019,14 +1020,15 @@ func runWorkflowExecutionSection(client *IshClient) (map[string]any, error) {
 		return nil, err
 	}
 	defer store.Close()
+	step, mapKind, items, mapped, concurrency, join, visits := gen.GraphNodeKindStep, gen.GraphNodeKindMapFanOut, "items", "mapped", int64(2), true, int64(2)
 	graph := gen.NewWorkflowGraphBuilder().Entry("start").
 		AddStep("start", "noop").
-		AddMapFanOut("map", "map_item", gen.NodeWithItemsPath("items"), gen.NodeWithOutputKey("mapped"), gen.NodeWithMaxConcurrency(2)).
+		AddNode(gen.GraphNode{Id: "map", Kind: &mapKind, Handler: "map_item", ItemsPath: &items, OutputKey: &mapped, MaxConcurrency: &concurrency}).
 		AddStep("fork", "noop").
 		AddStep("branch_a", "branch_a").
 		AddStep("branch_b", "branch_b").
-		AddStep("join", "noop", gen.NodeWithJoin(true)).
-		AddStep("draft", "draft", gen.NodeWithMaxVisits(2)).
+		AddNode(gen.GraphNode{Id: "join", Kind: &step, Handler: "noop", Join: &join}).
+		AddNode(gen.GraphNode{Id: "draft", Kind: &step, Handler: "draft", MaxVisits: &visits}).
 		AddStep("verify", "noop").
 		AddEdge("start", "map").AddEdge("map", "fork").
 		AddParallelEdge("fork", "branch_a", "branch_b").
@@ -1061,12 +1063,12 @@ func runWorkflowExecutionSection(client *IshClient) (map[string]any, error) {
 	}
 	initial := map[string]any{"items": []any{"first", "second", "third"}, "score": 0.0}
 	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: "conformance-graph-run", Graph: graph, InitialState: initial}
-	first, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, stepHandler)
+	first, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(stepHandler))
 	if err != nil {
 		return nil, err
 	}
 	callsAfterFirst := len(calls)
-	replay, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, stepHandler)
+	replay, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(stepHandler))
 	if err != nil {
 		return nil, err
 	}
@@ -1090,7 +1092,7 @@ func runWorkflowExecutionSection(client *IshClient) (map[string]any, error) {
 func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStore, workflowID string) (map[string]any, error) {
 	graph := gen.NewWorkflowGraphBuilder().Entry("prepare").
 		AddStep("prepare", "prepare").
-		AddStep("deploy", "deploy", gen.NodeWithRequiresApproval(true)).
+		AddNode(gen.GraphNode{Id: "deploy", Kind: ref(gen.GraphNodeKindStep), Handler: "deploy", RequiresApproval: ref(true)}).
 		AddEdge("prepare", "deploy").AddEdge("deploy", "END").Build()
 	calls := make([]string, 0, 2)
 	handler := func(_ context.Context, name string, _ any) (any, error) {
@@ -1102,7 +1104,7 @@ func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStor
 	}
 	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: workflowID, Graph: graph, InitialState: map[string]any{}}
 	run := func() (*gen.WorkflowGraphRunResponse, error) {
-		return client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, handler)
+		return client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(handler))
 	}
 	pending, err := run()
 	if err != nil {
@@ -1696,10 +1698,10 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "integer"}}, "required": []string{"value"}},
 	}
 	mcpServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
-	if err := mcpServer.AddTool(incrementTool, func(_ context.Context, args map[string]any) (any, error) {
+	if err := mcpServer.AddTool(incrementTool, gen.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
 		val, _ := asInt64(args["value"])
 		return fmt.Sprintf("incremented:%d", val+1), nil
-	}); err != nil {
+	})); err != nil {
 		return nil, err
 	}
 	listedResponse, err := mcpServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
@@ -1712,9 +1714,9 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		return nil, err
 	}
 	failingServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
-	if err := failingServer.AddTool(incrementTool, func(context.Context, map[string]any) (any, error) {
+	if err := failingServer.AddTool(incrementTool, gen.HostFunc(func(context.Context, map[string]any) (any, error) {
 		return nil, errors.New("fixture failed")
-	}); err != nil {
+	})); err != nil {
 		return nil, err
 	}
 	tcError, err := failingServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "increment", "arguments": map[string]any{"value": 4}}})
@@ -1722,12 +1724,13 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		return nil, err
 	}
 
-	acpServer, err := gen.NewACPServer(client.c, func(_ context.Context, prompt, _ string) (string, error) {
-		return "handled: " + prompt, nil
-	})
+	acpServer, err := gen.NewACPServer(client.c)
 	if err != nil {
 		return nil, err
 	}
+	acpServer.SetRunner(func(_ context.Context, prompt, _ string) (string, error) {
+		return "handled: " + prompt, nil
+	})
 	if _, err := acpServer.HandleRPC(ctx, `{"jsonrpc":"2.0","id":3,"method":"initialize"}`); err != nil {
 		return nil, err
 	}
@@ -1745,11 +1748,11 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		return nil, err
 	}
 	acpAnswer := asString(asMap(acpPrompted["result"])["response"])
-	acpStatus, err := acpServer.SessionStatus(gen.AcpSessionStatusRequest{SessionId: &sid})
+	acpStatus, err := acpServer.SessionStatus(sid)
 	if err != nil {
 		return nil, err
 	}
-	acpStatusRes := map[string]any{"status": acpStatus.Status}
+	acpStatusRes := map[string]any{"status": acpStatus}
 	if err := acpServer.Close(); err != nil {
 		return nil, err
 	}
@@ -1763,9 +1766,9 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := router.RegisterEndpoint("worker", func(_ context.Context, message map[string]any) (any, error) {
+	if err := router.RegisterEndpoint("worker", gen.HostFunc(func(_ context.Context, message map[string]any) (any, error) {
 		return "received: " + asString(asMap(message["payload"])["task"]), nil
-	}); err != nil {
+	})); err != nil {
 		return nil, err
 	}
 	makeA2AMessage := func(recipient string) (map[string]any, error) {
@@ -1987,7 +1990,7 @@ func protocolHostProbes(client *IshClient) (map[string]any, error) {
 	for _, description := range []string{"first", "second"} {
 		answer := description
 		if err := server.AddTool(map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
-			func(context.Context, map[string]any) (any, error) { return answer, nil }); err != nil {
+			gen.HostFunc(func(context.Context, map[string]any) (any, error) { return answer, nil })); err != nil {
 			return nil, err
 		}
 	}
@@ -2008,17 +2011,34 @@ func protocolHostProbes(client *IshClient) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	responses := []any{}
-	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
-		var response any
-		if err := json.Unmarshal([]byte(line), &response); err != nil {
-			return nil, err
+	var asyncOutput strings.Builder
+	asyncHandled, err := server.ServeStdioAsync(ctx, strings.NewReader(protocolStdioInput), &asyncOutput).Wait()
+	if err != nil {
+		return nil, err
+	}
+	decode := func(text string) ([]any, error) {
+		responses := []any{}
+		for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+			var response any
+			if err := json.Unmarshal([]byte(line), &response); err != nil {
+				return nil, err
+			}
+			responses = append(responses, response)
 		}
-		responses = append(responses, response)
+		return responses, nil
+	}
+	responses, err := decode(output.String())
+	if err != nil {
+		return nil, err
+	}
+	asyncResponses, err := decode(asyncOutput.String())
+	if err != nil {
+		return nil, err
 	}
 	return map[string]any{
 		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": asMap(asSlice(asMap(called["result"])["content"])[0])["text"]},
 		"mcp_stdio":           map[string]any{"handled": handled, "responses": responses},
+		"mcp_stdio_async":     map[string]any{"handled": asyncHandled, "responses": asyncResponses},
 	}, nil
 }
 
@@ -2819,7 +2839,15 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	offloaded := asString(offRes["offloaded"])
 	artPath := ""
 	if _, after, ok := strings.Cut(offloaded, "file://"); ok {
-		artPath, _, _ = strings.Cut(after, "]")
+		rawURL, _, _ := strings.Cut(after, "]")
+		if artURL, parseErr := url.Parse("file://" + rawURL); parseErr == nil {
+			// file:///C:/dir/f.txt has the path /C:/dir/f.txt; drop the slash before a drive letter.
+			artPath = artURL.Path
+			if len(artPath) > 2 && artPath[0] == '/' && artPath[2] == ':' {
+				artPath = artPath[1:]
+			}
+			artPath = filepath.FromSlash(artPath)
+		}
 	}
 	artBytes, artErr := os.ReadFile(artPath)
 	artMatches := artErr == nil && string(artBytes) == "0123456789"

@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) invalid_type (crates/ish-core/schemas/error-codes.json). A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message. */
+/** The failure of error code(s) invalid_type (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message. */
 public final class InvalidTypeException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -23,7 +23,7 @@ public final class InvalidTypeException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

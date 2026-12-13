@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param currentJson the current_json member
+ * @param storedJson the stored_json member
+ */
 public record WorkflowStepInputMatchesRequest(
     @JsonProperty("current_json") @JsonInclude(JsonInclude.Include.ALWAYS) String currentJson,
     @JsonProperty("stored_json") @JsonInclude(JsonInclude.Include.ALWAYS) String storedJson
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.currentJson = currentJson;
@@ -28,16 +41,35 @@ public record WorkflowStepInputMatchesRequest(
     private String currentJson = "";
     private String storedJson = "";
 
+    private Builder() {}
+
+    /**
+     * Sets currentJson.
+     *
+     * @param value the current_json member
+     * @return this builder
+     */
     public Builder currentJson(String value) {
       this.currentJson = value;
       return this;
     }
 
+    /**
+     * Sets storedJson.
+     *
+     * @param value the stored_json member
+     * @return this builder
+     */
     public Builder storedJson(String value) {
       this.storedJson = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowStepInputMatchesRequest.
+     *
+     * @return the value
+     */
     public WorkflowStepInputMatchesRequest build() {
       return new WorkflowStepInputMatchesRequest(currentJson, storedJson);
     }

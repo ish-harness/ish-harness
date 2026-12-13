@@ -7,9 +7,9 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle. */
 public final class PromptCache {
-  private final Ops client;
+  private final IshClient client;
 
-  public PromptCache(Ops client) {
+  public PromptCache(IshClient client) {
     this.client = client;
   }
 

@@ -1,5 +1,6 @@
 """Public Python wrappers whose Rust ABI operations were not yet reached."""
 
+from ish.functions import model_supports_temperature
 import asyncio
 import json
 
@@ -10,7 +11,6 @@ from ish import (
     AsyncDelegationFleet,
     ContextStore,
     PersistenceStore,
-    model_supports_temperature,
 )
 from ish.context import ContextCompactor
 from ish.context.document import ProgressiveContext
@@ -21,8 +21,8 @@ from ish.primitives.types import ChatMessage
 
 
 def test_model_supports_temperature_is_answered_by_rust():
-    assert model_supports_temperature("gpt-4o") is True
-    assert model_supports_temperature("o1") is False
+    assert model_supports_temperature(model="gpt-4o") is True
+    assert model_supports_temperature(model="o1") is False
 
 
 def test_context_document_inspect_stats_and_clear():
@@ -54,7 +54,7 @@ def test_progressive_context_document_inspect_stats_and_clear():
 def test_context_compactor_archives_middle_messages():
     messages = [ChatMessage(role="user", content=f"m{i}") for i in range(10)]
     compacted = ContextCompactor().compact(
-        messages=[m.model_dump(exclude_none=True) for m in messages], max_messages=4, keep_first=1, keep_last=2
+        messages=[dict(m) for m in messages], max_messages=4, keep_first=1, keep_last=2
     )
     assert [m["content"] for m in compacted][0] == "m0"
     assert [m["content"] for m in compacted][-2:] == ["m8", "m9"]
@@ -104,7 +104,7 @@ async def test_fleet_close_cancels_running_jobs_through_rust():
     await asyncio.wait_for(started.wait(), 5)
     (job,) = fleet.list()
     assert job["status"] == "running"
-    await fleet.close()
+    await fleet.close_async()
     await asyncio.wait_for(cancelled.wait(), 5)
 
 

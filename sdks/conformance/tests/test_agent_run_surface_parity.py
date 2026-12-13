@@ -29,7 +29,18 @@ def _python_parameters(items: list[dict]) -> set[str]:
             "ish.primitives.agent.Agent.run",
         }
     )
-    return set(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*:", signatures))
+    fields = set(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*:", signatures))
+    # Agent's canonical request-object form carries the complete wire surface;
+    # its convenience constructor/run parameters intentionally cover only the
+    # common call shape.  Count the generated request fields as reachable too.
+    fields.update(
+        item["name"]
+        for item in items
+        if item["sdk"] == "python"
+        and item["kind"] == "field"
+        and item["public_path"].startswith("ish.dto.AgentRunRequest.")
+    )
+    return fields
 
 
 def _sdk_fields(items: list[dict]) -> dict[str, set[str]]:
@@ -41,7 +52,7 @@ def _sdk_fields(items: list[dict]) -> dict[str, set[str]]:
         identity = item.get("type_identity", "")
         name = item["name"]
         if sdk == "typescript":
-            if path.startswith("ish.AgentOptions.") and kind in ("PropertySignature", "PropertyDeclaration"):
+            if path.startswith("ish.AgentRequest.") and kind in ("PropertySignature", "PropertyDeclaration"):
                 fields[sdk].add(path.rsplit(".", 1)[-1])
             if path == "ish.Agent.run" and kind == "MethodDeclaration":
                 fields[sdk].update(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\??\s*:", item["signature"]))
@@ -51,9 +62,9 @@ def _sdk_fields(items: list[dict]) -> dict[str, set[str]]:
 
 
 def _typescript_inherited_options() -> set[str]:
-    """The agent.run fields TypeScript AgentOptions inherits from the generated ops.AgentRunRequest (it extends an
-    Omit of it); the public API inventory lists only the members AgentOptions declares itself."""
-    declaration = _declaration(ROOT / "sdks/typescript/src/index.ts", "export interface AgentOptions", "> {")
+    """The agent.run fields TypeScript AgentRequest inherits from the generated ops.AgentRunRequest (it extends an
+    Omit of it); the public API inventory lists only the members AgentRequest declares itself."""
+    declaration = _declaration(ROOT / "sdks/typescript/src/index.ts", "export interface AgentRequest", "> {")
     if "ops.AgentRunRequest" not in declaration:
         return set()
     omitted = set(re.findall(r'\|\s*"([a-z0-9_]+)"', declaration))
@@ -68,55 +79,31 @@ def _declaration(path: Path, start: str, end: str) -> str:
 
 
 def _generated_fields() -> dict[str, set[str]]:
-    """Wire field names of the generated AgentRunRequest in Go, C# and Java."""
-    go = _declaration(ROOT / "sdks/go/ish/types_gen.go", "type AgentRunRequest struct {", "\n}\n")
-    cs = _declaration(ROOT / "sdks/csharp/ish/Agent.g.cs", "public sealed record AgentRunRequest : IDisposable", "\n}\n")
-    java = _declaration(ROOT / "sdks/java/src/main/java/io/github/ishharness/AgentRunRequest.java",
-                        "public record AgentRunRequest(", "\n) {")
+    """Wire field names of the generated AgentRequest in Go, C# and Java (one request object in every SDK)."""
+    go = _declaration(ROOT / "sdks/go/ish/agent_gen.go", "type AgentRequest struct {", "\n}\n")
+    cs = _declaration(ROOT / "sdks/csharp/ish/Agent.g.cs", "public sealed record AgentRequest\n{", "\n}\n")
+    java = _declaration(ROOT / "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+                        "public static final class AgentRequest {", "\n  }\n")
     return {
-        "go": set(re.findall(r'`json:"([a-z0-9_]+)[,"]', go)),
-        # Host-object properties (an IHostX interface) are serialized by the adapter, not by a JsonPropertyName.
-        "csharp": set(re.findall(r'JsonPropertyName\("([a-z0-9_]+)"\)', cs)) | set(re.findall(r'public I[A-Z]\w*\? (\w+) \{ get; init; \}', cs)),
-        "java": set(re.findall(r'@JsonProperty\("([a-z0-9_]+)"\)', java)),
+        "go": {_snake_case(name) for name in re.findall(r"^\t([A-Z][A-Za-z0-9]*) ", go, re.M)},
+        # Host-object properties (an IHostX interface or the HostPersistence record) are serialized by the adapter, not by a JsonPropertyName.
+        "csharp": set(re.findall(r'JsonPropertyName\("([a-z0-9_]+)"\)', cs))
+        | {_snake_case(name) for name in re.findall(r"public (?:I[A-Z]\w*|HostPersistence)\? (\w+) \{ get; init; \}", cs)},
+        "java": {_snake_case(name) for name in re.findall(r"public AgentRequest ([a-z][A-Za-z0-9]*)\(", java)},
     }
 
 
 def _aliases() -> dict[str, dict[str, set[str]]]:
-    # These are the deliberate idiomatic spellings/adapters. Everything else
-    # must be present under the Rust agent.run field name (snake/camel/Pascal).
-    return {
-        "python": {
-            "agent_name": {"name"},
-            "system_prompt": {"instructions"},
-            "user_prompt": {"prompt"},
-            "blob_table_handle": {"blob_table"},
-            "object_table_handle": {"object_table"},
-            "persistence_handle": {"persistence"},
-            # A host persistence object passed as `persistence` sends host_persistence (the hooks it has as methods).
-            "host_persistence": {"persistence"},
-            "data_policy_handle": {"data_plane_policy"},
-            "secret_masker_handle": {"secret_masker"},
-            "skill_catalog_handle": {"skills"},
-            # The `context` object supplies the Rust handle and its storage directory.
-            "context_handle": {"context"},
-            "context_storage_dir": {"context"},
-        },
-        "typescript": {
-            "agent_name": {"name"},
-            "system_prompt": {"instructions"},
-            "user_prompt": {"prompt"},
-            "skill_catalog_handle": {"skill_catalog"},
-            # The host persistence object (AgentOptions.persistence) sets host_persistence to the hooks it implements.
-            "host_persistence": {"persistence"},
-            # The `context` object supplies the Rust handle and its storage directory.
-            "context_handle": {"context"},
-            "context_storage_dir": {"context"},
-        },
-        # AgentRunRequest.HostPersistence (an IHostPersistence) sets host_persistence to its declared hooks.
-        "csharp": {"host_persistence": {"HostPersistence"}},
-        "java": {},
-        "go": {},
+    """No SDK renames a Rust agent.run field: every SDK's AgentRequest carries it under the Rust name. The two host
+    objects that supply Rust handles stand for them in every SDK alike."""
+    shared = {
+        # The `context` object supplies the Rust handle and its storage directory.
+        "context_handle": {"context"},
+        "context_storage_dir": {"context"},
+        # A host persistence object is sent as host_persistence (the hooks it implements).
+        "host_persistence": {"host_persistence"},
     }
+    return {sdk: dict(shared) for sdk in ("python", "typescript", "go", "csharp", "java")}
 
 
 # Fields every SDK fills in itself from objects the caller already passes, so they are

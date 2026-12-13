@@ -16,7 +16,7 @@ from . import errors as _errors  # noqa: F401  (registers the typed errors the k
 from ._kernel import IshError  # noqa: F401
 
 ABI_MINOR = @ABI_MINOR@
-# libish_core is loaded on first use (ish/_native.py: ABI major 1 and minor >= ABI_MINOR), or explicitly by IshClient.
+# libish_core is loaded on first use (ish/_native.py: ABI major ABI_MAJOR and minor >= ABI_MINOR), or explicitly by IshClient.
 
 
 def _drop(fields: dict, keep: Any = ()) -> dict:
@@ -51,13 +51,13 @@ class _Handle:
     _CLOSE = "handle.close"
     _handle: str | None = None
 
-    def __del__(self) -> None:
+    def close(self) -> None:  # releases the object now; collection does the same, later calls do nothing
         handle, self._handle = self._handle, None
         if handle:
-            try:
-                _kernel.call_json(self._CLOSE, {"handle": handle})
-            except Exception:  # interpreter shutdown, library gone
-                pass
+            _kernel.call_json(self._CLOSE, {"handle": handle})
+
+    def __del__(self) -> None:
+        _quietly(self.close)  # interpreter shutdown, library gone
 
 
 # ---- helpers of the generated public package (ish/**) ------------------------------------------------------------
@@ -98,6 +98,23 @@ def _quietly(fn: Any, *args: Any) -> None:
         fn(*args)
     except Exception:
         pass
+
+
+def _failure_of(call: Any) -> Any:
+    """The failure `call()` raises, or None (an agent stream's err(): the failure its result() raises)."""
+    try:
+        call()
+    except Exception as error:  # noqa: BLE001
+        return error
+    return None
+
+
+def _caused(error: Any, cause: BaseException) -> BaseException:
+    """`error` with `cause` as its cause, or `cause` when there is no error (an agent stream's fail())."""
+    if error is None:
+        return cause
+    error.__cause__ = cause
+    return error
 
 
 def _json_value(value: Any) -> Any:
@@ -247,22 +264,23 @@ def _adopt(cls: Any, handle: str) -> Any:
 # ---- shared host helpers (prim) ----------------------------------------------------------------------------------
 
 
-def _descriptor_tools(tool_cls: Any, descriptors: list, call: Any) -> list:
-    """Rust tool descriptors ({name, description, parameters, read_only?, mutates?, parallel_safe?}) as host tools
-    of `tool_cls`; a tool's callback answers `call(descriptor, arguments)` for the keyword arguments it is given."""
-    return [_descriptor_tool(tool_cls, descriptor, call) for descriptor in descriptors]
+def _operation_executor(execute: Any, name: Any, description: Any, descriptor: dict) -> Any:
+    """`execute`; for an operation tool without one, the callable that runs the tool's operation through Rust."""
+    if execute is not None or "operation" not in descriptor:
+        return execute
+    call = _operation_tool_call(_kernel.call)
 
-
-def _descriptor_tool(tool_cls: Any, descriptor: dict, call: Any) -> Any:
     async def invoke(**arguments: Any) -> Any:
         return await _awaited(call(descriptor, arguments))
 
-    invoke.__name__, invoke.__doc__ = descriptor["name"], descriptor.get("description")
-    tool = tool_cls(invoke, name=descriptor["name"], description=descriptor.get("description"),
-                    read_only=descriptor.get("read_only"), mutates=descriptor.get("mutates"),
-                    parallel_safe=descriptor.get("parallel_safe"))
-    tool.parameters_schema, tool.output_schema = descriptor.get("parameters"), descriptor.get("output_schema")
-    return tool
+    invoke.__name__, invoke.__doc__ = name, description
+    return invoke
+
+
+def _tools_from_descriptors(tool_cls: Any, descriptors: list, fields: tuple) -> list:
+    """Rust tool descriptors as `tool_cls` objects: the keys of `fields` are its options, any other key its `extra`."""
+    return [tool_cls(**{key: value for key, value in descriptor.items() if key in fields},
+                     extra={key: value for key, value in descriptor.items() if key not in fields}) for descriptor in descriptors]
 
 
 def _operation_tool_call(invoke: Any) -> Any:

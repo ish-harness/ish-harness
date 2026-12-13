@@ -924,7 +924,7 @@ impl LocalSandbox {
         let clean_pat = pattern.replace("**/", "");
         let mut matched = Vec::new();
         for c in candidates {
-            let rel_to_t = c.strip_prefix(&t).unwrap_or(&c).to_string_lossy();
+            let rel_to_t = virtual_path(c.strip_prefix(&t).unwrap_or(&c));
             let fname = c
                 .file_name()
                 .map(|n| n.to_string_lossy())
@@ -935,7 +935,7 @@ impl LocalSandbox {
                 fnmatch_simple(&rel_to_t, pattern)
             };
             if is_match {
-                matched.push(c.to_string_lossy().into_owned());
+                matched.push(virtual_path(&c));
             }
         }
         matched.sort();
@@ -993,7 +993,7 @@ impl LocalSandbox {
                     if re.is_match(line) {
                         matches.push(format!(
                             "{}:{}: {}",
-                            file_path.display(),
+                            virtual_path(&file_path),
                             idx + 1,
                             line.trim()
                         ));
@@ -1011,6 +1011,15 @@ impl LocalSandbox {
             Ok(matches.join("\n"))
         }
     }
+}
+
+/// Renders a path relative to the sandbox root in the sandbox's virtual form: components joined
+/// with `/` on every platform, so tool results and glob patterns do not depend on the host OS.
+fn virtual_path(path: &Path) -> String {
+    path.components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Installs tokio's SIGCHLD handler (it reaps child processes through signal-hook-registry, which sets
@@ -1157,8 +1166,12 @@ fn macos_sandbox_profile(
 
 #[cfg(windows)]
 fn shell_command(command: &str) -> tokio::process::Command {
+    use std::os::windows::process::CommandExt;
     let mut process = tokio::process::Command::new("cmd.exe");
-    process.arg("/C").arg(command);
+    // The command line goes to cmd.exe verbatim, as `sh -c` receives it: `arg` would quote it
+    // and escape its inner quotes as `\"`, which cmd.exe does not understand.
+    process.arg("/C");
+    process.as_std_mut().raw_arg(command);
     process
 }
 
@@ -1482,6 +1495,28 @@ mod profile_tests {
             .grep("needle", ".", true)
             .unwrap()
             .starts_with("notes.txt:1:"));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn glob_and_grep_results_use_forward_slashes_on_every_platform() {
+        let root = temporary_root();
+        fs::create_dir_all(root.join("src").join("pkg")).unwrap();
+        fs::write(root.join("src").join("pkg").join("main.py"), "needle\n").unwrap();
+        let sandbox = LocalSandbox::new(root.to_str().unwrap());
+
+        assert_eq!(sandbox.glob("**/*.py", ".").unwrap(), "src/pkg/main.py");
+        assert_eq!(
+            sandbox.glob("src/pkg/*.py", ".").unwrap(),
+            "src/pkg/main.py"
+        );
+        assert_eq!(sandbox.glob("*.py", "src/pkg").unwrap(), "src/pkg/main.py");
+        assert_eq!(
+            sandbox.grep("needle", ".", true).unwrap(),
+            "src/pkg/main.py:1: needle"
+        );
+        assert_eq!(sandbox.ls("src").unwrap(), "pkg/");
 
         fs::remove_dir_all(root).unwrap();
     }

@@ -436,11 +436,11 @@ func fsAGUI(c *gen.Client) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	validated, err := event.Validate()
+	validated, err := event.Validate(gen.AguiEventValidateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	sse, err := event.ToSse()
+	sse, err := event.ToSse(gen.AguiEventSseRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -642,7 +642,11 @@ func fsSideEffect(c *gen.Client) (map[string]any, error) {
 	run := func(intentID, key, tier string, lookup func(context.Context, any) (any, error)) any {
 		js, _ := json.Marshal(map[string]any{"intent_id": intentID, "step_id": "s1", "idempotency_key": key, "tool_name": "charge",
 			"capability_tier": tier, "arguments": map[string]any{"amount": 5}})
-		out, err := effects.Execute(context.Background(), fsReq[gen.TransactionalSideEffectRunRequest](string(js)), execute, lookup)
+		var statusLookup gen.ExecutorHandler // nil: not registered (a nil func wrapped as a handler is rejected)
+		if lookup != nil {
+			statusLookup = gen.ExecutorFunc(lookup)
+		}
+		out, err := effects.Execute(context.Background(), fsReq[gen.TransactionalSideEffectRunRequest](string(js)), gen.ExecutorFunc(execute), statusLookup)
 		if err != nil {
 			return map[string]any{"error_code": fsCode(err)}
 		}
@@ -682,9 +686,10 @@ func fsSideEffect(c *gen.Client) (map[string]any, error) {
 }
 
 func fsGraphBuilder(c *gen.Client) (map[string]any, error) {
+	step, page, approval := gen.GraphNodeKindStep, "page", true
 	graph := gen.NewWorkflowGraphBuilder().Entry("fetch").MaxSteps(5).
-		AddStep("fetch", "fetch", gen.NodeWithOutputKey("page")).
-		AddStep("summarize", "summarize", gen.NodeWithRequiresApproval(true)).
+		AddNode(gen.GraphNode{Id: "fetch", Kind: &step, Handler: "fetch", OutputKey: &page}).
+		AddNode(gen.GraphNode{Id: "summarize", Kind: &step, Handler: "summarize", RequiresApproval: &approval}).
 		AddEdge("fetch", "summarize").AddEdge("summarize", "END").Build()
 	raw, err := c.Invoke("workflow.graph.validate", map[string]any{"graph": graph, "registered_handlers": []string{"fetch", "summarize"}})
 	if err != nil {

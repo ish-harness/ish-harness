@@ -167,7 +167,7 @@ public static class PortWorkflowTests
     {
         using var client = new IshClient();
         var graph = new WorkflowGraphBuilder().Entry("map")
-            .AddMapFanOut("map", "map_item", node => node with { ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 1, MaxVisits = 0 }).Build();
+            .AddNode(new GraphNode { Id = "map", Kind = GraphNodeKind.MapFanOut, Handler = "map_item", ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 1, MaxVisits = 0 }).Build();
         ExpectIshError(() => client.WorkflowGraphValidate(new WorkflowGraphValidateRequest { Graph = graph }), "max_visits", "map options");
     }
 
@@ -178,7 +178,7 @@ public static class PortWorkflowTests
         using var client = new IshClient();
         var graph = new WorkflowGraphBuilder().Entry("start")
             .AddStep("start", "start")
-            .AddMapFanOut("map", "map", node => node with { ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 2 })
+            .AddNode(new GraphNode { Id = "map", Kind = GraphNodeKind.MapFanOut, Handler = "map", ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 2 })
             .AddEdge("start", "map").AddEdge("map", "END").Build();
         var (store, request) = GraphRun(client, "csharp-per-step-callbacks", graph, new { });
         using (store)
@@ -199,7 +199,7 @@ public static class PortWorkflowTests
         using var client = new IshClient();
         var graph = new WorkflowGraphBuilder().Entry("start")
             .AddStep("start", "start").AddStep("left", "left").AddStep("right", "right")
-            .AddStep("join", "join", node => node with { Join = true })
+            .AddNode(new GraphNode { Id = "join", Kind = GraphNodeKind.Step, Handler = "join", Join = true })
             .AddParallelEdge("start", "left", "right")
             .AddEdge("left", "join").AddEdge("right", "join").AddEdge("join", "END").Build();
         var (store, request) = GraphRun(client, "csharp-per-step-join", graph, new { });
@@ -223,10 +223,10 @@ public static class PortWorkflowTests
         using var client = new IshClient();
         var graph = new WorkflowGraphBuilder().Entry("start")
             .AddStep("start", "noop")
-            .AddMapFanOut("map", "map_item", node => node with { ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 2 })
+            .AddNode(new GraphNode { Id = "map", Kind = GraphNodeKind.MapFanOut, Handler = "map_item", ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 2 })
             .AddStep("fork", "noop").AddStep("branch_a", "branch_a").AddStep("branch_b", "branch_b")
-            .AddStep("join", "noop", node => node with { Join = true })
-            .AddStep("draft", "draft", node => node with { MaxVisits = 3 })
+            .AddNode(new GraphNode { Id = "join", Kind = GraphNodeKind.Step, Handler = "noop", Join = true })
+            .AddNode(new GraphNode { Id = "draft", Kind = GraphNodeKind.Step, Handler = "draft", MaxVisits = 3 })
             .AddStep("verify", "noop")
             .AddEdge("start", "map").AddEdge("map", "fork")
             .AddParallelEdge("fork", "branch_a", "branch_b")
@@ -287,7 +287,7 @@ public static class PortWorkflowTests
         using var client = new IshClient();
         using var dir = Check.Temp();
         using var store = new PersistenceStore(client, new PersistenceCreateRequest { Path = Path.Combine(dir.Path, "persist.db"), Mode = PersistenceCreateRequestMode.DiskSync });
-        var sequence = store.SaveIntent(new PersistenceIntentSaveRequest { Intent = JsonSerializer.Deserialize<PersistenceIntentSaveRequestIntent>(Raw(Intent("intent-1", "key-1", "send_email", "Neither")), IshJson.Options)! });
+        var sequence = store.SaveIntent(new PersistenceIntentSaveRequest { Intent = JsonSerializer.Deserialize<SideEffectIntent>(Raw(Intent("intent-1", "key-1", "send_email", "Neither")), IshJson.Options)! });
         store.AwaitDurableAck(new PersistenceAwaitDurableAckRequest { Seq = sequence, TimeoutMs = 5000 });
         Check.That(store.GetRingBufferStats().DurableSeq >= sequence, "Rust did not report the intent as durable");
         var byId = store.GetIntent(new PersistenceIntentGetRequest { IntentId = "intent-1" });
@@ -327,7 +327,7 @@ public static class PortWorkflowTests
     {
         using var client = new IshClient();
         using var store = new PersistenceStore(client);
-        var saved = store.SaveIntent(new PersistenceIntentSaveRequest { Intent = JsonSerializer.Deserialize<PersistenceIntentSaveRequestIntent>(Raw(Intent("i1", "k1", "tool", "Neither")), IshJson.Options)! });
+        var saved = store.SaveIntent(new PersistenceIntentSaveRequest { Intent = JsonSerializer.Deserialize<SideEffectIntent>(Raw(Intent("i1", "k1", "tool", "Neither")), IshJson.Options)! });
         var updated = store.UpdateIntentStatus(new PersistenceIntentUpdateRequest { IntentId = "i1", Status = PersistenceIntentUpdateRequestStatus.Completed, ResultJson = """{"ok":true}""" });
         Check.Equal(saved + 1, updated, "intent update sequence follows the save sequence");
 

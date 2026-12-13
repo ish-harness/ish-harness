@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param payload the payload member (optional)
+ */
 public record DataPolicyPayloadLengthRequest(
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.NON_NULL) String payload
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.payload = payload;
@@ -25,11 +37,24 @@ public record DataPolicyPayloadLengthRequest(
   public static final class Builder {
     private String payload;
 
+    private Builder() {}
+
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member (optional)
+     * @return this builder
+     */
     public Builder payload(String value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyPayloadLengthRequest.
+     *
+     * @return the value
+     */
     public DataPolicyPayloadLengthRequest build() {
       return new DataPolicyPayloadLengthRequest(payload);
     }

@@ -175,7 +175,7 @@ public static class PortSecurityEventsTests
         var scope = dir.Path.Replace('\\', '/') + "/**";
         using (var permissions = new PermissionsManager(client, new PermissionsCreateRequest
         {
-            DefaultMode = "deny", Rules = [new PermissionsCreateRequestRulesItem { Paths = [scope], Operations = ["read"], Mode = "allow" }],
+            DefaultMode = "deny", Rules = [new PermissionRule { Paths = [scope], Operations = ["read"], Mode = "allow" }],
         }))
         {
             Check.That(El(permissions.CheckToolCall(new PermissionsCheckToolCallRequest { ToolName = "read_file", InputPayload = new Dictionary<string, object?> { ["path"] = dir.Path + "/a.txt" } }).Extra).GetProperty("allowed").GetBoolean(), "Rust denied a read inside the permitted scope");

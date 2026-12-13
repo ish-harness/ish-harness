@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param content the content member (optional)
+ * @param includeContent When false (or content empty) prompt_block is empty.
+ * @param memory the memory member (optional)
+ * @param name the name member (optional)
+ * @param subagents Subagent names; non-strings are silently dropped.
+ * @param tools Tool names; non-strings are silently dropped.
+ */
 public record SkillsActivationFormatRequest(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.NON_NULL) String content,
     @JsonProperty("include_content") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean includeContent,
@@ -14,12 +23,20 @@ public record SkillsActivationFormatRequest(
     @JsonProperty("subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> subagents,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -40,36 +57,79 @@ public record SkillsActivationFormatRequest(
     private List<String> subagents;
     private List<String> tools;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member (optional)
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets includeContent.
+     *
+     * @param value When false (or content empty) prompt_block is empty.
+     * @return this builder
+     */
     public Builder includeContent(Boolean value) {
       this.includeContent = value;
       return this;
     }
 
+    /**
+     * Sets memory.
+     *
+     * @param value the memory member (optional)
+     * @return this builder
+     */
     public Builder memory(Boolean value) {
       this.memory = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member (optional)
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value Subagent names; non-strings are silently dropped.
+     * @return this builder
+     */
     public Builder subagents(List<String> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value Tool names; non-strings are silently dropped.
+     * @return this builder
+     */
     public Builder tools(List<String> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsActivationFormatRequest.
+     *
+     * @return the value
+     */
     public SkillsActivationFormatRequest build() {
       return new SkillsActivationFormatRequest(content, includeContent, memory, name, subagents, tools);
     }

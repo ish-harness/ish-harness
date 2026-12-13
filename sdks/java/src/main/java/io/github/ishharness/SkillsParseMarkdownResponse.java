@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param body the body member
+ * @param frontmatter Parsed YAML-like frontmatter (free-form).
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SkillsParseMarkdownResponse(
     @JsonProperty("body") @JsonInclude(JsonInclude.Include.ALWAYS) String body,
     @JsonProperty("frontmatter") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> frontmatter
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.body = body;
@@ -29,16 +42,35 @@ public record SkillsParseMarkdownResponse(
     private String body = "";
     private Map<String, Object> frontmatter = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets body.
+     *
+     * @param value the body member
+     * @return this builder
+     */
     public Builder body(String value) {
       this.body = value;
       return this;
     }
 
+    /**
+     * Sets frontmatter.
+     *
+     * @param value Parsed YAML-like frontmatter (free-form).
+     * @return this builder
+     */
     public Builder frontmatter(Map<String, Object> value) {
       this.frontmatter = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsParseMarkdownResponse.
+     *
+     * @return the value
+     */
     public SkillsParseMarkdownResponse build() {
       return new SkillsParseMarkdownResponse(body, frontmatter);
     }

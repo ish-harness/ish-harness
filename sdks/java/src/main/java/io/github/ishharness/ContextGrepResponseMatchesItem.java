@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param contextAfter the context_after member
+ * @param contextBefore the context_before member
+ * @param lineNumber the line_number member
+ * @param lineText the line_text member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextGrepResponseMatchesItem(
     @JsonProperty("context_after") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> contextAfter,
@@ -13,12 +20,20 @@ public record ContextGrepResponseMatchesItem(
     @JsonProperty("line_number") @JsonInclude(JsonInclude.Include.ALWAYS) Long lineNumber,
     @JsonProperty("line_text") @JsonInclude(JsonInclude.Include.ALWAYS) String lineText
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.contextAfter = contextAfter;
@@ -35,26 +50,57 @@ public record ContextGrepResponseMatchesItem(
     private Long lineNumber;
     private String lineText = "";
 
+    private Builder() {}
+
+    /**
+     * Sets contextAfter.
+     *
+     * @param value the context_after member
+     * @return this builder
+     */
     public Builder contextAfter(List<String> value) {
       this.contextAfter = value;
       return this;
     }
 
+    /**
+     * Sets contextBefore.
+     *
+     * @param value the context_before member
+     * @return this builder
+     */
     public Builder contextBefore(List<String> value) {
       this.contextBefore = value;
       return this;
     }
 
+    /**
+     * Sets lineNumber.
+     *
+     * @param value the line_number member
+     * @return this builder
+     */
     public Builder lineNumber(Long value) {
       this.lineNumber = value;
       return this;
     }
 
+    /**
+     * Sets lineText.
+     *
+     * @param value the line_text member
+     * @return this builder
+     */
     public Builder lineText(String value) {
       this.lineText = value;
       return this;
     }
 
+    /**
+     * Builds the ContextGrepResponseMatchesItem.
+     *
+     * @return the value
+     */
     public ContextGrepResponseMatchesItem build() {
       return new ContextGrepResponseMatchesItem(contextAfter, contextBefore, lineNumber, lineText);
     }

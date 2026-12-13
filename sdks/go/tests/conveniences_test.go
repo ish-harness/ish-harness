@@ -1,12 +1,10 @@
 package tests
 
-// Generated conveniences that close the gaps against the removed hand-written SDK: facade tool shortcuts, byte and
-// duration helpers, key/value maps, request defaults, plan tools, execution claims, approval sessions held in Rust.
+// Generated conveniences that close the gaps against the removed hand-written SDK: facade tool shortcuts,
+// request defaults, plan tools, execution claims, approval sessions held in Rust.
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -14,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
@@ -86,122 +83,6 @@ func TestConvenienceFacadeAgentToolsAreBoundToTheirHandle(t *testing.T) {
 	}
 }
 
-func TestConvenienceBytesRoundTripThroughBase64AndByteArrays(t *testing.T) {
-	c := open(t)
-
-	// base64 string fields (sandbox.wasm.execute): the exit-code-7 module of the facade tests.
-	wasm := []byte{0, 'a', 's', 'm', 1, 0, 0, 0,
-		1, 8, 2, 0x60, 1, 0x7f, 0, 0x60, 0, 0,
-		2, 0x24, 1, 22, 'w', 'a', 's', 'i', '_', 's', 'n', 'a', 'p', 's', 'h', 'o', 't', '_', 'p', 'r', 'e', 'v', 'i', 'e', 'w', '1',
-		9, 'p', 'r', 'o', 'c', '_', 'e', 'x', 'i', 't', 0, 0,
-		3, 2, 1, 1,
-		7, 10, 1, 6, '_', 's', 't', 'a', 'r', 't', 0, 1,
-		10, 8, 1, 6, 0, 0x41, 7, 0x10, 0, 0x0b}
-	root := t.TempDir()
-	sb, err := ish.NewSandbox(c, ish.SandboxCreateRequest{RootDir: &root})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sb.Close()
-	var req ish.SandboxWasmExecuteRequest
-	req.SetModuleBytes(wasm)
-	req.SetStdinBytes([]byte("in"))
-	if req.ModuleB64 != base64.StdEncoding.EncodeToString(wasm) {
-		t.Fatalf("module not base64 encoded: %q", req.ModuleB64)
-	}
-	if got, err := req.ModuleBytes(); err != nil || string(got) != string(wasm) {
-		t.Fatalf("module round trip: %v %v", got, err)
-	}
-	res, err := sb.RunWasiModule(req)
-	if err != nil || res.ExitCode == nil || *res.ExitCode != 7 {
-		t.Fatalf("wasi result=%+v err=%v", res, err)
-	}
-	if out, err := res.StdoutBytes(); err != nil || len(out) != 0 {
-		t.Fatalf("stdout=%v err=%v", out, err)
-	}
-	bad := ish.SandboxWasmExecuteResponse{StdoutB64: "***"}
-	if _, err := bad.StdoutBytes(); err == nil {
-		t.Fatal("invalid base64 must be an error, not silently empty")
-	}
-
-	// byte arrays (data.blob.*): the wire carries a JSON number array, the host passes []byte.
-	blobs, _, err := c.DataBlobCreateHandle(ish.DataBlobCreateRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer blobs.Close()
-	var store ish.DataBlobStoreRequest
-	store.SetRawBytes([]byte{0, 1, 254, 255})
-	if len(store.Bytes) != 4 || store.Bytes[3] != 255 {
-		t.Fatalf("raw bytes not widened: %v", store.Bytes)
-	}
-	stored, err := blobs.Store(store)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := blobs.Get(ish.DataBlobGetRequest{Reference: stored.Reference})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b := got.RawBytes(); string(b) != string([]byte{0, 1, 254, 255}) {
-		t.Fatalf("blob bytes=%v", b)
-	}
-}
-
-func TestConvenienceDurationsConvertToTheWireUnit(t *testing.T) {
-	var proc ish.SandboxProcessExecuteRequest
-	proc.SetTimeoutDuration(1500 * time.Millisecond)
-	proc.SetCpuTimeDuration(1500 * time.Millisecond) // integer seconds round up, never down to 0
-	if proc.TimeoutMs == nil || *proc.TimeoutMs != 1500 || proc.CpuTimeSeconds == nil || *proc.CpuTimeSeconds != 2 {
-		t.Fatalf("timeout_ms=%v cpu_time_seconds=%v", proc.TimeoutMs, proc.CpuTimeSeconds)
-	}
-	if proc.TimeoutDuration() != 1500*time.Millisecond || proc.CpuTimeDuration() != 2*time.Second {
-		t.Fatalf("getters: %v %v", proc.TimeoutDuration(), proc.CpuTimeDuration())
-	}
-	if (ish.SandboxProcessExecuteRequest{}).TimeoutDuration() != 0 {
-		t.Fatal("unset duration must read as 0")
-	}
-
-	// fractional seconds keep their precision where Rust takes a number
-	var exec ish.SandboxExecuteRequest
-	exec.SetTimeoutDuration(2500 * time.Millisecond)
-	if exec.Timeout == nil || *exec.Timeout != 2.5 {
-		t.Fatalf("timeout=%v", exec.Timeout)
-	}
-	raw, _ := json.Marshal(exec)
-	if !strings.Contains(string(raw), `"timeout":2.5`) {
-		t.Fatalf("wire form %s", raw)
-	}
-	var agent ish.AgentRunRequest
-	agent.SetTimeoutDuration(30 * time.Second)
-	if agent.Timeout == nil || *agent.Timeout != 30 {
-		t.Fatalf("agent timeout=%v", agent.Timeout)
-	}
-	var poll ish.EventsPollRequest
-	poll.SetWaitDuration(250 * time.Millisecond)
-	if poll.WaitMs == nil || *poll.WaitMs != 250 {
-		t.Fatalf("wait_ms=%v", poll.WaitMs)
-	}
-}
-
-func TestConvenienceKeyValueListsTakeAMap(t *testing.T) {
-	c := open(t)
-	var req ish.SubagentTaskPrepareRequest
-	req.Prompt = "Review invoice totals"
-	req.SetSourceDataMap(map[string]string{"private_notes": "secret", "invoice_data": "total = 12"})
-	if len(req.SourceData) != 2 || req.SourceData[0].Key != "invoice_data" || req.SourceData[1].Key != "private_notes" {
-		t.Fatalf("source data must be sorted by key: %+v", req.SourceData)
-	}
-	got, err := c.SubagentTaskPrepare(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Rust decides which entries a subagent may see: the private note is withheld.
-	if got.SourceData["invoice_data"] != "total = 12" || len(got.SourceData) != 1 || len(got.ContextKeys) != 1 {
-		t.Fatalf("prepared=%+v", got)
-	}
-}
-
 func TestConvenienceDecisionsClientFillsDefaults(t *testing.T) {
 	c := open(t)
 	var seen string
@@ -213,7 +94,7 @@ func TestConvenienceDecisionsClientFillsDefaults(t *testing.T) {
 	}))
 	defer srv.Close()
 	questions := []ish.ModelDecideRequestQuestionsItem{{Type: "choice", Name: "c", Instructions: "i", Choices: []string{"yes", "no"}}}
-	d := ish.NewDecisionsClientWithDefaults(c, ish.DecisionsClientDefaults{
+	d := ish.NewDecisionsClient(c, ish.DecisionsClientDefaults{
 		Provider: ptr("openai"), Model: ptr("default-model"), BaseUrl: ptr(srv.URL), ApiKey: ptr("default-key"),
 	})
 	res, err := d.Decide(ish.ModelDecideRequest{Input: "pick", Questions: questions})
@@ -240,7 +121,7 @@ func TestConvenienceExecutionClaimsAreRustsFilteredList(t *testing.T) {
 	// A host step that fails leaves an uncertain claim; Rust reports it in the same response as the steps.
 	_, err = c.WorkflowCallbackStepRunHandler(context.Background(), ish.WorkflowCallbackStepRunRequest{
 		Handle: store.Handle, WorkflowId: "w1", StepName: "charge", StepKey: "charge-1", Input: map[string]any{"amount": 7},
-	}, func(context.Context, any) (any, error) { return nil, errors.New("boom") })
+	}, ish.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("boom") }))
 	if err == nil {
 		t.Fatal("expected host step failure")
 	}
@@ -256,12 +137,12 @@ func TestConvenienceExecutionClaimsAreRustsFilteredList(t *testing.T) {
 
 func TestConveniencePlanHandleReturnsItsToolDescriptors(t *testing.T) {
 	c := open(t)
-	plan, _, err := c.PlanCreateHandle(ish.PlanCreateRequest{})
+	plan, _, err := handleOf(c)(c.PlanCreate(ish.PlanCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer plan.Close()
-	tools, err := plan.AgentTools(ish.PlanAgentToolsRequest{})
+	tools, err := plan.c.PlanAgentTools(ish.PlanAgentToolsRequest{Handle: plan.ID})
 	if err != nil || len(tools.Tools) != 1 {
 		t.Fatalf("tools=%+v err=%v", tools, err)
 	}
@@ -270,7 +151,7 @@ func TestConveniencePlanHandleReturnsItsToolDescriptors(t *testing.T) {
 		t.Fatalf("tool=%+v", tool)
 	}
 	// The same descriptor plan.markdown has always carried.
-	md, err := plan.Markdown(ish.PlanMarkdownRequest{})
+	md, err := plan.c.PlanMarkdown(ish.PlanMarkdownRequest{Handle: plan.ID})
 	if err != nil || len(md.Tools) != 1 || md.Tools[0].Name != tool.Name {
 		t.Fatalf("markdown=%+v err=%v", md, err)
 	}

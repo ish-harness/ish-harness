@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param author the author member (optional)
+ * @param endLine default: start_line
+ * @param expectedRev the expected_rev member (optional)
+ * @param handle the handle member
+ * @param key the key member
+ * @param replacement the replacement member
+ * @param startLine the start_line member (optional)
+ */
 public record ContextReplaceLinesRequest(
     @JsonProperty("author") @JsonInclude(JsonInclude.Include.NON_NULL) String author,
     @JsonProperty("end_line") @JsonInclude(JsonInclude.Include.NON_NULL) Long endLine,
@@ -15,12 +25,20 @@ public record ContextReplaceLinesRequest(
     @JsonProperty("replacement") @JsonInclude(JsonInclude.Include.ALWAYS) String replacement,
     @JsonProperty("start_line") @JsonInclude(JsonInclude.Include.NON_NULL) Long startLine
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.author = author;
@@ -43,41 +61,90 @@ public record ContextReplaceLinesRequest(
     private String replacement = "";
     private Long startLine;
 
+    private Builder() {}
+
+    /**
+     * Sets author.
+     *
+     * @param value the author member (optional)
+     * @return this builder
+     */
     public Builder author(String value) {
       this.author = value;
       return this;
     }
 
+    /**
+     * Sets endLine.
+     *
+     * @param value default: start_line
+     * @return this builder
+     */
     public Builder endLine(Long value) {
       this.endLine = value;
       return this;
     }
 
+    /**
+     * Sets expectedRev.
+     *
+     * @param value the expected_rev member (optional)
+     * @return this builder
+     */
     public Builder expectedRev(Long value) {
       this.expectedRev = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets replacement.
+     *
+     * @param value the replacement member
+     * @return this builder
+     */
     public Builder replacement(String value) {
       this.replacement = value;
       return this;
     }
 
+    /**
+     * Sets startLine.
+     *
+     * @param value the start_line member (optional)
+     * @return this builder
+     */
     public Builder startLine(Long value) {
       this.startLine = value;
       return this;
     }
 
+    /**
+     * Builds the ContextReplaceLinesRequest.
+     *
+     * @return the value
+     */
     public ContextReplaceLinesRequest build() {
       return new ContextReplaceLinesRequest(author, endLine, expectedRev, handle, key, replacement, startLine);
     }

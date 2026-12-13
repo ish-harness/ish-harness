@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param apiKey the api_key member (optional)
+ * @param endpoint the endpoint member (optional)
+ * @param headers the headers member (optional)
+ * @param langfuseHost the langfuse_host member (optional)
+ * @param preset the preset member (optional)
+ * @param secretKey the secret_key member (optional)
+ * @param extra members the schema does not name
+ */
 public record OtelResolveExporterRequest(
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.NON_NULL) String apiKey,
     @JsonProperty("endpoint") @JsonInclude(JsonInclude.Include.NON_NULL) String endpoint,
@@ -15,18 +25,30 @@ public record OtelResolveExporterRequest(
     @JsonProperty("secret_key") @JsonInclude(JsonInclude.Include.NON_NULL) String secretKey,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.apiKey = apiKey;
@@ -49,41 +71,90 @@ public record OtelResolveExporterRequest(
     private String secretKey;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets apiKey.
+     *
+     * @param value the api_key member (optional)
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets endpoint.
+     *
+     * @param value the endpoint member (optional)
+     * @return this builder
+     */
     public Builder endpoint(String value) {
       this.endpoint = value;
       return this;
     }
 
+    /**
+     * Sets headers.
+     *
+     * @param value the headers member (optional)
+     * @return this builder
+     */
     public Builder headers(Map<String, String> value) {
       this.headers = value;
       return this;
     }
 
+    /**
+     * Sets langfuseHost.
+     *
+     * @param value the langfuse_host member (optional)
+     * @return this builder
+     */
     public Builder langfuseHost(String value) {
       this.langfuseHost = value;
       return this;
     }
 
+    /**
+     * Sets preset.
+     *
+     * @param value the preset member (optional)
+     * @return this builder
+     */
     public Builder preset(String value) {
       this.preset = value;
       return this;
     }
 
+    /**
+     * Sets secretKey.
+     *
+     * @param value the secret_key member (optional)
+     * @return this builder
+     */
     public Builder secretKey(String value) {
       this.secretKey = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the OtelResolveExporterRequest.
+     *
+     * @return the value
+     */
     public OtelResolveExporterRequest build() {
       return new OtelResolveExporterRequest(apiKey, endpoint, headers, langfuseHost, preset, secretKey, extra);
     }

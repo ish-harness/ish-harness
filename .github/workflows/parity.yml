@@ -37,6 +37,7 @@ jobs:
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -93,22 +94,26 @@ jobs:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
       - name: Fail Rust operations and require the SDKs to fail with them (sampled)
         if: github.event_name != 'schedule'
-        run: python sdks/conformance/check_wrapper_fault_injection.py "$RUNNER_TEMP/operation-trace.json" --limit 40
+        run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40
       - name: Fail Rust operations and require the SDKs to fail with them (full sweep)
         # The scheduled run proves every operation/SDK pair (about 1,000 runs).
         if: github.event_name == 'schedule'
-        run: python sdks/conformance/check_wrapper_fault_injection.py "$RUNNER_TEMP/operation-trace.json"
+        run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json"
       - name: Poison Rust answers and require the SDK results to change (sampled)
         if: github.event_name != 'schedule'
+        # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
+        shell: bash
         run: |
-          python sdks/conformance/check_wrapper_fault_injection.py "$RUNNER_TEMP/operation-trace.json" --mutate --limit 40 --out "$RUNNER_TEMP/case-survivors.json"
-          python sdks/conformance/check_unit_test_mutation.py --from "$RUNNER_TEMP/case-survivors.json"
+          python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --limit 40 --out "${{ runner.temp }}/case-survivors.json"
+          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json"
       - name: Poison Rust answers and require the SDK results to change (full sweep)
         # Cases first, then each SDK's own unit tests for what the cases did not prove.
         if: github.event_name == 'schedule'
+        # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
+        shell: bash
         run: |
-          python sdks/conformance/check_wrapper_fault_injection.py "$RUNNER_TEMP/operation-trace.json" --mutate --out "$RUNNER_TEMP/case-survivors.json"
-          python sdks/conformance/check_unit_test_mutation.py --from "$RUNNER_TEMP/case-survivors.json" --full
+          python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --out "${{ runner.temp }}/case-survivors.json"
+          python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json" --full
       - name: Generated Go, C# and Java SDKs are up to date
         run: python sdks/generator/check_generated.py
       - name: Report Rust compiler cache statistics

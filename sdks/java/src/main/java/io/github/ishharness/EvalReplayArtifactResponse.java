@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param artifact the artifact member
+ * @param cases the cases member
+ * @param replayable the replayable member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalReplayArtifactResponse(
     @JsonProperty("artifact") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> artifact,
     @JsonProperty("cases") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> cases,
     @JsonProperty("replayable") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean replayable
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.artifact = artifact;
@@ -32,21 +46,46 @@ public record EvalReplayArtifactResponse(
     private List<Map<String, Object>> cases = List.of();
     private Boolean replayable;
 
+    private Builder() {}
+
+    /**
+     * Sets artifact.
+     *
+     * @param value the artifact member
+     * @return this builder
+     */
     public Builder artifact(Map<String, Object> value) {
       this.artifact = value;
       return this;
     }
 
+    /**
+     * Sets cases.
+     *
+     * @param value the cases member
+     * @return this builder
+     */
     public Builder cases(List<Map<String, Object>> value) {
       this.cases = value;
       return this;
     }
 
+    /**
+     * Sets replayable.
+     *
+     * @param value the replayable member
+     * @return this builder
+     */
     public Builder replayable(Boolean value) {
       this.replayable = value;
       return this;
     }
 
+    /**
+     * Builds the EvalReplayArtifactResponse.
+     *
+     * @return the value
+     */
     public EvalReplayArtifactResponse build() {
       return new EvalReplayArtifactResponse(artifact, cases, replayable);
     }

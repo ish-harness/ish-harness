@@ -6,9 +6,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const dist = new URL("../dist/index.js", import.meta.url).href;
-const body = (load) => `const { IshClient, openStorageConnector } = ${load};
+const body = (load) => `const { IshClient } = ${load};
 const ish = new IshClient(), records = new Map();
-const store = openStorageConnector(ish, { get: (c, k) => records.get(c + "/" + k) ?? null,
+const store = ish.openStorageConnector({ get: (c, k) => records.get(c + "/" + k) ?? null,
   put: (c, k, r) => void records.set(c + "/" + k, r), putIf: () => true, query: () => [...records.values()], delete: () => false });
 store.startTrace({ traceId: "entry-trace", agentName: "agent", inputPrompt: "hi", startTime: 1 });
 const ok = store.listTraces().some((t) => t.trace_id === "entry-trace") && records.has("traces/entry-trace");

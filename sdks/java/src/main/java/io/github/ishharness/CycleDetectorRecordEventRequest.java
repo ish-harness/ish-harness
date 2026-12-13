@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param payloadJson JSON-encoded payload string; also the identity used for repeat detection.
+ * @param toolName the tool_name member
+ */
 public record CycleDetectorRecordEventRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("payload_json") @JsonInclude(JsonInclude.Include.NON_NULL) String payloadJson,
     @JsonProperty("tool_name") @JsonInclude(JsonInclude.Include.ALWAYS) String toolName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record CycleDetectorRecordEventRequest(
     private String payloadJson;
     private String toolName = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets payloadJson.
+     *
+     * @param value JSON-encoded payload string; also the identity used for repeat detection.
+     * @return this builder
+     */
     public Builder payloadJson(String value) {
       this.payloadJson = value;
       return this;
     }
 
+    /**
+     * Sets toolName.
+     *
+     * @param value the tool_name member
+     * @return this builder
+     */
     public Builder toolName(String value) {
       this.toolName = value;
       return this;
     }
 
+    /**
+     * Builds the CycleDetectorRecordEventRequest.
+     *
+     * @return the value
+     */
     public CycleDetectorRecordEventRequest build() {
       return new CycleDetectorRecordEventRequest(handle, payloadJson, toolName);
     }

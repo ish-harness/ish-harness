@@ -225,66 +225,77 @@ def python_callable_at_line(source: str, line: int) -> tuple[str, str, str | Non
     return "\n".join(lines[node.lineno - 1:node.end_lineno]), node.name, owner, classes
 
 
+@lru_cache(maxsize=128)
+def _python_named_index(text: str):
+    """Index one generated Python module once for repeated ownership lookups."""
+    classes: dict[str, list[str]] = {}
+    aliases: dict[str, str] = {}
+    candidates: list[tuple[str, str | None, str]] = []
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return classes, aliases, candidates
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            classes[node.name] = [
+                base.id if isinstance(base, ast.Name) else base.attr
+                for base in node.bases if isinstance(base, (ast.Name, ast.Attribute))
+            ]
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    aliases[target.id] = node.value.id
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+
+    def visit(node: ast.AST, owner: str | None = None) -> None:
+        for child in ast.iter_child_nodes(node):
+            child_owner = child.name if isinstance(child, ast.ClassDef) else owner
+            name = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
+            if isinstance(child, ast.Lambda):
+                parent = parents.get(child)
+                if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name) and parent.func.id == "staticmethod":
+                    parent = parents.get(parent)
+                if isinstance(parent, (ast.Assign, ast.AnnAssign)):
+                    targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+                    names = [target.id for target in targets if isinstance(target, ast.Name)]
+                    name = names[0] if len(names) == 1 else None
+            if name:
+                body = ast.get_source_segment(text, child)
+                if body is not None:
+                    candidates.append((name, owner, body))
+            visit(child, child_owner)
+
+    visit(tree)
+    return classes, aliases, candidates
+
+
 def python_named_callable(source: str | list[str], symbol: str, public_name: str, expected_owner: str | None):
     """Resolve a named function/lambda in its declaring class or inherited base."""
     sources = [source] if isinstance(source, str) else source
     classes: dict[str, list[str]] = {}
     aliases: dict[str, str] = {}
-    candidates: list[tuple[str, ast.AST, str | None]] = []
+    candidates: list[tuple[str, str | None, str]] = []
     for text in sources:
-        try:
-            tree = ast.parse(text)
-        except SyntaxError:
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                classes[node.name] = [
-                    base.id if isinstance(base, ast.Name) else base.attr
-                    for base in node.bases if isinstance(base, (ast.Name, ast.Attribute))
-                ]
-            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        aliases[target.id] = node.value.id
-        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
-
-        def visit(node: ast.AST, owner: str | None = None) -> None:
-            for child in ast.iter_child_nodes(node):
-                child_owner = child.name if isinstance(child, ast.ClassDef) else owner
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name == public_name:
-                    candidates.append((text, child, owner))
-                if isinstance(child, ast.Lambda):
-                    parent = parents.get(child)
-                    if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name) and parent.func.id == "staticmethod":
-                        parent = parents.get(parent)
-                    if isinstance(parent, (ast.Assign, ast.AnnAssign)):
-                        targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
-                        names = [target.id for target in targets if isinstance(target, ast.Name)]
-                        if public_name in names:
-                            candidates.append((text, child, owner))
-                visit(child, child_owner)
-
-        visit(tree)
+        source_classes, source_aliases, source_candidates = _python_named_index(text)
+        classes.update(source_classes)
+        aliases.update(source_aliases)
+        candidates.extend(candidate for candidate in source_candidates if candidate[0] == public_name)
     if expected_owner is not None:
         actual_expected = aliases.get(expected_owner, expected_owner)
         class_graph = python_project_class_graph()
         class_graph.update(classes)
         candidates = [
             candidate for candidate in candidates
-            if candidate[2] is not None and (
-                candidate[2] == actual_expected
-                or python_class_inherits(class_graph, actual_expected, candidate[2])
+            if candidate[1] is not None and (
+                candidate[1] == actual_expected
+                or python_class_inherits(class_graph, actual_expected, candidate[1])
             )
         ]
     else:
-        candidates = [candidate for candidate in candidates if candidate[2] is None]
+        candidates = [candidate for candidate in candidates if candidate[1] is None]
     if len(candidates) != 1:
         return None
-    text, node, _ = candidates[0]
-    body = ast.get_source_segment(text, node)
-    if body is None:
-        return None
-    return body, classes
+    return candidates[0][2], classes
 
 
 def python_callable_invokes(body: str, callee: str) -> bool:
@@ -337,8 +348,37 @@ def python_unique_callable_by_name(source: str, name: str, owner: str | None = N
 
 
 @lru_cache(maxsize=1)
+def python_base_names(node: ast.ClassDef) -> list[str]:
+    """The base class names of a class (a generic base `Base[T]` is `Base`)."""
+    bases = [base.value if isinstance(base, ast.Subscript) else base for base in node.bases]
+    return [base.id if isinstance(base, ast.Name) else base.attr for base in bases if isinstance(base, (ast.Name, ast.Attribute))]
+
+
+def python_inherited_named_callable(sources, symbol: str, name: str, owner: str | None):
+    """`python_named_callable` on the owner, else on its nearest base class that declares it (an inherited method)."""
+    found = python_named_callable(sources, symbol, name, owner)
+    if found is not None or not owner:
+        return found
+    graph, seen, pending = _python_project_class_graph(), {owner}, list(_python_project_class_graph().get(owner, []))
+    while pending:
+        base = pending.pop(0)
+        if base in seen:
+            continue
+        seen.add(base)
+        found = python_named_callable(sources, symbol, name, base)
+        if found is not None:
+            return found
+        pending.extend(graph.get(base, []))
+    return None
+
+
 def python_project_class_graph() -> dict[str, list[str]]:
-    """Collect class base names across the Python SDK for inherited API methods."""
+    """Collect class base names across the Python SDK for inherited API methods (a fresh copy: callers extend it)."""
+    return {name: list(bases) for name, bases in _python_project_class_graph().items()}
+
+
+@lru_cache(maxsize=1)
+def _python_project_class_graph() -> dict[str, list[str]]:
     graph: dict[str, list[str]] = {}
     for path in (ROOT / "sdks/python/src/ish").rglob("*.py"):
         try:
@@ -347,27 +387,16 @@ def python_project_class_graph() -> dict[str, list[str]]:
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
-                graph[node.name] = [
-                    base.id if isinstance(base, ast.Name) else base.attr
-                    for base in node.bases
-                    if isinstance(base, (ast.Name, ast.Attribute))
-                ]
+                graph[node.name] = python_base_names(node)
     return graph
 
 
-def python_operation_reachable(
-    source: str | list[str], public_name: str, expected_owner: str | None, operation: str
-) -> bool:
-    """Check an operation literal in the declared callable or its named local delegates.
-
-    The walk follows `self.method()` calls and unique module-level helper calls in
-    the same file. For chained host objects (for example `_require_open().read()`),
-    it follows a uniquely named method only when no same-class target exists.
-    """
-    sources = [source] if isinstance(source, str) else source
+@lru_cache(maxsize=128)
+def _python_reachability_index(sources: tuple[str, ...]):
     declarations: dict[tuple[str | None, str], list[ast.AST]] = {}
     globals_by_name: dict[str, list[ast.AST]] = {}
     classes: dict[str, list[str]] = {}
+    attribute_types: dict[tuple[str, str], str] = {}
 
     def add(owner: str | None, name: str, node: ast.AST) -> None:
         declarations.setdefault((owner, name), []).append(node)
@@ -377,11 +406,12 @@ def python_operation_reachable(
     def visit_scope(node: ast.AST, owner: str | None = None) -> None:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.ClassDef):
-                classes[child.name] = [
-                    base.id if isinstance(base, ast.Name) else base.attr
-                    for base in child.bases
-                    if isinstance(base, (ast.Name, ast.Attribute))
-                ]
+                classes[child.name] = python_base_names(child)
+                # a class-level annotation `name: Class` declares the class of an attribute (`self.name`)
+                for member in child.body:
+                    if (isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name)
+                            and isinstance(member.annotation, ast.Name)):
+                        attribute_types[(child.name, member.target.id)] = member.annotation.id
                 visit_scope(child, child.name)
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 add(owner, child.name, child)
@@ -403,6 +433,20 @@ def python_operation_reachable(
         except SyntaxError:
             continue
         visit_scope(tree)
+    return declarations, globals_by_name, classes, attribute_types
+
+
+def python_operation_reachable(
+    source: str | list[str], public_name: str, expected_owner: str | None, operation: str
+) -> bool:
+    """Check an operation literal in the declared callable or its named local delegates.
+
+    The walk follows `self.method()` calls and unique module-level helper calls in
+    the same file. For chained host objects (for example `_require_open().read()`),
+    it follows a uniquely named method only when no same-class target exists.
+    """
+    sources = (source,) if isinstance(source, str) else tuple(source)
+    declarations, globals_by_name, classes, attribute_types = _python_reachability_index(sources)
     graph = python_project_class_graph()
     graph.update(classes)
     owner_candidates = [expected_owner]
@@ -464,6 +508,11 @@ def python_operation_reachable(
                             target_owner, target = inherited[0]
                             pending.append((target, target_owner))
                         continue
+                elif (isinstance(func.value, ast.Attribute) and isinstance(func.value.value, ast.Name)
+                      and func.value.value.id == "self" and (owner, func.value.attr) in attribute_types):
+                    # `self.<attribute>.<method>()` on an attribute whose class the owner declares
+                    target_owner = attribute_types[(owner, func.value.attr)]
+                    targets = declarations.get((target_owner, func.attr), [])
                 else:
                     targets = [
                         candidate
@@ -576,11 +625,11 @@ def go_ts_callable_index(sdk: str) -> dict[str, list[tuple[str, str, str | None,
             continue
         if sdk == "go":
             for name, body, owner in go_callable_bodies(path):
-                indexed.setdefault(name, []).append((body, owner or "", str(path.relative_to(ROOT))))
+                indexed.setdefault(name, []).append((body, owner or "", path.relative_to(ROOT).as_posix()))
         else:
             for name, declarations in typescript_callable_bodies(str(path)).items():
                 for header, body, owner in declarations:
-                    indexed.setdefault(name, []).append((body, owner or "", str(path.relative_to(ROOT))))
+                    indexed.setdefault(name, []).append((body, owner or "", path.relative_to(ROOT).as_posix()))
     return indexed
 
 
@@ -699,19 +748,59 @@ def typescript_runs_agent_pump(item: dict, bodies: list) -> bool:
 
 
 # AgentCall form -> (the glue call its body makes, that glue function, the generated binding the glue function calls).
-# streamAsync/streamToAsync start the run with AgentCall.start (glue runAsync); the SSE forms map another verified form.
+# The pull forms open a Rust agent stream (agent.stream.open) and start the run on it through AgentCall.onStream, which
+# plans the run (this.prepare()) with the stream handle; the push forms hand their consumer to the run (on_event, Rust's
+# __ish_event requests); the SSE forms map Rust's server.stream_record over another verified form.
 TS_AGENT_CALL_FORMS = {
-    "run": ("runSync(loadNativeAgentAddon(),", "runSync", "runAgentSync"),
-    "runAsync": ("runAsync(loadNativeAgentAddon(),", "runAsync", "runAgentAsync"),
-    "stream": ("streamEvents(loadNativeAgentAddon(),", "streamEvents", "streamAgentEvents"),
-    "streamTo": ("streamSync(loadNativeAgentAddon(),", "streamSync", "runAgentSync"),
+    "run": ("runSync(loadNativeAgentAddon(), this.prepare(),", "runSync", "runAgentSync"),
+    "runAsync": ("runAsync(loadNativeAgentAddon(), this.prepare(),", "runAsync", "runAgentAsync"),
+    "streamTo": ("runSync(loadNativeAgentAddon(), this.prepare(), { ...this.options, on_event: onEvent }", "runSync", "runAgentSync"),
+    "streamToAsync": ("runAsync(loadNativeAgentAddon(), this.prepare(), { ...this.options, on_event: onEvent }", "runAsync", "runAgentAsync"),
 }
-TS_AGENT_CALL_STARTED = {"streamAsync": "pullStream(invokeRustOperationAsync, () => this.start(signal))",
-                         "streamToAsync": "streamAsync(invokeRustOperationAsync, this.start(signal),"}
-TS_AGENT_CALL_SSE = {"streamSse": "this.stream(token)", "streamSseAsync": "this.streamAsync(signal)",
-                     "streamSseTo": "this.streamTo(", "streamSseToAsync": "this.streamToAsync("}
-TS_AGENT_CALL_FACTORIES = {"Agent": ("call", "new AgentCall(() => planAgentRequest(prompt, merged), merged)"),
-                           "IshClient": ("agentCall", "new AgentCall(() => hostedRequest(request),")}
+TS_AGENT_CALL_STARTED = {"stream": ("pumpStream(loadNativeAgentAddon(), this.onStream(stream),", "pumpStream", "streamAgentEvents"),
+                         "streamAsync": ("runAsync(loadNativeAgentAddon(), this.onStream(stream),", "runAsync", "runAgentAsync")}
+TS_AGENT_CALL_SSE = {"streamSse": "openSseStream(this.stream(token))", "streamSseAsync": "openAsyncSseStream(this.streamAsync(signal))",
+                     "streamSseTo": "this.streamTo((event) => onFrame(sseRecord(event))",
+                     "streamSseToAsync": "this.streamToAsync((event) => onFrame(sseRecord(event))"}
+TS_AGENT_CALL_FACTORIES = {"IshClient": ("agentCall", "new AgentCall(() => composeAgentRequest(request),"),
+                           # A Runner form runs the AgentCall of its own request (and records its result: finish/track).
+                           "Runner": ("call", "new AgentCall(() => composeAgentRequest(request),")}
+TS_AGENT_CALL_RESULT_HOOKS = {"Runner": ("finish", "track")}
+# An Agent form is `return this.client.<form>(this.forPrompt(prompt), ...)`: the IshClient call of the same name.
+TS_AGENT_DELEGATION = re.compile(r"\{\s*return this\.client\.(\w+)\(this\.forPrompt\(prompt\)[^;]*;\s*\}", re.S)
+
+
+# A TypeScript blocking pull stream steps the Rust pump of its run: AgentStream.next takes one item of the pump that
+# AgentCall.stream starts (the glue pumpStream over the generated streamAgentEvents binding, whose C ABI entry is the
+# Rust agent completion entry point), and Rust's ish_ffi_pump_next makes each event it hands over the stream's current
+# one, as agent.stream.advance does. SseStream.next and both iterators step through AgentStream.next.
+TS_STREAM_PUMP_STEPS = {
+    ("AgentStream", "next"): "return this.pump.next().done !== true;",
+    ("SseStream", "next"): "return this.events.next();",
+    ("AgentStream", "[Symbol.iterator]"): "while (this.next()) yield this.event();",
+    ("SseStream", "[Symbol.iterator]"): "while (this.next()) yield this.frame();",
+}
+
+
+def typescript_stream_pump_step(item: dict, bodies: list[str], cap: str | None) -> bool:
+    """A TypeScript blocking stream member mapped to agent.stream.advance that steps the run's Rust pump (see above)."""
+    step = TS_STREAM_PUMP_STEPS.get((item.get("type"), item.get("name")))
+    if item.get("sdk") != "typescript" or cap != "agent.stream.advance" or step is None or not any(step in (body or "") for body in bodies):
+        return False
+    index = source_text(ROOT / "sdks/typescript/src/index.ts")
+    methods = typescript_callable_bodies(str(ROOT / "sdks/typescript/src/index.ts"))
+    streams = [body for _h, body, owner in methods.get("stream", []) if owner == "AgentCall"]
+    glue = [body for _h, body, _o in typescript_callable_bodies(str(ROOT / "sdks/typescript/src/glue/agent.ts")).get("pumpStream", [])]
+    pump = rust_free_function_body(source_text(ROOT / "crates/ish-core/src/ffi/pump.rs"), "ish_ffi_pump_next") or ""
+    return bool(
+        "openAgentStream = (stream, pump) => new AgentStream(stream, pump);" in index
+        and len(streams) == 1
+        and "openAgentStream(stream, pumpStream(loadNativeAgentAddon(), this.onStream(stream)," in streams[0]
+        and names_operation(streams[0], "agent.stream.open")
+        and len(glue) == 1 and "addon.streamAgentEvents(" in glue[0]
+        and typescript_binding_reaches_agent_entry(source_text(TS_NATIVE_BINDING), source_text(ROOT / C_ABI_ENTRY_SOURCE), "streamAgentEvents")
+        and "stream::take_current(" in pump
+    )
 
 
 def typescript_agent_call_form(item: dict, bodies: list[str]) -> bool:
@@ -719,14 +808,19 @@ def typescript_agent_call_form(item: dict, bodies: list[str]) -> bool:
     the AgentCall, and that AgentCall form runs a glue function whose generated binding is the Rust agent completion
     entry point (the SSE forms map Rust's server.stream_record over another such form)."""
     owner = item.get("type")
-    if item.get("sdk") != "typescript" or owner not in TS_AGENT_CALL_FACTORIES:
+    if item.get("sdk") != "typescript" or owner not in ("Agent", "Runner", *TS_AGENT_CALL_FACTORIES):
         return False
-    factory, construction = TS_AGENT_CALL_FACTORIES[owner]
     index = str(ROOT / "sdks/typescript/src/index.ts")
     methods = typescript_callable_bodies(index)
-    factory_bodies = [body for _h, body, current in methods.get(factory, []) if current == owner]
-    if len(factory_bodies) != 1 or construction not in factory_bodies[0]:
+
+    def factory_builds_call(cls: str) -> bool:
+        factory, construction = TS_AGENT_CALL_FACTORIES[cls]
+        found = [body for _h, body, current in methods.get(factory, []) if current == cls]
+        return len(found) == 1 and construction in found[0]
+
+    if not factory_builds_call("IshClient") or (owner != "Agent" and not factory_builds_call(owner)):
         return False
+    factory = TS_AGENT_CALL_FACTORIES["IshClient"][0]
     native, c_api = source_text(TS_NATIVE_BINDING), source_text(ROOT / C_ABI_ENTRY_SOURCE)
     glue = typescript_callable_bodies(str(ROOT / "sdks/typescript/src/glue/agent.ts"))
 
@@ -739,23 +833,48 @@ def typescript_agent_call_form(item: dict, bodies: list[str]) -> bool:
         if body is None or depth > 1:
             return False
         if form in TS_AGENT_CALL_SSE:
-            return TS_AGENT_CALL_SSE[form] in body and "sseRecord" in body and runs_rust(
+            return TS_AGENT_CALL_SSE[form] in body and runs_rust(
                 {"streamSse": "stream", "streamSseAsync": "streamAsync", "streamSseTo": "streamTo",
                  "streamSseToAsync": "streamToAsync"}[form], depth + 1)
         if form in TS_AGENT_CALL_STARTED:
-            start = agent_call("start")
-            return TS_AGENT_CALL_STARTED[form] in body and start is not None and "this.prepare()" in start and (
-                "runAsync(loadNativeAgentAddon()," in start and glue_reaches("runAsync", "runAgentAsync"))
+            on_stream = agent_call("onStream")
+            call, function, binding = TS_AGENT_CALL_STARTED[form]
+            return bool(call in body and names_operation(body, "agent.stream.open") and on_stream is not None
+                        and "this.prepare()" in on_stream and "stream_handle: stream" in on_stream and glue_reaches(function, binding))
         call, function, binding = TS_AGENT_CALL_FORMS.get(form, (None, None, None))
-        return bool(call and call in body and "this.prepare" in body and glue_reaches(function, binding))
+        return bool(call and call in body and glue_reaches(function, binding))
 
     def glue_reaches(function: str, binding: str) -> bool:
         found = [body for _h, body, _o in glue.get(function, [])]
         return len(found) == 1 and f"addon.{binding}(" in found[0] and typescript_binding_reaches_agent_entry(native, c_api, binding)
 
     pattern = re.compile(rf"\{{\s*return this\.{factory}\([^;]*?\)\.(\w+)\([^;]*\);\s*\}}", re.S)
+
+    def client_form_runs_rust(name: str) -> bool:
+        found = [body for _h, body, current in methods.get(name, []) if current == "IshClient"]
+        match = pattern.fullmatch((found[0] or "").strip()) if len(found) == 1 else None
+        return bool(match and runs_rust(match.group(1)))
+
     for body in bodies:
-        match = pattern.fullmatch((body or "").strip())
+        text = (body or "").strip()
+        if owner == "Agent":
+            delegated = TS_AGENT_DELEGATION.fullmatch(text)
+            if delegated and client_form_runs_rust(delegated.group(1)):
+                return True
+            continue
+        if owner in TS_AGENT_CALL_RESULT_HOOKS:
+            hooks = "|".join(TS_AGENT_CALL_RESULT_HOOKS[owner])
+            own = re.compile(rf"\{{\s*return (?:this\.(?:{hooks})\()?this\.{TS_AGENT_CALL_FACTORIES[owner][0]}\(request\)\.(\w+)\(\w*\)\)?;\s*\}}", re.S)
+            match = own.fullmatch(text)
+            hooks_record = all(
+                len(found := [b for _h, b, current in methods.get(hook, []) if current == owner]) == 1
+                and ("this.currentHistory = " in found[0] or "this.finish(" in found[0])
+                for hook in TS_AGENT_CALL_RESULT_HOOKS[owner]
+            )
+            if match and hooks_record and runs_rust(match.group(1)):
+                return True
+            continue
+        match = pattern.fullmatch(text)
         if match and runs_rust(match.group(1)):
             return True
     return False
@@ -813,7 +932,7 @@ def python_op_constant_name(operation: str) -> str:
 def generated_python_core() -> dict:
     """Index the generated `_ish_core.py`: banner, module functions, class methods."""
     text = source_text(ROOT / PYTHON_GENERATED_CORE)
-    index: dict = {"banner": text.splitlines()[:1] == [PYTHON_GENERATED_BANNER], "functions": {}, "classes": {}}
+    index: dict = {"banner": text.splitlines()[:1] == [PYTHON_GENERATED_BANNER], "functions": {}, "classes": {}, "bases": {}, "constants": {}}
     try:
         tree = ast.parse(text)
     except SyntaxError:
@@ -827,7 +946,36 @@ def generated_python_core() -> dict:
                 child.name: child for child in node.body
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
             }
+            # The generated bases a class inherits methods from, and its `NAME = Op.Pascal` class constants (the
+            # operation an inherited method names through `self.NAME`, as _Handle.close does with _CLOSE).
+            index["bases"][node.name] = [base.id for base in node.bases if isinstance(base, ast.Name)]
+            index["constants"][node.name] = {
+                target.id: child.value.attr
+                for child in node.body if isinstance(child, ast.Assign)
+                and isinstance(child.value, ast.Attribute) and isinstance(child.value.value, ast.Name)
+                and child.value.value.id == "Op"
+                for target in child.targets if isinstance(target, ast.Name)
+            }
     return index
+
+
+def generated_python_mro(owner: str) -> list[str]:
+    """`owner` and the generated classes it inherits from, nearest first (single inheritance in _ish_core.py)."""
+    core, chain = generated_python_core(), []
+    while owner in core["classes"] and owner not in chain:
+        chain.append(owner)
+        bases = [base for base in core["bases"].get(owner, []) if base in core["classes"]]
+        owner = bases[0] if len(bases) == 1 else ""
+    return chain
+
+
+def generated_python_class_op(owner: str, name: str) -> str | None:
+    """The `Op` constant (Pascal name) the class constant `name` of `owner` resolves to, looked up along its bases."""
+    core = generated_python_core()
+    for cls in generated_python_mro(owner):
+        if name in core["constants"].get(cls, {}):
+            return core["constants"][cls][name]
+    return None
 
 
 def generated_python_def(symbol: str):
@@ -837,7 +985,10 @@ def generated_python_def(symbol: str):
         return None
     if "." in symbol:
         owner, method = symbol.split(".", 1)
-        return core["classes"].get(owner, {}).get(method)
+        for cls in generated_python_mro(owner):  # an inherited method is the base class's definition
+            if method in core["classes"][cls]:
+                return core["classes"][cls][method]
+        return None
     return core["functions"].get(symbol)
 
 
@@ -863,6 +1014,13 @@ def generated_python_c_abi_reach(symbol: str) -> dict:
                 reach["operations"].add(constants[child.attr])
             else:
                 reach["unknown_ops"].add(child.attr)
+        # `self.NAME` where NAME is a class constant `Op.Pascal` of the symbol's class or a generated base.
+        if (owner and isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name)
+                and child.value.id == "self" and (pascal := generated_python_class_op(owner, child.attr))):
+            if pascal in constants:
+                reach["operations"].add(constants[pascal])
+            else:
+                reach["unknown_ops"].add(pascal)
         if not isinstance(child, ast.Call):
             continue
         function = child.func
@@ -1065,7 +1223,7 @@ PYTHON_COMPLETION_PATHS = {
         "rust_chain": [
             (C_ABI_ENTRY_SOURCE, "ish_ffi_agent_run_completion_v2"),
             (C_ABI_ENTRY_SOURCE, "ffi_agent_completion_v2"),
-            (C_ABI_ENTRY_SOURCE, "ffi_agent_run_with_lifecycle_callbacks"),
+            (C_ABI_ENTRY_SOURCE, "agent_run_response"),
             ("crates/ish-core/src/ffi.rs", "run_agent"),
         ],
         "core_calls": ["CoreRunner::with_config", "run_with_history_events_typed"],
@@ -1079,8 +1237,10 @@ PYTHON_COMPLETION_PATHS = {
 PY_AGENT_SOURCE = "sdks/python/src/ish/primitives/agent.py"
 PY_RUNNER_SOURCE = "sdks/python/src/ish/primitives/runner.py"
 PY_CLIENT_SOURCE = "sdks/python/src/ish/client.py"
-# Runner method -> the generated NativeRunner method its body runs on the NativeRunner _prepare_run builds.
-PY_RUNNER_NATIVE = {"run": "run_sync", "run_async": "run_sync", "stream": "_stream", "stream_async": "_stream"}
+# Runner method -> the generated NativeRunner method its body runs on the NativeRunner _prepare_run builds (the push
+# stream forms run run_sync with the consumer as the run's on_event, Rust's __ish_event requests).
+PY_RUNNER_NATIVE = {"run": "run_sync", "run_async": "run_sync", "stream": "_stream", "stream_async": "_stream",
+                    "_stream_to": "run_sync", "_stream_to_async": "run_sync"}
 # Mapped capability -> the C ABI completion entry points that implement it.
 PY_ENTRY_CAPABILITIES = {
     "workflow-graph-validation": {"ish_ffi_workflow_graph_run_completion", "ish_ffi_workflow_sequence_run_completion"},
@@ -1116,9 +1276,9 @@ def _self_calls(node, receiver: str) -> list:
 
 
 def python_agent_form_chain(name: str, depth: int = 0) -> tuple[str, str] | None:
-    """Agent.<name> -> (the Runner method it runs, the generated NativeRunner method that runs), when its body makes
-    exactly one `self.runner.<method>(...)` call, or calls exactly one other public Agent form that does."""
-    node = python_method_node(PY_AGENT_SOURCE, "Agent", name)
+    """_HostAgent.<name> -> (the Runner method it runs, the generated NativeRunner method that runs), when its body
+    makes exactly one `self.runner.<method>(...)` call, or calls exactly one other public _HostAgent form that does."""
+    node = python_method_node(PY_AGENT_SOURCE, "_HostAgent", name)
     if node is None or depth > 2:
         return None
     runner_calls = _self_calls(node, "self.runner")
@@ -1127,47 +1287,71 @@ def python_agent_form_chain(name: str, depth: int = 0) -> tuple[str, str] | None
         method = call.func.attr
         if method not in PY_RUNNER_NATIVE:
             return None
-        policy = [keyword for keyword in call.keywords if keyword.arg == "policy_engine"]
+        # The policy is the runner call's policy_engine, or the policy_engine field of the RunnerRunRequest it runs.
+        request = call.args[0] if call.args else None
+        request_keywords = (
+            request.keywords if isinstance(request, ast.Call) and isinstance(request.func, ast.Name)
+            and request.func.id == "RunnerRunRequest" else []
+        )
+        policy = [keyword for keyword in [*call.keywords, *request_keywords] if keyword.arg == "policy_engine"]
         if "policy" in name and not (len(policy) == 1 and ast.unparse(policy[0].value) == "policy"):
             return None
         return method, PY_RUNNER_NATIVE[method]
     if runner_calls:
         return None
-    # Otherwise it runs exactly one other public Agent form (drained, or framed as server-sent events).
+    # Otherwise it runs exactly one other public _HostAgent form (drained, or framed as server-sent events).
     forms = [call.func.attr for call in _self_calls(node, "self") if not call.func.attr.startswith("_")]
     return python_agent_form_chain(forms[0], depth + 1) if len(forms) == 1 else None
 
 
+def _verify_python_client_agent_form(label: str, name: str) -> list[str]:
+    """IshClient.<name> -> AgentRequest(request)._run("<name>", ...) -> _HostAgent.<name>."""
+    node = python_method_node(PY_CLIENT_SOURCE, "IshClient", name)
+    statements = _python_statements(node) if node is not None else []
+    refusal = f"_ish_core._refuse_on_loop('IshClient.{name}')"
+    if statements and ast.unparse(statements[0]) == refusal:
+        statements = statements[1:]
+    only = statements[0] if len(statements) == 1 else None
+    value = only.value if isinstance(only, (ast.Return, ast.Expr)) else None
+    value = value.value if isinstance(value, (ast.Await, ast.YieldFrom)) else value
+    if (isinstance(only, ast.AsyncFor) and len(only.body) == 1 and not only.orelse
+            and ast.unparse(only.body[0]) == f"yield {ast.unparse(only.target)}"):
+        value = only.iter
+    delegated = (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "_run"
+                 and ast.unparse(value.func.value) == "AgentRequest(request)" and value.args
+                 and isinstance(value.args[0], ast.Constant) and value.args[0].value == name)
+    runner = python_method_node(PY_CLIENT_SOURCE, "AgentRequest", "_run")
+    host = python_method_node(PY_CLIENT_SOURCE, "AgentRequest", "_host")
+    runner_text = ast.unparse(runner) if runner is not None else ""
+    host_text = ast.unparse(host) if host is not None else ""
+    if (not delegated or "getattr(agent, form)(" not in runner_text
+            or "self._host()" not in runner_text or "_HostAgent(" not in host_text):
+        return [f"{label}: IshClient form does not run _HostAgent.{name} through AgentRequest._run"]
+    return []
+
+
 def verify_python_agent_form(label: str, item: dict, detail: dict, operations: set[str]) -> list[str]:
-    """An Agent call form (or an IshClient form that runs it): Agent.<form> -> Runner.<method> -> the NativeRunner
-    _prepare_run builds -> NativeRunner.<run_sync|_stream> -> the agent completion entry point -> Rust's CoreRunner."""
+    """An Agent call form (or an IshClient form that runs it): Agent.<form> -> IshClient.<form> -> AgentRequest._run
+    -> _HostAgent.<form> -> Runner.<method> -> NativeRunner.<run_sync|_stream> -> ish_ffi_agent_run_completion_v2."""
     owner, name = item.get("type"), item.get("name", "")
     form = name
-    if owner == "IshClient":
-        node = python_method_node(PY_CLIENT_SOURCE, "IshClient", name)
-        statements = _python_statements(node) if node is not None else []
-        refusal = f"_ish_core._refuse_on_loop('IshClient.{name}')"
-        if statements and ast.unparse(statements[0]) == refusal:
-            statements = statements[1:]
-        only = statements[0] if len(statements) == 1 else None
-        # `return [await] <run>`, `yield from <run>`, or `async for item in <run>: yield item`.
-        value = only.value if isinstance(only, (ast.Return, ast.Expr)) else None
-        value = value.value if isinstance(value, (ast.Await, ast.YieldFrom)) else value
-        if (isinstance(only, ast.AsyncFor) and len(only.body) == 1 and not only.orelse
-                and ast.unparse(only.body[0]) == f"yield {ast.unparse(only.target)}"):
-            value = only.iter
-        delegated = (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "_run"
-                     and ast.unparse(value.func.value) == "AgentRequest(request)" and value.args
-                     and isinstance(value.args[0], ast.Constant) and value.args[0].value == name)
-        runner = python_method_node(PY_CLIENT_SOURCE, "AgentRequest", "_run")
-        runner_text = ast.unparse(runner) if runner is not None else ""
-        if not delegated or "getattr(agent, form)(" not in runner_text or "agent = Agent(" not in runner_text:
-            return [f"{label}: IshClient form does not run Agent.{name} through AgentRequest._run"]
-    elif owner != "Agent":
+    if owner == "Agent":
+        node = python_method_node(PY_AGENT_SOURCE, "Agent", name)
+        client_calls = _self_calls(node, "self._client") if node is not None else []
+        if len(client_calls) != 1 or client_calls[0].func.attr != name:
+            return [f"{label}: Agent.{name} does not delegate to self._client.{name}"]
+        client_errors = _verify_python_client_agent_form(label, name)
+        if client_errors:
+            return client_errors
+    elif owner == "IshClient":
+        client_errors = _verify_python_client_agent_form(label, name)
+        if client_errors:
+            return client_errors
+    else:
         return [f"{label}: Python agent-form evidence names an unknown owner {owner!r}"]
     chain = python_agent_form_chain(form)
     if chain is None:
-        return [f"{label}: Agent.{form} does not run exactly one Runner method (with the policy where it takes one)"]
+        return [f"{label}: _HostAgent.{form} does not run exactly one Runner method (with the policy where it takes one)"]
     method, native = chain
     if (detail.get("runner_method"), detail.get("native_method")) != chain:
         return [f"{label}: recorded Runner/NativeRunner methods {detail.get('runner_method')!r}/{detail.get('native_method')!r} are not {chain}"]
@@ -1192,11 +1376,18 @@ def verify_python_agent_form(label: str, item: dict, detail: dict, operations: s
 
 def python_completion_entry_call(item: dict) -> str | None:
     """The completion entry an IshClient host-callback run form passes to the generated _ish_core._run_entry (blocking,
-    with its own public name) or _run_entry_async, as its whole body."""
+    with its own public name) or _run_entry_async: its only return, the last statement of its body. Statements before
+    it may only bind the request and handler table it passes (imports, assignments, a conditional assignment)."""
     name = item.get("name", "")
     node = python_method_node(PY_CLIENT_SOURCE, item.get("type"), name)
     statements = _python_statements(node) if node is not None else []
-    value = statements[0].value if len(statements) == 1 and isinstance(statements[0], ast.Return) else None
+    prelude = statements[:-1]
+    binds_only = all(
+        isinstance(stmt, (ast.ImportFrom, ast.Assign))
+        or (isinstance(stmt, ast.If) and not stmt.orelse and all(isinstance(inner, ast.Assign) for inner in stmt.body))
+        for stmt in prelude
+    ) and not any(isinstance(inner, ast.Return) for stmt in prelude for inner in ast.walk(stmt))
+    value = statements[-1].value if statements and binds_only and isinstance(statements[-1], ast.Return) else None
     value = value.value if isinstance(value, ast.Await) else value
     if not isinstance(value, ast.Call):
         return None
@@ -1495,6 +1686,9 @@ TS_FEATURE_BINDINGS = {
     **{binding: ({"persistence-adapters"}, "ish_ffi_transactional_side_effect_run_completion",
                  lambda c_api, _w, completion: "ish_ffi_transactional_side_effect_run" in completion)
        for binding in ("runTransactionalSideEffectJson", "runTransactionalSideEffectSync")},
+    # IshClient.openStorageConnector / openWorkflowStepStore: Rust opens a persistence handle the host store serves.
+    "createStorageConnector": ({"persistence-adapters"}, "ish_ffi_persistence_open_connector_completion",
+                               lambda c_api, _w, completion: "ish_ffi_persistence_open_connector(" in completion),
 }
 
 
@@ -1638,7 +1832,7 @@ def check_call_path_records(
                     if source.endswith("/context/document.py"):
                         source_paths.append(source.rsplit("/", 1)[0] + "/__init__.py")
                     source_code = [source_text(ROOT / current) for current in source_paths]
-                    callable_found = python_named_callable(
+                    callable_found = python_inherited_named_callable(
                         source_code, symbol, item.get("name", ""), owner
                     )
                     operation_reachable = python_operation_reachable(
@@ -1716,9 +1910,12 @@ def check_call_path_records(
                     agent_source = source_text(ROOT / "sdks/python/src/ish/primitives/agent.py")
                     runner_source = source_text(ROOT / "sdks/python/src/ish/primitives/runner.py")
                     agent_body = python_named_callable([agent_source], "run", "run", "Agent")
+                    host_body = python_named_callable([agent_source], "run", "run", "_HostAgent")
                     runner_body = python_named_callable([runner_source], "run", "run", "Runner")
-                    if agent_body is None or "self.runner.run(" not in agent_body[0]:
+                    if (agent_body is None or "self._client.run(" not in agent_body[0]
+                            or host_body is None or "self.runner.run(" not in host_body[0]):
                         errors.append(f"{label}: Agent.run does not delegate execution to Runner.run")
+                    errors.extend(_verify_python_client_agent_form(label, "run"))
                     builder_body = python_named_callable([runner_source], "_build_native_runner", "_build_native_runner", "Runner")
                     # Runner.run prepares the agent.run request and builds the NativeRunner in
                     # Runner._prepare_run, then runs that NativeRunner.
@@ -1808,7 +2005,8 @@ def check_call_path_records(
                 if not verified_native:
                     errors.append(f"{label}: no verified native Rust feature-dispatch path for {cap!r}")
             if cap in operations and detail.get("kind") not in {"staged_dto", "direct_operation_call"}:
-                verified = typescript_runs_agent_pump(item, bodies) or typescript_agent_call_form(item, callable_bodies)
+                verified = (typescript_runs_agent_pump(item, bodies) or typescript_agent_call_form(item, callable_bodies)
+                            or typescript_stream_pump_step(item, callable_bodies, cap))
                 for entry, current_body, current_owner in zip(bodies, callable_bodies, callable_owners):
                     if verified:
                         break
@@ -2338,7 +2536,7 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
     cap = (item.get("mapping") or {}).get("rust_capability")
     if cap not in operations:
         return {"kind": "rust_feature_dispatch", "feature": cap,
-                "source": str(sdk_paths[0].relative_to(ROOT)), "symbol": item.get("public_path", "")}
+                "source": sdk_paths[0].relative_to(ROOT).as_posix(), "symbol": item.get("public_path", "")}
     sdk = item["sdk"]
     name = item.get("name", "")
     public_path = item.get("public_path", "")
@@ -2346,13 +2544,13 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
         source = next((path for path in sdk_paths if path.is_file()), None)
         if source is not None:
             return {"kind": "host_dto_conversion", "operation": cap,
-                    "source": str(source.relative_to(ROOT)), "symbol": name}
+                    "source": source.relative_to(ROOT).as_posix(), "symbol": name}
     if sdk == "java" and item.get("type") == "McpServer" and name == "runStdio":
         source = ROOT / "sdks/java/src/main/java/io/github/ishharness/McpServer.java"
         protocol_source = ROOT / "sdks/java/src/main/java/io/github/ishharness/McpProtocol.java"
         return {"kind": "host_transport_adapter", "operation": cap,
-                "source": str(source.relative_to(ROOT)),
-                "protocol_source": str(protocol_source.relative_to(ROOT))}
+                "source": source.relative_to(ROOT).as_posix(),
+                "protocol_source": protocol_source.relative_to(ROOT).as_posix()}
     direct: list[tuple[Path, str]] = []
     declarations = [
         (path, declaration)
@@ -2368,7 +2566,7 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
         path, symbol = direct[0]
         declaration = next((decl for source, decl in declarations if source == path), None)
         return {"kind": "direct_operation", "operation": cap,
-                "source": str(path.relative_to(ROOT)), "symbol": symbol,
+                "source": path.relative_to(ROOT).as_posix(), "symbol": symbol,
                 "source_signature": declaration.get("signature") if declaration else None,
                 "parameter_count": len(declaration.get("parameters", [])) if declaration else None}
 
@@ -2378,7 +2576,7 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
     queue = []
     for path, declaration in declarations:
         queue.append((path, name, declaration["signature"], declaration["body"], [{
-            "source": str(path.relative_to(ROOT)),
+            "source": path.relative_to(ROOT).as_posix(),
             "symbol": name,
             "owner": declaration.get("owner"),
             "source_signature": declaration["signature"],
@@ -2429,7 +2627,7 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
                         continue
                     seen.add(key)
                     next_chain = [*chain, {
-                        "source": str(path.relative_to(ROOT)),
+                        "source": path.relative_to(ROOT).as_posix(),
                         "symbol": helper,
                         "owner": declaration.get("owner"),
                         "source_signature": declaration["signature"],
@@ -2439,12 +2637,12 @@ def method_call_evidence(item: dict, sdk_paths: list[Path], all_sources: dict[st
                     candidate = declaration["body"]
                     if names_operation(candidate, cap):
                         return {"kind": "delegated_operation", "operation": cap,
-                                "source": str(path.relative_to(ROOT)), "symbol": helper,
+                                "source": path.relative_to(ROOT).as_posix(), "symbol": helper,
                                 "delegate_chain": next_chain,
                                 "source_signature": chain[0].get("source_signature")}
                     queue.append((path, helper, declaration["signature"], candidate, next_chain))
     return {"kind": "unresolved", "operation": cap,
-            "source": str(sdk_paths[0].relative_to(ROOT)) if sdk_paths else "", "symbol": name}
+            "source": sdk_paths[0].relative_to(ROOT).as_posix() if sdk_paths else "", "symbol": name}
 
 
 def source_files(directory: Path) -> list[Path]:
@@ -2536,7 +2734,7 @@ def rust_sources(item: dict, capabilities: dict, operations: set[str]) -> list[P
         for path in (ROOT / "crates/ish-core/src").rglob("*.rs"):
             try:
                 if token in path.read_text(errors="ignore"):
-                    candidates.append(str(path.relative_to(ROOT)))
+                    candidates.append(path.relative_to(ROOT).as_posix())
             except OSError:
                 pass
     else:
@@ -2549,7 +2747,7 @@ def rust_sources(item: dict, capabilities: dict, operations: set[str]) -> list[P
     found = []
     for raw in dict.fromkeys(candidates):
         path = ROOT / raw
-        if path.is_file() and str(path.relative_to(ROOT)).startswith("crates/"):
+        if path.is_file() and path.relative_to(ROOT).as_posix().startswith("crates/"):
             found.append(path)
     return found
 

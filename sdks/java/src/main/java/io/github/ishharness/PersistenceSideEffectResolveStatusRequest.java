@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param error the error member (optional)
+ * @param handle the handle member
+ * @param intentId the intent_id member
+ * @param resultJson the result_json member (optional)
+ */
 public record PersistenceSideEffectResolveStatusRequest(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("intent_id") @JsonInclude(JsonInclude.Include.ALWAYS) String intentId,
     @JsonProperty("result_json") @JsonInclude(JsonInclude.Include.NON_NULL) String resultJson
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -34,26 +49,57 @@ public record PersistenceSideEffectResolveStatusRequest(
     private String intentId = "";
     private String resultJson;
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets intentId.
+     *
+     * @param value the intent_id member
+     * @return this builder
+     */
     public Builder intentId(String value) {
       this.intentId = value;
       return this;
     }
 
+    /**
+     * Sets resultJson.
+     *
+     * @param value the result_json member (optional)
+     * @return this builder
+     */
     public Builder resultJson(String value) {
       this.resultJson = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSideEffectResolveStatusRequest.
+     *
+     * @return the value
+     */
     public PersistenceSideEffectResolveStatusRequest build() {
       return new PersistenceSideEffectResolveStatusRequest(error, handle, intentId, resultJson);
     }

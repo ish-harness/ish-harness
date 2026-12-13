@@ -38,7 +38,7 @@ class PortEAgentTest {
 
   @Test
   void subagentTaskSchemaNormalizationPreparationAndRecursionGuardsComeFromRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode schema = call(ish, OpNames.SUBAGENT_TASK_SCHEMA, m("subagents", Map.of("analyst", "Analyze data"))).path("parameters");
       assertEquals("subagent_name", schema.path("required").get(0).asText());
       assertEquals("analyst", schema.path("properties").path("subagent_name").path("enum").get(0).asText());
@@ -68,14 +68,8 @@ class PortEAgentTest {
   void portableSubagentBuilderPreservesNestedDescriptionsAndOptions() {
     ObjectNode model = MAPPER.createObjectNode().put("provider", "openai_responses").put("model", "gpt-4o-mini")
         .put("timeout", 30).put("retry_attempts", 2).put("max_output_tokens", 512);
-    var child = new IshClient.AgentSubagent("reviewer", "Check source evidence")
-        .description("Review the source document")
-        .model(model)
-        .tools(List.of("search", "read"))
-        .maxTurns(6)
-        .maxDepth(2)
-        .passByReference(true);
-    var nested = new IshClient.AgentSubagent("fact_checker").description("Verify extracted facts");
+    var child = new IshClient.SubagentDefinition("reviewer").instructions("Check source evidence").description("Review the source document").model(model).tools(List.of("search", "read")).maxTurns(6).maxDepth(2).passByReference(true);
+    var nested = new IshClient.SubagentDefinition("fact_checker").description("Verify extracted facts");
     child.subagents(List.of(nested));
 
     JsonNode request = new IshClient.AgentRequest("gpt-4o-mini", "Review", "Check this file").addSubagents(List.of(child)).toJson();
@@ -92,16 +86,16 @@ class PortEAgentTest {
 
   @Test
   void agentRunRejectsInvalidPortableSubagentLimitsThroughSharedRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode request = new IshClient.AgentRequest("gpt-4o-mini", "Coordinate", "Delegate")
-          .addSubagents(List.of(new IshClient.AgentSubagent("reviewer").maxTurns(0))).toJson();
+          .addSubagents(List.of(new IshClient.SubagentDefinition("reviewer").maxTurns(0))).toJson();
       IshException error = assertThrows(IshException.class, () -> ish.invoke(OpNames.AGENT_RUN, request));
       assertTrue(error.getMessage().contains("max_turns must be a positive integer"), error.getMessage());
 
       ObjectNode invalidModel = MAPPER.createObjectNode();
       invalidModel.set("providers", MAPPER.createArrayNode());
       JsonNode modelRequest = new IshClient.AgentRequest("gpt-4o-mini", "Coordinate", "Delegate")
-          .addSubagents(List.of(new IshClient.AgentSubagent("reviewer").model(invalidModel))).toJson();
+          .addSubagents(List.of(new IshClient.SubagentDefinition("reviewer").model(invalidModel))).toJson();
       IshException modelError = assertThrows(IshException.class, () -> ish.invoke(OpNames.AGENT_RUN, modelRequest));
       assertTrue(modelError.getMessage().contains("providers must not be empty"), modelError.getMessage());
     }
@@ -143,17 +137,17 @@ class PortEAgentTest {
     });
     server.start();
     String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode draftModel = MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "draft-model")
           .put("api_key", "test").put("base_url", baseUrl).put("retry_attempts", 0);
       var request = new IshClient.AgentRequest("primary-model", "Be helpful", "Check system metrics")
-          .provider("openai_chat").apiKey("test").baseUrl(baseUrl).maxTurns(2).preset("nano")
+          .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "primary-model")
+              .put("api_key", "test").put("base_url", baseUrl)).maxTurns(2).preset("nano")
           .speculativeDraftModel(draftModel).speculativeGate("read_only")
-          .addTool(IshClient.AgentTool.of("read_metrics", "Read system metrics", MAPPER.readTree("{\"type\":\"object\"}"),
-              (IshClient.ToolHandler) arguments -> {
+          .addTool(new IshClient.Tool("read_metrics").description("Read system metrics").parameters(MAPPER.readTree("{\"type\":\"object\"}")).execute((IshClient.ToolHandler) arguments -> {
                 executed.add("read_metrics");
                 return "CPU: 42%";
-              }).options(new IshClient.AgentToolOptions().readOnly(true)));
+              }).readOnly(true));
       JsonNode result = ish.run(request);
       assertEquals("primary answer", result.path("content").asText());
       assertTrue(requestedModels.contains("draft-model"));
@@ -190,17 +184,17 @@ class PortEAgentTest {
     });
     server.start();
     String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String persistence = call(ish, OpNames.PERSISTENCE_CREATE, Map.of()).path("handle").asText();
       try {
         var childModel = MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "child-test-model").put("api_key", "test").put("base_url", baseUrl);
         var grandchildModel = MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "grandchild-test-model").put("api_key", "test").put("base_url", baseUrl);
         var request = new IshClient.AgentRequest("parent-test-model", "Coordinate", "Review the source")
-            .provider("openai_chat").apiKey("test").baseUrl(baseUrl).maxTurns(3)
+            .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "parent-test-model")
+                .put("api_key", "test").put("base_url", baseUrl)).maxTurns(3)
             .traceId("portable-subagent-trace").persistenceHandle(persistence)
             .initialSourceData(MAPPER.createObjectNode().put("invoice_data", "invoice total = 42").put("unrelated_notes", "private unrelated notes"))
-            .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Review source evidence").model(childModel).tools(List.of()).returnDirect(true)
-                .subagents(List.of(new IshClient.AgentSubagent("verifier", "Verify invoice records").model(grandchildModel).tools(List.of()).returnDirect(true)))));
+            .addSubagents(List.of(new IshClient.SubagentDefinition("reviewer").instructions("Review source evidence").model(childModel).tools(List.of()).returnDirect(true).subagents(List.of(new IshClient.SubagentDefinition("verifier").instructions("Verify invoice records").model(grandchildModel).tools(List.of()).returnDirect(true)))));
         JsonNode result = ish.run(request);
         assertEquals("Grandchild verified invoice_data.", result.path("content").asText());
         assertEquals(1, requestedModels.stream().filter("parent-test-model"::equals).count());
@@ -260,10 +254,11 @@ class PortEAgentTest {
     });
     server.start();
     var executor = Executors.newSingleThreadExecutor();
-    try (var ish = IshClient.load(); var token = ish.newCancellationToken()) {
+    try (var ish = new IshClient(); var token = ish.newCancellationToken()) {
       var request = new IshClient.AgentRequest("parent-cancel-model", "Coordinate", "Coordinate the review")
-          .provider("openai_chat").apiKey("test").baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
-          .maxTurns(3).addSubagents(List.of(new IshClient.AgentSubagent("reviewer").tools(List.of())));
+          .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "parent-cancel-model")
+              .put("api_key", "test").put("base_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"))
+          .maxTurns(3).addSubagents(List.of(new IshClient.SubagentDefinition("reviewer").tools(List.of())));
       var run = executor.submit(() -> ish.run(request, token));
       if (!childStarted.await(5, TimeUnit.SECONDS)) {
         if (run.isDone()) {

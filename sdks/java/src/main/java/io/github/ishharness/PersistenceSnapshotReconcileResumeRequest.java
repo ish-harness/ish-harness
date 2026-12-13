@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param processStopped the process_stopped member
+ * @param resolution the resolution member
+ * @param safeToRetry the safe_to_retry member (optional)
+ * @param snapshotId the snapshot_id member
+ */
 public record PersistenceSnapshotReconcileResumeRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("process_stopped") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean processStopped,
@@ -13,12 +21,20 @@ public record PersistenceSnapshotReconcileResumeRequest(
     @JsonProperty("safe_to_retry") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean safeToRetry,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -37,31 +53,68 @@ public record PersistenceSnapshotReconcileResumeRequest(
     private Boolean safeToRetry;
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets processStopped.
+     *
+     * @param value the process_stopped member
+     * @return this builder
+     */
     public Builder processStopped(Boolean value) {
       this.processStopped = value;
       return this;
     }
 
+    /**
+     * Sets resolution.
+     *
+     * @param value the resolution member
+     * @return this builder
+     */
     public Builder resolution(PersistenceSnapshotReconcileResumeRequestResolution value) {
       this.resolution = value;
       return this;
     }
 
+    /**
+     * Sets safeToRetry.
+     *
+     * @param value the safe_to_retry member (optional)
+     * @return this builder
+     */
     public Builder safeToRetry(Boolean value) {
       this.safeToRetry = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSnapshotReconcileResumeRequest.
+     *
+     * @return the value
+     */
     public PersistenceSnapshotReconcileResumeRequest build() {
       return new PersistenceSnapshotReconcileResumeRequest(handle, processStopped, resolution, safeToRetry, snapshotId);
     }

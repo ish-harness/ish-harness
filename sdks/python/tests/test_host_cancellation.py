@@ -1,6 +1,7 @@
 """Rust abandons a pending host request (`__ish_cancel`) when a run is cancelled: an async host model and a read-only
 host tool waiting on the run's event loop see asyncio.CancelledError."""
 
+from mock_model import host_model
 import asyncio
 from types import SimpleNamespace
 
@@ -15,7 +16,7 @@ class _BlockingModel:
     def __init__(self, tool_call=False):
         self.started, self.cancelled, self.calls, self.tool_call = asyncio.Event(), asyncio.Event(), 0, tool_call
 
-    async def generate(self, messages, **_kwargs):
+    async def generate_async(self, messages, tools=None, chunks=None, **_kwargs):
         self.calls += 1
         if self.tool_call and self.calls == 1:
             return SimpleNamespace(content="", tool_calls=[SimpleNamespace(id="c1", name="wait", arguments={})])
@@ -56,7 +57,7 @@ async def _cancel_when(started, runner):
 @pytest.mark.asyncio
 async def test_cancelling_a_run_cancels_the_pending_async_host_model():
     model = _BlockingModel()
-    error = await _cancel_when(model.started, NativeRunner(model, []))
+    error = await _cancel_when(model.started, NativeRunner(host_model(model), []))
     await asyncio.wait_for(model.cancelled.wait(), timeout=5)
     assert "cancel" in str(error).lower() or isinstance(error, asyncio.CancelledError)
 
@@ -64,7 +65,7 @@ async def test_cancelling_a_run_cancels_the_pending_async_host_model():
 @pytest.mark.asyncio
 async def test_cancelling_a_run_interrupts_an_in_flight_read_only_host_tool():
     model, tool = _BlockingModel(tool_call=True), _ReadOnlyTool()
-    error = await _cancel_when(tool.started, NativeRunner(model, [tool]))
+    error = await _cancel_when(tool.started, NativeRunner(host_model(model), [tool]))
     await asyncio.wait_for(tool.cancelled.wait(), timeout=5)
     assert "cancel" in str(error).lower() or isinstance(error, asyncio.CancelledError)
     assert model.calls == 1  # the run ended with the tool: no further model turn

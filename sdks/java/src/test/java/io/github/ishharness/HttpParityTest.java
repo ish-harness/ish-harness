@@ -60,12 +60,12 @@ class HttpParityTest {
       return JsonNodeFactory.instance.objectNode();
     }, (id, approved, feedback, cancellation) -> {
       throw new ApprovalRequiredException("Approval required: " + "again", JsonNodeFactory.instance.objectNode().put("snapshot_id", "s2").put("reason", "again").set("action", JsonNodeFactory.instance.objectNode()));
-    }, null);
+    }, null, null, null, null, null, null, null);
   }
 
   @Test
   void unauthenticatedHugeBodyIsRefusedBeforeTheBodyIsSent() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var server = new AgentHttpServer(ish, agent(), HttpServerOptions.builder().port(0L).authToken("s3cret").maxBodyBytes(1024L).build());
       try {
         int port = server.start().port().intValue();
@@ -83,7 +83,7 @@ class HttpParityTest {
 
   @Test
   void deadlineKeepaliveAndResumeApprovalComeFromRust() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var server = new AgentHttpServer(ish, agent(), HttpServerOptions.builder().port(0L).maxBodyBytes(1024L)
           .requestTimeoutSeconds(0.3).keepaliveSeconds(0.2).build());
       try {
@@ -106,12 +106,13 @@ class HttpParityTest {
 
   @Test
   void streamSseYieldsRustStreamEventFrames() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = new IshClient.AgentRequest("m", "system", "hi");
-      request.modelProvider(model -> MockModelSupport.finalAnswer("done"));
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("done")));
       List<String> frames = new java.util.ArrayList<>();
-      try (Agent agent = new Agent(ish, request)) {
-        assertEquals("done", agent.streamSse("hi", frames::add).path("content").asText());
+      {
+        Agent agent = new Agent(ish, request);
+        assertEquals("done", agent.streamSseTo("hi", frames::add).path("content").asText());
       }
       assertFalse(frames.isEmpty());
       for (String frame : frames) {

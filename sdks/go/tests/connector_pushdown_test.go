@@ -13,67 +13,73 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-// OpenStorageConnector always opens in scan mode. A host that wants to run queries in its backing store opens the raw
-// connector with ScanMode false and a Storage callback: Rust then sends {"op":"query",...} and never "scan". This path is
-// pinned here.
+type recordingPushdownConnector struct {
+	*memConnector
+	mu  sync.Mutex
+	ops []string
+}
+
+func (r *recordingPushdownConnector) record(op string) {
+	r.mu.Lock()
+	r.ops = append(r.ops, op)
+	r.mu.Unlock()
+}
+
+func (r *recordingPushdownConnector) Get(collection, key string) (map[string]any, bool, error) {
+	r.record("get")
+	return r.memConnector.Get(collection, key)
+}
+
+func (r *recordingPushdownConnector) Put(collection, key string, record map[string]any) error {
+	r.record("put")
+	return r.memConnector.Put(collection, key, record)
+}
+
+func (r *recordingPushdownConnector) PutIf(collection, key string, record map[string]any, expected *uint64) (bool, error) {
+	r.record("put_if")
+	return r.memConnector.PutIf(collection, key, record, expected)
+}
+
+func (r *recordingPushdownConnector) Delete(collection, key string) (bool, error) {
+	r.record("delete")
+	return r.memConnector.Delete(collection, key)
+}
+
+func (r *recordingPushdownConnector) Scan(collection string) ([]map[string]any, error) {
+	r.record("scan")
+	return r.memConnector.Scan(collection)
+}
+
+func (r *recordingPushdownConnector) Query(collection string, filters map[string]any, orderBy *string, descending bool, limit *uint64) ([]map[string]any, error) {
+	r.record("query")
+	rows, err := r.memConnector.scanQuiet(collection)
+	if rows == nil {
+		rows = []map[string]any{}
+	}
+	return rows, err
+}
+
+// A connector implementing StorageQuerier opens with query pushdown when ScanMode is false.
 func TestRawConnectorWithoutScanModeReceivesQueryPushdown(t *testing.T) {
 	c := open(t)
-	backing := newMemConnector()
-	var mu sync.Mutex
-	var ops []string
-	str := func(request map[string]any, key string) string { s, _ := request[key].(string); return s }
-	storage := func(request map[string]any) (any, error) {
-		op := str(request, "op")
-		mu.Lock()
-		ops = append(ops, op)
-		mu.Unlock()
-		collection, key := str(request, "collection"), str(request, "key")
-		record, _ := request["record"].(map[string]any)
-		switch op {
-		case "get":
-			row, found, err := backing.Get(collection, key)
-			if !found {
-				return nil, err
-			}
-			return row, err
-		case "put":
-			return nil, backing.Put(collection, key, record)
-		case "put_if":
-			var expected *uint64
-			if n, ok := request["expected_revision"].(json.Number); ok {
-				v, _ := n.Int64()
-				u := uint64(v)
-				expected = &u
-			}
-			return backing.PutIf(collection, key, record, expected)
-		case "delete":
-			return backing.Delete(collection, key)
-		case "query": // the host's own query engine would run here; this one returns the whole collection
-			rows, err := backing.Scan(collection)
-			if rows == nil {
-				rows = []map[string]any{}
-			}
-			return rows, err
-		}
-		t.Errorf("unexpected storage op %q", op)
-		return nil, nil
-	}
-	out, err := c.PersistenceOpenConnector(ish.PersistenceOpenConnectorRequest{ScanMode: ptr(false)}, storageRequests(storage))
+	conn := &recordingPushdownConnector{memConnector: newMemConnector()}
+	store, err := c.OpenStorageConnector(context.Background(), ish.PersistenceOpenConnectorRequest{ScanMode: ptr(false)}, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.PersistenceTraceStart(ish.PersistenceTraceStartRequest{Handle: out.Handle, TraceId: ptr("go-pushdown"), AgentName: ptr("a"), InputPrompt: ptr("p")}); err != nil {
+	if _, err := c.PersistenceTraceStart(ish.PersistenceTraceStartRequest{Handle: store.Handle, TraceId: ptr("go-pushdown"), AgentName: ptr("a"), InputPrompt: ptr("p")}); err != nil {
 		t.Fatal(err)
 	}
-	traces, err := c.PersistenceTraceList(ish.PersistenceTraceListRequest{Handle: out.Handle, Limit: ptr(int64(5))})
+	traces, err := c.PersistenceTraceList(ish.PersistenceTraceListRequest{Handle: store.Handle, Limit: ptr(int64(5))})
 	if err != nil || len(traces.Traces) != 1 {
 		t.Fatalf("traces=%+v err=%v", traces, err)
 	}
-	if err := c.CloseHandle(out.Handle); err != nil {
+	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
+	conn.mu.Lock()
+	ops := append([]string(nil), conn.ops...)
+	conn.mu.Unlock()
 	seen := map[string]bool{}
 	for _, op := range ops {
 		seen[op] = true
@@ -227,37 +233,14 @@ func TestStorageQuerierHonoursExplicitScanMode(t *testing.T) {
 // A raw pushdown handle (PersistenceOpenConnector) is wrapped into a typed store with PersistenceStoreFromHandle.
 func TestPersistenceStoreFromHandleWrapsARawHandle(t *testing.T) {
 	c := open(t)
-	backing := newMemConnector()
-	storage := func(request map[string]any) (any, error) {
-		op, _ := request["op"].(string)
-		collection, _ := request["collection"].(string)
-		key, _ := request["key"].(string)
-		record, _ := request["record"].(map[string]any)
-		switch op {
-		case "get":
-			row, found, err := backing.Get(collection, key)
-			if !found {
-				return nil, err
-			}
-			return row, err
-		case "put":
-			return nil, backing.Put(collection, key, record)
-		case "query":
-			rows, err := backing.scanQuiet(collection)
-			if rows == nil {
-				rows = []map[string]any{}
-			}
-			return rows, err
-		}
-		return nil, fmt.Errorf("unexpected op %q", op)
-	}
-	out, err := c.PersistenceOpenConnector(ish.PersistenceOpenConnectorRequest{ScanMode: ptr(false)}, storageRequests(storage))
+	conn := &recordingPushdownConnector{memConnector: newMemConnector()}
+	opened, err := c.OpenStorageConnector(context.Background(), ish.PersistenceOpenConnectorRequest{ScanMode: ptr(false)}, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := ish.PersistenceStoreFromHandle(c, out.Handle)
-	if store.Handle != out.Handle {
-		t.Fatalf("handle %q, want %q", store.Handle, out.Handle)
+	store := ish.PersistenceStoreFromHandle(c, opened.Handle)
+	if store.Handle != opened.Handle {
+		t.Fatalf("handle %q, want %q", store.Handle, opened.Handle)
 	}
 	if err := store.StartTrace(ish.PersistenceTraceStartRequest{TraceId: ptr("raw"), AgentName: ptr("a"), InputPrompt: ptr("p")}); err != nil {
 		t.Fatal(err)
@@ -322,35 +305,26 @@ func TestGetSnapshotOfAMissingIDIsNil(t *testing.T) {
 	}
 }
 
-// storageRequests serves Rust's "__ish_storage" requests (JSON with exact numbers) with storage.
-func storageRequests(storage func(map[string]any) (any, error)) ish.Handlers {
-	return ish.Handlers{"__ish_storage": func(_ context.Context, _, args string) (string, error) {
-		decoder := json.NewDecoder(strings.NewReader(args))
-		decoder.UseNumber()
-		var request map[string]any
-		if err := decoder.Decode(&request); err != nil {
-			return "", err
-		}
-		out, err := storage(request)
-		if err != nil {
-			return "", err
-		}
-		encoded, err := json.Marshal(out)
-		return string(encoded), err
-	}}
+type failingConnector struct{ err error }
+
+func (f failingConnector) Get(string, string) (map[string]any, bool, error) { return nil, false, f.err }
+func (f failingConnector) Put(string, string, map[string]any) error         { return f.err }
+func (f failingConnector) PutIf(string, string, map[string]any, *uint64) (bool, error) {
+	return false, f.err
 }
+func (f failingConnector) Delete(string, string) (bool, error)   { return false, f.err }
+func (f failingConnector) Scan(string) ([]map[string]any, error) { return nil, f.err }
 
 // A storage request that fails a later plain call is that call's *Error Cause, as in every SDK.
 func TestStorageFailureIsTheCauseOfTheCallItFailed(t *testing.T) {
 	c := open(t)
 	boom := errors.New("disk on fire")
-	out, err := c.PersistenceOpenConnector(ish.PersistenceOpenConnectorRequest{ScanMode: ptr(true)},
-		storageRequests(func(map[string]any) (any, error) { return nil, boom }))
+	store, err := c.OpenStorageConnector(context.Background(), ish.PersistenceOpenConnectorRequest{ScanMode: ptr(true)}, failingConnector{err: boom})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.CloseHandle(out.Handle)
-	_, err = c.PersistenceTraceStart(ish.PersistenceTraceStartRequest{Handle: out.Handle, TraceId: ptr("t"), AgentName: ptr("a"), InputPrompt: ptr("p")})
+	defer store.Close()
+	_, err = c.PersistenceTraceStart(ish.PersistenceTraceStartRequest{Handle: store.Handle, TraceId: ptr("t"), AgentName: ptr("a"), InputPrompt: ptr("p")})
 	if !errors.Is(err, boom) {
 		t.Fatalf("want the storage error as cause, got %#v", err)
 	}

@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param allowPrivateHosts Internal FFI-only override for trusted local test targets; not exposed in web.tools.
+ * @param maxChars the max_chars member (optional)
+ * @param maxRedirects the max_redirects member (optional)
+ * @param maxResponseBytes the max_response_bytes member (optional)
+ * @param timeoutSeconds the timeout_seconds member (optional)
+ * @param url the url member
+ * @param userAgent the user_agent member (optional)
+ */
 public record WebFetchPageRequest(
     @JsonProperty("allow_private_hosts") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean allowPrivateHosts,
     @JsonProperty("max_chars") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxChars,
@@ -15,18 +25,20 @@ public record WebFetchPageRequest(
     @JsonProperty("url") @JsonInclude(JsonInclude.Include.ALWAYS) String url,
     @JsonProperty("user_agent") @JsonInclude(JsonInclude.Include.NON_NULL) String userAgent
 ) {
-  /** {@code timeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeoutSeconds == null ? null : java.time.Duration.ofNanos((long) (timeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowPrivateHosts = allowPrivateHosts;
@@ -49,47 +61,90 @@ public record WebFetchPageRequest(
     private String url = "";
     private String userAgent;
 
+    private Builder() {}
+
+    /**
+     * Sets allowPrivateHosts.
+     *
+     * @param value Internal FFI-only override for trusted local test targets; not exposed in web.tools.
+     * @return this builder
+     */
     public Builder allowPrivateHosts(Boolean value) {
       this.allowPrivateHosts = value;
       return this;
     }
 
+    /**
+     * Sets maxChars.
+     *
+     * @param value the max_chars member (optional)
+     * @return this builder
+     */
     public Builder maxChars(Long value) {
       this.maxChars = value;
       return this;
     }
 
+    /**
+     * Sets maxRedirects.
+     *
+     * @param value the max_redirects member (optional)
+     * @return this builder
+     */
     public Builder maxRedirects(Long value) {
       this.maxRedirects = value;
       return this;
     }
 
+    /**
+     * Sets maxResponseBytes.
+     *
+     * @param value the max_response_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxResponseBytes(Long value) {
       this.maxResponseBytes = value;
       return this;
     }
 
+    /**
+     * Sets timeoutSeconds.
+     *
+     * @param value the timeout_seconds member (optional)
+     * @return this builder
+     */
     public Builder timeoutSeconds(Double value) {
       this.timeoutSeconds = value;
       return this;
     }
 
+    /**
+     * Sets url.
+     *
+     * @param value the url member
+     * @return this builder
+     */
     public Builder url(String value) {
       this.url = value;
       return this;
     }
 
+    /**
+     * Sets userAgent.
+     *
+     * @param value the user_agent member (optional)
+     * @return this builder
+     */
     public Builder userAgent(String value) {
       this.userAgent = value;
       return this;
     }
 
-    /** Sets {@code timeoutSeconds} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeoutSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the WebFetchPageRequest.
+     *
+     * @return the value
+     */
     public WebFetchPageRequest build() {
       return new WebFetchPageRequest(allowPrivateHosts, maxChars, maxRedirects, maxResponseBytes, timeoutSeconds, url, userAgent);
     }

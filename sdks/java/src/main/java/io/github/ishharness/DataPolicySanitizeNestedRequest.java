@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param opaquePaths Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+ * @param value Any JSON value; every string is sanitized with the policy (absent = null)
+ */
 public record DataPolicySanitizeNestedRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("opaque_paths") @JsonInclude(JsonInclude.Include.NON_NULL) List<List<Object>> opaquePaths,
     @JsonProperty("value") @JsonInclude(JsonInclude.Include.NON_NULL) Object value
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record DataPolicySanitizeNestedRequest(
     private List<List<Object>> opaquePaths;
     private Object value;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets opaquePaths.
+     *
+     * @param value Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+     * @return this builder
+     */
     public Builder opaquePaths(List<List<Object>> value) {
       this.opaquePaths = value;
       return this;
     }
 
+    /**
+     * Sets value.
+     *
+     * @param value Any JSON value; every string is sanitized with the policy (absent = null)
+     * @return this builder
+     */
     public Builder value(Object value) {
       this.value = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicySanitizeNestedRequest.
+     *
+     * @return the value
+     */
     public DataPolicySanitizeNestedRequest build() {
       return new DataPolicySanitizeNestedRequest(handle, opaquePaths, value);
     }

@@ -1,129 +1,211 @@
 {
- "module": "ish.integrations.server",
- "path": "integrations/server.py",
- "items": [
-  {
-   "stmt": [
-    "from ish._ops_gen import Op"
-   ]
-  },
-  {
-   "stmt": [
-    "import json"
-   ]
-  },
-  {
-   "stmt": [
-    "from typing import Any, Callable, Optional"
-   ]
-  },
-  {
-   "stmt": [
-    "from ish import _ish_core"
-   ]
-  },
-  {
-   "stmt": [
-    "from ish import _kernel"
-   ]
-  },
-  {
-   "stmt": [
-    "from ish.abi import abi_invoke",
-    "from ish.client import IshClient",
-    "from ish.dto import _Dto"
-   ]
-  },
-  {
-   "stmt": [
-    "from ish.primitives.types import ApprovalRequiredError"
-   ]
-  },
-  {
-   "glue": "_result_data"
-  },
-  {
-   "stmt": [
-    "from ish.facades import HttpServerPolicy"
-   ]
-  },
-  {
-   "typed_dict": "HttpServerOptions",
-   "schema": "ish_ffi_http_server_open.request#http_server_options",
-   "doc": [
-    "\"\"\"The options of AgentHttpServer (the options of the ish_ffi_http_server_open request); an unset option takes",
-    "Rust's default. The handlers Rust may call are the adapter's callbacks.\"\"\""
-   ]
-  },
-  {
-   "class": "HttpAgentAdapter",
-   "bases": "",
-   "items": [
+  "module": "ish.integrations.server",
+  "path": "integrations/server.py",
+  "items": [
     {
-     "stmt": [
-      "\"\"\"The callbacks AgentHttpServer serves; each may be sync or async. run(prompt) is required and returns the agent result",
-      "(raising ApprovalRequiredError asks for approval); stream(prompt) and events(topic) return an async iterator of events,",
-      "pulled one at a time; lookup_approval(snapshot_id) and resume(snapshot_id, approved, feedback) return the 200 body;",
-      "on_approval_required(ApprovalRequiredError) is a notification. An unset callback makes Rust answer its route (501",
-      "not_configured; no events: an empty event stream). Rust cancels a running callback (asyncio cancellation) when its",
-      "client leaves, its deadline or the hard handler timeout passes, or the server stops.\"\"\""
-     ]
+      "stmt": [
+        "from ish._ops_gen import Op"
+      ]
     },
     {
-     "def": "__init__",
-     "sig": "(self, run: Callable[[str], Any], stream: Optional[Callable[[str], Any]]=None, events: Optional[Callable[[str], Any]]=None, lookup_approval: Optional[Callable[[str], Any]]=None, resume: Optional[Callable[[str, bool, Any], Any]]=None, on_approval_required: Optional[Callable[[ApprovalRequiredError], Any]]=None)",
-     "body": [
-      "self.run, self.stream, self.events = run, stream, events",
-      "self.lookup_approval, self.resume, self.on_approval_required = lookup_approval, resume, on_approval_required"
-     ]
+      "stmt": [
+        "import json"
+      ]
+    },
+    {
+      "stmt": [
+        "from dataclasses import dataclass",
+        "from typing import Any, Callable, Optional"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish import _ish_core"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish import _kernel"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.functions import abi_invoke",
+        "from ish.client import IshClient"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.primitives.types import ApprovalRequiredError"
+      ]
+    },
+    {
+      "glue": "_result_data"
+    },
+    {
+      "stmt": [
+        "from ish.facades import HttpServerPolicy"
+      ]
+    },
+    {
+      "stmt": [
+        "from ish.dto import HttpServerOptions"
+      ]
+    },
+    {
+      "class": "HttpAgentAdapter",
+      "decorators": [
+        "dataclass"
+      ],
+      "bases": "",
+      "items": [
+        {
+          "stmt": [
+            "\"\"\"The callbacks AgentHttpServer serves. Each has a blocking and an async form (run / run_async, ...); when both",
+            "are set the blocking one serves. run(prompt) returns the agent result (raising ApprovalRequiredError asks for",
+            "approval); stream(prompt) and events(topic) return an iterator of events, pulled one at a time; lookup_approval(",
+            "snapshot_id) and resume(snapshot_id, approved, feedback) return the 200 body; on_approval_required(",
+            "ApprovalRequiredError) is a notification. An unset callback makes Rust answer its route (501 not_configured; no",
+            "events: an empty event stream). Rust cancels a running callback (asyncio cancellation) when its client leaves, its",
+            "deadline or the hard handler timeout passes, or the server stops.\"\"\""
+          ]
+        },
+        {
+          "stmt": [
+            "run: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "stream: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "events: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "lookup_approval: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "resume: Callable[[str, bool, Any], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "on_approval_required: Callable[[ApprovalRequiredError], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "run_async: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "stream_async: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "events_async: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "lookup_approval_async: Callable[[str], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "resume_async: Callable[[str, bool, Any], Any] | None = None"
+          ]
+        },
+        {
+          "stmt": [
+            "on_approval_required_async: Callable[[ApprovalRequiredError], Any] | None = None"
+          ]
+        }
+      ]
+    },
+    {
+      "class": "AgentHttpServer",
+      "bases": "",
+      "items": [
+        {
+          "stmt": [
+            "\"\"\"A handle over the Rust agent HTTP server (ish_ffi_http_server_open and the http_server.* operations). Rust owns",
+            "the socket: it binds and listens, reads, admits, routes, keeps connections alive, times requests out, detects clients",
+            "that leave, frames responses and event streams, bounds every handler and delivers the approval webhook. `handle` is",
+            "the server handle and `settings` the settings Rust resolved (its defaults applied).\"\"\""
+          ]
+        },
+        {
+          "stmt": [
+            "#: The Rust server handle of the http_server.* operations.",
+            "handle: str"
+          ]
+        },
+        {
+          "stmt": [
+            "#: The settings Rust resolved (defaults applied).",
+            "settings: dict[str, Any]"
+          ]
+        },
+        {
+          "glue": "AgentHttpServer.__init__"
+        },
+        {
+          "def": "start",
+          "sig": "(self) -> dict[str, Any]",
+          "body": [
+            "\"\"\"Binds the socket and serves in the background; the address (listening, host, port, url) carries the actual port when port 0 was asked for.\"\"\"",
+            "return self._client.invoke(Op.HttpServerStart, {\"handle\": self.handle})"
+          ]
+        },
+        {
+          "def": "address",
+          "sig": "(self) -> dict[str, Any]",
+          "body": [
+            "\"\"\"The bound address (listening is false before start).\"\"\"",
+            "return self._client.invoke(Op.HttpServerAddress, {\"handle\": self.handle})"
+          ]
+        },
+        {
+          "def": "stop",
+          "sig": "(self) -> dict[str, Any]",
+          "body": [
+            "\"\"\"Stops accepting, cancels every running request, waits for open connections (Rust's default bound) and releases the",
+            "server, blocking: handlers running on this thread's event loop cannot finish meanwhile (Rust's stop bound ends the",
+            "wait). Stopping again is a no-op. Returns {stopped, drained}.\"\"\"",
+            "return self._client.invoke(Op.HttpServerStop, {\"handle\": self.handle})"
+          ]
+        },
+        {
+          "def": "stop_async",
+          "async": true,
+          "sig": "(self) -> dict[str, Any]",
+          "body": [
+            "\"\"\"stop off the event loop (the handlers it waits for run on it).\"\"\"",
+            "return await _ish_core._in_thread(self._client.invoke, Op.HttpServerStop, {\"handle\": self.handle})"
+          ]
+        },
+        {
+          "def": "close",
+          "sig": "(self) -> None",
+          "body": [
+            "\"\"\"Stops the server (see stop) and releases it.\"\"\"",
+            "self.stop()"
+          ]
+        },
+        {
+          "glue": "AgentHttpServer._handlers"
+        }
+      ]
     }
-   ]
-  },
-  {
-   "class": "AgentHttpServer",
-   "bases": "",
-   "items": [
-    {
-     "stmt": [
-      "\"\"\"A handle over the Rust agent HTTP server (ish_ffi_http_server_open and the http_server.* operations). Rust owns",
-      "the socket: it binds and listens, reads, admits, routes, keeps connections alive, times requests out, detects clients",
-      "that leave, frames responses and event streams, bounds every handler and delivers the approval webhook. `handle` is",
-      "the server handle and `settings` the settings Rust resolved (its defaults applied).\"\"\""
-     ]
-    },
-    {
-     "glue": "AgentHttpServer.__init__"
-    },
-    {
-     "def": "start",
-     "sig": "(self) -> dict[str, Any]",
-     "body": [
-      "\"\"\"Binds the socket and serves in the background; the address (listening, host, port, url) carries the actual port when port 0 was asked for.\"\"\"",
-      "return self._client.invoke(Op.HttpServerStart, {\"handle\": self.handle})"
-     ]
-    },
-    {
-     "def": "address",
-     "sig": "(self) -> dict[str, Any]",
-     "body": [
-      "\"\"\"The bound address (listening is false before start).\"\"\"",
-      "return self._client.invoke(Op.HttpServerAddress, {\"handle\": self.handle})"
-     ]
-    },
-    {
-     "def": "stop",
-     "async": true,
-     "sig": "(self) -> dict[str, Any]",
-     "body": [
-      "\"\"\"Stops accepting, cancels every running request, waits for open connections (Rust's default bound) and releases the",
-      "server, off the event loop (the handlers it waits for run on it). Stopping again is a no-op. Returns {stopped, drained}.\"\"\"",
-      "return await _ish_core._in_thread(self._client.invoke, Op.HttpServerStop, {\"handle\": self.handle})"
-     ]
-    },
-    {
-     "glue": "AgentHttpServer._handlers"
-    }
-   ]
-  }
- ]
+  ]
 }

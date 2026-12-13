@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param payload the payload member (optional)
+ * @param payloadText Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+ * @param topic the topic member (optional)
+ */
 public record EventsPublishBatchRequestEventsItem(
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.NON_NULL) Object payload,
     @JsonProperty("payload_text") @JsonInclude(JsonInclude.Include.NON_NULL) String payloadText,
     @JsonProperty("topic") @JsonInclude(JsonInclude.Include.NON_NULL) String topic
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.payload = payload;
@@ -31,21 +45,46 @@ public record EventsPublishBatchRequestEventsItem(
     private String payloadText;
     private String topic;
 
+    private Builder() {}
+
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member (optional)
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets payloadText.
+     *
+     * @param value Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+     * @return this builder
+     */
     public Builder payloadText(String value) {
       this.payloadText = value;
       return this;
     }
 
+    /**
+     * Sets topic.
+     *
+     * @param value the topic member (optional)
+     * @return this builder
+     */
     public Builder topic(String value) {
       this.topic = value;
       return this;
     }
 
+    /**
+     * Builds the EventsPublishBatchRequestEventsItem.
+     *
+     * @return the value
+     */
     public EventsPublishBatchRequestEventsItem build() {
       return new EventsPublishBatchRequestEventsItem(payload, payloadText, topic);
     }

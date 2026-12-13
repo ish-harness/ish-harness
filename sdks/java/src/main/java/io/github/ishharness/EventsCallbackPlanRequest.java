@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param topic the topic member
+ */
 public record EventsCallbackPlanRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("topic") @JsonInclude(JsonInclude.Include.ALWAYS) String topic
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record EventsCallbackPlanRequest(
     private String handle = "";
     private String topic = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets topic.
+     *
+     * @param value the topic member
+     * @return this builder
+     */
     public Builder topic(String value) {
       this.topic = value;
       return this;
     }
 
+    /**
+     * Builds the EventsCallbackPlanRequest.
+     *
+     * @return the value
+     */
     public EventsCallbackPlanRequest build() {
       return new EventsCallbackPlanRequest(handle, topic);
     }

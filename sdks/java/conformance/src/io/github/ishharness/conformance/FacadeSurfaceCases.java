@@ -17,7 +17,7 @@ final class FacadeSurfaceCases {
 
   private static <T> T req(Class<T> type, String json) {
     try {
-      return IshJson.MAPPER.readValue(json, type);
+      return J.JSON.readValue(json, type);
     } catch (Exception error) {
       throw new IllegalArgumentException("bad request literal " + json, error);
     }
@@ -36,7 +36,7 @@ final class FacadeSurfaceCases {
   }
 
   static JsonNode run(IshClient client, String kind) throws Exception {
-    Ops ops = client.ops();
+    IshClient ops = client;
     Path tmp = Files.createTempDirectory("ish-facade-surface");
     return switch (kind) {
       case "facade_surface_guardrail_cycle" -> guardrailCycle(ops);
@@ -57,7 +57,7 @@ final class FacadeSurfaceCases {
     };
   }
 
-  private static JsonNode guardrailCycle(Ops ops) {
+  private static JsonNode guardrailCycle(IshClient ops) {
     try (var guard = new io.github.ishharness.GuardrailChecker(ops, req(GuardrailCreateRequest.class,
             "{\"denied_commands\":[\"rm -rf\"],\"blocked_keywords\":[\"forbidden\"]}"));
          var detector = new io.github.ishharness.CycleDetector(ops, req(CycleDetectorCreateRequest.class, "{\"max_repeated_calls\":2,\"window_size\":4}"))) {
@@ -91,7 +91,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode tables(Ops ops, Path tmp) {
+  private static JsonNode tables(IshClient ops, Path tmp) {
     try (var objects = new io.github.ishharness.ObjectTable(ops);
          var blobs = new io.github.ishharness.BlobTable(ops, J.req(DataBlobCreateRequest.class, "directory", tmp.resolve("blobs").toString()))) {
       String ref = objects.store(J.req(DataObjectStoreRequest.class, "handle", "", "text", "object payload"));
@@ -115,7 +115,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode scratchpad(Ops ops) {
+  private static JsonNode scratchpad(IshClient ops) {
     try (var pad = new io.github.ishharness.Scratchpad(ops, J.req(ScratchpadCreateRequest.class, "node_id", "node-a"))) {
       pad.set(req(ScratchpadSetRequest.class, "{\"handle\":\"\",\"key\":\"k\",\"value\":\"local\",\"timestamp\":1.0}"));
       JsonNode merged = J.node(pad.merge(req(ScratchpadMergeRequest.class,
@@ -130,7 +130,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode security(Ops ops) {
+  private static JsonNode security(IshClient ops) {
     try (var masker = new io.github.ishharness.SecretMasker(ops, req(SecurityMaskerCreateRequest.class,
         "{\"known_secrets\":[\"sk-live-12345\"],\"session_id\":\"s1\",\"tenant_id\":\"t1\",\"default_ttl_secs\":60.0}"))) {
       var client = new io.github.ishharness.SecurityClient(ops);
@@ -156,7 +156,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode eventBus(Ops ops) {
+  private static JsonNode eventBus(IshClient ops) {
     try (var bus = new io.github.ishharness.EventBus(ops, J.req(EventsCreateRequest.class, "grammar", "mqtt", "diagnostic_capacity", 2))) {
       String sub = bus.subscribe(J.req(EventsSubscribeRequest.class, "handle", "", "pattern", "tasks.+"));
       JsonNode empty = J.node(bus.poll(J.req(EventsPollRequest.class, "handle", "", "subscription", sub, "limit", 10, "wait_ms", 20)));
@@ -178,7 +178,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode durableMailbox(Ops ops, Path tmp) {
+  private static JsonNode durableMailbox(IshClient ops, Path tmp) {
     try (var mailbox = new io.github.ishharness.DurableMailbox(ops, J.req(EventsDurableMailboxOpenRequest.class, "path", tmp.resolve("mailbox.sqlite").toString(),
         "max_queue_messages", 5))) {
       boolean empty = mailbox.isEmpty();
@@ -194,7 +194,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode agui(Ops ops) {
+  private static JsonNode agui(IshClient ops) {
     var event = new io.github.ishharness.AGUIEvent(ops, AguiEventValidateRequestEventType.TOKEN, Map.of("delta", "hi"), 1.5);
     try (var stream = new io.github.ishharness.AGUIStream(ops)) {
       stream.emit(req(AguiStreamEmitRequest.class, "{\"handle\":\"\",\"event_type\":\"status\",\"data\":{\"run_id\":\"r1\"},\"timestamp\":2.0}"));
@@ -210,7 +210,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode searchPlan(Ops ops) {
+  private static JsonNode searchPlan(IshClient ops) {
     try (var index = new io.github.ishharness.BM25Index(ops, J.req(Bm25CreateRequest.class, "k1", 1.2, "b", 0.75)); var plan = new io.github.ishharness.Plan(ops)) {
       index.addDocument(J.req(Bm25AddRequest.class, "handle", "", "text", "rust ownership and borrowing"));
       index.addDocument(J.req(Bm25AddRequest.class, "handle", "", "text", "python asyncio event loop"));
@@ -226,7 +226,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode promptContextSubagent(Ops ops) {
+  private static JsonNode promptContextSubagent(IshClient ops) {
     ArrayNode messages = J.JSON.createArrayNode();
     for (int i = 0; i < 6; i++) messages.add(obj().put("role", "user").put("content", "m" + i));
     JsonNode compacted = new io.github.ishharness.ContextCompactor(ops).compact(J.req(ContextCompactMessagesRequest.class, "messages", messages,
@@ -246,7 +246,7 @@ final class FacadeSurfaceCases {
     return out;
   }
 
-  private static JsonNode asyncJobs(Ops ops, Path tmp) {
+  private static JsonNode asyncJobs(IshClient ops, Path tmp) {
     String path = tmp.resolve("jobs.sqlite").toString();
     JsonNode job, claimed;
     boolean released;
@@ -272,7 +272,7 @@ final class FacadeSurfaceCases {
     }
   }
 
-  private static JsonNode webCodeTools(Ops ops) {
+  private static JsonNode webCodeTools(IshClient ops) {
     ObjectNode out = obj();
     out.set("web_tool_names", sortedNames(new io.github.ishharness.WebTools(ops).agentTools()));
     out.set("code_tool_names", sortedNames(new io.github.ishharness.CodeEvaluator(ops).agentTools()));
@@ -280,9 +280,9 @@ final class FacadeSurfaceCases {
     return out;
   }
 
-  private static JsonNode sideEffect(Ops ops) {
+  private static JsonNode sideEffect(IshClient ops) {
     try (var store = new io.github.ishharness.PersistenceStore(ops)) {
-      var effects = new io.github.ishharness.TransactionalSideEffect(ops, store);
+      var effects = new io.github.ishharness.TransactionalSideEffect(store);
       ArrayNode executed = J.JSON.createArrayNode(), lookedUp = J.JSON.createArrayNode();
       Callbacks.JsonHandler execute = input -> {
         executed.add(input);
@@ -325,8 +325,8 @@ final class FacadeSurfaceCases {
 
   private static JsonNode graphBuilder(IshClient client) throws Exception {
     WorkflowGraph graph = new io.github.ishharness.WorkflowGraphBuilder().entry("fetch").maxSteps(5L)
-        .addStep("fetch", "fetch", node -> node.toBuilder().outputKey("page").build())
-        .addStep("summarize", "summarize", node -> node.toBuilder().requiresApproval(true).build())
+        .addNode(io.github.ishharness.GraphNode.builder().id("fetch").kind(io.github.ishharness.GraphNodeKind.STEP).handler("fetch").outputKey("page").build())
+        .addNode(io.github.ishharness.GraphNode.builder().id("summarize").kind(io.github.ishharness.GraphNodeKind.STEP).handler("summarize").requiresApproval(true).build())
         .addEdge("fetch", "summarize").addEdge("summarize", "END").build();
     ObjectNode request = obj();
     request.set("graph", J.node(graph));
@@ -341,11 +341,11 @@ final class FacadeSurfaceCases {
 
   private static JsonNode delegation() {
     ObjectNode out = obj();
-    out.set("outside", IshClient.delegationFromContext());
-    try (var scope = IshClient.withDelegation(obj().put("agent", "child").put("depth", 1))) {
-      out.set("inside", IshClient.delegationFromContext());
+    out.set("outside", AgentDelegation.delegationFromContext());
+    try (var scope = AgentDelegation.withDelegation(obj().put("agent", "child").put("depth", 1))) {
+      out.set("inside", AgentDelegation.delegationFromContext());
     }
-    out.set("after", IshClient.delegationFromContext());
+    out.set("after", AgentDelegation.delegationFromContext());
     return out;
   }
 }

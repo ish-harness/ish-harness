@@ -46,8 +46,8 @@ func toolMessages(req map[string]any) map[string]string {
 	return out
 }
 
-func objectTool(name string) ish.AgentRunRequestToolsItem {
-	return ish.AgentRunRequestToolsItem{Name: name, Parameters: map[string]any{"type": "object"}}
+func objectTool(name string) ish.Tool {
+	return ish.Tool{Name: name, Parameters: objectSchema()}
 }
 
 func TestAgentRunServesToolsAndHostSubagentsAndEncodesResults(t *testing.T) {
@@ -57,21 +57,24 @@ func TestAgentRunServesToolsAndHostSubagentsAndEncodesResults(t *testing.T) {
 	var toolCtxDelegation map[string]any
 	turn := 0
 	prompt := "go"
-	res, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: &prompt},
-		Tools: []ish.AgentTool{
-			{Descriptor: objectTool("as_json"), Execute: func(context.Context, map[string]any) (any, error) { return map[string]any{"k": 1}, nil }},
-			{Descriptor: objectTool("as_text"), Execute: func(ctx context.Context, _ map[string]any) (any, error) {
+	reviewer, err := ish.NewHostSubagent("rev", "reviews", ish.HostSubagentFunc(func(ctx context.Context, task string, taskContext *string) (any, error) {
+		subArgs = map[string]any{"subagent_name": "rev", "prompt": task, "delegation": ish.DelegationFromContext(ctx)}
+		return []int{1, 2}, nil
+	}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := ish.AgentRequest{
+		UserPrompt: &prompt,
+		Tools: []ish.Tool{
+			{Name: "as_json", Parameters: objectSchema(), Execute: ish.ToolFunc(func(context.Context, map[string]any) (any, error) { return map[string]any{"k": 1}, nil })},
+			{Name: "as_text", Parameters: objectSchema(), Execute: ish.ToolFunc(func(ctx context.Context, _ map[string]any) (any, error) {
 				toolCtxDelegation = ish.DelegationFromContext(ctx)
 				return "plain text", nil
-			}},
-			{Descriptor: objectTool("fails"), Execute: func(context.Context, map[string]any) (any, error) { return nil, errors.New("tool exploded") }},
+			})},
+			{Name: "fails", Parameters: objectSchema(), Execute: ish.ToolFunc(func(context.Context, map[string]any) (any, error) { return nil, errors.New("tool exploded") })},
 		},
-		Subagents: []ish.AgentSubagent{{Name: "rev", Description: "reviews", Execute: func(_ context.Context, a map[string]any) (any, error) {
-			subArgs = a
-			return []int{1, 2}, nil
-		}}},
-		Model: func(_ context.Context, r map[string]any) (map[string]any, error) {
+		ModelProvider: mapModel(func(_ context.Context, r map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("1", "as_json", map[string]any{}), toolCall("2", "as_text", map[string]any{}), toolCall("3", "fails", map[string]any{}),
@@ -79,8 +82,10 @@ func TestAgentRunServesToolsAndHostSubagentsAndEncodesResults(t *testing.T) {
 			}
 			second = r
 			return modelReply("done"), nil
-		},
-	})
+		}),
+	}
+	req.AddSubagent(reviewer)
+	res, err := c.Run(context.Background(), req)
 	if err != nil || res.Content != "done" || res.ToolCallsCount != 4 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -106,17 +111,22 @@ func TestAgentRunServesToolsAndHostSubagentsAndEncodesResults(t *testing.T) {
 	}
 }
 
-func TestAgentSubagentWithoutExecuteIsPortable(t *testing.T) {
+func TestSubagentDefinitionIsPortable(t *testing.T) {
 	c := open(t)
 	var tools []any
-	out, err := c.Run(context.Background(), ish.AgentRequest{
-		Request:   ish.AgentRunRequest{UserPrompt: ptr("go")},
-		Subagents: []ish.AgentSubagent{{Name: "helper", Description: "Helps", Instructions: ptr("Help.")}},
-		Model: func(_ context.Context, r map[string]any) (map[string]any, error) {
+	helper, err := ish.NewSubagentDefinition("helper", map[string]any{"description": "Helps", "instructions": "Help."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := ish.AgentRequest{
+		UserPrompt: ptr("go"),
+		ModelProvider: mapModel(func(_ context.Context, r map[string]any) (map[string]any, error) {
 			tools, _ = r["tools"].([]any)
 			return modelReply("x"), nil
-		},
-	})
+		}),
+	}
+	request.AddSubagent(helper)
+	out, err := c.Run(context.Background(), request)
 	if err != nil || out.Content != "x" || len(tools) != 1 {
 		t.Fatalf("out=%v err=%v tools=%v", out, err, tools)
 	}
@@ -130,18 +140,18 @@ func TestAgentDelegationFromContextIsForwardedAndEnforcedByRust(t *testing.T) {
 	deep := map[string]any{"chain": []any{"a", "b", "c"}, "depth": 3, "max_depth": 3}
 	ctx := ish.WithDelegation(context.Background(), deep)
 	modelCalled := false
-	_, err := c.Run(ctx, ish.AgentRequest{Model: func(context.Context, map[string]any) (map[string]any, error) {
+	_, err := c.Run(ctx, ish.AgentRequest{ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 		modelCalled = true
 		return modelReply("x"), nil
-	}})
+	})})
 	var e *ish.Error
 	if !errors.As(err, &e) || modelCalled {
 		t.Fatalf("Rust must refuse a run at the delegation limit before the model runs: err=%v modelCalled=%v", err, modelCalled)
 	}
 	// An explicit delegation in the request wins over the context's.
 	_, err = c.Run(ctx, ish.AgentRequest{
-		Request: ish.AgentRunRequest{Delegation: &ish.AgentRunRequestDelegation{Chain: []string{"a"}, Depth: 1}},
-		Model:   func(context.Context, map[string]any) (map[string]any, error) { return modelReply("fine"), nil },
+		Delegation:    &ish.AgentRunRequestDelegation{Chain: []string{"a"}, Depth: 1},
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("fine"), nil }),
 	})
 	if err != nil {
 		t.Fatalf("explicit delegation must override the context: %v", err)
@@ -152,20 +162,21 @@ func TestAgentNestedRunInsideHostSubagentInheritsDelegation(t *testing.T) {
 	c := open(t)
 	var nestedErr error
 	turn := 0
-	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{MaxDepth: ptr(int64(1))},
-		Subagents: []ish.AgentSubagent{{Name: "rev", Description: "d", Execute: func(ctx context.Context, _ map[string]any) (any, error) {
-			_, nestedErr = c.Run(ctx, ish.AgentRequest{Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("never"), nil }})
-			return "outer done", nil
-		}}},
-		Model: func(context.Context, map[string]any) (map[string]any, error) {
+	request := ish.AgentRequest{
+		MaxDepth: ptr(int64(1)),
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("1", "task", map[string]any{"subagent_name": "rev", "prompt": "p"})), nil
 			}
 			return modelReply("ok"), nil
-		},
-	})
+		}),
+	}
+	request.AddSubagent(hostSub(t, "rev", "d", func(ctx context.Context, _ string) (any, error) {
+		_, nestedErr = c.Run(ctx, ish.AgentRequest{ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("never"), nil })})
+		return "outer done", nil
+	}))
+	_, err := c.Run(context.Background(), request)
 	var e *ish.Error
 	if err != nil || !errors.As(nestedErr, &e) {
 		t.Fatalf("outer err=%v, the nested run must be refused by Rust through the forwarded delegation: %v", err, nestedErr)
@@ -176,9 +187,9 @@ func TestAgentStreamDeliversEventsAndTypedResponse(t *testing.T) {
 	c := open(t)
 	var mu sync.Mutex
 	events := 0
-	res, err := c.Stream(context.Background(), ish.AgentRequest{
-		Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("streamed"), nil },
-	}, func(map[string]any) error { mu.Lock(); events++; mu.Unlock(); return nil })
+	res, err := c.StreamTo(context.Background(), ish.AgentRequest{
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("streamed"), nil }),
+	}, ish.EventFunc(func(ish.StreamEvent) error { mu.Lock(); events++; mu.Unlock(); return nil }))
 	if err != nil || res.Content != "streamed" {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -188,38 +199,38 @@ func TestAgentStreamDeliversEventsAndTypedResponse(t *testing.T) {
 		t.Fatal("no stream events")
 	}
 	// A nil handler is allowed.
-	if _, err := c.Stream(context.Background(), ish.AgentRequest{
-		Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("x"), nil },
+	if _, err := c.StreamTo(context.Background(), ish.AgentRequest{
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("x"), nil }),
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := c.StreamRaw(context.Background(), ish.AgentRequest{
-		Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("raw"), nil },
+	res, err = c.StreamTo(context.Background(), ish.AgentRequest{
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("raw"), nil }),
 	}, nil)
-	if err != nil || ptObject(t, raw)["content"] != "raw" {
-		t.Fatalf("raw=%s err=%v", raw, err)
+	if err != nil || res.Content != "raw" {
+		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }
 
 func TestAgentModelLifecycleAndPolicyCallbackErrors(t *testing.T) {
 	c := open(t)
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Model: func(context.Context, map[string]any) (map[string]any, error) { return nil, errors.New("provider down") },
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return nil, errors.New("provider down") }),
 	})
 	if err == nil || !strings.Contains(err.Error(), "provider down") {
 		t.Fatalf("host model failure: %v", err)
 	}
 	lifecycle := 0
 	res, err := c.Run(context.Background(), ish.AgentRequest{
-		Lifecycle: func(context.Context, map[string]any) (any, bool, error) { lifecycle++; return nil, false, nil },
-		Model:     func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil },
+		Lifecycle:     func(context.Context, map[string]any) (any, bool, error) { lifecycle++; return nil, false, nil },
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil }),
 	})
 	if err != nil || res.Content != "ok" || lifecycle == 0 {
 		t.Fatalf("lifecycle=%d res=%+v err=%v", lifecycle, res, err)
 	}
 	_, err = c.Run(context.Background(), ish.AgentRequest{
-		Lifecycle: func(context.Context, map[string]any) (any, bool, error) { return nil, false, errors.New("hook failed") },
-		Model:     func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil },
+		Lifecycle:     func(context.Context, map[string]any) (any, bool, error) { return nil, false, errors.New("hook failed") },
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil }),
 	})
 	if err == nil {
 		t.Fatal("a failing lifecycle hook must fail the run")
@@ -230,7 +241,7 @@ func TestAgentRunCancellationThroughContext(t *testing.T) {
 	c := open(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := c.Run(ctx, ish.AgentRequest{Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("late"), nil }})
+	_, err := c.Run(ctx, ish.AgentRequest{ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("late"), nil })})
 	if err == nil {
 		t.Fatal("a cancelled context must stop the run")
 	}
@@ -250,8 +261,8 @@ func TestAgentDuplicateToolNamesReachRust(t *testing.T) {
 	c := open(t)
 	exec := func(context.Context, map[string]any) (any, error) { return "x", nil }
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Tools: []ish.AgentTool{{Descriptor: objectTool("lookup"), Execute: exec}, {Descriptor: objectTool("lookup"), Execute: exec}},
-		Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("x"), nil },
+		Tools:         []ish.Tool{{Name: "lookup", Parameters: objectSchema(), Execute: ish.ToolFunc(exec)}, {Name: "lookup", Parameters: objectSchema(), Execute: ish.ToolFunc(exec)}},
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("x"), nil }),
 	})
 	if err == nil || err.Error() != "Duplicate tool name: lookup" {
 		t.Fatalf("Rust must see both tools: %v", err)
@@ -260,24 +271,24 @@ func TestAgentDuplicateToolNamesReachRust(t *testing.T) {
 
 func TestAgentOperationBackedToolKeepsItsOperationOnlyWithoutExecutor(t *testing.T) {
 	c := open(t)
-	op := ish.OpBm25Tokenize
+	op := "bm25.tokenize"
 	var tools []any
 	hostCalls, turn := 0, 0
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Tools: []ish.AgentTool{
-			{Descriptor: ish.AgentRunRequestToolsItem{Name: "rust_tool", Operation: &op, Parameters: map[string]any{"type": "object"}}},
+		Tools: []ish.Tool{
+			{Name: "rust_tool", Operation: &op, Parameters: map[string]any{"type": "object"}},
 			// The operation is dropped because Execute is set: the call must reach the host, not Rust's bm25.tokenize.
-			{Descriptor: ish.AgentRunRequestToolsItem{Name: "host_tool", Operation: &op, Parameters: map[string]any{"type": "object"}},
-				Execute: func(context.Context, map[string]any) (any, error) { hostCalls++; return "x", nil }},
+			{Name: "host_tool", Operation: &op, Parameters: map[string]any{"type": "object"},
+				Execute: ish.ToolFunc(func(context.Context, map[string]any) (any, error) { hostCalls++; return "x", nil })},
 		},
-		Model: func(_ context.Context, r map[string]any) (map[string]any, error) {
+		ModelProvider: mapModel(func(_ context.Context, r map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				tools, _ = r["tools"].([]any)
 				return modelReply("", toolCall("1", "host_tool", map[string]any{})), nil
 			}
 			return modelReply("ok"), nil
-		},
+		}),
 	})
 	if err != nil || hostCalls != 1 {
 		t.Fatalf("host executor calls=%d err=%v", hostCalls, err)
@@ -299,13 +310,13 @@ func TestAgentContextBindingFillsHandleAndRustRejectsAStaleOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	model := func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil }
-	if _, err := c.Run(context.Background(), ish.AgentRequest{Context: store, Model: model}); err != nil {
+	if _, err := c.Run(context.Background(), ish.AgentRequest{Context: store, ModelProvider: mapModel(model)}); err != nil {
 		t.Fatalf("live context: %v", err)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Run(context.Background(), ish.AgentRequest{Context: store, Model: model}); err == nil {
+	if _, err := c.Run(context.Background(), ish.AgentRequest{Context: store, ModelProvider: mapModel(model)}); err == nil {
 		t.Fatal("a closed context handle must be rejected by Rust")
 	}
 	// An explicit handle in the request is not overwritten by Context: the closed store is ignored.
@@ -314,7 +325,7 @@ func TestAgentContextBindingFillsHandleAndRustRejectsAStaleOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = live.Close() })
-	if _, err := c.Run(context.Background(), ish.AgentRequest{Context: store, Request: ish.AgentRunRequest{ContextHandle: &live.Handle}, Model: model}); err != nil {
+	if _, err := c.Run(context.Background(), ish.AgentRequest{Context: store, ContextHandle: &live.Handle, ModelProvider: mapModel(model)}); err != nil {
 		t.Fatalf("explicit handle must win over Context: %v", err)
 	}
 }
@@ -326,9 +337,6 @@ func TestDataPlanePolicyEngineBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = policy.Close() })
-	if policy.Engine() != nil {
-		t.Fatal("no engine by default")
-	}
 	asked := 0
 	engine := func(req map[string]any) (any, error) {
 		asked++
@@ -338,39 +346,42 @@ func TestDataPlanePolicyEngineBinding(t *testing.T) {
 		}
 		return map[string]any{"allowed": true}, nil
 	}
-	if policy.WithEngine(engine) != policy || policy.Engine() == nil {
-		t.Fatal("WithEngine must install the engine and return the policy")
+	if kept, err := policy.WithEngine(ish.PolicyDecisionFunc(engine)); err != nil || kept != policy {
+		t.Fatalf("WithEngine must install the engine and return the policy: %v", err)
+	}
+	if _, err := policy.WithEngine(nil); err == nil {
+		t.Fatal("WithEngine(nil) must fail")
 	}
 	var seen []string
 	run := func(req ish.AgentRequest) {
 		t.Helper()
 		turn := 0
-		req.Request.SanitizeLiteralArguments = ptr(true)
-		req.Tools = []ish.AgentTool{{Descriptor: ish.AgentRunRequestToolsItem{Name: "echo", Parameters: map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}}},
-			Execute: func(_ context.Context, a map[string]any) (any, error) {
+		req.SanitizeLiteralArguments = ptr(true)
+		req.Tools = []ish.Tool{{Name: "echo", Parameters: map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}},
+			Execute: ish.ToolFunc(func(_ context.Context, a map[string]any) (any, error) {
 				s, _ := a["text"].(string)
 				seen = append(seen, s)
 				return "ok", nil
-			}}}
-		req.Model = func(context.Context, map[string]any) (map[string]any, error) {
+			})}}
+		req.ModelProvider = mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("1", "echo", map[string]any{"text": "password=hunter2"})), nil
 			}
 			return modelReply("done"), nil
-		}
+		})
 		if _, err := c.Run(context.Background(), req); err != nil {
 			t.Fatal(err)
 		}
 	}
-	run(ish.AgentRequest{Policy: policy})
+	run(ish.AgentRequest{DataPolicyHandle: &policy.Handle, PolicyEngine: ish.PolicyDecisionFunc(engine)})
 	if asked == 0 || len(seen) != 1 || strings.Contains(seen[0], "hunter2") {
 		t.Fatalf("Rust must consult the policy engine: asked=%d seen=%q", asked, seen)
 	}
-	// An explicit PolicyDecision takes precedence over the policy's engine.
+	// An explicit PolicyEngine overrides the policy's engine.
 	explicit := 0
 	asked = 0
-	run(ish.AgentRequest{Policy: policy, PolicyDecision: func(map[string]any) (any, error) { explicit++; return map[string]any{"allowed": true}, nil }})
+	run(ish.AgentRequest{DataPolicyHandle: &policy.Handle, PolicyEngine: ish.PolicyDecisionFunc(func(map[string]any) (any, error) { explicit++; return map[string]any{"allowed": true}, nil })})
 	if explicit == 0 || asked != 0 {
 		t.Fatalf("explicit=%d engine=%d", explicit, asked)
 	}
@@ -381,23 +392,27 @@ func TestDataPlanePolicyEngineBinding(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = plain.Close() })
 	asked = 0
-	run(ish.AgentRequest{Policy: plain})
+	run(ish.AgentRequest{DataPolicyHandle: &plain.Handle})
 	if asked != 0 {
 		t.Fatal("no engine, no callback")
 	}
 	// An engine failure fails the run.
-	failing := policy.WithEngine(func(map[string]any) (any, error) { return nil, errors.New("engine down") })
+	down := ish.PolicyDecisionFunc(func(map[string]any) (any, error) { return nil, errors.New("engine down") })
+	failing, err := policy.WithEngine(down)
+	if err != nil {
+		t.Fatal(err)
+	}
 	turn := 0
-	_, err = c.Run(context.Background(), ish.AgentRequest{Policy: failing,
-		Tools:   []ish.AgentTool{{Descriptor: objectTool("echo"), Execute: func(context.Context, map[string]any) (any, error) { return "ok", nil }}},
-		Request: ish.AgentRunRequest{SanitizeLiteralArguments: ptr(true)},
-		Model: func(context.Context, map[string]any) (map[string]any, error) {
+	_, err = c.Run(context.Background(), ish.AgentRequest{DataPolicyHandle: &failing.Handle, PolicyEngine: down,
+		Tools:                    []ish.Tool{{Name: "echo", Parameters: objectSchema(), Execute: ish.ToolFunc(func(context.Context, map[string]any) (any, error) { return "ok", nil })}},
+		SanitizeLiteralArguments: ptr(true),
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("1", "echo", map[string]any{"text": "x"})), nil
 			}
 			return modelReply("done"), nil
-		}})
+		})})
 	if err == nil {
 		t.Fatal("a failing policy engine must fail the run")
 	}
@@ -406,8 +421,8 @@ func TestDataPlanePolicyEngineBinding(t *testing.T) {
 func TestAgentPolicyDecisionMayReturnABool(t *testing.T) {
 	c := open(t)
 	res, err := c.Run(context.Background(), ish.AgentRequest{
-		PolicyDecision: func(map[string]any) (any, error) { return true, nil },
-		Model:          func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil },
+		PolicyEngine:  ish.PolicyDecisionFunc(func(map[string]any) (any, error) { return true, nil }),
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil }),
 	})
 	if err != nil || res.Content != "ok" {
 		t.Fatalf("res=%+v err=%v", res, err)
@@ -415,33 +430,33 @@ func TestAgentPolicyDecisionMayReturnABool(t *testing.T) {
 }
 
 func TestModelCascadeNormalizesThroughRust(t *testing.T) {
-	c := open(t)
+	open(t)
 	provider := func(p ish.ModelConfigProvider, n string) ish.ModelConfig {
 		return ish.ModelConfig{Provider: &p, Name: &n}
 	}
-	cascade, err := c.NewModelCascade([]ish.ModelConfig{
+	cascade, err := ish.NewModelCascade([]ish.ModelConfig{
 		provider("openai_chat", "gpt-4o"), provider(ish.ModelConfigProviderAnthropic, "claude-x")})
 	if err != nil || len(cascade.Providers) != 2 || cascade.Providers[1]["provider"] != "anthropic" || cascade.Providers[1]["model"] != "claude-x" {
 		t.Fatalf("cascade=%+v err=%v", cascade, err)
 	}
-	model, err := cascade.Model()
+	model, err := cascade.ToModelConfig()
 	if err != nil || len(model.Providers) != 2 || model.Providers[1].Model != "claude-x" {
 		t.Fatalf("model=%+v err=%v", model, err)
 	}
-	if _, err := c.NewModelCascade(nil); err == nil {
+	if _, err := ish.NewModelCascade(nil); err == nil {
 		t.Fatal("Rust rejects an empty cascade")
 	}
 }
 
 func TestAgentFacadeDelegatesToClient(t *testing.T) {
 	c := open(t)
-	a := ish.NewAgent(c)
+	a := ish.NewAgent(c, ish.AgentRequest{})
 	model := func(context.Context, map[string]any) (map[string]any, error) { return modelReply("via agent"), nil }
-	res, err := a.Run(context.Background(), defaults(a, ish.AgentRequest{Model: model}))
+	res, err := a.Run(context.Background(), defaults(c, a, ish.AgentRequest{ModelProvider: mapModel(model)}))
 	if err != nil || res.Content != "via agent" {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
-	res, err = a.Stream(context.Background(), defaults(a, ish.AgentRequest{Model: model}), nil)
+	res, err = a.StreamTo(context.Background(), defaults(c, a, ish.AgentRequest{ModelProvider: mapModel(model)}), nil)
 	if err != nil || res.Content != "via agent" {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
@@ -463,7 +478,7 @@ func TestTransactionalSideEffectTypedRunner(t *testing.T) {
 		return map[string]any{"charged": input.(map[string]any)["amount"]}, nil
 	}
 	for i := 0; i < 2; i++ {
-		raw, err := effects.Execute(ctx, req, execute, nil)
+		raw, err := effects.Execute(ctx, req, ish.ExecutorFunc(execute), nil)
 		if err != nil || ptObject(t, *raw)["charged"] == nil {
 			t.Fatalf("run %d: %v", i, err)
 		}
@@ -474,9 +489,9 @@ func TestTransactionalSideEffectTypedRunner(t *testing.T) {
 
 	seed := func(id string) ish.TransactionalSideEffectRunRequest {
 		t.Helper()
-		if _, err := store.SaveIntent(ish.PersistenceIntentSaveRequest{Intent: ish.PersistenceIntentSaveRequestIntent{
+		if _, err := store.SaveIntent(ish.PersistenceIntentSaveRequest{Intent: ish.SideEffectIntent{
 			IntentId: id, StepId: "step", IdempotencyKey: id + "-key", ToolName: "transfer", ArgumentsJson: "{}",
-			CapabilityTier: ptr(ish.PersistenceIntentSaveRequestIntentCapabilityTier("StatusLookup")), Status: ptr(ish.PersistenceIntentSaveRequestIntentStatus("PendingIntent"))}}); err != nil {
+			CapabilityTier: ptr(ish.SideEffectCapabilityTier("StatusLookup")), Status: ptr(ish.SideEffectStatus("PendingIntent"))}}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.UpdateIntentStatus(ish.PersistenceIntentUpdateRequest{IntentId: &id, Status: ptr(ish.PersistenceIntentUpdateRequestStatus("CommittedIntent"))}); err != nil {
@@ -489,25 +504,25 @@ func TestTransactionalSideEffectTypedRunner(t *testing.T) {
 		t.Error("execute must not run")
 		return "wrong", nil
 	}
-	raw, err := effects.Execute(ctx, seed("typed-found"), wrong, func(_ context.Context, input any) (any, error) {
+	raw, err := effects.Execute(ctx, seed("typed-found"), ish.ExecutorFunc(wrong), ish.ExecutorFunc(func(_ context.Context, input any) (any, error) {
 		if key := input.(map[string]any)["idempotency_key"]; key != "typed-found-key" {
 			t.Errorf("key=%v", key)
 		}
 		return map[string]any{"settled": true}, nil
-	})
+	}))
 	if err != nil || ptObject(t, *raw)["settled"] != true {
 		t.Fatalf("status found: %v", err)
 	}
 	retried := 0
-	raw, err = effects.Execute(ctx, seed("typed-miss"), func(context.Context, any) (any, error) {
+	raw, err = effects.Execute(ctx, seed("typed-miss"), ish.ExecutorFunc(func(context.Context, any) (any, error) {
 		retried++
 		return "string-result", nil
-	}, func(context.Context, any) (any, error) { return nil, nil })
+	}), ish.ExecutorFunc(func(context.Context, any) (any, error) { return nil, nil }))
 	if err != nil || retried != 1 || string(*raw) != `"string-result"` {
 		t.Fatalf("status miss: retried=%d %v", retried, err)
 	}
 	// A failing lookup leaves the intent for manual reconciliation and never executes.
-	if _, err := effects.Execute(ctx, seed("typed-manual"), wrong, func(context.Context, any) (any, error) { return nil, errors.New("provider unavailable") }); err == nil {
+	if _, err := effects.Execute(ctx, seed("typed-manual"), ish.ExecutorFunc(wrong), ish.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("provider unavailable") })); err == nil {
 		t.Fatal("expected manual reconciliation error")
 	}
 	intent, err := store.GetIntent(ish.PersistenceIntentGetRequest{IntentId: ptr("typed-manual")})
@@ -515,7 +530,7 @@ func TestTransactionalSideEffectTypedRunner(t *testing.T) {
 		t.Fatalf("intent=%+v err=%v", intent, err)
 	}
 	// StatusLookup tier without a lookup function: Rust refuses to execute.
-	if _, err := effects.Execute(ctx, seed("typed-nolookup"), wrong, nil); err == nil {
+	if _, err := effects.Execute(ctx, seed("typed-nolookup"), ish.ExecutorFunc(wrong), nil); err == nil {
 		t.Fatal("a StatusLookup intent without a lookup must not execute")
 	}
 }
@@ -535,11 +550,11 @@ func TestTransactionalSideEffectErrorPaths(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	called := false
-	if _, err := effects.Execute(ctx, req, func(context.Context, any) (any, error) { called = true; return nil, nil }, nil); !errors.Is(err, context.Canceled) || called {
+	if _, err := effects.Execute(ctx, req, ish.ExecutorFunc(func(context.Context, any) (any, error) { called = true; return nil, nil }), nil); !errors.Is(err, context.Canceled) || called {
 		t.Fatalf("cancelled context: err=%v called=%v", err, called)
 	}
 	req.IntentId, req.IdempotencyKey = "e2", "k2"
-	if _, err := effects.Execute(context.Background(), req, func(context.Context, any) (any, error) { return nil, errors.New("declined") }, nil); err == nil || !strings.Contains(err.Error(), "declined") {
+	if _, err := effects.Execute(context.Background(), req, ish.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("declined") }), nil); err == nil || !strings.Contains(err.Error(), "declined") {
 		t.Fatalf("execute error: %v", err)
 	}
 }
@@ -560,5 +575,40 @@ func TestOpenChecksTheAbiMinorVersion(t *testing.T) {
 	c := open(t)
 	if v := c.ABIVersion(); v>>16 != native.ABIMajor || v&0xFFFF < native.ABIMinor {
 		t.Fatalf("Open accepted ABI 0x%08X", v)
+	}
+}
+
+func objectSchema() map[string]any { return map[string]any{"type": "object"} }
+
+func TestAModelGivenByNameIsTheConfigurationRustResolves(t *testing.T) {
+	c := open(t)
+	model := ish.ModelConfigFromName("gpt-4o-mini")
+	if model.Name == nil || *model.Name != "gpt-4o-mini" {
+		t.Fatalf("model=%+v", model)
+	}
+	encoded, _ := json.Marshal(model)
+	if string(encoded) != `{"name":"gpt-4o-mini"}` {
+		t.Fatalf("encoded=%s", encoded)
+	}
+	out, err := c.Run(context.Background(), ish.AgentRequest{UserPrompt: ptr("go"), Model: model,
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("named"), nil })})
+	if err != nil || out.Content != "named" {
+		t.Fatalf("out=%v err=%v", out, err)
+	}
+}
+
+func TestADraftModelGivenByNameIsTheConfigurationRustResolves(t *testing.T) {
+	c := open(t)
+	reply := func(context.Context, map[string]any) (map[string]any, error) { return modelReply("named"), nil }
+	for _, draft := range []*ish.ModelConfig{ish.ModelConfigFromName("small"), {Name: ptr("small")}} {
+		out, err := c.Run(context.Background(), ish.AgentRequest{UserPrompt: ptr("go"), Model: ish.ModelConfigFromName("gpt-4o-mini"),
+			SpeculativeDraftModel: draft, ModelProvider: mapModel(reply)})
+		if err != nil || out.Content != "named" {
+			t.Fatalf("out=%v err=%v", out, err)
+		}
+	}
+	valid, err := c.AbiValidate(ish.AbiValidateRequest{Operation: "agent.run", Payload: map[string]any{"speculative_draft_model": "small"}})
+	if err != nil || !valid.Valid {
+		t.Fatalf("abi.validate: %+v %v", valid, err)
 	}
 }

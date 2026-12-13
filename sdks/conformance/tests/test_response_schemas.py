@@ -2,6 +2,7 @@
 
 import ctypes
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -34,6 +35,38 @@ def test_validator_handles_refs_one_of_and_any_of():
     assert audit.validate({"oneOf": [{"type": "string"}, {"type": "string"}]}, "s")
 
 
+def test_validator_checks_content_encoding_and_exclusive_bounds_and_ignores_annotations():
+    encoded = {"type": "string", "contentEncoding": "base64"}
+    assert audit.validate(encoded, "aGk=") == [] and audit.validate(encoded, "") == []
+    assert any("contentEncoding" in e for e in audit.validate(encoded, "not base64!"))
+    with pytest.raises(ValueError, match="unsupported contentEncoding"):
+        audit.validate({"type": "string", "contentEncoding": "base32"}, "x")
+    bounded = {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 10}
+    assert audit.validate(bounded, 5) == []
+    assert any("exclusiveMinimum" in e for e in audit.validate(bounded, 0))
+    assert any("exclusiveMaximum" in e for e in audit.validate(bounded, 10))
+    shorthand = {"type": "object", "properties": {"name": {"type": "string"}}, "x-ish-string-shorthand": "name"}
+    assert audit.validate(shorthand, {"name": "n"}) == []
+    with pytest.raises(ValueError, match="unsupported schema keywords"):
+        audit.validate({"x-unknown": 1}, 1)
+
+
+def test_every_response_schema_uses_only_keywords_the_validator_knows():
+    for op, entry in CATALOG.items():
+        stack = [entry["response_schema"]]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                for key in ("properties", "$defs"):
+                    stack.extend(node.get(key, {}).values())
+                for key in ("items", "additionalProperties"):
+                    if isinstance(node.get(key), dict):
+                        stack.append(node[key])
+                for key in ("oneOf", "anyOf", "allOf"):
+                    stack.extend(node.get(key, []))
+                assert set(node) <= audit.SUPPORTED, (op, sorted(set(node) - audit.SUPPORTED))
+
+
 def test_audit_reports_drift_and_ignores_error_envelopes():
     rows = [
         ("server.validate_bind", {"ok": True, "data": {"allowed": True, "request_timeout_seconds": 15, "max_body_bytes": 1048576, "surprise": 1}}),
@@ -49,9 +82,9 @@ def test_audit_reports_drift_and_ignores_error_envelopes():
 def _library():
     suffix = {"darwin": "dylib", "win32": "dll"}.get(sys.platform, "so")
     stem = "ish_core.dll" if suffix == "dll" else f"libish_core.{suffix}"
-    path = ROOT / "target" / "release" / stem
+    path = Path(os.environ.get("ISH_NATIVE_LIBRARY") or ROOT / "target" / "release" / stem)
     if not path.exists():
-        pytest.skip("build the native library first: cargo build --release -p ish-core")
+        pytest.skip("build the native library first: cargo build --release -p ish-core (or set ISH_NATIVE_LIBRARY)")
     lib = ctypes.CDLL(str(path))
     lib.ish_ffi_call.restype = ctypes.c_void_p
     lib.ish_ffi_call.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
@@ -88,3 +121,26 @@ def test_real_responses_for_previously_drifting_operations_validate():
     violations, checked = audit.audit(rows, CATALOG)
     assert violations == {}
     assert set(checked) == {"server.validate_bind", "events.create", "eval.suite", "eval.run.save_claimed", "workflow.graph.validate"}
+
+
+def test_stream_plan_otel_describe_and_execution_metadata_responses_validate():
+    lib = _library()
+    exporter = _call(lib, "otel.exporter.create", {"export_to_memory": True})["data"]["handle"]
+    rows = [
+        ("server.stream_plan", _call(lib, "server.stream_plan", {"format": "sse"})),
+        ("server.stream_plan", _call(lib, "server.stream_plan", {"format": "ndjson"})),
+        ("otel.exporter.describe", _call(lib, "otel.exporter.describe", {"handle": exporter})),
+        ("tool.execution_metadata.normalize", _call(lib, "tool.execution_metadata.normalize", {"descriptor": {}})),
+        ("tool.execution_metadata.normalize", _call(lib, "tool.execution_metadata.normalize", {"descriptor": {"parallel_safe": True}})),
+    ]
+    assert all(envelope["ok"] for _, envelope in rows), rows
+    assert [rows[0][1]["data"]["connection"], rows[1][1]["data"]["connection"]] == ["close", "keep-alive"]
+    assert rows[2][1]["data"]["export_timeout"] == 5.0
+    assert [rows[3][1]["data"]["parallel_safe"], rows[4][1]["data"]["parallel_safe"]] == [None, True]
+    violations, checked = audit.audit(rows, CATALOG)
+    assert violations == {}
+    assert len(checked) == 3
+    # mcp.transport.start answers what its transport's start answers, the effective page limit included.
+    schema = CATALOG["mcp.transport.start"]["response_schema"]
+    assert audit.validate(schema, {"handle": "mcp_client_1", "max_catalog_pages": 64, "transport": "stdio"}) == []
+    assert audit.validate(schema, {"handle": "mcp_client_1", "transport": "stdio"})

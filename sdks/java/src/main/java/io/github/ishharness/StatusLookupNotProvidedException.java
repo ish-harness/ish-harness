@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) status_lookup_not_provided (crates/ish-core/schemas/error-codes.json). A StatusLookup side effect needs the __ish_status_lookup callback and none was registered. */
+/** The failure of error code(s) status_lookup_not_provided (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A StatusLookup side effect needs the __ish_status_lookup callback and none was registered. */
 public final class StatusLookupNotProvidedException extends IshException {
   private static final long serialVersionUID = 1L;
 

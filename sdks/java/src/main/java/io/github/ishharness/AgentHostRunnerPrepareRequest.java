@@ -5,7 +5,23 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param artifactBarrier the artifact_barrier member (optional)
+ * @param config Base agent.run request (the runner's configuration); absent = {}
+ * @param configText Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)
+ * @param expectedArtifacts Used with artifact_barrier (absent = [])
+ * @param handles Native handle fields of the request (null = not attached)
+ * @param hostModelOptions Options of a host model provider (used only when the host serves the model)
+ * @param hostModelProvider The host model object is a host model provider whose options are sent as the model options
+ * @param maxArtifactRetries Used with artifact_barrier when not null
+ * @param maxTurns Copied into the request when not null
+ * @param modelConfig The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model
+ * @param modelTimeoutOverride Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds
+ * @param speculativeDraftModel The host serves a speculative draft model (the request gets {"host": true})
+ * @param tools Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged
+ */
 public record AgentHostRunnerPrepareRequest(
     @JsonProperty("artifact_barrier") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean artifactBarrier,
     @JsonProperty("config") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> config,
@@ -21,12 +37,20 @@ public record AgentHostRunnerPrepareRequest(
     @JsonProperty("speculative_draft_model") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean speculativeDraftModel,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.artifactBarrier = artifactBarrier;
@@ -61,71 +85,156 @@ public record AgentHostRunnerPrepareRequest(
     private Boolean speculativeDraftModel;
     private List<Map<String, Object>> tools;
 
+    private Builder() {}
+
+    /**
+     * Sets artifactBarrier.
+     *
+     * @param value the artifact_barrier member (optional)
+     * @return this builder
+     */
     public Builder artifactBarrier(Boolean value) {
       this.artifactBarrier = value;
       return this;
     }
 
+    /**
+     * Sets config.
+     *
+     * @param value Base agent.run request (the runner's configuration); absent = {}
+     * @return this builder
+     */
     public Builder config(Map<String, Object> value) {
       this.config = value;
       return this;
     }
 
+    /**
+     * Sets configText.
+     *
+     * @param value Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)
+     * @return this builder
+     */
     public Builder configText(String value) {
       this.configText = value;
       return this;
     }
 
+    /**
+     * Sets expectedArtifacts.
+     *
+     * @param value Used with artifact_barrier (absent = [])
+     * @return this builder
+     */
     public Builder expectedArtifacts(List<Object> value) {
       this.expectedArtifacts = value;
       return this;
     }
 
+    /**
+     * Sets handles.
+     *
+     * @param value Native handle fields of the request (null = not attached)
+     * @return this builder
+     */
     public Builder handles(AgentHostRunnerPrepareRequestHandles value) {
       this.handles = value;
       return this;
     }
 
+    /**
+     * Sets hostModelOptions.
+     *
+     * @param value Options of a host model provider (used only when the host serves the model)
+     * @return this builder
+     */
     public Builder hostModelOptions(Map<String, Object> value) {
       this.hostModelOptions = value;
       return this;
     }
 
+    /**
+     * Sets hostModelProvider.
+     *
+     * @param value The host model object is a host model provider whose options are sent as the model options
+     * @return this builder
+     */
     public Builder hostModelProvider(Boolean value) {
       this.hostModelProvider = value;
       return this;
     }
 
+    /**
+     * Sets maxArtifactRetries.
+     *
+     * @param value Used with artifact_barrier when not null
+     * @return this builder
+     */
     public Builder maxArtifactRetries(Object value) {
       this.maxArtifactRetries = value;
       return this;
     }
 
+    /**
+     * Sets maxTurns.
+     *
+     * @param value Copied into the request when not null
+     * @return this builder
+     */
     public Builder maxTurns(Object value) {
       this.maxTurns = value;
       return this;
     }
 
+    /**
+     * Sets modelConfig.
+     *
+     * @param value The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model
+     * @return this builder
+     */
     public Builder modelConfig(Object value) {
       this.modelConfig = value;
       return this;
     }
 
+    /**
+     * Sets modelTimeoutOverride.
+     *
+     * @param value Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds
+     * @return this builder
+     */
     public Builder modelTimeoutOverride(Object value) {
       this.modelTimeoutOverride = value;
       return this;
     }
 
+    /**
+     * Sets speculativeDraftModel.
+     *
+     * @param value The host serves a speculative draft model (the request gets {"host": true})
+     * @return this builder
+     */
     public Builder speculativeDraftModel(Boolean value) {
       this.speculativeDraftModel = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged
+     * @return this builder
+     */
     public Builder tools(List<Map<String, Object>> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the AgentHostRunnerPrepareRequest.
+     *
+     * @return the value
+     */
     public AgentHostRunnerPrepareRequest build() {
       return new AgentHostRunnerPrepareRequest(artifactBarrier, config, configText, expectedArtifacts, handles, hostModelOptions, hostModelProvider, maxArtifactRetries, maxTurns, modelConfig, modelTimeoutOverride, speculativeDraftModel, tools);
     }

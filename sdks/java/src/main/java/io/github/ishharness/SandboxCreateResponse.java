@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param defaultTimeout Effective command timeout in seconds.
+ * @param handle the handle member
+ * @param kernelIsolationBackend Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
+ * @param maxCpuSeconds Effective CPU-seconds limit; null means none.
+ * @param maxMemoryBytes Effective memory limit; null means none.
+ * @param rootDir Canonical sandbox root directory.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SandboxCreateResponse(
     @JsonProperty("default_timeout") @JsonInclude(JsonInclude.Include.ALWAYS) Double defaultTimeout,
@@ -15,24 +24,20 @@ public record SandboxCreateResponse(
     @JsonProperty("max_memory_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxMemoryBytes,
     @JsonProperty("root_dir") @JsonInclude(JsonInclude.Include.ALWAYS) String rootDir
 ) {
-  /** {@code defaultTimeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration defaultTimeoutDuration() {
-    return java.time.Duration.ofNanos((long) (defaultTimeout * 1e9));
-  }
-
-  /** {@code maxCpuSeconds} as a Duration (seconds, rounded up on the wire). */
-  @JsonIgnore
-  public java.time.Duration maxCpuDuration() {
-    return java.time.Duration.ofSeconds(maxCpuSeconds);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultTimeout = defaultTimeout;
@@ -53,36 +58,79 @@ public record SandboxCreateResponse(
     private Long maxMemoryBytes;
     private String rootDir = "";
 
+    private Builder() {}
+
+    /**
+     * Sets defaultTimeout.
+     *
+     * @param value Effective command timeout in seconds.
+     * @return this builder
+     */
     public Builder defaultTimeout(Double value) {
       this.defaultTimeout = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets kernelIsolationBackend.
+     *
+     * @param value Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
+     * @return this builder
+     */
     public Builder kernelIsolationBackend(String value) {
       this.kernelIsolationBackend = value;
       return this;
     }
 
+    /**
+     * Sets maxCpuSeconds.
+     *
+     * @param value Effective CPU-seconds limit; null means none.
+     * @return this builder
+     */
     public Builder maxCpuSeconds(Long value) {
       this.maxCpuSeconds = value;
       return this;
     }
 
+    /**
+     * Sets maxMemoryBytes.
+     *
+     * @param value Effective memory limit; null means none.
+     * @return this builder
+     */
     public Builder maxMemoryBytes(Long value) {
       this.maxMemoryBytes = value;
       return this;
     }
 
+    /**
+     * Sets rootDir.
+     *
+     * @param value Canonical sandbox root directory.
+     * @return this builder
+     */
     public Builder rootDir(String value) {
       this.rootDir = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxCreateResponse.
+     *
+     * @return the value
+     */
     public SandboxCreateResponse build() {
       return new SandboxCreateResponse(defaultTimeout, handle, kernelIsolationBackend, maxCpuSeconds, maxMemoryBytes, rootDir);
     }

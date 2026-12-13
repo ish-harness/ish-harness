@@ -46,7 +46,7 @@ SDK_ROOTS = {
 GENERATED_OPERATION_FILES = {
     "go": (ROOT / "sdks/go/ish/ops_gen.go",),
     "csharp": (ROOT / "sdks/csharp/ish/Ops.g.cs", ROOT / "sdks/csharp/ish/Host.g.cs"),
-    "java": (ROOT / "sdks/java/src/main/java/io/github/ishharness/Ops.java",),
+    "java": (ROOT / "sdks/java/src/main/java/io/github/ishharness/IshClient.java",),
 }
 SUFFIXES = {".py", ".ts", ".go", ".cs", ".java"}
 EXCLUDED_PARTS = {"test", "tests", "target", "bin", "obj", "node_modules"}
@@ -89,28 +89,18 @@ def sdk_source(root: Path):
 
 def without_comments(sdk: str, source: str) -> str:
     """Keep operation string literals while excluding comment-only claims."""
-    raw = source.encode("utf-8")
-    tree = get_parser(sdk).parse(raw)
-    spans = []
+    raw = bytearray(source.encode("utf-8"))
+    tree = get_parser(sdk).parse(bytes(raw))
     pending = [tree.root_node]
     while pending:
         node = pending.pop()
         pending.extend(node.named_children)
         if node.type == "comment":
-            spans.append((node.start_byte, node.end_byte))
-    for start, end in spans:
-        raw = raw[:start] + b" " * (end - start) + raw[end:]
+            raw[node.start_byte:node.end_byte] = b" " * (node.end_byte - node.start_byte)
     return raw.decode("utf-8", "replace")
 
 
-def operation_reaches_binding(sdk: str, root: Path, operation: str) -> bool:
-    """Require each operation literal and a native bridge call in one callable.
-
-    A package-wide string search can be satisfied by a dead constant or an
-    unrelated method. Keep the drift check tied to an executable wrapper body.
-    The ownership inventory separately traces that callable to the shared Rust
-    implementation.
-    """
+def index_sdk_callables(sdk: str, root: Path) -> tuple[list[tuple[str, str]], set[str]]:
     callable_nodes = {
         "python": {"function_definition"},
         "typescript": {"function_declaration", "method_definition"},
@@ -127,15 +117,12 @@ def operation_reaches_binding(sdk: str, root: Path, operation: str) -> bool:
         "csharp": (".Call(", "Call(", "Call<", ".Invoke("),
         "java": (".invoke(", "invoke("),
     }[sdk]
-    quoted = (f'"{operation}"', f"'{operation}'")
-    # Migrated SDKs name operations through generated constants (generate_sdk_ops.py).
-    pascal = "".join(part[:1].upper() + part[1:] for part in re.split(r"[._]", operation) if part)
-    constant = re.compile(rf"(?<![\w.])(?:op|_?Ops?\.){pascal}\b")
     bridged_helpers: set[str] = set()
     callable_rows: list[tuple[str, str]] = []
     for source in sdk_source(root):
         raw = source.read_bytes()
-        tree = get_parser(sdk).parse(raw)
+        cleaned = without_comments(sdk, raw.decode("utf-8", "replace")).encode("utf-8")
+        tree = get_parser(sdk).parse(cleaned)
         if tree.root_node.has_error:
             continue
         pending = [tree.root_node]
@@ -147,19 +134,53 @@ def operation_reaches_binding(sdk: str, root: Path, operation: str) -> bool:
             body = node.child_by_field_name("body")
             if body is None:
                 continue
-            text = without_comments(sdk, body.text.decode("utf-8", "replace"))
+            text = body.text.decode("utf-8", "replace")
             name = node.child_by_field_name("name")
             callable_rows.append((name.text.decode("utf-8", "replace") if name else "", text))
             if any(marker in text for marker in bridge_markers):
                 bridged_helpers.add(name.text.decode("utf-8", "replace") if name else "")
+    return callable_rows, bridged_helpers
+
+
+def operation_reaches_binding(
+    sdk: str,
+    root: Path,
+    operation: str,
+    indexed: tuple[list[tuple[str, str]], set[str]] | None = None,
+) -> bool:
+    """Require each operation literal and a native bridge call in one callable.
+
+    A package-wide string search can be satisfied by a dead constant or an
+    unrelated method. Keep the drift check tied to an executable wrapper body.
+    The ownership inventory separately traces that callable to the shared Rust
+    implementation.
+    """
+    bridge_markers = {
+        # _kernel.call is the C-ABI entry the generated facades' one-line _call helper forwards to.
+        "python": ("_ish_core.", "_rust_operation(", "_invoke(", "_kernel.call("),
+        "typescript": (".invoke", "invoke("),
+        "go": (".Invoke(", "Invoke(", ".InvokeRaw("),
+        # Generic C# helper calls appear as ``Call<T>(...)`` in source.
+        "csharp": (".Call(", "Call(", "Call<", ".Invoke("),
+        "java": (".invoke(", "invoke("),
+    }[sdk]
+    quoted = (f'"{operation}"', f"'{operation}'")
+    # Migrated SDKs name operations through generated constants (generate_sdk_ops.py).
+    pascal = "".join(part[:1].upper() + part[1:] for part in re.split(r"[._]", operation) if part)
+    constant = re.compile(rf"(?<![\w.])(?:op|_?Ops?\.){pascal}\b")
+    callable_rows, bridged_helpers = indexed if indexed is not None else index_sdk_callables(sdk, root)
     for name, text in callable_rows:
         has_operation = any(literal in text for literal in quoted) or constant.search(text) is not None
+        if not has_operation:
+            continue
         calls_bridge = any(marker in text for marker in bridge_markers)
+        if calls_bridge:
+            return True
         calls_one_hop_helper = any(
             helper and re.search(rf"\b{re.escape(helper)}\s*\(", text)
             for helper in bridged_helpers
         )
-        if has_operation and (calls_bridge or calls_one_hop_helper):
+        if calls_one_hop_helper:
             return True
     return False
 
@@ -167,7 +188,7 @@ def operation_reaches_binding(sdk: str, root: Path, operation: str) -> bool:
 def generated_operation_reaches_kernel(sdk: str, operation: str) -> bool:
     pascal = "".join(part[:1].upper() + part[1:] for part in re.split(r"[._]", operation) if part)
     patterns = {
-        "go": rf"c\.call\(Op{pascal}\b",
+        "go": rf"c\.call\(op{pascal}\b",
         "csharp": rf"(?:Call<\w+>\(Ops\.{pascal}\b|CallHostOp<\w+>\(CallWithHandlersRequestOperation\.{pascal}\b)",
         "java": rf"call\(OpNames\.{re.sub(r'[._]', '_', operation).upper()}\b",
     }
@@ -188,10 +209,11 @@ def main() -> int:
     # "covered:", e.g. Python's server.stream_plan inside server.read_request) has no wrapper of its own to look for.
     exceptions = json.loads((ROOT / "sdks/conformance/operation_exposure.json").read_text(encoding="utf-8"))["exceptions"]
     for sdk, root in SDK_ROOTS.items():
+        indexed = index_sdk_callables(sdk, root)
         for operation in REQUIRED_OPERATIONS:
             if str(exceptions.get(sdk, {}).get(operation, "")).startswith("covered:"):
                 continue
-            if not operation_reaches_binding(sdk, root, operation):
+            if not operation_reaches_binding(sdk, root, operation, indexed=indexed):
                 failures.append(
                     f"{sdk}: {operation} is not in a callable that reaches its native binding"
                 )

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param id the id member
+ * @param observed the observed member
+ */
 public record EvalSuiteRequestCapturesItem(
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) String id,
     @JsonProperty("observed") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> observed
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.id = id;
@@ -28,16 +41,35 @@ public record EvalSuiteRequestCapturesItem(
     private String id = "";
     private Map<String, Object> observed = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets observed.
+     *
+     * @param value the observed member
+     * @return this builder
+     */
     public Builder observed(Map<String, Object> value) {
       this.observed = value;
       return this;
     }
 
+    /**
+     * Builds the EvalSuiteRequestCapturesItem.
+     *
+     * @return the value
+     */
     public EvalSuiteRequestCapturesItem build() {
       return new EvalSuiteRequestCapturesItem(id, observed);
     }

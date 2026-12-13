@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param allowedArgumentPaths the allowed_argument_paths member (optional)
+ * @param allowedTargets the allowed_targets member (optional)
+ * @param callingPrincipal the calling_principal member (optional)
+ * @param handle the handle member
+ * @param provenance the provenance member (optional)
+ * @param secret the secret member (optional)
+ * @param ttlSecs the ttl_secs member (optional)
+ */
 public record SecurityMaskerRegisterCapabilityRequest(
     @JsonProperty("allowed_argument_paths") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> allowedArgumentPaths,
     @JsonProperty("allowed_targets") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> allowedTargets,
@@ -15,18 +25,20 @@ public record SecurityMaskerRegisterCapabilityRequest(
     @JsonProperty("secret") @JsonInclude(JsonInclude.Include.NON_NULL) String secret,
     @JsonProperty("ttl_secs") @JsonInclude(JsonInclude.Include.NON_NULL) Double ttlSecs
 ) {
-  /** {@code ttlSecs} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration ttlDuration() {
-    return ttlSecs == null ? null : java.time.Duration.ofNanos((long) (ttlSecs * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowedArgumentPaths = allowedArgumentPaths;
@@ -49,47 +61,90 @@ public record SecurityMaskerRegisterCapabilityRequest(
     private String secret;
     private Double ttlSecs;
 
+    private Builder() {}
+
+    /**
+     * Sets allowedArgumentPaths.
+     *
+     * @param value the allowed_argument_paths member (optional)
+     * @return this builder
+     */
     public Builder allowedArgumentPaths(List<String> value) {
       this.allowedArgumentPaths = value;
       return this;
     }
 
+    /**
+     * Sets allowedTargets.
+     *
+     * @param value the allowed_targets member (optional)
+     * @return this builder
+     */
     public Builder allowedTargets(List<String> value) {
       this.allowedTargets = value;
       return this;
     }
 
+    /**
+     * Sets callingPrincipal.
+     *
+     * @param value the calling_principal member (optional)
+     * @return this builder
+     */
     public Builder callingPrincipal(String value) {
       this.callingPrincipal = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets provenance.
+     *
+     * @param value the provenance member (optional)
+     * @return this builder
+     */
     public Builder provenance(String value) {
       this.provenance = value;
       return this;
     }
 
+    /**
+     * Sets secret.
+     *
+     * @param value the secret member (optional)
+     * @return this builder
+     */
     public Builder secret(String value) {
       this.secret = value;
       return this;
     }
 
+    /**
+     * Sets ttlSecs.
+     *
+     * @param value the ttl_secs member (optional)
+     * @return this builder
+     */
     public Builder ttlSecs(Double value) {
       this.ttlSecs = value;
       return this;
     }
 
-    /** Sets {@code ttlSecs} from a Duration. */
-    public Builder ttlDuration(java.time.Duration value) {
-      this.ttlSecs = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the SecurityMaskerRegisterCapabilityRequest.
+     *
+     * @return the value
+     */
     public SecurityMaskerRegisterCapabilityRequest build() {
       return new SecurityMaskerRegisterCapabilityRequest(allowedArgumentPaths, allowedTargets, callingPrincipal, handle, provenance, secret, ttlSecs);
     }

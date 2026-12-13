@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param sent the sent member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record McpTransportNotifyResponse(
     @JsonProperty("sent") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean sent
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.sent = sent;
@@ -26,11 +38,24 @@ public record McpTransportNotifyResponse(
   public static final class Builder {
     private Boolean sent;
 
+    private Builder() {}
+
+    /**
+     * Sets sent.
+     *
+     * @param value the sent member
+     * @return this builder
+     */
     public Builder sent(Boolean value) {
       this.sent = value;
       return this;
     }
 
+    /**
+     * Builds the McpTransportNotifyResponse.
+     *
+     * @return the value
+     */
     public McpTransportNotifyResponse build() {
       return new McpTransportNotifyResponse(sent);
     }

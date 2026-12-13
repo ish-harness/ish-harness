@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param kind the kind member
+ * @param message the message member
+ */
 public record McpServerCompleteToolRequestToolError(
     @JsonProperty("kind") @JsonInclude(JsonInclude.Include.ALWAYS) Object kind,
     @JsonProperty("message") @JsonInclude(JsonInclude.Include.ALWAYS) String message
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.kind = kind;
@@ -28,16 +41,35 @@ public record McpServerCompleteToolRequestToolError(
     private Object kind;
     private String message = "";
 
+    private Builder() {}
+
+    /**
+     * Sets kind.
+     *
+     * @param value the kind member
+     * @return this builder
+     */
     public Builder kind(Object value) {
       this.kind = value;
       return this;
     }
 
+    /**
+     * Sets message.
+     *
+     * @param value the message member
+     * @return this builder
+     */
     public Builder message(String value) {
       this.message = value;
       return this;
     }
 
+    /**
+     * Builds the McpServerCompleteToolRequestToolError.
+     *
+     * @return the value
+     */
     public McpServerCompleteToolRequestToolError build() {
       return new McpServerCompleteToolRequestToolError(kind, message);
     }

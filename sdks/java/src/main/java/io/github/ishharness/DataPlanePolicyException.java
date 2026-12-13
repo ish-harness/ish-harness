@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) source_register_policy_error (crates/ish-core/schemas/error-codes.json). agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message. */
+/** The failure of error code(s) source_register_policy_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message. */
 public final class DataPlanePolicyException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -33,7 +33,7 @@ public final class DataPlanePolicyException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

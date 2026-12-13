@@ -10,7 +10,8 @@
     "callback_methods": "Methods that call a host-callback entry point (crates/ish-core/schemas/host-callbacks.json, 'entry'): the method takes the entry's request (handle and constructor fields filled as above), the host step callback and the language's native cancellation (Go context, C# CancellationToken, Java cancellation token), which reaches the entry's Rust token. 'result' is '*' or a response field.",
     "graph": "The facade is also a builder for the graph the 'run' entry point executes: it keeps the graph definition (built with the generated graph builder) and the step callbacks registered inline (a node handler given as a callback is registered under the node id). Validate sends {graph} to the 'validate' operation; Run sends the graph, the initial state, the carried handle and the constructor fields to 'run' with the registered callbacks and an optional fallback callback, under the native cancellation; without a fallback it also sends the registered callback names as registered_handlers, so Rust refuses a node with no handler before any step runs. The graph builder is public in every SDK as <graph definition>Builder (WorkflowGraphBuilder), derived from the run entry's graph definition: a setter per scalar member, Add<item> per array or map of arrays, Set<item> per other map, Add<kind> per node kind, and Build.",
     "handlers": "A method with 'handlers' runs its operation through ish_ffi_call_with_handlers (an operation of host-callbacks.json ish_ffi_call_with_handlers 'operations'): besides the request it takes one host function per listed handler name, each optional, and the language's native cancellation. The names of the functions given are sent as registered_handlers; a handler left out is never called and Rust applies its own behaviour. A handler receives the operation's handler arguments and returns its JSON result.",
-    "reserved": "A callback method's optional 'reserved' lists reserved callback names of its entry point (host-callbacks.json dispatch.reserved_names). Besides the host callback serving every other name, the method takes one optional host function per reserved name (named after it without the __ish_ prefix), which receives that name's arguments object and returns its JSON result. The method sends the entry's registered field (dispatch.registered_field) naming what it serves: the value of the request's dispatch field (dispatch.by) and each reserved name whose function is given; for a reserved name left out Rust applies its own behaviour."
+    "reserved": "A callback method's optional 'reserved' lists reserved callback names of its entry point (host-callbacks.json dispatch.reserved_names). Besides the host callback serving every other name, the method takes one optional host function per reserved name (named after it without the __ish_ prefix), which receives that name's arguments object and returns its JSON result. The method sends the entry's registered field (dispatch.registered_field) naming what it serves: the value of the request's dispatch field (dispatch.by) and each reserved name whose function is given; for a reserved name left out Rust applies its own behaviour.",
+    "host_engine": "A facade with 'host_engine' keeps one host engine, the handler of that name that some of its methods take (policy_engine): with_engine(engine) installs it (a blocking or an async handler) and returns the facade, engine is not exposed; the facade's *_with_engine methods use it when given no handler."
   },
   "handle_kinds": {
     "persistence": {
@@ -901,6 +902,7 @@
     },
     "DataPlanePolicy": {
       "handle_kind": "data_policy",
+      "host_engine": "policy_engine",
       "prefixes": [
         "data_policy."
       ],
@@ -2280,7 +2282,9 @@
           "result": "*"
         }
       ],
-      "excluded": {}
+      "excluded": {
+        "subagent.definition.normalize": "the agent.run subagents item of a SubagentDefinition: SubagentDefinition.to_dict / toDict, not a subagent support helper"
+      }
     },
     "WebTools": {
       "handle_kind": null,

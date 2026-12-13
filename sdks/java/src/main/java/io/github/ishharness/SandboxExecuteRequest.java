@@ -5,25 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param command the command member
+ * @param handle the handle member
+ * @param network Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).
+ * @param timeout Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create).
+ */
 public record SandboxExecuteRequest(
     @JsonProperty("command") @JsonInclude(JsonInclude.Include.ALWAYS) String command,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("network") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean network,
     @JsonProperty("timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeout
 ) {
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.command = command;
@@ -40,32 +49,57 @@ public record SandboxExecuteRequest(
     private Boolean network;
     private Double timeout;
 
+    private Builder() {}
+
+    /**
+     * Sets command.
+     *
+     * @param value the command member
+     * @return this builder
+     */
     public Builder command(String value) {
       this.command = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets network.
+     *
+     * @param value Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).
+     * @return this builder
+     */
     public Builder network(Boolean value) {
       this.network = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create).
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the SandboxExecuteRequest.
+     *
+     * @return the value
+     */
     public SandboxExecuteRequest build() {
       return new SandboxExecuteRequest(command, handle, network, timeout);
     }

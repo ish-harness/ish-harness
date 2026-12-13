@@ -5,25 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param messages Chat messages to send.
+ * @param model Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...).
+ * @param timeout Request timeout in seconds; overrides a single provider's timeout.
+ * @param tools Tool schemas offered to the model.
+ */
 public record ModelGenerateRequest(
     @JsonProperty("messages") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> messages,
     @JsonProperty("model") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> model,
     @JsonProperty("timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeout,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> tools
 ) {
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.messages = messages;
@@ -40,32 +49,57 @@ public record ModelGenerateRequest(
     private Double timeout;
     private List<Map<String, Object>> tools;
 
+    private Builder() {}
+
+    /**
+     * Sets messages.
+     *
+     * @param value Chat messages to send.
+     * @return this builder
+     */
     public Builder messages(List<Map<String, Object>> value) {
       this.messages = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...).
+     * @return this builder
+     */
     public Builder model(Map<String, Object> value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value Request timeout in seconds; overrides a single provider's timeout.
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value Tool schemas offered to the model.
+     * @return this builder
+     */
     public Builder tools(List<Map<String, Object>> value) {
       this.tools = value;
       return this;
     }
 
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the ModelGenerateRequest.
+     *
+     * @return the value
+     */
     public ModelGenerateRequest build() {
       return new ModelGenerateRequest(messages, model, timeout, tools);
     }

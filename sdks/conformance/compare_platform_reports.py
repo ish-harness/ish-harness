@@ -13,6 +13,8 @@ from typing import Any
 _CONFORMANCE_TEMP_ROOT = re.compile(
     r"(?:/private)?/var/folders/[^/]+/[^/]+/T/ish-conformance-(artifact|context)-\d+-[0-9a-f]+"
     r"|/tmp/ish-conformance-(artifact|context)-\d+-[0-9a-f]+"
+    # Windows: a native path (C:\Users\...\Temp\...) or a file URL's path (/C:/Users/.../Temp/...).
+    r"|/?[A-Za-z]:[\\/](?:[^\\/'\"\s]+[\\/])*?ish-conformance-(artifact|context)-\d+-[0-9a-f]+"
 )
 
 
@@ -20,7 +22,7 @@ def normalize_temporary_paths(value: Any) -> Any:
     """Ignore per-run temp roots while retaining artifact names and behavior."""
     if isinstance(value, str):
         return _CONFORMANCE_TEMP_ROOT.sub(
-            lambda match: f"<TMP>/ish-conformance-{match.group(1) or match.group(2)}",
+            lambda match: f"<TMP>/ish-conformance-{match.group(1) or match.group(2) or match.group(3)}",
             value,
         )
     if isinstance(value, list):

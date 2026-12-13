@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param hasToken the has_token member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SecurityMaskerHasResponse(
     @JsonProperty("has_token") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean hasToken
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.hasToken = hasToken;
@@ -26,11 +38,24 @@ public record SecurityMaskerHasResponse(
   public static final class Builder {
     private Boolean hasToken;
 
+    private Builder() {}
+
+    /**
+     * Sets hasToken.
+     *
+     * @param value the has_token member
+     * @return this builder
+     */
     public Builder hasToken(Boolean value) {
       this.hasToken = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityMaskerHasResponse.
+     *
+     * @return the value
+     */
     public SecurityMaskerHasResponse build() {
       return new SecurityMaskerHasResponse(hasToken);
     }

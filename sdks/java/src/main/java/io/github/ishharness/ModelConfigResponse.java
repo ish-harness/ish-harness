@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param config the config member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ModelConfigResponse(
     @JsonProperty("config") @JsonInclude(JsonInclude.Include.ALWAYS) ModelConfig config
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.config = config;
@@ -26,11 +38,24 @@ public record ModelConfigResponse(
   public static final class Builder {
     private ModelConfig config;
 
+    private Builder() {}
+
+    /**
+     * Sets config.
+     *
+     * @param value the config member
+     * @return this builder
+     */
     public Builder config(ModelConfig value) {
       this.config = value;
       return this;
     }
 
+    /**
+     * Builds the ModelConfigResponse.
+     *
+     * @return the value
+     */
     public ModelConfigResponse build() {
       return new ModelConfigResponse(config);
     }

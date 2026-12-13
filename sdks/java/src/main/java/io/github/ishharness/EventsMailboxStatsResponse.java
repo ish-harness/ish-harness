@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param currentBytes the current_bytes member
+ * @param isEmpty True when len is 0 (same snapshot as len).
+ * @param len the len member
+ * @param overflowPolicy The overflow policy in effect.
+ * @param quota The flow-control limits in effect, defaults included.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsMailboxStatsResponse(
     @JsonProperty("current_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long currentBytes,
@@ -14,12 +22,20 @@ public record EventsMailboxStatsResponse(
     @JsonProperty("overflow_policy") @JsonInclude(JsonInclude.Include.ALWAYS) EventsMailboxStatsResponseOverflowPolicy overflowPolicy,
     @JsonProperty("quota") @JsonInclude(JsonInclude.Include.ALWAYS) EventsMailboxStatsResponseQuota quota
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.currentBytes = currentBytes;
@@ -38,31 +54,68 @@ public record EventsMailboxStatsResponse(
     private EventsMailboxStatsResponseOverflowPolicy overflowPolicy;
     private EventsMailboxStatsResponseQuota quota;
 
+    private Builder() {}
+
+    /**
+     * Sets currentBytes.
+     *
+     * @param value the current_bytes member
+     * @return this builder
+     */
     public Builder currentBytes(Long value) {
       this.currentBytes = value;
       return this;
     }
 
+    /**
+     * Sets isEmpty.
+     *
+     * @param value True when len is 0 (same snapshot as len).
+     * @return this builder
+     */
     public Builder isEmpty(Boolean value) {
       this.isEmpty = value;
       return this;
     }
 
+    /**
+     * Sets len.
+     *
+     * @param value the len member
+     * @return this builder
+     */
     public Builder len(Long value) {
       this.len = value;
       return this;
     }
 
+    /**
+     * Sets overflowPolicy.
+     *
+     * @param value The overflow policy in effect.
+     * @return this builder
+     */
     public Builder overflowPolicy(EventsMailboxStatsResponseOverflowPolicy value) {
       this.overflowPolicy = value;
       return this;
     }
 
+    /**
+     * Sets quota.
+     *
+     * @param value The flow-control limits in effect, defaults included.
+     * @return this builder
+     */
     public Builder quota(EventsMailboxStatsResponseQuota value) {
       this.quota = value;
       return this;
     }
 
+    /**
+     * Builds the EventsMailboxStatsResponse.
+     *
+     * @return the value
+     */
     public EventsMailboxStatsResponse build() {
       return new EventsMailboxStatsResponse(currentBytes, isEmpty, len, overflowPolicy, quota);
     }

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param content the content member (optional)
+ * @param handle Handle returned by the matching create operation.
+ */
 public record AgentsMdAppendRequest(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.NON_NULL) String content,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -28,16 +41,35 @@ public record AgentsMdAppendRequest(
     private String content;
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member (optional)
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Handle returned by the matching create operation.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Builds the AgentsMdAppendRequest.
+     *
+     * @return the value
+     */
     public AgentsMdAppendRequest build() {
       return new AgentsMdAppendRequest(content, handle);
     }

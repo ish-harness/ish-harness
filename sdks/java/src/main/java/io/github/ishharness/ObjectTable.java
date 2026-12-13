@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust object_table handle: the handle member of every request is filled by the facade and close releases it. */
 public final class ObjectTable implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'data.object.create' and owns the returned handle. A null req is an empty request. */
-  public ObjectTable(Ops client, DataObjectCreateRequest req) {
+  public ObjectTable(IshClient client, DataObjectCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'data.object.create' with an empty request and owns the returned handle. */
-  public ObjectTable(Ops client) {
+  public ObjectTable(IshClient client) {
     this(client, (DataObjectCreateRequest) null);
   }
 
-  private ObjectTable(Ops client, String handle) {
+  private ObjectTable(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static ObjectTable fromHandle(Ops client, String handle) {
+  public static ObjectTable fromHandle(IshClient client, String handle) {
     return new ObjectTable(client, handle);
   }
 
-  private static String open(Ops client, DataObjectCreateRequest source) {
+  private static String open(IshClient client, DataObjectCreateRequest source) {
     DataObjectCreateRequest request = source == null ? DataObjectCreateRequest.builder().build() : source;
     return client.dataObjectCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class ObjectTable implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

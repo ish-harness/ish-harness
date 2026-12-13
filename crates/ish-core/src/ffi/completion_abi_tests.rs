@@ -226,6 +226,95 @@ fn a_stream_handler_failure_reported_on_the_token_is_a_stream_handler_failed_err
     );
 }
 
+#[test]
+fn host_served_events_come_one_at_a_time_and_a_failed_one_is_stream_handler_failed() {
+    /// Completes the first `__ish_event` request and fails the second; counts the events.
+    unsafe extern "C" fn serve_events(
+        id: u64,
+        name: *const c_char,
+        args: *const c_char,
+        user_data: *mut c_void,
+    ) {
+        let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+        if id == 0 || name != EVENT_HANDLER {
+            return;
+        }
+        let event: Value = serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap();
+        assert!(event["event_type"].is_string(), "{event}");
+        let seen = &*(user_data as *const std::sync::atomic::AtomicUsize);
+        let count = seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let thread = std::thread::spawn(move || {
+            let status = unsafe {
+                if count == 0 {
+                    ish_ffi_callback_complete(id, c"null".as_ptr())
+                } else {
+                    ish_ffi_callback_fail(
+                        id,
+                        c"{\"type\":\"ValueError\",\"message\":\"consumer broke\"}".as_ptr(),
+                    )
+                }
+            };
+            assert_eq!(status, COMPLETION_OK);
+        });
+        COMPLETERS.lock().unwrap().push(thread);
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0u8; 4096];
+        while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            if read == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..read]);
+        }
+        let chunk = json!({"choices": [{"index": 0, "delta": {"content": "hi"}}]});
+        let body = format!("data: {chunk}\n\ndata: {chunk}\n\ndata: [DONE]\n\n");
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+    });
+    let payload = CString::new(
+        json!({
+            "agent_name": "host_events",
+            "system_prompt": "s",
+            "user_prompt": "p",
+            "model": {"provider": "openai_chat", "name": "fixture",
+                      "base_url": format!("http://{address}/v1"), "api_key": "fixture"},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let seen = std::sync::atomic::AtomicUsize::new(0);
+    // No token: the run makes its own to report the failing handler on.
+    let out = envelope(unsafe {
+        ish_ffi_agent_run_completion_v2(
+            payload.as_ptr(),
+            Some(serve_events),
+            &seen as *const _ as *mut c_void,
+            std::ptr::null(),
+            0,
+            HANDLER_EVENT,
+        )
+    });
+    let _ = server.join();
+    join_completers();
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2, "{out}");
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["code"], "stream_handler_failed", "{out}");
+    assert_eq!(out["error"], "StreamHandlerFailed: consumer broke", "{out}");
+    assert!(out["details"]["callback_id"].as_u64().is_some(), "{out}");
+}
+
 /// Notify callback that reports each request id on the channel `user_data` points at and leaves the
 /// request pending.
 unsafe extern "C" fn report_id(

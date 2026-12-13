@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param names Tool names to check for duplicates.
+ * @param tools Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata).
+ */
 public record ToolNamesValidateRequest(
     @JsonProperty("names") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> names,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.names = names;
@@ -28,16 +41,35 @@ public record ToolNamesValidateRequest(
     private List<String> names;
     private List<Map<String, Object>> tools;
 
+    private Builder() {}
+
+    /**
+     * Sets names.
+     *
+     * @param value Tool names to check for duplicates.
+     * @return this builder
+     */
     public Builder names(List<String> value) {
       this.names = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata).
+     * @return this builder
+     */
     public Builder tools(List<Map<String, Object>> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the ToolNamesValidateRequest.
+     *
+     * @return the value
+     */
     public ToolNamesValidateRequest build() {
       return new ToolNamesValidateRequest(names, tools);
     }

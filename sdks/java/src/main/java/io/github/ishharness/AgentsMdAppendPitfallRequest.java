@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param context the context member (optional)
+ * @param handle Handle returned by the matching create operation.
+ * @param pitfall the pitfall member (optional)
+ */
 public record AgentsMdAppendPitfallRequest(
     @JsonProperty("context") @JsonInclude(JsonInclude.Include.NON_NULL) String context,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("pitfall") @JsonInclude(JsonInclude.Include.NON_NULL) String pitfall
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.context = context;
@@ -31,21 +45,46 @@ public record AgentsMdAppendPitfallRequest(
     private String handle = "";
     private String pitfall;
 
+    private Builder() {}
+
+    /**
+     * Sets context.
+     *
+     * @param value the context member (optional)
+     * @return this builder
+     */
     public Builder context(String value) {
       this.context = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Handle returned by the matching create operation.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets pitfall.
+     *
+     * @param value the pitfall member (optional)
+     * @return this builder
+     */
     public Builder pitfall(String value) {
       this.pitfall = value;
       return this;
     }
 
+    /**
+     * Builds the AgentsMdAppendPitfallRequest.
+     *
+     * @return the value
+     */
     public AgentsMdAppendPitfallRequest build() {
       return new AgentsMdAppendPitfallRequest(context, handle, pitfall);
     }

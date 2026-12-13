@@ -1,0 +1,295 @@
+/// <summary>Options of the primitive constructors, by wire name; an option that is not listed is refused.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record PrimitiveOptions
+{
+    [JsonPropertyName("name")] public string? Name { get; init; }
+    [JsonPropertyName("description")] public string? Description { get; init; }
+    [JsonPropertyName("entity_type")] public string? EntityType { get; init; }
+    [JsonPropertyName("requires_approval")] public bool? RequiresApproval { get; init; }
+    [JsonPropertyName("return_direct")] public bool? ReturnDirect { get; init; }
+    [JsonPropertyName("parameters")] public JsonElement? Parameters { get; init; }
+
+    public static PrimitiveOptions Read(IReadOnlyDictionary<string, object?>? options) =>
+        JsonSerializer.SerializeToElement(options ?? new Dictionary<string, object?>(), IshJson.Options).Deserialize<PrimitiveOptions>(IshJson.Options)
+        ?? new PrimitiveOptions();
+
+    public static ToolOpenaiToolResponseTool OpenaiTool(string name, string? description, JsonElement? parameters, bool minify) =>
+        Functions.OpenaiTool(new ToolOpenaiToolRequest { Name = name, Description = string.IsNullOrEmpty(description) ? null : description,
+            ParametersSchema = parameters?.Deserialize<Dictionary<string, object?>>(IshJson.Options), Minify = minify });
+}
+
+/// <summary>The model-facing facts every host primitive has: a name, a description and a parameter schema, around an opaque host function.</summary>
+public class BasePrimitive
+{
+    private readonly Delegate? _execute;
+    private readonly string _entityType;
+    private readonly bool _requiresApproval;
+
+    /// <summary>A primitive by its options (name, description, entity_type, requires_approval, parameters) around a host function.</summary>
+    public BasePrimitive(Delegate? execute = null, IReadOnlyDictionary<string, object?>? options = null)
+    {
+        var read = PrimitiveOptions.Read(options);
+        _execute = execute;
+        Name = read.Name ?? "";
+        Description = read.Description ?? "";
+        Parameters = read.Parameters;
+        _entityType = read.EntityType ?? "tool";
+        _requiresApproval = read.RequiresApproval ?? false;
+    }
+
+    /// <summary>The primitive's name.</summary>
+    public string Name { get; }
+
+    /// <summary>What the primitive does, as the model reads it.</summary>
+    public string Description { get; }
+
+    /// <summary>JSON Schema of the primitive's arguments.</summary>
+    public JsonElement? Parameters { get; }
+
+    /// <summary>The primitive in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool).</summary>
+    public ToolOpenaiToolResponseTool ToOpenaiTool(bool minify = true) => PrimitiveOptions.OpenaiTool(Name, Description, Parameters, minify);
+}
+
+/// <summary>A portable child agent: the `subagents` item of agent.run, which the shared Rust runner executes.</summary>
+public sealed record SubagentDefinition
+{
+    /// <summary>An empty definition: set its members with an object initializer.</summary>
+    public SubagentDefinition() { }
+
+    /// <summary>A definition by name and its options (description, instructions, tools, max_turns, max_depth, pass_by_reference,
+    /// subagents, model, return_direct, parameters), read as the schema reads them; Rust validates the definition when an agent runs it.</summary>
+    [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+    public SubagentDefinition(string name, IReadOnlyDictionary<string, object?>? options = null)
+    {
+        var fields = new Dictionary<string, object?>(options ?? new Dictionary<string, object?>()) { ["name"] = name };
+        var read = JsonSerializer.SerializeToElement(fields, IshJson.Options).Deserialize<SubagentDefinition>(IshJson.Options)
+            ?? throw new IshException("invalid subagent definition");
+        Description = read.Description;
+        Instructions = read.Instructions;
+        MaxDepth = read.MaxDepth;
+        MaxTurns = read.MaxTurns;
+        Model = read.Model;
+        Name = name;
+        Parameters = read.Parameters;
+        PassByReference = read.PassByReference;
+        ReturnDirect = read.ReturnDirect;
+        Subagents = read.Subagents;
+        Tools = read.Tools;
+    }
+
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("description"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+
+    [JsonPropertyName("instructions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Instructions { get; init; }
+
+    [JsonPropertyName("max_depth"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MaxDepth { get; init; }
+
+    [JsonPropertyName("max_turns"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MaxTurns { get; init; }
+
+    [JsonPropertyName("model"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ModelConfig? Model { get; init; }
+
+    /// <summary>JSON Schema of the task tool's arguments, for ToOpenaiTool; not sent to Rust.</summary>
+    [JsonPropertyName("parameters"), JsonIgnore(Condition = JsonIgnoreCondition.Always)]
+    public JsonElement? Parameters { get; init; }
+
+    [JsonPropertyName("pass_by_reference"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PassByReference { get; init; }
+
+    [JsonPropertyName("return_direct"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ReturnDirect { get; init; }
+
+    [JsonPropertyName("subagents"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SubagentDefinition>? Subagents { get; init; }
+
+    [JsonPropertyName("tools"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Tools { get; init; }
+
+    /// <summary>The definition as Rust's `subagents` item (Rust subagent.definition.normalize: unset members are left out).</summary>
+    public IReadOnlyDictionary<string, object?> ToDict() => Functions.ProcessClient.SubagentDefinitionNormalize(new SubagentDefinitionNormalizeRequest
+    {
+        Definition = JsonSerializer.SerializeToElement(this, IshJson.Options).Deserialize<Dictionary<string, object?>>(IshJson.Options) ?? [],
+    }).Definition;
+
+    /// <summary>The definition in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool).</summary>
+    public ToolOpenaiToolResponseTool ToOpenaiTool(bool minify = true) => PrimitiveOptions.OpenaiTool(Name, Description, Parameters, minify);
+}
+
+/// <summary>A process-local child-agent callback: Rust plans its `task` tool and calls the handler with the task (and its
+/// optional context) when the model delegates. A nested agent run inside the handler inherits the delegation.</summary>
+public sealed class HostSubagent
+{
+    private readonly Func<string, string?, CancellationToken, ValueTask<object?>> _execute;
+
+    /// <summary>A host subagent served by a synchronous handler (task, context, cancellation) to result; options are return_direct and requires_approval.</summary>
+    public HostSubagent(string name, string description, Func<string, string?, CancellationToken, object?> execute,
+        IReadOnlyDictionary<string, object?>? options = null)
+        : this(name, description, Lift(execute), options) { }
+
+    /// <summary>A host subagent served by an asynchronous handler (task, context, cancellation) to result; options are return_direct and requires_approval.</summary>
+    public HostSubagent(string name, string description, Func<string, string?, CancellationToken, ValueTask<object?>> executeAsync,
+        IReadOnlyDictionary<string, object?>? options = null)
+    {
+        var read = PrimitiveOptions.Read(options);
+        if (read.Name is not null || read.Description is not null || read.EntityType is not null || read.Parameters is not null)
+            throw new ArgumentException("a host subagent takes the options return_direct and requires_approval", nameof(options));
+        Name = name ?? throw new ArgumentNullException(nameof(name));
+        Description = description ?? "";
+        _execute = executeAsync ?? throw new ArgumentNullException(nameof(executeAsync));
+        ReturnDirect = read.ReturnDirect;
+        RequiresApproval = read.RequiresApproval;
+    }
+
+    private static Func<string, string?, CancellationToken, ValueTask<object?>> Lift(Func<string, string?, CancellationToken, object?> execute)
+    {
+        ArgumentNullException.ThrowIfNull(execute);
+        return (task, context, token) => ValueTask.FromResult(execute(task, context, token));
+    }
+
+    /// <summary>The subagent's name, as the model delegates to it.</summary>
+    public string Name { get; }
+
+    /// <summary>What the subagent does, as the model reads it.</summary>
+    public string Description { get; }
+
+    /// <summary>Whether the task result goes to the user without another model turn; unset keeps Rust's default.</summary>
+    public bool? ReturnDirect { get; }
+
+    /// <summary>Whether the task tool needs approval; unset keeps Rust's default.</summary>
+    public bool? RequiresApproval { get; }
+
+    /// <summary>Runs the handler for one task and its optional context.</summary>
+    public object? InvokeTask(string task, string? context = null, CancellationToken cancellationToken = default) =>
+        AgentCompletion.Settled(_execute(task, context, cancellationToken), blocking: true).AsTask().GetAwaiter().GetResult();
+
+    /// <summary>The subagent as an ordinary host tool: Rust builds its `task` tool (subagent.task.schema) and normalizes the
+    /// model's arguments (subagent.task.normalize) before the handler runs.</summary>
+    public Tool ToTool()
+    {
+        var client = Functions.ProcessClient;
+        var schema = client.SubagentTaskSchema(new SubagentTaskSchemaRequest
+        {
+            Standalone = true,
+            HostSubagents = [new SubagentTaskSchemaRequestHostSubagentsItem { Name = Name, Description = Description, ReturnDirect = ReturnDirect, RequiresApproval = RequiresApproval }],
+        });
+        var described = schema.Tool ?? throw new IshException("subagent.task.schema returned no tool");
+        return new Tool(described.Name, null, async (arguments, token) =>
+        {
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, object?>>(arguments.GetRawText(), IshJson.Options) ?? [];
+            var task = client.SubagentTaskNormalize(new SubagentTaskNormalizeRequest { Standalone = true, Arguments = parsed });
+            return await _execute(task.Prompt, task.Context, token).ConfigureAwait(false);
+        }, new Dictionary<string, object?>
+        {
+            ["description"] = described.Description,
+            ["parameters"] = described.Parameters,
+            ["return_direct"] = described.ReturnDirect,
+            ["requires_approval"] = described.RequiresApproval,
+        });
+    }
+
+    /// <summary>The handler as Rust's tool callback serves it: the invocation arguments carry the prompt and the optional context.</summary>
+    internal Func<JsonElement, CancellationToken, ValueTask<object?>> Serve => (arguments, token) =>
+        _execute(arguments.TryGetProperty("prompt", out var prompt) ? prompt.GetString() ?? "" : "",
+            arguments.TryGetProperty("context", out var context) && context.ValueKind == JsonValueKind.String ? context.GetString() : null, token);
+
+    /// <summary>The descriptor Rust plans the task tool from (the `host_subagents` item).</summary>
+    internal JsonObject Descriptor()
+    {
+        var descriptor = new JsonObject { ["name"] = Name, ["description"] = Description };
+        if (ReturnDirect.HasValue) descriptor["return_direct"] = ReturnDirect.Value;
+        if (RequiresApproval.HasValue) descriptor["requires_approval"] = RequiresApproval.Value;
+        return descriptor;
+    }
+}
+
+/// <summary>A host function, or an agent, that serves a `task` call; an agent registers it like a HostSubagent.</summary>
+public sealed class Subagent
+{
+    internal HostSubagent Host { get; }
+
+    /// <summary>A subagent served by a synchronous handler (task, context, cancellation) to result, or, with an agent instance, by that agent's run
+    /// (its content answers the task); options are name, description, requires_approval, return_direct and parameters. An agent
+    /// supplies its own name unless the options name the subagent.</summary>
+    public Subagent(Func<string, string?, CancellationToken, object?>? execute = null, Agent? agentInstance = null, IReadOnlyDictionary<string, object?>? options = null)
+        : this(execute is null ? null : (task, context, token) => ValueTask.FromResult(execute(task, context, token)), agentInstance, options, true) { }
+
+    /// <summary>A subagent served by an asynchronous handler (task, context, cancellation) to result, or, with an agent instance, by that agent's run.</summary>
+    public Subagent(Func<string, string?, CancellationToken, ValueTask<object?>> executeAsync, Agent? agentInstance = null, IReadOnlyDictionary<string, object?>? options = null)
+        : this(executeAsync, agentInstance, options, true) { }
+
+    private Subagent(Func<string, string?, CancellationToken, ValueTask<object?>>? execute, Agent? agentInstance, IReadOnlyDictionary<string, object?>? options, bool _)
+    {
+        var read = PrimitiveOptions.Read(options);
+        if (read.EntityType is not null) throw new ArgumentException("a subagent takes the options name, description, requires_approval, return_direct and parameters", nameof(options));
+        Name = read.Name ?? agentInstance?.AgentName ?? "subagent";
+        Description = read.Description ?? "";
+        Parameters = read.Parameters;
+        execute ??= agentInstance is null ? throw new ArgumentException("a subagent needs an execute handler or an agent instance", nameof(agentInstance))
+            : async (task, _, token) => (await agentInstance.RunAsync(task, token).ConfigureAwait(false)).GetProperty("content").GetString();
+        var hostOptions = new Dictionary<string, object?>();
+        if (read.ReturnDirect.HasValue) hostOptions["return_direct"] = read.ReturnDirect.Value;
+        if (read.RequiresApproval.HasValue) hostOptions["requires_approval"] = read.RequiresApproval.Value;
+        Host = new HostSubagent(Name, Description, execute, hostOptions);
+    }
+
+    /// <summary>The subagent's name.</summary>
+    public string Name { get; }
+
+    /// <summary>What the subagent does, as the model reads it.</summary>
+    public string Description { get; }
+
+    /// <summary>JSON Schema of the task arguments, for ToOpenaiTool.</summary>
+    public JsonElement? Parameters { get; }
+
+    /// <summary>The subagent in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool).</summary>
+    public ToolOpenaiToolResponseTool ToOpenaiTool(bool minify = true) => PrimitiveOptions.OpenaiTool(Name, Description, Parameters, minify);
+}
+
+/// <summary>A host function the model can call as a workflow; an agent registers it as it registers a workflow Tool.</summary>
+public sealed class Workflow : BasePrimitive
+{
+    private readonly Tool _tool;
+
+    /// <summary>A workflow served by a synchronous handler (arguments, cancellation) to result; options are name, description,
+    /// requires_approval, return_direct and parameters.</summary>
+    public Workflow(Func<JsonElement, CancellationToken, object?> execute, IReadOnlyDictionary<string, object?>? options = null)
+        : this(execute ?? throw new ArgumentNullException(nameof(execute)), null, options, true) { }
+
+    /// <summary>A workflow served by an asynchronous handler (arguments, cancellation) to result.</summary>
+    public Workflow(Func<JsonElement, CancellationToken, ValueTask<object?>> executeAsync, IReadOnlyDictionary<string, object?>? options = null)
+        : this(null, executeAsync ?? throw new ArgumentNullException(nameof(executeAsync)), options, true) { }
+
+    private Workflow(Func<JsonElement, CancellationToken, object?>? execute, Func<JsonElement, CancellationToken, ValueTask<object?>>? executeAsync,
+        IReadOnlyDictionary<string, object?>? options, bool _)
+        : base((Delegate?)execute ?? executeAsync, Described(options))
+    {
+        _tool = new Tool(Name, execute, executeAsync, Described(options));
+    }
+
+    private static Dictionary<string, object?> Described(IReadOnlyDictionary<string, object?>? options)
+    {
+        if (options is not null && options.ContainsKey("entity_type")) throw new ArgumentException("a workflow takes the options name, description, requires_approval, return_direct and parameters", nameof(options));
+        return new Dictionary<string, object?>(options ?? new Dictionary<string, object?>()) { ["entity_type"] = "workflow" };
+    }
+
+    /// <summary>The workflow as the Tool an agent registers: the tool Rust read from its descriptor (tool.from_descriptors).</summary>
+    public Tool ToTool() => _tool;
+}
+
+/// <summary>The kinds of subagent an agentInstance accepts: a SubagentDefinition (Rust runs it), or a HostSubagent or Subagent (Rust calls back).</summary>
+internal static class SubagentKinds
+{
+    public static HostSubagent? HostOf(object subagent) => subagent switch
+    {
+        SubagentDefinition => null,
+        HostSubagent host => host,
+        Subagent served => served.Host,
+        _ => throw new ArgumentException($"a subagent is a SubagentDefinition, HostSubagent or Subagent, not {subagent?.GetType().Name ?? "null"}", nameof(subagent)),
+    };
+}

@@ -13,7 +13,8 @@ namespace Ish.Harness;
 [JsonConverter(typeof(ConditionJsonConverter))]
 public sealed class Condition
 {
-    internal readonly object Value;
+    /// <summary>The JSON value of the predicate.</summary>
+    public object Value { get; }
 
     internal Condition(object value) => Value = value;
 
@@ -154,6 +155,9 @@ public sealed class WorkflowGraphBuilder
     private readonly Dictionary<string, StateReducer> _reducers = [];
     private bool? _compensateOnFailure;
 
+    /// <summary>An empty graph definition.</summary>
+    public WorkflowGraphBuilder() { }
+
     /// <summary>Sets entry.</summary>
     public WorkflowGraphBuilder Entry(string value)
     {
@@ -225,19 +229,27 @@ public sealed class WorkflowGraphBuilder
         CompensateOnFailure = _compensateOnFailure,
     };
 
-    /// <summary>Appends a step node. configure sets optional members (OutputKey, ItemsPath, MaxConcurrency, MaxVisits, RequiresApproval, Compensate, Join), for example `node =&gt; node with { ... }`.</summary>
-    public WorkflowGraphBuilder AddStep(string id, string handler, Func<GraphNode, GraphNode>? configure = null)
-    {
-        var node = new GraphNode { Id = id, Handler = handler, Kind = GraphNodeKind.Step };
-        return AddNode(configure is null ? node : configure(node));
-    }
+    /// <summary>Appends a step node (AddNode sets its optional members).</summary>
+    public WorkflowGraphBuilder AddStep(string id, string handler) => AddNode(new GraphNode { Id = id, Handler = handler, Kind = GraphNodeKind.Step });
 
-    /// <summary>Appends a map_fan_out node. configure sets optional members (OutputKey, ItemsPath, MaxConcurrency, MaxVisits, RequiresApproval, Compensate, Join), for example `node =&gt; node with { ... }`.</summary>
-    public WorkflowGraphBuilder AddMapFanOut(string id, string handler, Func<GraphNode, GraphNode>? configure = null)
-    {
-        var node = new GraphNode { Id = id, Handler = handler, Kind = GraphNodeKind.MapFanOut };
-        return AddNode(configure is null ? node : configure(node));
-    }
+    /// <summary>Appends a map_fan_out node (AddNode sets its optional members).</summary>
+    public WorkflowGraphBuilder AddMapFanOut(string id, string handler) => AddNode(new GraphNode { Id = id, Handler = handler, Kind = GraphNodeKind.MapFanOut });
+}
+
+/// <summary>Options of a workflow step node (Rust's WorkflowStepOptions); an option left null is not sent.</summary>
+public sealed record WorkflowStepOptions
+{
+    /// <summary>How often Rust may visit the node.</summary>
+    public long? MaxVisits { get; init; }
+
+    /// <summary>Whether the step waits for approval.</summary>
+    public bool? RequiresApproval { get; init; }
+
+    /// <summary>The node whose handler compensates this step.</summary>
+    public string? Compensate { get; init; }
+
+    /// <summary>The state key that receives the step result.</summary>
+    public string? OutputKey { get; init; }
 }
 
 /// <summary>Serves workflow steps. name is the handler name Rust asked for; input is the step input. The result is JSON-encoded.</summary>
@@ -330,9 +342,9 @@ public interface IStorageQuerier
 /// <summary>Serves durable workflow step persistence (requests with op "workflow_adapter"), synchronous form; it supplies storage, never policy.</summary>
 public interface IWorkflowStepStore
 {
-    JsonElement? GetStepResult(JsonElement arguments);
-    bool ClaimWorkflowStep(JsonElement arguments);
-    void SaveStepResult(JsonElement arguments);
+    JsonElement? GetStepResult(JsonElement request);
+    bool ClaimWorkflowStep(JsonElement request);
+    void SaveStepResult(JsonElement request);
 }
 
 /// <summary>The host side of a Rust persistence handle (asynchronous form): flat JSON records addressed by collection and key. PutIf must be an atomic compare-and-swap on the record's integer "revision" (a null expectedRevision means the record must not exist). Unless the connector also implements IAsyncStorageQuerier, Rust applies filters, ordering and limits to what Scan returns.</summary>
@@ -354,9 +366,9 @@ public interface IAsyncStorageQuerier
 /// <summary>Serves durable workflow step persistence (requests with op "workflow_adapter"), asynchronous form; it supplies storage, never policy.</summary>
 public interface IAsyncWorkflowStepStore
 {
-    ValueTask<JsonElement?> GetStepResultAsync(JsonElement arguments);
-    ValueTask<bool> ClaimWorkflowStepAsync(JsonElement arguments);
-    ValueTask SaveStepResultAsync(JsonElement arguments);
+    ValueTask<JsonElement?> GetStepResultAsync(JsonElement request);
+    ValueTask<bool> ClaimWorkflowStepAsync(JsonElement request);
+    ValueTask SaveStepResultAsync(JsonElement request);
 }
 
 public sealed partial class IshClient

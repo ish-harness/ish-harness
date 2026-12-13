@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param action the action member (optional)
+ * @param handle the handle member
+ * @param history the history member (optional)
+ * @param inheritedSourceData the inherited_source_data member (optional)
+ * @param nextSnapshotId the next_snapshot_id member (optional)
+ * @param outcome the outcome member
+ * @param previousSnapshotId the previous_snapshot_id member (optional)
+ * @param sourceData the source_data member (optional)
+ * @param traceId the trace_id member (optional)
+ */
 public record ApprovalResumeSessionSettleRequest(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> action,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -17,12 +29,20 @@ public record ApprovalResumeSessionSettleRequest(
     @JsonProperty("source_data") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> sourceData,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.NON_NULL) String traceId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -49,51 +69,112 @@ public record ApprovalResumeSessionSettleRequest(
     private Map<String, Object> sourceData;
     private String traceId;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member (optional)
+     * @return this builder
+     */
     public Builder action(Map<String, Object> value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets history.
+     *
+     * @param value the history member (optional)
+     * @return this builder
+     */
     public Builder history(List<Object> value) {
       this.history = value;
       return this;
     }
 
+    /**
+     * Sets inheritedSourceData.
+     *
+     * @param value the inherited_source_data member (optional)
+     * @return this builder
+     */
     public Builder inheritedSourceData(Map<String, Object> value) {
       this.inheritedSourceData = value;
       return this;
     }
 
+    /**
+     * Sets nextSnapshotId.
+     *
+     * @param value the next_snapshot_id member (optional)
+     * @return this builder
+     */
     public Builder nextSnapshotId(String value) {
       this.nextSnapshotId = value;
       return this;
     }
 
+    /**
+     * Sets outcome.
+     *
+     * @param value the outcome member
+     * @return this builder
+     */
     public Builder outcome(ApprovalResumeSessionSettleRequestOutcome value) {
       this.outcome = value;
       return this;
     }
 
+    /**
+     * Sets previousSnapshotId.
+     *
+     * @param value the previous_snapshot_id member (optional)
+     * @return this builder
+     */
     public Builder previousSnapshotId(String value) {
       this.previousSnapshotId = value;
       return this;
     }
 
+    /**
+     * Sets sourceData.
+     *
+     * @param value the source_data member (optional)
+     * @return this builder
+     */
     public Builder sourceData(Map<String, Object> value) {
       this.sourceData = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member (optional)
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumeSessionSettleRequest.
+     *
+     * @return the value
+     */
     public ApprovalResumeSessionSettleRequest build() {
       return new ApprovalResumeSessionSettleRequest(action, handle, history, inheritedSourceData, nextSnapshotId, outcome, previousSnapshotId, sourceData, traceId);
     }

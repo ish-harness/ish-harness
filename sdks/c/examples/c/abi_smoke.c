@@ -137,7 +137,8 @@ int main(int argc, char **argv) {
     (void)stream_tools_cancelable;
 
     uint32_t version = abi_version();
-    if ((version >> 16) != 1) {
+    if ((version >> 16) != ISH_ABI_VERSION_MAJOR ||
+        version < ((uint32_t)ISH_ABI_VERSION_MAJOR << 16 | ISH_ABI_VERSION_MINOR)) {
         fprintf(stderr, "unsupported ISH ABI version: 0x%08x\n", version);
         ISH_CLOSE(library);
         return 1;

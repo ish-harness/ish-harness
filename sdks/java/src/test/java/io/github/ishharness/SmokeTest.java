@@ -3,7 +3,6 @@ package io.github.ishharness;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.ffi.NativeLib;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -12,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class SmokeTest {
   @Test
   void loadsLibraryAndChecksAbiMajor() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       assertEquals(NativeLib.ABI_MAJOR, client.abiVersion() >> 16);
     }
     assertThrows(RuntimeException.class, () -> new NativeLib("/nonexistent/libish_core.dylib"));
@@ -20,7 +19,7 @@ class SmokeTest {
 
   @Test
   void typedHandleRoundTrip() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       ContextHandle handle = client.contextCreateHandle();
       assertFalse(handle.id().isEmpty());
       handle.set(ContextSetRequest.builder().key("k").value(Map.of("a", 1)).build());
@@ -36,7 +35,7 @@ class SmokeTest {
 
   @Test
   void facadeOwnsAndReleasesItsHandle() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       String id;
       try (PersistenceStore persistence = new PersistenceStore(client);
           ContextStore context = new ContextStore(client, ContextCreateRequest.builder().namespace("tenant").build(), persistence)) {
@@ -51,7 +50,7 @@ class SmokeTest {
 
   @Test
   void errorEnvelopeBecomesIshException() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       IshException error = assertThrows(IshException.class, () -> client.invoke("no.such.operation"));
       assertFalse(error.getMessage().isEmpty());
       assertFalse(IshJson.parse(error.responseJson()).get("ok").booleanValue());
@@ -71,13 +70,10 @@ class SmokeTest {
 
   @Test
   void everyOperationIsTyped() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       AbiSchemaResponse catalog = client.abiSchema();
       assertNotNull(catalog.operations());
-      assertEquals(OpNames.ALL.size(), Registry.REQUEST_TYPES.size());
-      assertEquals(OpNames.ALL.size(), Registry.RESPONSE_TYPES.size());
-      assertTrue(!catalog.operations().isEmpty() && catalog.operations().size() <= OpNames.ALL.size());
-      // Rust-internal operations keep their types and constant but have no public method (operation_exposure.json).
+      // Rust-internal operations have no public method and are excluded from Registry (operation_exposure.json).
       java.util.Set<String> internal = new java.util.HashSet<>();
       try {
         java.nio.file.Path dir = java.nio.file.Path.of("").toAbsolutePath();
@@ -87,17 +83,23 @@ class SmokeTest {
       } catch (java.io.IOException error) {
         throw new IllegalStateException(error);
       }
+      int exposedCount = OpNames.ALL.size() - internal.size();
+      assertEquals(exposedCount, Registry.REQUEST_TYPES.size());
+      assertEquals(exposedCount, Registry.RESPONSE_TYPES.size());
+      assertTrue(!catalog.operations().isEmpty() && catalog.operations().size() <= OpNames.ALL.size());
       for (String op : OpNames.ALL) {
         String name = camel(op);
         if (internal.contains(op)) {
-          for (var method : Ops.class.getMethods()) assertFalse(method.getName().equals(name), op + " is rust_internal but has a public method");
+          assertFalse(Registry.REQUEST_TYPES.containsKey(op), op + " is rust_internal but is in REQUEST_TYPES");
+          assertFalse(Registry.RESPONSE_TYPES.containsKey(op), op + " is rust_internal but is in RESPONSE_TYPES");
+          for (var method : IshClient.class.getMethods()) assertFalse(method.getName().equals(name), op + " is rust_internal but has a public method");
           continue;
         }
         boolean found = false;
-        for (var method : Ops.class.getMethods())
+        for (var method : IshClient.class.getMethods())
           // an operation dispatched to host handlers (ish_ffi_call_with_handlers) also takes the handler table
           found |= method.getName().equals(name) && method.getParameterCount() > 0 && method.getParameterTypes()[0] == Registry.REQUEST_TYPES.get(op)
-              && (method.getParameterCount() == 1 || method.getParameterCount() == 2 && method.getParameterTypes()[1] == Map.class);
+              && (method.getParameterCount() == 1 || method.getParameterCount() == 2 && method.getParameterTypes()[1] == HostHandlers.class);
         assertTrue(found, "no typed method for " + op);
       }
     }
@@ -132,14 +134,14 @@ class SmokeTest {
 
   @Test
   void disposedClientRefusesCalls() {
-    Ops client = new Ops();
+    IshClient client = new IshClient();
     client.close();
     assertThrows(IllegalStateException.class, () -> client.invoke(OpNames.ID_GENERATE));
   }
 
   @Test
   void rawInvokeAndTypedMethodsAgree() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       JsonNode raw = client.invoke(OpNames.ID_GENERATE);
       assertTrue(raw.isObject() && raw.has("id"));
       assertFalse(client.idGenerate().id().isEmpty());

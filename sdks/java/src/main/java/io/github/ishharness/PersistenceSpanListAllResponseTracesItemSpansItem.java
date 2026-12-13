@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param durationMs the duration_ms member
+ * @param entityType the entity_type member
+ * @param name the name member
+ * @param outputJson the output_json member
+ * @param parentSpanId the parent_span_id member
+ * @param spanId the span_id member
+ * @param status A logged span is a completed span (the status 0.1.2 reported)
+ * @param traceId the trace_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceSpanListAllResponseTracesItemSpansItem(
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.ALWAYS) Double durationMs,
@@ -17,18 +28,20 @@ public record PersistenceSpanListAllResponseTracesItemSpansItem(
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.NON_NULL) PersistenceSpanListAllResponseTracesItemSpansItemStatus status,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.ALWAYS) String traceId
 ) {
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.durationMs = durationMs;
@@ -53,46 +66,101 @@ public record PersistenceSpanListAllResponseTracesItemSpansItem(
     private PersistenceSpanListAllResponseTracesItemSpansItemStatus status;
     private String traceId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets entityType.
+     *
+     * @param value the entity_type member
+     * @return this builder
+     */
     public Builder entityType(String value) {
       this.entityType = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets outputJson.
+     *
+     * @param value the output_json member
+     * @return this builder
+     */
     public Builder outputJson(String value) {
       this.outputJson = value;
       return this;
     }
 
+    /**
+     * Sets parentSpanId.
+     *
+     * @param value the parent_span_id member
+     * @return this builder
+     */
     public Builder parentSpanId(String value) {
       this.parentSpanId = value;
       return this;
     }
 
+    /**
+     * Sets spanId.
+     *
+     * @param value the span_id member
+     * @return this builder
+     */
     public Builder spanId(String value) {
       this.spanId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value A logged span is a completed span (the status 0.1.2 reported)
+     * @return this builder
+     */
     public Builder status(PersistenceSpanListAllResponseTracesItemSpansItemStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSpanListAllResponseTracesItemSpansItem.
+     *
+     * @return the value
+     */
     public PersistenceSpanListAllResponseTracesItemSpansItem build() {
       return new PersistenceSpanListAllResponseTracesItemSpansItem(durationMs, entityType, name, outputJson, parentSpanId, spanId, status, traceId);
     }

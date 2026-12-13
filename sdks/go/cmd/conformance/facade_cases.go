@@ -144,17 +144,18 @@ func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore
 }
 
 func approvalGraph(store *gen.PersistenceStore, workflowID, node string, output map[string]any, calls *int) (*gen.DurableWorkflow, error) {
-	wf, err := gen.NewDurableWorkflowWithPersistenceStore(store, workflowID)
+	wf, err := gen.NewDurableWorkflow(nil, workflowID, gen.PersistenceCreateRequest{}, store)
 	if err != nil {
 		return nil, err
 	}
 	step := func(context.Context, any) (any, error) { *calls++; return output, nil }
-	return wf.AddStepWithOptions(node, step, gen.NodeWithRequiresApproval(true)).Entry(node).AddEdge(node, "END"), nil
+	approval := true
+	return wf.AddStep(node, gen.ExecutorFunc(step), &gen.WorkflowStepOptions{RequiresApproval: &approval}).Entry(node).AddEdge(node, "END"), nil
 }
 
 func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any, error) {
 	ctx := context.Background()
-	wf, err := gen.NewDurableWorkflowWithPersistenceStore(store, "wf-methods")
+	wf, err := gen.NewDurableWorkflow(nil, "wf-methods", gen.PersistenceCreateRequest{}, store)
 	if err != nil {
 		return nil, err
 	}
@@ -177,14 +178,14 @@ func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any,
 		return nil, err
 	}
 	charge := gen.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: "charge-1", Input: map[string]any{"amount": 7}}
-	_, hostErr := wf.RunHostStep(ctx, charge, func(context.Context, any) (any, error) { return nil, errors.New("boom") })
+	_, hostErr := wf.RunHostStep(ctx, charge, gen.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("boom") }))
 	reconcile, err := wf.ReconcileClaim(gen.WorkflowReconcileClaimRequest{StepName: "charge", StepKey: "charge-1",
 		Resolution: gen.WorkflowReconcileClaimRequestResolutionCompleted, Output: map[string]any{"receipt": "r-1"},
 		ProcessStopped: true, SafeToRetry: ref(false)})
 	if err != nil {
 		return nil, err
 	}
-	claims, err := wf.ExecutionClaims()
+	claims, err := wf.ExecutionClaims(gen.PersistenceWorkflowStepsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -195,11 +196,11 @@ func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any,
 		}
 	}
 	replayCalls := 0
-	replay, err := wf.RunHostStep(ctx, charge, func(context.Context, any) (any, error) { replayCalls++; return map[string]any{"x": 1}, nil })
+	replay, err := wf.RunHostStep(ctx, charge, gen.ExecutorFunc(func(context.Context, any) (any, error) { replayCalls++; return map[string]any{"x": 1}, nil }))
 	if err != nil {
 		return nil, err
 	}
-	steps, err := wf.Steps()
+	steps, err := wf.Steps(gen.PersistenceWorkflowStepsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -213,14 +214,14 @@ func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	paused, err := deploy.Run(ctx, map[string]any{}, nil)
+	paused, err := deploy.Run(ctx, map[string]any{})
 	if err != nil {
 		return nil, err
 	}
 	if err := deploy.Approve(gen.WorkflowApproveRequest{SnapshotId: *paused.SnapshotId}); err != nil {
 		return nil, err
 	}
-	approved, err := deploy.Run(ctx, map[string]any{}, nil)
+	approved, err := deploy.Run(ctx, map[string]any{})
 	if err != nil {
 		return nil, err
 	}
@@ -229,14 +230,14 @@ func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	pending, err := publish.Run(ctx, map[string]any{}, nil)
+	pending, err := publish.Run(ctx, map[string]any{})
 	if err != nil {
 		return nil, err
 	}
 	if err := publish.Reject(gen.WorkflowRejectRequest{SnapshotId: *pending.SnapshotId, Feedback: ref("not now")}); err != nil {
 		return nil, err
 	}
-	rejected, err := publish.Run(ctx, map[string]any{}, nil)
+	rejected, err := publish.Run(ctx, map[string]any{})
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +246,7 @@ func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	_, raiseErr := gate.RaiseOnPendingApproval(true).Run(ctx, map[string]any{}, nil)
+	_, raiseErr := gate.RaiseOnPendingApproval(true).Run(ctx, map[string]any{})
 	var approvalErr *gen.ApprovalRequiredError
 	out["step_key"] = stepKey
 	out["retry_policy"] = map[string]any{"max_attempts": retry.MaxAttempts, "delay_after_failure": retry.DelayAfterFailure}

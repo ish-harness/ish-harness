@@ -8,6 +8,7 @@
     "    EntityType,",
     "    LifecycleContext,",
     "    AgentResult,",
+    "    HostPersistence,",
     "    ChatMessage,",
     "    ToolCall,",
     "    ModelResponse,",
@@ -17,12 +18,7 @@
     "    RecursionDepthExceededError,",
     "    CircularDelegationError,",
     "    StreamEvent,",
-    "    current_trace_id,",
-    "    current_span_id,",
-    "    parse_traceparent,",
-    "    format_traceparent,",
-    "    parse_trace_context,",
-    "    derive_child_trace_context,",
+    "    DelegationScope,",
     "    delegation_from_context,",
     "    with_delegation,",
     ")"
@@ -36,6 +32,7 @@
     "    Workflow,",
     "    Subagent,",
     "    SubagentDefinition,",
+    "    HostSubagent,",
     "    tool,",
     "    workflow,",
     "    subagent,",
@@ -44,12 +41,12 @@
   },
   {
    "stmt": [
-    "from .runner import Runner"
+    "from .runner import Runner, RunnerOptions, RunnerRunRequest"
    ]
   },
   {
    "stmt": [
-    "from .workflows import DurableWorkflow, Condition, condition"
+    "from .workflows import DurableWorkflow, Condition"
    ]
   },
   {
@@ -63,13 +60,10 @@
   {
    "stmt": [
     "from .permissions import (",
-    "    PermissionRule,",
     "    PermissionsManager,",
     "    DataPlanePolicy,",
-    "    RegisterAccessRule,",
     "    DataPlanePolicyViolationError,",
     "    DataPlanePolicyError,",
-    "    PolicyDecision,",
     "    SecretMasker,",
     "    SecurityClient,",
     ")"
@@ -77,7 +71,12 @@
   },
   {
    "stmt": [
-    "from .async_delegation import AsyncDelegationFleet, AsyncJob, AsyncJobStore"
+    "from .async_delegation import AsyncDelegationFleet, AsyncJobStore"
+   ]
+  },
+  {
+   "stmt": [
+    "from .streams import AgentStream, AsyncAgentStream, AsyncSseStream, AsyncStream, SseStream"
    ]
   },
   {
@@ -93,6 +92,7 @@
     "    \"LifecycleContext\",",
     "    \"LifecycleObserver\",",
     "    \"AgentResult\",",
+    "    \"HostPersistence\",",
     "    \"ChatMessage\",",
     "    \"ToolCall\",",
     "    \"ModelResponse\",",
@@ -100,38 +100,36 @@
     "    \"BudgetExceededError\",",
     "    \"GuardrailViolationError\",",
     "    \"StreamEvent\",",
-    "    \"current_trace_id\",",
-    "    \"current_span_id\",",
-    "    \"parse_traceparent\",",
-    "    \"format_traceparent\",",
-    "    \"parse_trace_context\",",
-    "    \"derive_child_trace_context\",",
+    "    \"AgentStream\",",
+    "    \"AsyncAgentStream\",",
+    "    \"AsyncSseStream\",",
+    "    \"AsyncStream\",",
+    "    \"SseStream\",",
     "    \"BasePrimitive\",",
     "    \"Tool\",",
     "    \"Workflow\",",
     "    \"Subagent\",",
     "    \"SubagentDefinition\",",
+    "    \"HostSubagent\",",
     "    \"tool\",",
     "    \"workflow\",",
     "    \"subagent\",",
     "    \"Runner\",",
+    "    \"RunnerOptions\",",
+    "    \"RunnerRunRequest\",",
     "    \"DurableWorkflow\",",
     "    \"Condition\",",
-    "    \"condition\",",
-    "    \"PermissionRule\",",
     "    \"PermissionsManager\",",
     "    \"DataPlanePolicy\",",
-    "    \"RegisterAccessRule\",",
     "    \"DataPlanePolicyViolationError\",",
     "    \"DataPlanePolicyError\",",
-    "    \"PolicyDecision\",",
     "    \"SecretMasker\",",
     "    \"Plan\",",
-    "    \"AsyncJob\",",
     "    \"AsyncJobStore\",",
     "    \"AsyncDelegationFleet\",",
     "    \"Agent\",",
     "    \"SecurityClient\",",
+    "    \"DelegationScope\",",
     "    \"delegation_from_context\",",
     "    \"with_delegation\",",
     "]"

@@ -36,8 +36,8 @@ final class UErrors {
   // A request with one host tool and the scripted host model; calls counts the model calls.
   private static IshClient.AgentRequest request(String tool, IshClient.CancellableToolHandler handler, AtomicInteger calls) {
     return new IshClient.AgentRequest("go")
-        .addTool(IshClient.AgentTool.of(tool, "probe tool", parameters(), handler))
-        .modelProvider(model -> {
+        .addTool(new IshClient.Tool(tool).description("probe tool").parameters(parameters()).execute(handler))
+        .modelProvider(JsonModels.json(model -> {
           int call = calls.getAndIncrement();
           ObjectNode response = JSON.createObjectNode();
           if (call == 0) {
@@ -47,7 +47,7 @@ final class UErrors {
             response.put("content", "done");
           }
           return response;
-        });
+        }));
   }
 
   /** host_tool_approval: a host tool throws the SDK's ApprovalRequiredException with details {reason: "needs sign-off"}. */
@@ -74,7 +74,7 @@ final class UErrors {
     try (IshClient.AgentStream stream = ish.stream(request("lookup", (arguments, token) -> "found", calls))) {
       Thread.sleep(100);
       before = calls.get();
-      for (JsonNode event : stream) types.add(event.path("event_type"));
+      for (StreamEvent event : stream) types.add(event.eventType());
     }
     IshClient.AgentStream slow = ish.stream(request("lookup", (arguments, token) -> {
       Thread.sleep(200);
@@ -147,7 +147,7 @@ final class UErrors {
 
   /** workflow_pending_raise: a sequence step needing approval, by default and with raise_on_pending_approval. */
   static JsonNode workflowPendingRaise(IshClient ish) {
-    Ops ops = ish.ops();
+    IshClient ops = ish;
     String handle = ops.persistenceCreate(PersistenceCreateRequest.builder().mode(PersistenceCreateRequestMode.MEMORY).build()).handle();
     try {
       JsonNode pending = sequence(ops, handle, "u_errors_pending_default", false);
@@ -160,20 +160,20 @@ final class UErrors {
       }
       return out;
     } finally {
-      ops.closeHandle(handle);
+      ops.invoke("handle.close", Map.of("handle", handle));
     }
   }
 
-  private static JsonNode sequence(Ops ops, String handle, String workflowId, boolean raise) {
+  private static JsonNode sequence(IshClient ops, String handle, String workflowId, boolean raise) {
     Map<String, Object> step = Map.of("name", "gate", "handler_id", "gate", "durable", true, "requires_approval", true);
     Map<String, Object> request = Map.of("handle", handle, "workflow_id", workflowId, "initial_state", Map.of("n", 0),
         "steps", List.of(step), "raise_on_pending_approval", raise);
-    return ops.workflowSequenceRun(request, Map.of("*", (name, input, cancellation) -> input));
+    return ops.workflowSequenceRunHandlers(request, Map.of(), (name, input) -> input);
   }
 
   /** event_bus_wait: a poll waiting on an empty subscription, cancelled mid-wait. */
   static JsonNode eventBusWait(IshClient ish) {
-    Ops ops = ish.ops();
+    IshClient ops = ish;
     String bus = ops.eventsCreate().handle();
     try {
       String subscription = ops.eventsSubscribe(EventsSubscribeRequest.builder().handle(bus).build()).subscription();
@@ -195,13 +195,13 @@ final class UErrors {
       }
       return JSON.createObjectNode().put("code", code);
     } finally {
-      ops.closeHandle(bus);
+      ops.invoke("handle.close", Map.of("handle", bus));
     }
   }
 
   /** json_numbers: an integer beyond 2^53 through an untyped field (an event payload), and a payload with NaN. */
   static JsonNode jsonNumbers(IshClient ish) {
-    Ops ops = ish.ops();
+    IshClient ops = ish;
     String bus = ops.eventsCreate().handle();
     try {
       String subscription = ops.eventsSubscribe(EventsSubscribeRequest.builder().handle(bus).build()).subscription();
@@ -220,7 +220,7 @@ final class UErrors {
       out.set("nan", nan);
       return out;
     } finally {
-      ops.closeHandle(bus);
+      ops.invoke("handle.close", Map.of("handle", bus));
     }
   }
 }

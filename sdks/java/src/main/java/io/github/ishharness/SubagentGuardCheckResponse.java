@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param allowed the allowed member
+ * @param chain the chain member
+ * @param depth the depth member
+ * @param maxDepth the max_depth member
+ * @param reason the reason member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SubagentGuardCheckResponse(
     @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean allowed,
@@ -14,12 +22,20 @@ public record SubagentGuardCheckResponse(
     @JsonProperty("max_depth") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxDepth,
     @JsonProperty("reason") @JsonInclude(JsonInclude.Include.ALWAYS) SubagentGuardCheckResponseReason reason
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowed = allowed;
@@ -38,31 +54,68 @@ public record SubagentGuardCheckResponse(
     private Long maxDepth;
     private SubagentGuardCheckResponseReason reason;
 
+    private Builder() {}
+
+    /**
+     * Sets allowed.
+     *
+     * @param value the allowed member
+     * @return this builder
+     */
     public Builder allowed(Boolean value) {
       this.allowed = value;
       return this;
     }
 
+    /**
+     * Sets chain.
+     *
+     * @param value the chain member
+     * @return this builder
+     */
     public Builder chain(List<String> value) {
       this.chain = value;
       return this;
     }
 
+    /**
+     * Sets depth.
+     *
+     * @param value the depth member
+     * @return this builder
+     */
     public Builder depth(Long value) {
       this.depth = value;
       return this;
     }
 
+    /**
+     * Sets maxDepth.
+     *
+     * @param value the max_depth member
+     * @return this builder
+     */
     public Builder maxDepth(Long value) {
       this.maxDepth = value;
       return this;
     }
 
+    /**
+     * Sets reason.
+     *
+     * @param value the reason member
+     * @return this builder
+     */
     public Builder reason(SubagentGuardCheckResponseReason value) {
       this.reason = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentGuardCheckResponse.
+     *
+     * @return the value
+     */
     public SubagentGuardCheckResponse build() {
       return new SubagentGuardCheckResponse(allowed, chain, depth, maxDepth, reason);
     }

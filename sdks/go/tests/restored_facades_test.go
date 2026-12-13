@@ -18,7 +18,7 @@ import (
 
 func newWorkflow(t *testing.T, id string) *ish.DurableWorkflow {
 	t.Helper()
-	w, err := ish.NewDurableWorkflow(open(t), id, ish.PersistenceCreateRequest{Path: ptr(filepath.Join(t.TempDir(), "wf.sqlite"))})
+	w, err := ish.NewDurableWorkflow(open(t), id, ish.PersistenceCreateRequest{Path: ptr(filepath.Join(t.TempDir(), "wf.sqlite"))}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,29 +26,23 @@ func newWorkflow(t *testing.T, id string) *ish.DurableWorkflow {
 	return w
 }
 
-func TestDurableWorkflowGraphRunsInlineAndNamedHandlers(t *testing.T) {
+func TestDurableWorkflowGraphRunsBlockingAndAsyncHandlers(t *testing.T) {
 	w := newWorkflow(t, "graph-1")
+	var named atomic.Int32
 	if w.WorkflowId() != "graph-1" || w.Handle == "" {
 		t.Fatalf("workflow id %q handle %q", w.WorkflowId(), w.Handle)
 	}
 	w.Entry("a").
-		AddStep("a", func(map[string]any) (any, error) { return map[string]any{"a": 1}, nil }).
-		AddStep("b", "named").
-		AddMapStep("m", func(_ context.Context, in any) (any, error) { return in, nil }, "items", "mapped", 2).
+		AddStep("a", ish.ExecutorFunc(func(context.Context, any) (any, error) { return map[string]any{"a": 1}, nil }), nil).
+		AddStep("b", ish.AsyncExecutorFunc(func(context.Context, any) *ish.Future[any] { named.Add(1); return pending[any](map[string]any{"b": 2}) }), nil).
+		AddMapStep("m", ish.ExecutorFunc(func(_ context.Context, in any) (any, error) { return in, nil }), "items", "mapped", 2, nil).
 		AddEdge("a", "b").AddEdge("b", "m").AddEdge("m", "END").
 		SetReducer("a", ish.StateReducerReplace).MaxSteps(10).CompensateOnFailure(false)
 	v, err := w.Validate()
 	if err != nil || !v.Valid || v.NodeCount != 3 {
 		t.Fatalf("Validate = %+v, %v", v, err)
 	}
-	var named atomic.Int32
-	out, err := w.Run(context.Background(), map[string]any{"items": []any{1, 2}}, func(_ context.Context, name string, _ any) (any, error) {
-		if name != "named" {
-			return nil, errors.New("unexpected handler " + name)
-		}
-		named.Add(1)
-		return map[string]any{"b": 2}, nil
-	})
+	out, err := w.RunAsync(context.Background(), map[string]any{"items": []any{1, 2}}).Wait()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,12 +52,14 @@ func TestDurableWorkflowGraphRunsInlineAndNamedHandlers(t *testing.T) {
 	}
 }
 
-func TestDurableWorkflowWithoutFallbackFailsForUnservedHandler(t *testing.T) {
+func TestDurableWorkflowStepNeedsAHandler(t *testing.T) {
 	w := newWorkflow(t, "graph-unserved")
-	w.Entry("a").AddStep("a", "nobody").AddEdge("a", "END")
-	if _, err := w.Run(context.Background(), map[string]any{}, nil); err == nil || !strings.Contains(err.Error(), "no callback registered") {
-		t.Fatalf("want Rust's missing-handler error, got %v", err)
-	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("want a panic for a step without a handler")
+		}
+	}()
+	w.Entry("a").AddStep("a", nil, nil)
 }
 
 // Cancelling ctx during step one: Rust starts no further step and fails the run with its own error.
@@ -73,10 +69,10 @@ func TestDurableWorkflowRunCancellationStopsBeforeTheNextStep(t *testing.T) {
 	defer cancel()
 	var later atomic.Int32
 	w.Entry("one").
-		AddStep("one", func(map[string]any) (any, error) { cancel(); return map[string]any{"one": 1}, nil }).
-		AddStep("two", func(map[string]any) (any, error) { later.Add(1); return map[string]any{}, nil }).
+		AddStep("one", ish.ExecutorFunc(func(context.Context, any) (any, error) { cancel(); return map[string]any{"one": 1}, nil }), nil).
+		AddStep("two", ish.ExecutorFunc(func(context.Context, any) (any, error) { later.Add(1); return map[string]any{}, nil }), nil).
 		AddEdge("one", "two").AddEdge("two", "END")
-	_, err := w.Run(ctx, map[string]any{}, nil)
+	_, err := w.Run(ctx, map[string]any{})
 	if err == nil || !strings.Contains(err.Error(), "workflow graph cancelled") {
 		t.Fatalf("want Rust's workflow graph cancellation, got %v", err)
 	}
@@ -87,14 +83,15 @@ func TestDurableWorkflowRunCancellationStopsBeforeTheNextStep(t *testing.T) {
 
 func gatedWorkflow(t *testing.T, id string) *ish.DurableWorkflow {
 	w := newWorkflow(t, id)
+	approval := true
 	w.Entry("review").
-		AddStepWithOptions("review", func(map[string]any) (any, error) { return map[string]any{"ok": true}, nil }, ish.NodeWithRequiresApproval(true)).
+		AddStep("review", ish.ExecutorFunc(func(context.Context, any) (any, error) { return map[string]any{"ok": true}, nil }), &ish.WorkflowStepOptions{RequiresApproval: &approval}).
 		AddEdge("review", "END")
 	return w
 }
 
 func TestDurableWorkflowPendingApprovalIsReturnedByDefault(t *testing.T) {
-	out, err := gatedWorkflow(t, "graph-pending").Run(context.Background(), map[string]any{}, nil)
+	out, err := gatedWorkflow(t, "graph-pending").Run(context.Background(), map[string]any{})
 	if err != nil || out.Status != ish.WorkflowGraphRunResponseStatusPendingApproval || out.Approval == nil {
 		t.Fatalf("run = %+v, %v", out, err)
 	}
@@ -102,7 +99,7 @@ func TestDurableWorkflowPendingApprovalIsReturnedByDefault(t *testing.T) {
 
 func TestDurableWorkflowRaiseOnPendingApproval(t *testing.T) {
 	w := gatedWorkflow(t, "graph-raise").RaiseOnPendingApproval(true)
-	out, err := w.Run(context.Background(), map[string]any{}, nil)
+	out, err := w.Run(context.Background(), map[string]any{})
 	var approval *ish.ApprovalRequiredError
 	if !errors.As(err, &approval) || out != nil {
 		t.Fatalf("want only *ApprovalRequiredError, got %#v (out %+v)", err, out)
@@ -124,7 +121,7 @@ func TestDurableWorkflowHostStepsStepsAndClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	w, err := ish.NewDurableWorkflowWithPersistenceStore(store, "host-steps")
+	w, err := ish.NewDurableWorkflow(nil, "host-steps", ish.PersistenceCreateRequest{}, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +132,7 @@ func TestDurableWorkflowHostStepsStepsAndClaims(t *testing.T) {
 	var calls atomic.Int32
 	run := func() (*ish.WorkflowCallbackStepRunResponse, error) {
 		return w.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: key, Input: map[string]any{"amount": 3}},
-			func(context.Context, any) (any, error) { calls.Add(1); return map[string]any{"charged": 3}, nil })
+			ish.ExecutorFunc(func(context.Context, any) (any, error) { calls.Add(1); return map[string]any{"charged": 3}, nil }))
 	}
 	if out, err := run(); err != nil || out.Status != "completed" {
 		t.Fatalf("RunHostStep = %+v, %v", out, err)
@@ -143,11 +140,11 @@ func TestDurableWorkflowHostStepsStepsAndClaims(t *testing.T) {
 	if out, err := run(); err != nil || calls.Load() != 1 {
 		t.Fatalf("replay = %+v, %v; callback ran %d times", out, err, calls.Load())
 	}
-	steps, err := w.Steps()
+	steps, err := w.Steps(ish.PersistenceWorkflowStepsRequest{})
 	if err != nil || len(steps) == 0 || steps[0].StepName != "charge" || steps[0].WorkflowId != "host-steps" {
 		t.Fatalf("Steps = %+v, %v", steps, err)
 	}
-	if _, err := w.ExecutionClaims(); err != nil {
+	if _, err := w.ExecutionClaims(ish.PersistenceWorkflowStepsRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	// A borrowed handle stays open after Close.
@@ -157,7 +154,7 @@ func TestDurableWorkflowHostStepsStepsAndClaims(t *testing.T) {
 	if _, err := store.Flush(); err != nil {
 		t.Fatalf("the store's handle was released by the borrowing workflow: %v", err)
 	}
-	if _, err := ish.NewDurableWorkflowWithPersistenceStore(nil, "x"); err == nil {
+	if _, err := ish.NewDurableWorkflow(nil, "x", ish.PersistenceCreateRequest{}, nil); err == nil {
 		t.Fatal("a nil store must be rejected")
 	}
 }
@@ -169,7 +166,7 @@ func TestDurableWorkflowRunHostStepHonoursCancelledContext(t *testing.T) {
 	cancel()
 	var calls atomic.Int32
 	_, err := w.RunHostStep(ctx, ish.WorkflowCallbackStepRunRequest{StepName: "s", StepKey: "s-1"},
-		func(context.Context, any) (any, error) { calls.Add(1); return 1, nil })
+		ish.ExecutorFunc(func(context.Context, any) (any, error) { calls.Add(1); return 1, nil }))
 	if err == nil {
 		t.Fatal("want a cancelled host step to fail")
 	}
@@ -188,12 +185,12 @@ func TestDurableWorkflowOperationsAndRejection(t *testing.T) {
 	if err != nil || decision.Decision == "" {
 		t.Fatalf("DecideStep = %+v, %v", decision, err)
 	}
-	step, err := w.RunStep(ish.WorkflowRunStepRequest{StepName: ptr("cache"), StepKey: ptr("cache-1"), Operation: ish.OpModelCacheableText, Input: map[string]any{"content": "hi"}})
+	step, err := w.RunStep(ish.WorkflowRunStepRequest{StepName: ptr("cache"), StepKey: ptr("cache-1"), Operation: "model.cacheable_text", Input: map[string]any{"content": "hi"}})
 	if err != nil || step.Status != "completed" {
 		t.Fatalf("RunStep = %+v, %v", step, err)
 	}
 	gated, err := w.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "g", StepKey: "g-1", RequiresApproval: ptr(true)},
-		func(context.Context, any) (any, error) { return 1, nil })
+		ish.ExecutorFunc(func(context.Context, any) (any, error) { return 1, nil }))
 	if err != nil || gated.SnapshotId == nil {
 		t.Fatalf("gated = %+v, %v", gated, err)
 	}
@@ -204,7 +201,7 @@ func TestDurableWorkflowOperationsAndRejection(t *testing.T) {
 
 func TestRunnerCheckpointStoreOwnsItsHandle(t *testing.T) {
 	c := open(t)
-	store, err := ish.NewRunnerCheckpointStore(c, ish.PersistenceCreateRequest{Path: ptr(filepath.Join(t.TempDir(), "cp.sqlite"))})
+	store, err := ish.NewRunnerCheckpointStore(c, ish.PersistenceCreateRequest{Path: ptr(filepath.Join(t.TempDir(), "cp.sqlite"))}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

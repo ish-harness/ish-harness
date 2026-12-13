@@ -12,24 +12,6 @@ from pathlib import Path
 from typing import Any, Optional, Protocol, Union
 from ish import _ish_core
 from ish.primitives.base import Tool, tool
-
-
-def assess_sandbox_profile(profile: dict[str, Any], capabilities: dict[str, Any]) -> dict[str, Any]:
-    payload = _ish_core._finite_json({"profile": profile, "capabilities": capabilities})
-    return _ish_core._unwrap(Op.SandboxAssess, _ish_core.ish_invoke_json_py(Op.SandboxAssess, payload))
-
-
-def run_wasi_module(module: Union[bytes, bytearray, memoryview], *, profile: Optional[dict[str, Any]]=None, args: Optional[list[str]]=None, env: Optional[dict[str, str]]=None, stdin: Union[bytes, bytearray, memoryview]=b'', fuel_limit: Optional[int]=None) -> dict[str, Any]:
-    return _ish_core.run_wasi_module_py(
-        module,
-        profile=profile,
-        args=args,
-        env=env,
-        stdin=stdin,
-        fuel_limit=fuel_limit,
-    )
-
-
 from ish.facades import CodeEvaluator, Sandbox, WebTools
 
 
@@ -42,10 +24,31 @@ class LocalSandbox:
             max_cpu_seconds=max_cpu_seconds, max_memory_bytes=max_memory_bytes, strict_cpu=strict_cpu,
             strict_memory=strict_memory, kernel_isolation=kernel_isolation, network=network,
         )
-        self.root_dir = Path(self._native.root_dir())
-        self.default_timeout = self._native.default_timeout()
-        self.max_cpu_seconds = self._native.max_cpu_seconds()
-        self.max_memory_bytes = self._native.max_memory_bytes()
+
+    @property
+    def root_dir(self) -> Path:
+        return Path(self._native.root_dir())
+
+    @property
+    def default_timeout(self) -> float:
+        return self._native.default_timeout()
+
+    @property
+    def max_cpu_seconds(self) -> Optional[int]:
+        return self._native.max_cpu_seconds()
+
+    @property
+    def max_memory_bytes(self) -> Optional[int]:
+        return self._native.max_memory_bytes()
+
+    def close(self) -> None:
+        self._native.close()
+
+    def __enter__(self) -> 'LocalSandbox':
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
 
     def read_file(self, path, offset=None, limit=None):
         return _c(self._native.read_file(path, offset, limit))
@@ -72,30 +75,48 @@ class LocalSandbox:
         return await self._native.execute(command, timeout)
 
 
-# glue:begin filesystem_tools
-def filesystem_tools(sandbox_or_path=None, *, root_dir=None):
-    """Create the portable Rust-defined filesystem tool set for an agent.
+class SandboxToolSet:
+    """Rust's filesystem tool set (operation sandbox.tools) bound to a sandbox's Rust handle. It owns the sandbox filesystem_tools opened for a path, which closing the tool set closes; a sandbox the caller passed stays open."""
 
-    The Python callback wrappers remain for compatibility. Their names,
-    descriptions, schemas, and capability metadata come from the Rust catalog
-    shared with the TypeScript, C#, and Java sandbox wrappers.
-    """
-    target = root_dir if root_dir is not None else _ish_core._nonempty(sandbox_or_path)
-    sandbox = LocalSandbox(root_dir=target) if target is None or isinstance(target, (str, Path)) else target
-    catalog = _ish_core._unwrap(Op.SandboxTools, _ish_core.ish_invoke_json_py(Op.SandboxTools, "{}"))
-    tools = []
-    for descriptor in catalog["tools"]:
-        target_tool = getattr(sandbox, descriptor["name"])
+    @property
+    def tools(self) -> list[Tool]:
+        """The tool set: Rust operation tools bound to the sandbox's handle."""
+        return self._tools
 
-        async def invoke_tool(_target=target_tool, _base=descriptor.get("base_payload", {}), **arguments):
-            return await _target(**{**_base, **arguments})
+    def close(self) -> None:
+        """Closes the sandbox the tool set owns, once; a sandbox the caller passed stays open."""
+        owned, self._owned = self._owned, None
+        if owned is not None:
+            owned.close()
 
-        item = Tool(invoke_tool, name=descriptor["name"], description=descriptor["description"],
-                    read_only=descriptor["read_only"], mutates=descriptor["mutates"])
-        item.parameters_schema, item.parallel_safe = descriptor["parameters"], descriptor["parallel_safe"]
-        tools.append(item)
-    return tools
-# glue:end
+    @classmethod
+    def _bind(cls, tools: list[Tool], sandbox: LocalSandbox, owned: Optional[LocalSandbox]) -> 'SandboxToolSet':
+        """The tool set of Rust's tools bound to sandbox (owned: the sandbox filesystem_tools opened, closed with the set)."""
+        tool_set = cls.__new__(cls)
+        tool_set._tools, tool_set._owned = tools, owned
+        for item in tools:
+            item._sandbox = sandbox  # the tools keep the sandbox's handle reachable (a collected sandbox closes it)
+        return tool_set
+
+    def __enter__(self) -> 'SandboxToolSet':
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+def filesystem_tools(sandbox_or_path: Union[LocalSandbox, str, Path, None]=None, *, root_dir: Optional[Union[str, Path]]=None) -> SandboxToolSet:
+    """Calls Rust operation sandbox.tools and returns Rust's filesystem tool set bound to a sandbox: sandbox_or_path is a
+    LocalSandbox (ProcessSandbox, KernelSandbox), or the root directory of a new LocalSandbox (root_dir when None), which
+    the returned tool set owns."""
+    owned = None if isinstance(sandbox_or_path, LocalSandbox) else LocalSandbox(sandbox_or_path if sandbox_or_path is not None else root_dir)
+    sandbox = sandbox_or_path if owned is None else owned
+    try:
+        return SandboxToolSet._bind(Tool.from_descriptors(_sandbox_operation(Op.SandboxTools, {'handle': sandbox._native._handle})['tools']), sandbox, owned)
+    except BaseException:
+        if owned is not None:
+            owned.close()  # the sandbox opened here has no owner when Rust refuses the tool set
+        raise
 
 
 class ProcessSandbox(LocalSandbox):

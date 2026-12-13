@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) source_register_missing, missing_handle (crates/ish-core/schemas/error-codes.json). agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool. agent.run: an untyped MissingHandleError. details: kind='other', error_class, message (without the class prefix). */
+/** The failure of error code(s) source_register_missing, missing_handle (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool. agent.run: an untyped MissingHandleError. details: kind='other', error_class, message (without the class prefix). */
 public final class MissingHandleException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -48,7 +48,7 @@ public final class MissingHandleException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

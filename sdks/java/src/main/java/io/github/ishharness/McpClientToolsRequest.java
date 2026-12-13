@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param result tools/list result containing a tools array
+ */
 public record McpClientToolsRequest(
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.ALWAYS) Object result
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.result = result;
@@ -25,11 +37,24 @@ public record McpClientToolsRequest(
   public static final class Builder {
     private Object result;
 
+    private Builder() {}
+
+    /**
+     * Sets result.
+     *
+     * @param value tools/list result containing a tools array
+     * @return this builder
+     */
     public Builder result(Object value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientToolsRequest.
+     *
+     * @return the value
+     */
     public McpClientToolsRequest build() {
       return new McpClientToolsRequest(result);
     }

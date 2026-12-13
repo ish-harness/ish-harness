@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param eventId the event_id member
+ * @param payload JSON-encoded payload text
+ * @param source the source member
+ * @param timestamp the timestamp member
+ * @param topic the topic member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsInboxResponseEventsItem(
     @JsonProperty("event_id") @JsonInclude(JsonInclude.Include.ALWAYS) String eventId,
@@ -14,12 +22,20 @@ public record EventsInboxResponseEventsItem(
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.ALWAYS) Double timestamp,
     @JsonProperty("topic") @JsonInclude(JsonInclude.Include.ALWAYS) String topic
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.eventId = eventId;
@@ -38,31 +54,68 @@ public record EventsInboxResponseEventsItem(
     private Double timestamp;
     private String topic = "";
 
+    private Builder() {}
+
+    /**
+     * Sets eventId.
+     *
+     * @param value the event_id member
+     * @return this builder
+     */
     public Builder eventId(String value) {
       this.eventId = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value JSON-encoded payload text
+     * @return this builder
+     */
     public Builder payload(String value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets source.
+     *
+     * @param value the source member
+     * @return this builder
+     */
     public Builder source(String value) {
       this.source = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Sets topic.
+     *
+     * @param value the topic member
+     * @return this builder
+     */
     public Builder topic(String value) {
       this.topic = value;
       return this;
     }
 
+    /**
+     * Builds the EventsInboxResponseEventsItem.
+     *
+     * @return the value
+     */
     public EventsInboxResponseEventsItem build() {
       return new EventsInboxResponseEventsItem(eventId, payload, source, timestamp, topic);
     }

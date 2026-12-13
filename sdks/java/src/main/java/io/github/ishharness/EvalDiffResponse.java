@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param added the added member
+ * @param afterInputSha256 the after_input_sha256 member (optional)
+ * @param afterReportSha256 the after_report_sha256 member (optional)
+ * @param aggregateDelta the aggregate_delta member
+ * @param beforeInputSha256 the before_input_sha256 member (optional)
+ * @param beforeReportSha256 the before_report_sha256 member (optional)
+ * @param changed the changed member
+ * @param diffVersion the diff_version member
+ * @param removed the removed member
+ * @param unchanged the unchanged member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalDiffResponse(
     @JsonProperty("added") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> added,
@@ -19,12 +32,20 @@ public record EvalDiffResponse(
     @JsonProperty("removed") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> removed,
     @JsonProperty("unchanged") @JsonInclude(JsonInclude.Include.ALWAYS) Long unchanged
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.added = added;
@@ -53,56 +74,123 @@ public record EvalDiffResponse(
     private List<Map<String, Object>> removed = List.of();
     private Long unchanged;
 
+    private Builder() {}
+
+    /**
+     * Sets added.
+     *
+     * @param value the added member
+     * @return this builder
+     */
     public Builder added(List<Map<String, Object>> value) {
       this.added = value;
       return this;
     }
 
+    /**
+     * Sets afterInputSha256.
+     *
+     * @param value the after_input_sha256 member (optional)
+     * @return this builder
+     */
     public Builder afterInputSha256(String value) {
       this.afterInputSha256 = value;
       return this;
     }
 
+    /**
+     * Sets afterReportSha256.
+     *
+     * @param value the after_report_sha256 member (optional)
+     * @return this builder
+     */
     public Builder afterReportSha256(String value) {
       this.afterReportSha256 = value;
       return this;
     }
 
+    /**
+     * Sets aggregateDelta.
+     *
+     * @param value the aggregate_delta member
+     * @return this builder
+     */
     public Builder aggregateDelta(EvalDiffResponseAggregateDelta value) {
       this.aggregateDelta = value;
       return this;
     }
 
+    /**
+     * Sets beforeInputSha256.
+     *
+     * @param value the before_input_sha256 member (optional)
+     * @return this builder
+     */
     public Builder beforeInputSha256(String value) {
       this.beforeInputSha256 = value;
       return this;
     }
 
+    /**
+     * Sets beforeReportSha256.
+     *
+     * @param value the before_report_sha256 member (optional)
+     * @return this builder
+     */
     public Builder beforeReportSha256(String value) {
       this.beforeReportSha256 = value;
       return this;
     }
 
+    /**
+     * Sets changed.
+     *
+     * @param value the changed member
+     * @return this builder
+     */
     public Builder changed(List<Map<String, Object>> value) {
       this.changed = value;
       return this;
     }
 
+    /**
+     * Sets diffVersion.
+     *
+     * @param value the diff_version member
+     * @return this builder
+     */
     public Builder diffVersion(Long value) {
       this.diffVersion = value;
       return this;
     }
 
+    /**
+     * Sets removed.
+     *
+     * @param value the removed member
+     * @return this builder
+     */
     public Builder removed(List<Map<String, Object>> value) {
       this.removed = value;
       return this;
     }
 
+    /**
+     * Sets unchanged.
+     *
+     * @param value the unchanged member
+     * @return this builder
+     */
     public Builder unchanged(Long value) {
       this.unchanged = value;
       return this;
     }
 
+    /**
+     * Builds the EvalDiffResponse.
+     *
+     * @return the value
+     */
     public EvalDiffResponse build() {
       return new EvalDiffResponse(added, afterInputSha256, afterReportSha256, aggregateDelta, beforeInputSha256, beforeReportSha256, changed, diffVersion, removed, unchanged);
     }

@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace Ish.Harness.Tests;
 
-/// <summary>Generated conveniences that close the gaps against the removed hand-written SDK: facade tool shortcuts, byte
-/// and duration helpers, key/value maps, the storage directory, plan tools and the Rust-held approval session.</summary>
+/// <summary>Generated conveniences that close the gaps against the removed hand-written SDK: facade tool shortcuts,
+/// the storage directory, plan tools and the Rust-held approval session.</summary>
 public static class ConveniencesTests
 {
     [Test]
@@ -37,30 +37,6 @@ public static class ConveniencesTests
         Check.Equal(created.Handle, sandbox.Handle, "wrapped handle");
         sandbox.WriteFile(new SandboxWriteFileRequest { Path = "a.txt", Content = "x" });
         Check.That(File.ReadAllText(Path.Combine(temp.Path, "a.txt")) == "x", "write through the wrapped handle");
-    }
-
-    [Test]
-    public static void ConvenienceBytesAndDurationsRoundTripOnTheWire()
-    {
-        var wasm = new SandboxWasmExecuteRequest { ModuleBytes = [0, 97, 115, 109], StdinBytes = [1, 2, 3] };
-        Check.Equal("AGFzbQ==", wasm.ModuleB64, "module base64");
-        Check.That(wasm.StdinBytes!.SequenceEqual(new byte[] { 1, 2, 3 }), "stdin bytes");
-        var json = JsonSerializer.Serialize(wasm, IshJson.Options);
-        Check.That(json.Contains("AGFzbQ=="), "base64 missing on the wire");
-        Check.That(!json.Contains("ModuleBytes"), "convenience property leaked onto the wire");
-
-        var request = new ModelConfigProvidersItem { TimeoutDuration = TimeSpan.FromMilliseconds(1500) };
-        Check.Equal(1.5, request.Timeout!.Value, "timeout seconds");
-        Check.That(!JsonSerializer.Serialize(request, IshJson.Options).Contains("TimeoutDuration"), "duration leaked onto the wire");
-    }
-
-    [Test]
-    public static void ConvenienceSourceDataMapBuildsKeyValuePairs()
-    {
-        var request = new SubagentTaskPrepareRequest { Prompt = "p", SourceDataMap = new Dictionary<string, string> { ["a"] = "1" } };
-        Check.Equal(1, request.SourceData.Count, "pairs");
-        Check.Equal("a", request.SourceData[0].Key, "key");
-        Check.Equal("1", request.SourceData[0].Value, "value");
     }
 
     [Test]

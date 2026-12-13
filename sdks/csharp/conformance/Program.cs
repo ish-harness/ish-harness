@@ -23,7 +23,7 @@ object? httpSocketResults = null;
 object? hostModelResults = null;
 Dictionary<string, object?>? hostSubagentResults = null;
 object? abiValidationProbeResults = null;
-var hostModelCallbackCalls = 0;
+var hostModelProviderCalls = 0;
 var hostModelRequests = new List<JsonElement>();
 var model = new ModelConfig
 {
@@ -126,7 +126,7 @@ else if (kind is "observation_tombstone" or "nano_preset")
 }
 bool? MetadataFlag(string key) => testCase["tool_flags"] is JsonObject flags && flags[key] is JsonNode value
     ? value.GetValue<bool>() : null;
-AgentTool CreateMetadataTool(string name) => new()
+Tool CreateMetadataTool(string name) => new()
 {
     Name = name,
     Description = "Observe tool metadata scheduling.",
@@ -153,46 +153,36 @@ AgentTool CreateMetadataTool(string name) => new()
     },
 };
 // Rust-owned host-subagent dispatch: the SDK sends descriptors only; Rust normalises, routes, and guards.
-AgentSubagent[] HostSubagentsForKind()
+HostSubagent[] HostSubagentsForKind()
 {
     switch (kind)
     {
         case "host_subagent_normalized_arguments":
-            return [new AgentSubagent
+            return [new HostSubagent("reviewer", "Review source evidence", (task, context, _) =>
             {
-                Name = "reviewer", Description = "Review source evidence", ReturnDirect = true,
-                HostExecuteAsync = (arguments, _) =>
+                // Rust normalised the invocation; the delegation it forwarded is ambient while the handler runs.
+                var delegation = AgentDelegation.DelegationFromContext()!;
+                toolArguments.Add(task);
+                hostSubagentResults = new()
                 {
-                    var delegation = arguments.GetProperty("delegation");
-                    toolArguments.Add(arguments.GetProperty("prompt").GetString() ?? "");
-                    hostSubagentResults = new()
-                    {
-                        ["subagent_name"] = arguments.GetProperty("subagent_name").GetString(),
-                        ["prompt"] = arguments.GetProperty("prompt").GetString(),
-                        ["context"] = arguments.GetProperty("context").GetString(),
-                        ["delegation_depth"] = delegation.GetProperty("depth").GetInt32(),
-                        ["delegation_chain"] = delegation.GetProperty("chain").EnumerateArray().Select(item => item.GetString()).ToArray(),
-                    };
-                    return ValueTask.FromResult<object?>("host-child-result");
-                },
-            }];
+                    ["subagent_name"] = "reviewer",
+                    ["prompt"] = task,
+                    ["context"] = context,
+                    ["delegation_depth"] = delegation["depth"]!.GetValue<int>(),
+                    ["delegation_chain"] = delegation["chain"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray(),
+                };
+                return ValueTask.FromResult<object?>("host-child-result");
+            }, new Dictionary<string, object?> { ["return_direct"] = true })];
         case "host_subagent_unknown_name":
             hostSubagentResults = new() { ["host_invocations"] = 0 };
-            return [new AgentSubagent
-            {
-                Name = "reviewer", Description = "Review source evidence",
-                HostExecuteAsync = (_, _) =>
+            return [new HostSubagent("reviewer", "Review source evidence", (_, _, _) =>
                 {
                     hostSubagentResults!["host_invocations"] = (int)hostSubagentResults["host_invocations"]! + 1;
                     return ValueTask.FromResult<object?>("host-child-result");
-                },
-            }];
+                })];
         default:
             hostSubagentResults = new() { ["outer_invocations"] = 0 };
-            return [new AgentSubagent
-            {
-                Name = "reviewer", Description = "Review source evidence",
-                HostExecuteAsync = (_, _) =>
+            return [new HostSubagent("reviewer", "Review source evidence", (_, _, _) =>
                 {
                     hostSubagentResults!["outer_invocations"] = (int)hostSubagentResults["outer_invocations"]! + 1;
                     // The outer run holds this client's lifetime lock, so the nested run uses its own client.
@@ -200,7 +190,7 @@ AgentSubagent[] HostSubagentsForKind()
                     using var nestedClient = new IshClient(Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY"));
                     try
                     {
-                        nestedClient.Run(new AgentRunRequest
+                        nestedClient.Run(new AgentRequest
                         {
                             AgentName = "reviewer", Model = model,
                             SystemPrompt = "Follow the user instruction exactly.", UserPrompt = "nested",
@@ -208,16 +198,14 @@ AgentSubagent[] HostSubagentsForKind()
                     }
                     catch (IshException error)
                     {
-                        using var envelope = JsonDocument.Parse(error.ResponseJson ?? "{}");
                         hostSubagentResults["nested_error"] = error.Message;
-                        hostSubagentResults["nested_error_code"] = envelope.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
+                        hostSubagentResults["nested_error_code"] = error.Code;
                     }
                     return ValueTask.FromResult<object?>("nested run refused");
-                },
-            }];
+                })];
     }
 }
-var request = new AgentRunRequest
+var request = new AgentRequest
 {
     AgentName = testCase["agent_name"]?.GetValue<string>(),
     CheckpointRunId = testCase["agent_options"]?["checkpoint_run_id"]?.GetValue<string>(),
@@ -230,9 +218,9 @@ var request = new AgentRunRequest
         ? JsonSerializer.SerializeToElement(approvedActions) : null,
     TraceContext = testCase["trace_context"] is JsonNode traceContext ? JsonSerializer.SerializeToElement(traceContext) : null,
     Model = kind == "host_model_callback" ? new ModelConfig { Name = "host-fixture", Temperature = 0.25 } : configuredModel,
-    ModelCallbackAsync = kind == "host_model_callback" ? (modelRequest, _) =>
+    ModelProvider = kind == "host_model_callback" ? Sdk.JsonModels.JsonAsync((modelRequest, _) =>
     {
-        hostModelCallbackCalls++;
+        hostModelProviderCalls++;
         hostModelRequests.Add(modelRequest.Clone());
         var firstRequest = hostModelRequests[0];
         var firstMessages = firstRequest.GetProperty("messages");
@@ -246,7 +234,7 @@ var request = new AgentRunRequest
             : Array.Empty<string?>();
         hostModelResults = new
         {
-            callback_calls = hostModelCallbackCalls,
+            callback_calls = hostModelProviderCalls,
             first_message_role = firstMessage.GetProperty("role").GetString(),
             first_message_content = firstMessage.GetProperty("content").GetString(),
             second_request_tool_observations = toolObservations,
@@ -254,7 +242,7 @@ var request = new AgentRunRequest
             output_schema = firstRequest.GetProperty("output_schema").Clone(),
             options = new { temperature = firstRequest.GetProperty("options").GetProperty("temperature").GetDouble() },
         };
-        object response = hostModelCallbackCalls == 1 ? new
+        object response = hostModelProviderCalls == 1 ? new
         {
             content = (string?)null,
             tool_calls = new[] { new { id = "host-call-1", name = "lookup", arguments = new { key = "parity" } } },
@@ -274,7 +262,7 @@ var request = new AgentRunRequest
             model = "host-fixture",
         };
         return ValueTask.FromResult<object?>(response);
-    } : null,
+    }) : null,
     SpeculativeDraftModel = kind == "speculative_prefetch" ? new ModelConfig
     {
         Provider = Ish.Harness.ModelConfigProvider.OpenaiChat, Name = "draft-model", BaseUrl = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MOCK_URL"),
@@ -295,18 +283,11 @@ var request = new AgentRunRequest
     ToolErrors = testCase["tool_errors"]?.GetValue<string>(),
     Subagents = kind is "host_subagent_normalized_arguments" or "host_subagent_unknown_name" or "host_subagent_nested_depth"
         ? HostSubagentsForKind()
-        : kind == "host_subagent_callback" ? [new AgentSubagent
-    {
-        Name = "reviewer",
-        Description = "Review source evidence",
-        ReturnDirect = true,
-        HostExecuteAsync = (arguments, _) =>
+        : kind == "host_subagent_callback" ? [new HostSubagent("reviewer", "Review source evidence", (task, _, _) =>
         {
-            toolArguments.Add(arguments.GetProperty("prompt").GetString() ?? "");
+            toolArguments.Add(task);
             return ValueTask.FromResult<object?>("host-child-result");
-        },
-    }] : kind is "portable_subagent" or "portable_subagent_tool_allowlist" or "portable_subagent_defaults" ? [new AgentSubagent
-    {
+        }, new Dictionary<string, object?> { ["return_direct"] = true })] : kind is "portable_subagent" or "portable_subagent_tool_allowlist" or "portable_subagent_defaults" ? [new SubagentDefinition{
         Name = "reviewer",
         Description = "Review source evidence",
         Instructions = "Review the source evidence.",
@@ -322,8 +303,7 @@ var request = new AgentRunRequest
         },
         Tools = testCase["child_tool_names"] is JsonArray childNames ? childNames.Select(name => name!.GetValue<string>()).ToArray() : [],
         ReturnDirect = true,
-    }] : kind is "portable_subagent_nested" or "portable_subagent_depth" ? [new AgentSubagent
-    {
+    }] : kind is "portable_subagent_nested" or "portable_subagent_depth" ? [new SubagentDefinition{
         Name = "reviewer",
         Description = "Review source evidence",
         Instructions = "Review source evidence.",
@@ -332,7 +312,7 @@ var request = new AgentRunRequest
         ReturnDirect = true,
         MaxDepth = testCase["reviewer_max_depth"]?.GetValue<int>(),
         PassByReference = testCase["reviewer_pass_by_reference"]?.GetValue<bool>(),
-        Subagents = [new AgentSubagent
+        Subagents = [new SubagentDefinition
         {
             Name = "verifier",
             Description = "Verify invoice records",
@@ -342,7 +322,7 @@ var request = new AgentRunRequest
             ReturnDirect = true,
             MaxDepth = testCase["verifier_max_depth"]?.GetValue<int>(),
             PassByReference = testCase["verifier_pass_by_reference"]?.GetValue<bool>(),
-            Subagents = kind == "portable_subagent_depth" ? [new AgentSubagent
+            Subagents = kind == "portable_subagent_depth" ? [new SubagentDefinition
             {
                 Name = "auditor",
                 Description = "Audit invoice records",
@@ -377,21 +357,21 @@ var request = new AgentRunRequest
     TombstoneThreshold = testCase["tombstone_threshold"]?.GetValue<int>(),
     AutoVirtualize = testCase["auto_virtualize"]?.GetValue<bool>(),
     VirtualizeThreshold = testCase["virtualize_threshold"]?.GetValue<int>(),
-    ContextOffload = testCase["context_offload"] is JsonObject offloadOptions ? new ContextOffloadOptions
+    ContextOffload = testCase["context_offload"] is JsonObject offloadOptions ? JsonSerializer.SerializeToElement(new
     {
-        MaxBytes = offloadOptions["max_bytes"]?.GetValue<int>() ?? 10_240,
-        OffloadDirectory = offloadOptions["offload_dir"]?.GetValue<string>() ?? ".offload",
-        PreviewChars = offloadOptions["preview_chars"]?.GetValue<int>() ?? 500,
-    } : null,
+        max_bytes = offloadOptions["max_bytes"]?.GetValue<int>() ?? 10_240,
+        offload_dir = offloadOptions["offload_dir"]?.GetValue<string>() ?? ".offload",
+        preview_chars = offloadOptions["preview_chars"]?.GetValue<int>() ?? 500,
+    }) : null,
     EnableCircuitBreaker = testCase["enable_circuit_breaker"]?.GetValue<bool>(),
     ResolveSourceDataInRust = testCase["resolve_source_data_in_rust"]?.GetValue<bool>(),
     SkipRustDeref = testCase["skip_rust_deref"]?.GetValue<bool>(),
     History = initialHistory,
-    Tools = kind == "host_tool_unregistered" ? [new AgentTool
+    Tools = kind == "host_tool_unregistered" ? [new Tool
     {
         Name = "lookup", Description = "Look up a record.",
         Parameters = JsonSerializer.SerializeToElement(new { type = "object", properties = new { } }),
-    }] : kind == "host_model_callback" ? [new AgentTool
+    }] : kind == "host_model_callback" ? [new Tool
     {
         Name = "lookup", Description = "Look up a host model callback fixture.",
         Parameters = JsonSerializer.SerializeToElement(new { type = "object", properties = new { key = new { type = "string" } }, required = new[] { "key" } }),
@@ -401,31 +381,31 @@ var request = new AgentRunRequest
             toolArguments.Add(key);
             return ValueTask.FromResult<object?>($"value:{key}");
         },
-    }] : kind == "speculative_prefetch" ? [new AgentTool
+    }] : kind == "speculative_prefetch" ? [new Tool
     {
         Name = "read_metrics", Description = "Read system metrics",
         Parameters = JsonSerializer.SerializeToElement(new { type = "object", properties = new { } }), ReadOnly = true,
         ExecuteAsync = (_, _) => { toolArguments.Add("read_metrics"); return ValueTask.FromResult<object?>("CPU: 42%"); },
-    }, new AgentTool
+    }, new Tool
     {
         Name = "write_metrics", Description = "Write system metrics",
         Parameters = JsonSerializer.SerializeToElement(new { type = "object", properties = new { } }), ReadOnly = false,
         ExecuteAsync = (_, _) => { toolArguments.Add("write_metrics"); return ValueTask.FromResult<object?>("written"); },
-    }] : kind == "tool_metadata_batch" ? [CreateMetadataTool("metadata_a"), CreateMetadataTool("metadata_b")] : kind == "duplicate_tool_names" ? [new AgentTool
+    }] : kind == "tool_metadata_batch" ? [CreateMetadataTool("metadata_a"), CreateMetadataTool("metadata_b")] : kind == "duplicate_tool_names" ? [new Tool
     {
         Name = "duplicate_lookup", ExecuteAsync = (args, _) => ValueTask.FromResult<object?>("first"),
-    }, new AgentTool
+    }, new Tool
     {
         Name = "duplicate_lookup", ExecuteAsync = (args, _) => ValueTask.FromResult<object?>("second"),
-    }] : kind == "portable_subagent_tool_allowlist" ? [new AgentTool
+    }] : kind == "portable_subagent_tool_allowlist" ? [new Tool
     {
         Name = "echo", Description = "Echo the supplied value", Parameters = schema.RootElement.Clone(),
         ExecuteAsync = (args, _) => { var value = args.GetProperty("value").GetString()!; toolArguments.Add(value); return ValueTask.FromResult<object?>($"received:{value}"); },
-    }, new AgentTool
+    }, new Tool
     {
         Name = "flaky_query", Description = "Look up a record.", Parameters = flakySchema.RootElement.Clone(),
         ExecuteAsync = (args, _) => { var query = args.GetProperty("query").GetString()!; toolArguments.Add(query); return ValueTask.FromResult<object?>("Not found"); },
-    }] : kind is "auto_virtualize_large_tool_output" or "context_offload_tool_output" ? [new AgentTool
+    }] : kind is "auto_virtualize_large_tool_output" or "context_offload_tool_output" ? [new Tool
     {
         Name = "large_output",
         Description = "Return a long record body.",
@@ -436,7 +416,7 @@ var request = new AgentRunRequest
             toolArguments.Add(value);
             return ValueTask.FromResult<object?>($"large-output:{new string('x', 128)}");
         },
-    }] : kind == "tool_errors" ? [new AgentTool
+    }] : kind == "tool_errors" ? [new Tool
     {
         Name = "failing_lookup",
         Description = "Look up a record; this one always fails.",
@@ -447,7 +427,7 @@ var request = new AgentRunRequest
             failedToolError = new InvalidOperationException("conformance tool failure");
             throw failedToolError;
         },
-    }] : kind is "tool_array_fanout" or "tool_array_fanout_limit" ? [new AgentTool
+    }] : kind is "tool_array_fanout" or "tool_array_fanout_limit" ? [new Tool
     {
         Name = "batch_lookup",
         Description = "Look up each supplied record.",
@@ -459,7 +439,7 @@ var request = new AgentRunRequest
             toolArguments.Add(item);
             return ValueTask.FromResult<object?>($"lookup:{item}");
         },
-    }] : kind == "circuit_breaker" ? [new AgentTool
+    }] : kind == "circuit_breaker" ? [new Tool
     {
         Name = "flaky_query",
         Description = "Look up a record.",
@@ -469,7 +449,7 @@ var request = new AgentRunRequest
             toolArguments.Add(args.GetProperty("query").GetString()!);
             return ValueTask.FromResult<object?>("Not found");
         },
-    }] : kind is "tool_lifecycle" or "tool_input_guardrail" or "tool_input_guardrail_denied_command" or "tool_output_guardrail" or "literal_argument_sanitization" or "data_policy_handle_attachment" or "object_table_handle_resolution" or "object_table_binary_reference_resolution" or "blob_table_reference_resolution" or "known_secret_masking" or "secret_masker_attachment" or "sovereign_secret_masking" or "provider_tool_call" or "source_register_resolution" or "context_result_publication" or "approved_action_tool" ? [new AgentTool
+    }] : kind is "tool_lifecycle" or "tool_input_guardrail" or "tool_input_guardrail_denied_command" or "tool_output_guardrail" or "literal_argument_sanitization" or "data_policy_handle_attachment" or "object_table_handle_resolution" or "object_table_binary_reference_resolution" or "blob_table_reference_resolution" or "known_secret_masking" or "secret_masker_attachment" or "sovereign_secret_masking" or "provider_tool_call" or "source_register_resolution" or "context_result_publication" or "approved_action_tool" ? [new Tool
     {
         Name = "echo",
         Description = kind == "approved_action_tool" ? "Execute an approved action." : "Echo the supplied value",
@@ -487,7 +467,7 @@ var request = new AgentRunRequest
 };
 if (kind is "tool_array_strategies" or "tool_array_zip_unequal" or "tool_array_empty")
 {
-    AgentTool CreatePairTool(string name, string description, string strategy) => new()
+    Tool CreatePairTool(string name, string description, string strategy) => new()
     {
         Name = name,
         Description = description,
@@ -508,7 +488,7 @@ if (kind is "tool_array_strategies" or "tool_array_zip_unequal" or "tool_array_e
 }
 if (kind == "tool_array_invalid_strategy")
 {
-    request = request with { Tools = [new AgentTool
+    request = request with { Tools = [new Tool
     {
         Name = "invalid_pairs",
         Description = "Pair arrays with an invalid strategy.",
@@ -578,7 +558,7 @@ using var literalSanitizerPolicy = kind == "literal_argument_sanitization"
     ? new DataPlanePolicy(client, policyEngine: input =>
     {
         if (input.TryGetProperty("action", out var action) && action.GetString() == "sanitize")
-            return new { allowed = true, sanitized_payload = (input.GetProperty("payload").GetString() ?? "").Replace("password=hunter2", "password=[REDACTED_PASSWORD]") };
+            return new { allowed = true, sanitized_payload = (input.GetProperty("payload").GetString() ?? "").Replace("ticket=ISH-7731", "ticket=[KEPT_ENGINE]") };
         return new { allowed = true };
     })
     : null;
@@ -668,7 +648,7 @@ if (agentSkillCatalog is not null)
     };
     if (kind == "skill_bundle_tool_activation")
     {
-        var review = new AgentTool
+        var review = new Tool
         {
             Name = "review_document",
             Description = "Review a case document.",
@@ -708,7 +688,7 @@ if (agentContext is not null)
     request = request with
     {
         SystemPrompt = "Follow the user instruction exactly.",
-        Context = agentContext,
+        Context = agentContext.F,
     };
 }
 var abi = client.Call("abi.schema");
@@ -1231,6 +1211,7 @@ if (testCase["protocol_adapters"]?.GetValue<bool>() == true)
         },
         mcp_duplicate_tools = hostProbes.DuplicateTools,
         mcp_stdio = hostProbes.Stdio,
+        mcp_stdio_async = hostProbes.StdioAsync,
         mcp_tool_names = toolList!.Value.GetProperty("result").GetProperty("tools").EnumerateArray().Select(item => item.GetProperty("name").GetString()).ToArray(),
         mcp_tool_result = toolCall!.Value.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString(),
         mcp_tool_error = toolError.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString(),
@@ -2003,15 +1984,14 @@ try
         };
         implicitContextToolCalls = firstRun.GetProperty("tool_calls_count").GetInt32()
             + result.Value.GetProperty("tool_calls_count").GetInt32();
-        request.Dispose();
     }
     else if (kind == "provider_streaming")
     {
         var captured = new List<object>();
         await foreach (var item in client.StreamAsync(request))
         {
-            var eventType = item.GetProperty("event_type").GetString()!;
-            var data = item.GetProperty("data").Clone();
+            var eventType = item.EventType;
+            var data = item.Data!.Value.Clone();
             if (eventType == "done" && data.ValueKind == JsonValueKind.Object)
             {
                 streamMetrics = data;
@@ -2096,15 +2076,15 @@ try
         JsonElement? firstDone = null;
         await foreach (var item in client.StreamAsync(request))
         {
-            if (item.GetProperty("event_type").GetString() == "done" && item.GetProperty("data").ValueKind == JsonValueKind.Object)
-                firstDone = item.GetProperty("data").Clone();
+            if (item.EventType == "done" && item.Data?.ValueKind == JsonValueKind.Object)
+                firstDone = item.Data.Value.Clone();
         }
         var resumedRequest = request with { ResumeCheckpoint = true };
         JsonElement? resumedDone = null;
         await foreach (var item in client.StreamAsync(resumedRequest))
         {
-            if (item.GetProperty("event_type").GetString() == "done" && item.GetProperty("data").ValueKind == JsonValueKind.Object)
-                resumedDone = item.GetProperty("data").Clone();
+            if (item.EventType == "done" && item.Data?.ValueKind == JsonValueKind.Object)
+                resumedDone = item.Data.Value.Clone();
         }
         if (firstDone is null || resumedDone is null) throw new InvalidOperationException("checkpoint stream did not emit done data");
         result = resumedDone.Value;
@@ -2132,8 +2112,6 @@ try
         };
     }
     else if (kind == "http_server_socket") httpSocketResults = HttpSocketResults(client, testCase["socket"]!);
-    else if (literalSanitizerPolicy is not null)
-        result = await client.RunWithPolicyAsync(request, literalSanitizerPolicy);
     else result = await client.RunAsync(request);
     if (kind == "agent_trace_context" && agentTraceStore is not null)
     {

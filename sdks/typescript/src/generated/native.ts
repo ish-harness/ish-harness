@@ -13,6 +13,7 @@ const ENTRIES = {
   open: { proto: "void *ish_ffi_persistence_open_connector_completion(const char *p, IshNotify *n, intptr_t u, uint32_t d)", args: ["payload", "notify", "user", "timeout"] },
   fleet: { proto: "void *ish_ffi_async_jobs_open_fleet_completion(const char *p, IshNotify *n, intptr_t u, uint32_t d)", args: ["payload", "notify", "user", "timeout"] },
   http: { proto: "void *ish_ffi_http_server_open_completion(const char *p, IshNotify *n, intptr_t u, uint32_t d)", args: ["payload", "notify", "user", "timeout"] },
+  callback: { proto: "void *ish_ffi_host_callback_open_completion(const char *p, IshNotify *n, intptr_t u, uint32_t d)", args: ["payload", "notify", "user", "timeout"] },
   handlers: { proto: "void *ish_ffi_call_with_completion_handlers(const char *p, IshNotify *n, intptr_t u, intptr_t t)", args: ["payload", "notify", "user", "token"] },
 } as const satisfies Record<string, Entry>;
 
@@ -48,12 +49,15 @@ export interface NativeAgentAddon {
   runAgentAsync(requestJson: string, handlers: Handlers, signal?: AbortSignal): Promise<string>;
   openHttpServer(optionsJson: string,
     callback: (invocationJson: string, signal?: AbortSignal) => string | Promise<string>): string;
+  openHostCallback(optionsJson: string,
+    callback: (invocationJson: string, signal?: AbortSignal) => string | Promise<string>, owner: string): string;
   runAgentJson(requestJson: string, toolCallback: (invocationJson: string) => string | Promise<string>, signal?: AbortSignal): Promise<string>;
   runAgentJsonWithLifecycle(requestJson: string, toolCallback: (invocationJson: string) => string | Promise<string>, lifecycleCallback: (requestJson: string) => string | Promise<string>, signal?: AbortSignal): Promise<string>;
   runAgentJsonWithCallbacks(requestJson: string, toolCallback: (invocationJson: string) => string | Promise<string>, policyCallback: ((requestJson: string) => string | Promise<string>) | undefined, lifecycleCallback: ((requestJson: string) => string | Promise<string>) | undefined, signal?: AbortSignal): Promise<string>;
   runAgentJsonWithModelCallback(requestJson: string, modelCallback: (requestJson: string) => string | Promise<string>, toolCallback: ((invocationJson: string) => string | Promise<string>) | undefined, policyCallback: ((requestJson: string) => string | Promise<string>) | undefined, lifecycleCallback: ((requestJson: string) => string | Promise<string>) | undefined, signal?: AbortSignal): Promise<string>;
   runAgentSync(requestJson: string, handlers: Handlers, token: bigint | undefined): string;
   streamAgentEvents(requestJson: string, handlers: Handlers, token: bigint | undefined): Generator<string, string>;
+  callbackChunk(request: bigint | number | string, text: string): void;
 }
 
 export const nativeAddon: NativeAgentAddon = {
@@ -90,10 +94,12 @@ export const nativeAddon: NativeAgentAddon = {
     kernel().runAsync(ENTRIES.sequence, requestJson, { tool: callback }, signal),
   runAgentAsync: (requestJson, handlers, signal) => kernel().runAsync(ENTRIES.run, requestJson, handlers, signal),
   openHttpServer: (optionsJson, callback) => kernel().openRetained(ENTRIES.http, optionsJson, { tool: callback }),
+  openHostCallback: (optionsJson, callback, owner) => kernel().openRetained(ENTRIES.callback, optionsJson, { tool: callback, handle: owner }),
   runAgentJson: (requestJson: string, toolCallback: (invocationJson: string) => string | Promise<string>, signal?: AbortSignal) => kernel().runAsync(ENTRIES.run, requestJson, { tool: toolCallback }, signal),
   runAgentJsonWithLifecycle: (requestJson: string, toolCallback: (invocationJson: string) => string | Promise<string>, lifecycleCallback: (requestJson: string) => string | Promise<string>, signal?: AbortSignal) => kernel().runAsync(ENTRIES.run, requestJson, { tool: toolCallback, lifecycle: lifecycleCallback }, signal),
   runAgentJsonWithCallbacks: (requestJson: string, toolCallback: (invocationJson: string) => string | Promise<string>, policyCallback: ((requestJson: string) => string | Promise<string>) | undefined, lifecycleCallback: ((requestJson: string) => string | Promise<string>) | undefined, signal?: AbortSignal) => kernel().runAsync(ENTRIES.run, requestJson, { tool: toolCallback, policy_async: policyCallback, lifecycle: lifecycleCallback }, signal),
   runAgentJsonWithModelCallback: (requestJson: string, modelCallback: (requestJson: string) => string | Promise<string>, toolCallback: ((invocationJson: string) => string | Promise<string>) | undefined, policyCallback: ((requestJson: string) => string | Promise<string>) | undefined, lifecycleCallback: ((requestJson: string) => string | Promise<string>) | undefined, signal?: AbortSignal) => kernel().runAsync(ENTRIES.run, requestJson, { model: modelCallback, tool: toolCallback, policy_async: policyCallback, lifecycle: lifecycleCallback }, signal),
   runAgentSync: (requestJson, handlers, token) => kernel().runBridged(ENTRIES.run, requestJson, handlers, token),
   streamAgentEvents: (requestJson, handlers, token) => kernel().bridged(ENTRIES.run, requestJson, handlers, token),
+  callbackChunk: (request, text) => kernel().chunk(request, text),
 };

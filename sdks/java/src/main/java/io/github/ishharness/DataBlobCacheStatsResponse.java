@@ -5,24 +5,42 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param cacheCapacityBytes the cache_capacity_bytes member (optional)
+ * @param cachedBytes the cached_bytes member (optional)
+ * @param extra members the schema does not name
+ */
 public record DataBlobCacheStatsResponse(
     @JsonProperty("cache_capacity_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long cacheCapacityBytes,
     @JsonProperty("cached_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long cachedBytes,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.cacheCapacityBytes = cacheCapacityBytes;
@@ -37,21 +55,46 @@ public record DataBlobCacheStatsResponse(
     private Long cachedBytes;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets cacheCapacityBytes.
+     *
+     * @param value the cache_capacity_bytes member (optional)
+     * @return this builder
+     */
     public Builder cacheCapacityBytes(Long value) {
       this.cacheCapacityBytes = value;
       return this;
     }
 
+    /**
+     * Sets cachedBytes.
+     *
+     * @param value the cached_bytes member (optional)
+     * @return this builder
+     */
     public Builder cachedBytes(Long value) {
       this.cachedBytes = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the DataBlobCacheStatsResponse.
+     *
+     * @return the value
+     */
     public DataBlobCacheStatsResponse build() {
       return new DataBlobCacheStatsResponse(cacheCapacityBytes, cachedBytes, extra);
     }

@@ -5,7 +5,35 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param anthropicPromptCaching the anthropic_prompt_caching member (optional)
+ * @param apiKey the api_key member (optional)
+ * @param baseUrl the base_url member (optional)
+ * @param cacheWriteCostPerMillionTokens the cache_write_cost_per_million_tokens member (optional)
+ * @param cachedPromptCostPerMillionTokens the cached_prompt_cost_per_million_tokens member (optional)
+ * @param completionCostPerMillionTokens the completion_cost_per_million_tokens member (optional)
+ * @param connectTimeout TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+ * @param costRateProvenance the cost_rate_provenance member (optional)
+ * @param extraBody the extra_body member (optional)
+ * @param extraHeaders the extra_headers member (optional)
+ * @param maxOutputTokens Output token limit sent to the provider.
+ * @param name the name member (optional)
+ * @param promptCostPerMillionTokens the prompt_cost_per_million_tokens member (optional)
+ * @param provider the provider member (optional)
+ * @param providers the providers member (optional)
+ * @param reasoningEffort Provider reasoning effort (for example low, medium, high).
+ * @param retryAttempts the retry_attempts member (optional)
+ * @param retryBackoffBase First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+ * @param retryBackoffMax Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+ * @param sseMaxLineBytes Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+ * @param store Ask the provider to store the response (Responses API).
+ * @param streamOptionsIncludeUsage the stream_options_include_usage member (optional)
+ * @param temperature the temperature member (optional)
+ * @param timeout Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120.
+ * @param extra members the schema does not name
+ */
 public record ModelConfig(
     @JsonProperty("anthropic_prompt_caching") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean anthropicPromptCaching,
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.NON_NULL) String apiKey,
@@ -33,30 +61,30 @@ public record ModelConfig(
     @JsonProperty("timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeout,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code connectTimeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration connectTimeoutDuration() {
-    return connectTimeout == null ? null : java.time.Duration.ofNanos((long) (connectTimeout * 1e9));
-  }
-
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.anthropicPromptCaching = anthropicPromptCaching;
@@ -87,6 +115,16 @@ public record ModelConfig(
     return $b;
   }
 
+  /**
+   * The value naming only its name (the schema's string shorthand): Rust resolves the rest.
+   *
+   * @param name the name
+   * @return the value naming only that name
+   */
+  public static ModelConfig fromName(String name) {
+    return builder().name(java.util.Objects.requireNonNull(name, "name")).build();
+  }
+
   /** Builder of {@link ModelConfig}. */
   public static final class Builder {
     private Boolean anthropicPromptCaching;
@@ -115,143 +153,288 @@ public record ModelConfig(
     private Double timeout;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets anthropicPromptCaching.
+     *
+     * @param value the anthropic_prompt_caching member (optional)
+     * @return this builder
+     */
     public Builder anthropicPromptCaching(Boolean value) {
       this.anthropicPromptCaching = value;
       return this;
     }
 
+    /**
+     * Sets apiKey.
+     *
+     * @param value the api_key member (optional)
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets baseUrl.
+     *
+     * @param value the base_url member (optional)
+     * @return this builder
+     */
     public Builder baseUrl(String value) {
       this.baseUrl = value;
       return this;
     }
 
+    /**
+     * Sets cacheWriteCostPerMillionTokens.
+     *
+     * @param value the cache_write_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder cacheWriteCostPerMillionTokens(Double value) {
       this.cacheWriteCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets cachedPromptCostPerMillionTokens.
+     *
+     * @param value the cached_prompt_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder cachedPromptCostPerMillionTokens(Double value) {
       this.cachedPromptCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets completionCostPerMillionTokens.
+     *
+     * @param value the completion_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder completionCostPerMillionTokens(Double value) {
       this.completionCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets connectTimeout.
+     *
+     * @param value TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+     * @return this builder
+     */
     public Builder connectTimeout(Double value) {
       this.connectTimeout = value;
       return this;
     }
 
+    /**
+     * Sets costRateProvenance.
+     *
+     * @param value the cost_rate_provenance member (optional)
+     * @return this builder
+     */
     public Builder costRateProvenance(ModelConfigCostRateProvenance value) {
       this.costRateProvenance = value;
       return this;
     }
 
+    /**
+     * Sets extraBody.
+     *
+     * @param value the extra_body member (optional)
+     * @return this builder
+     */
     public Builder extraBody(Map<String, Object> value) {
       this.extraBody = value;
       return this;
     }
 
+    /**
+     * Sets extraHeaders.
+     *
+     * @param value the extra_headers member (optional)
+     * @return this builder
+     */
     public Builder extraHeaders(Map<String, Object> value) {
       this.extraHeaders = value;
       return this;
     }
 
+    /**
+     * Sets maxOutputTokens.
+     *
+     * @param value Output token limit sent to the provider.
+     * @return this builder
+     */
     public Builder maxOutputTokens(Long value) {
       this.maxOutputTokens = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member (optional)
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets promptCostPerMillionTokens.
+     *
+     * @param value the prompt_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder promptCostPerMillionTokens(Double value) {
       this.promptCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member (optional)
+     * @return this builder
+     */
     public Builder provider(ModelConfigProvider value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Sets providers.
+     *
+     * @param value the providers member (optional)
+     * @return this builder
+     */
     public Builder providers(List<ModelConfigProvidersItem> value) {
       this.providers = value;
       return this;
     }
 
+    /**
+     * Sets reasoningEffort.
+     *
+     * @param value Provider reasoning effort (for example low, medium, high).
+     * @return this builder
+     */
     public Builder reasoningEffort(String value) {
       this.reasoningEffort = value;
       return this;
     }
 
+    /**
+     * Sets retryAttempts.
+     *
+     * @param value the retry_attempts member (optional)
+     * @return this builder
+     */
     public Builder retryAttempts(Long value) {
       this.retryAttempts = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffBase.
+     *
+     * @param value First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+     * @return this builder
+     */
     public Builder retryBackoffBase(Double value) {
       this.retryBackoffBase = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffMax.
+     *
+     * @param value Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+     * @return this builder
+     */
     public Builder retryBackoffMax(Double value) {
       this.retryBackoffMax = value;
       return this;
     }
 
+    /**
+     * Sets sseMaxLineBytes.
+     *
+     * @param value Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+     * @return this builder
+     */
     public Builder sseMaxLineBytes(Long value) {
       this.sseMaxLineBytes = value;
       return this;
     }
 
+    /**
+     * Sets store.
+     *
+     * @param value Ask the provider to store the response (Responses API).
+     * @return this builder
+     */
     public Builder store(Boolean value) {
       this.store = value;
       return this;
     }
 
+    /**
+     * Sets streamOptionsIncludeUsage.
+     *
+     * @param value the stream_options_include_usage member (optional)
+     * @return this builder
+     */
     public Builder streamOptionsIncludeUsage(Boolean value) {
       this.streamOptionsIncludeUsage = value;
       return this;
     }
 
+    /**
+     * Sets temperature.
+     *
+     * @param value the temperature member (optional)
+     * @return this builder
+     */
     public Builder temperature(Double value) {
       this.temperature = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120.
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
-    /** Sets {@code connectTimeout} from a Duration. */
-    public Builder connectTimeoutDuration(java.time.Duration value) {
-      this.connectTimeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ModelConfig.
+     *
+     * @return the value
+     */
     public ModelConfig build() {
       return new ModelConfig(anthropicPromptCaching, apiKey, baseUrl, cacheWriteCostPerMillionTokens, cachedPromptCostPerMillionTokens, completionCostPerMillionTokens, connectTimeout, costRateProvenance, extraBody, extraHeaders, maxOutputTokens, name, promptCostPerMillionTokens, provider, providers, reasoningEffort, retryAttempts, retryBackoffBase, retryBackoffMax, sseMaxLineBytes, store, streamOptionsIncludeUsage, temperature, timeout, extra);
     }

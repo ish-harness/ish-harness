@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param claimToken the claim_token member
+ * @param finished True once finish succeeded.
+ * @param plan the plan member
+ * @param revision The snapshot revision the session holds; save_progress advances it.
+ * @param snapshot the snapshot member
+ * @param snapshotId The claimed snapshot id.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ApprovalResumeSessionStateResponse(
     @JsonProperty("claim_token") @JsonInclude(JsonInclude.Include.ALWAYS) String claimToken,
@@ -15,12 +24,20 @@ public record ApprovalResumeSessionStateResponse(
     @JsonProperty("snapshot") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> snapshot,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.claimToken = claimToken;
@@ -41,36 +58,79 @@ public record ApprovalResumeSessionStateResponse(
     private Map<String, Object> snapshot = Map.of();
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets claimToken.
+     *
+     * @param value the claim_token member
+     * @return this builder
+     */
     public Builder claimToken(String value) {
       this.claimToken = value;
       return this;
     }
 
+    /**
+     * Sets finished.
+     *
+     * @param value True once finish succeeded.
+     * @return this builder
+     */
     public Builder finished(Boolean value) {
       this.finished = value;
       return this;
     }
 
+    /**
+     * Sets plan.
+     *
+     * @param value the plan member
+     * @return this builder
+     */
     public Builder plan(Map<String, Object> value) {
       this.plan = value;
       return this;
     }
 
+    /**
+     * Sets revision.
+     *
+     * @param value The snapshot revision the session holds; save_progress advances it.
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Sets snapshot.
+     *
+     * @param value the snapshot member
+     * @return this builder
+     */
     public Builder snapshot(Map<String, Object> value) {
       this.snapshot = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value The claimed snapshot id.
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumeSessionStateResponse.
+     *
+     * @return the value
+     */
     public ApprovalResumeSessionStateResponse build() {
       return new ApprovalResumeSessionStateResponse(claimToken, finished, plan, revision, snapshot, snapshotId);
     }

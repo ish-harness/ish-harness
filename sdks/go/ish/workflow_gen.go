@@ -27,6 +27,9 @@ func (c Condition) MarshalJSON() ([]byte, error) {
 
 func (c *Condition) UnmarshalJSON(data []byte) error { return decodeJSON(data, &c.v) }
 
+// Value returns the JSON value of the Condition.
+func (c Condition) Value() map[string]any { return c.v }
+
 // ConditionAll builds the ConditionAll variant.
 func ConditionAll(items ...Condition) Condition {
 	c := map[string]any{
@@ -258,79 +261,34 @@ func (b *WorkflowGraphBuilder) CompensateOnFailure(value bool) *WorkflowGraphBui
 	return b
 }
 
-// GraphNodeOption sets an optional member of a GraphNode.
-type GraphNodeOption func(*GraphNode)
-
-// NodeWithOutputKey sets output_key.
-func NodeWithOutputKey(value string) GraphNodeOption {
-	return func(n *GraphNode) { n.OutputKey = &value }
+// AddStep appends a step node (AddNode sets its optional members).
+func (b *WorkflowGraphBuilder) AddStep(id, handler string) *WorkflowGraphBuilder {
+	kind := GraphNodeKindStep
+	return b.AddNode(GraphNode{Id: id, Handler: handler, Kind: &kind})
 }
 
-// NodeWithItemsPath sets items_path.
-func NodeWithItemsPath(value string) GraphNodeOption {
-	return func(n *GraphNode) { n.ItemsPath = &value }
+// AddMapFanOut appends a map_fan_out node (AddNode sets its optional members).
+func (b *WorkflowGraphBuilder) AddMapFanOut(id, handler string) *WorkflowGraphBuilder {
+	kind := GraphNodeKindMapFanOut
+	return b.AddNode(GraphNode{Id: id, Handler: handler, Kind: &kind})
 }
 
-// NodeWithMaxConcurrency sets max_concurrency.
-func NodeWithMaxConcurrency(value int64) GraphNodeOption {
-	return func(n *GraphNode) { n.MaxConcurrency = &value }
+// WorkflowStepOptions are the options of a workflow step node (Rust's WorkflowStepOptions); a nil option is not sent.
+type WorkflowStepOptions struct {
+	// MaxVisits caps how often Rust visits the node.
+	MaxVisits *int64 `json:"max_visits,omitempty"`
+	// RequiresApproval makes the step wait for approval.
+	RequiresApproval *bool `json:"requires_approval,omitempty"`
+	// Compensate names the node whose handler compensates this step.
+	Compensate *string `json:"compensate,omitempty"`
+	// OutputKey is the state key that receives the step result.
+	OutputKey *string `json:"output_key,omitempty"`
 }
-
-// NodeWithMaxVisits sets max_visits.
-func NodeWithMaxVisits(value int64) GraphNodeOption {
-	return func(n *GraphNode) { n.MaxVisits = &value }
-}
-
-// NodeWithRequiresApproval sets requires_approval.
-func NodeWithRequiresApproval(value bool) GraphNodeOption {
-	return func(n *GraphNode) { n.RequiresApproval = &value }
-}
-
-// NodeWithCompensate sets compensate.
-func NodeWithCompensate(value string) GraphNodeOption {
-	return func(n *GraphNode) { n.Compensate = &value }
-}
-
-// NodeWithJoin sets join.
-func NodeWithJoin(value bool) GraphNodeOption {
-	return func(n *GraphNode) { n.Join = &value }
-}
-
-// NewGraphNodeStep builds a step node.
-func NewGraphNodeStep(id, handler string, opts ...GraphNodeOption) GraphNode {
-	n := GraphNode{Id: id, Handler: handler, Kind: ref(GraphNodeKindStep)}
-	for _, o := range opts {
-		o(&n)
-	}
-	return n
-}
-
-// AddStep appends a step node.
-func (b *WorkflowGraphBuilder) AddStep(id, handler string, opts ...GraphNodeOption) *WorkflowGraphBuilder {
-	return b.AddNode(NewGraphNodeStep(id, handler, opts...))
-}
-
-// NewGraphNodeMapFanOut builds a map_fan_out node.
-func NewGraphNodeMapFanOut(id, handler string, opts ...GraphNodeOption) GraphNode {
-	n := GraphNode{Id: id, Handler: handler, Kind: ref(GraphNodeKindMapFanOut)}
-	for _, o := range opts {
-		o(&n)
-	}
-	return n
-}
-
-// AddMapFanOut appends a map_fan_out node.
-func (b *WorkflowGraphBuilder) AddMapFanOut(id, handler string, opts ...GraphNodeOption) *WorkflowGraphBuilder {
-	return b.AddNode(NewGraphNodeMapFanOut(id, handler, opts...))
-}
-
-// StepHandler serves workflow steps. name is the handler name Rust asked for; input is the step input JSON.
-type StepHandler func(ctx context.Context, name string, input any) (any, error)
 
 // stepHandlers serves every step request: a handler is chosen by name, falling back to fallback, and runs with the
 // step request's own context.
-func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) Handlers {
-	return Handlers{"*": func(ctx context.Context, name, argumentsJSON string) (string, error) {
+func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) kernelHandlers {
+	return kernelHandlers{"*": func(ctx context.Context, name, argumentsJSON string) (string, error) {
 		handler := handlers[name]
 		if handler == nil {
 			handler = fallback
@@ -344,7 +302,7 @@ func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) Handler
 				return "", err
 			}
 		}
-		out, err := settled(ctx)(handler(ctx, name, input))
+		out, err := settle(ctx, handler.HandleStep(ctx, name, input), nil)
 		if err != nil {
 			return "", err
 		}
@@ -356,6 +314,19 @@ func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) Handler
 	}}
 }
 
+// checkSteps rejects a step handler or fallback that is a nil func held in StepHandler: it is no handler.
+func checkSteps(handlers map[string]StepHandler, fallback StepHandler) error {
+	for name, handler := range handlers {
+		if absent(handler) {
+			return nilHandler("the step handler " + name)
+		}
+	}
+	if wrappedNil(fallback) {
+		return nilHandler("fallback")
+	}
+	return nil
+}
+
 // WorkflowGraphRunHandlers runs a graph and serves its steps from handlers (by handler name) and fallback. Without a
 // fallback the handler names are sent as 'registered_handlers' unless req already sets them, so Rust fails before running
 // a step nobody can serve. Steps of fan-out nodes run concurrently; handlers must be safe for concurrent use. ctx
@@ -363,22 +334,34 @@ func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) Handler
 // runs with its step request's own context. When a handler's error fails the run, the returned *Error carries it as
 // Cause (errors.Is / errors.As).
 func (c *Client) WorkflowGraphRunHandlers(ctx context.Context, req WorkflowGraphRunRequest, handlers map[string]StepHandler, fallback StepHandler) (*WorkflowGraphRunResponse, error) {
+	if err := checkSteps(handlers, fallback); err != nil {
+		return nil, err
+	}
 	if fallback == nil && req.RegisteredHandlers == nil {
 		req.RegisteredHandlers = make([]string, 0, len(handlers))
 		for name := range handlers {
 			req.RegisteredHandlers = append(req.RegisteredHandlers, name)
 		}
 	}
-	return c.WorkflowGraphRun(ctx, req, stepHandlers(handlers, fallback))
+	return c.workflowGraphRunRaw(ctx, req, stepHandlers(handlers, fallback))
+}
+
+// WorkflowSequenceRunHandlers runs a workflow sequence and serves its steps from handlers (by handler name) and fallback; each handler
+// runs with its step request's own context, and ctx reaches Rust's cancellation token.
+func (c *Client) WorkflowSequenceRunHandlers(ctx context.Context, request any, handlers map[string]StepHandler, fallback StepHandler) (json.RawMessage, error) {
+	if err := checkSteps(handlers, fallback); err != nil {
+		return nil, err
+	}
+	return c.workflowSequenceRunRaw(ctx, request, stepHandlers(handlers, fallback))
 }
 
 // WorkflowCallbackStepRunHandler runs one durable callback step; execute receives the step input. When execute's error
 // fails the step, the returned *Error carries it as Cause (errors.Is / errors.As).
-func (c *Client) WorkflowCallbackStepRunHandler(ctx context.Context, req WorkflowCallbackStepRunRequest, execute func(ctx context.Context, input any) (any, error)) (*WorkflowCallbackStepRunResponse, error) {
-	if execute == nil {
-		return nil, &Error{Message: "execute callback is required"}
+func (c *Client) WorkflowCallbackStepRunHandler(ctx context.Context, req WorkflowCallbackStepRunRequest, execute ExecutorHandler) (*WorkflowCallbackStepRunResponse, error) {
+	if absent(execute) {
+		return nil, requiredHandler("execute callback is required")
 	}
-	return c.WorkflowCallbackStepRun(ctx, req, stepHandlers(nil, func(ctx context.Context, _ string, input any) (any, error) { return execute(ctx, input) }))
+	return c.workflowCallbackStepRunRaw(ctx, req, stepHandlers(nil, stepOf(execute)))
 }
 
 // StorageConnector is the host side of a Rust persistence handle: flat JSON records addressed by collection and key.
@@ -402,9 +385,9 @@ type StorageQuerier interface {
 
 // WorkflowStepStore serves durable workflow step persistence (requests with op "workflow_adapter"); it supplies storage, never policy.
 type WorkflowStepStore interface {
-	GetStepResult(arguments map[string]any) (map[string]any, error)
-	ClaimWorkflowStep(arguments map[string]any) (bool, error)
-	SaveStepResult(arguments map[string]any) error
+	GetStepResult(request map[string]any) (map[string]any, error)
+	ClaimWorkflowStep(request map[string]any) (bool, error)
+	SaveStepResult(request map[string]any) error
 }
 
 // AsyncStorageConnector is the asynchronous form of StorageConnector: each method returns at once with a future
@@ -424,9 +407,9 @@ type AsyncStorageQuerier interface {
 
 // AsyncWorkflowStepStore is the asynchronous form of WorkflowStepStore.
 type AsyncWorkflowStepStore interface {
-	GetStepResultAsync(arguments map[string]any) *Future[map[string]any]
-	ClaimWorkflowStepAsync(arguments map[string]any) *Future[bool]
-	SaveStepResultAsync(arguments map[string]any) *Future[any]
+	GetStepResultAsync(request map[string]any) *Future[map[string]any]
+	ClaimWorkflowStepAsync(request map[string]any) *Future[bool]
+	SaveStepResultAsync(request map[string]any) *Future[any]
 }
 
 // awaitConnector serves an AsyncStorageConnector as a StorageConnector, awaiting each future.
@@ -464,22 +447,22 @@ func (c awaitQuerier) Query(collection string, filters map[string]any, orderBy *
 // awaitSteps serves an AsyncWorkflowStepStore as a WorkflowStepStore, awaiting each future.
 type awaitSteps struct{ a AsyncWorkflowStepStore }
 
-func (s awaitSteps) GetStepResult(arguments map[string]any) (map[string]any, error) {
-	return s.a.GetStepResultAsync(arguments).Wait()
+func (s awaitSteps) GetStepResult(request map[string]any) (map[string]any, error) {
+	return s.a.GetStepResultAsync(request).Wait()
 }
 
-func (s awaitSteps) ClaimWorkflowStep(arguments map[string]any) (bool, error) {
-	return s.a.ClaimWorkflowStepAsync(arguments).Wait()
+func (s awaitSteps) ClaimWorkflowStep(request map[string]any) (bool, error) {
+	return s.a.ClaimWorkflowStepAsync(request).Wait()
 }
 
-func (s awaitSteps) SaveStepResult(arguments map[string]any) error {
-	_, err := s.a.SaveStepResultAsync(arguments).Wait()
+func (s awaitSteps) SaveStepResult(request map[string]any) error {
+	_, err := s.a.SaveStepResultAsync(request).Wait()
 	return err
 }
 
 // storageHandlers serve Rust's storage requests ("__ish_storage") with a connector or a workflow step store.
-func storageHandlers(connector StorageConnector, steps WorkflowStepStore) Handlers {
-	return Handlers{"__ish_storage": jsonHandler(func(_ context.Context, request map[string]any) (any, error) {
+func storageHandlers(connector StorageConnector, steps WorkflowStepStore) kernelHandlers {
+	return kernelHandlers{"__ish_storage": jsonHandler(func(_ context.Context, request map[string]any) (any, error) {
 		switch storageString(request, "op") {
 		case "get":
 			record, found, err := connector.Get(storageString(request, "collection"), storageString(request, "key"))
@@ -569,11 +552,11 @@ func storageUint(request map[string]any, name string) *uint64 {
 // the filters, ordering and limit pushed down. Closing the returned store releases the connector.
 func (c *Client) OpenStorageConnector(ctx context.Context, req PersistenceOpenConnectorRequest, connector StorageConnector) (*PersistenceStore, error) {
 	if connector == nil {
-		return nil, &Error{Message: "StorageConnector is required"}
+		return nil, &Error{message: "StorageConnector is required"}
 	}
 	_, isStorageQuerier := connector.(StorageQuerier)
 	req.ScanMode = ref((req.ScanMode != nil && *req.ScanMode) || !isStorageQuerier)
-	out, err := c.PersistenceOpenConnector(req, storageHandlers(connector, nil))
+	out, err := c.persistenceOpenConnector(req, storageHandlers(connector, nil))
 	if err != nil {
 		return nil, err
 	}
@@ -583,9 +566,9 @@ func (c *Client) OpenStorageConnector(ctx context.Context, req PersistenceOpenCo
 // OpenWorkflowStepStore registers a WorkflowStepStore as a handle for ish_ffi_workflow_callback_step_run.
 func (c *Client) OpenWorkflowStepStore(ctx context.Context, steps WorkflowStepStore) (*PersistenceStore, error) {
 	if steps == nil {
-		return nil, &Error{Message: "WorkflowStepStore is required"}
+		return nil, &Error{message: "WorkflowStepStore is required"}
 	}
-	out, err := c.PersistenceOpenConnector(PersistenceOpenConnectorRequest{WorkflowAdapter: ref(true)}, storageHandlers(nil, steps))
+	out, err := c.persistenceOpenConnector(PersistenceOpenConnectorRequest{WorkflowAdapter: ref(true)}, storageHandlers(nil, steps))
 	if err != nil {
 		return nil, err
 	}
@@ -596,7 +579,7 @@ func (c *Client) OpenWorkflowStepStore(ctx context.Context, steps WorkflowStepSt
 // connector serves no blocking call).
 func (c *Client) OpenStorageConnectorAsync(ctx context.Context, req PersistenceOpenConnectorRequest, connector AsyncStorageConnector) (*PersistenceStore, error) {
 	if connector == nil {
-		return nil, &Error{Message: "AsyncStorageConnector is required"}
+		return nil, &Error{message: "AsyncStorageConnector is required"}
 	}
 	var sync StorageConnector = awaitConnector{connector}
 	if _, ok := connector.(AsyncStorageQuerier); ok {
@@ -608,7 +591,7 @@ func (c *Client) OpenStorageConnectorAsync(ctx context.Context, req PersistenceO
 // OpenWorkflowStepStoreAsync registers an AsyncWorkflowStepStore, as OpenWorkflowStepStore.
 func (c *Client) OpenWorkflowStepStoreAsync(ctx context.Context, steps AsyncWorkflowStepStore) (*PersistenceStore, error) {
 	if steps == nil {
-		return nil, &Error{Message: "AsyncWorkflowStepStore is required"}
+		return nil, &Error{message: "AsyncWorkflowStepStore is required"}
 	}
 	return c.OpenWorkflowStepStore(ctx, awaitSteps{steps})
 }
@@ -622,9 +605,18 @@ func (c *Client) WorkflowGraphRunHandlersAsync(ctx context.Context, req Workflow
 	})
 }
 
+// WorkflowSequenceRunHandlersAsync is the asynchronous form of WorkflowSequenceRunHandlers: it returns at once with the future of its result,
+// and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
+func (c *Client) WorkflowSequenceRunHandlersAsync(ctx context.Context, request any, handlers map[string]StepHandler, fallback StepHandler) *Future[json.RawMessage] {
+	ctx = asyncCall(ctx)
+	return Go(func() (json.RawMessage, error) {
+		return c.WorkflowSequenceRunHandlers(ctx, request, handlers, fallback)
+	})
+}
+
 // WorkflowCallbackStepRunHandlerAsync is the asynchronous form of WorkflowCallbackStepRunHandler: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (c *Client) WorkflowCallbackStepRunHandlerAsync(ctx context.Context, req WorkflowCallbackStepRunRequest, execute func(ctx context.Context, input any) (any, error)) *Future[*WorkflowCallbackStepRunResponse] {
+func (c *Client) WorkflowCallbackStepRunHandlerAsync(ctx context.Context, req WorkflowCallbackStepRunRequest, execute ExecutorHandler) *Future[*WorkflowCallbackStepRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*WorkflowCallbackStepRunResponse, error) {
 		return c.WorkflowCallbackStepRunHandler(ctx, req, execute)

@@ -19,7 +19,7 @@ internal static class Leftovers
         private int _calls;
         public List<JsonElement> Requests { get; } = [];
 
-        public AsyncHostModelProvider Model => (request, _) =>
+        public Func<JsonElement, CancellationToken, ValueTask<object?>> Model => (request, _) =>
         {
             lock (Requests) Requests.Add(request.Clone());
             var call = Interlocked.Increment(ref _calls) - 1;
@@ -30,11 +30,11 @@ internal static class Leftovers
     private static object ToolCall(string name, object arguments) =>
         new { tool_calls = new[] { new { id = "call_1", name, arguments } } };
 
-    private static AgentTool Tool(string name, string description, Func<JsonElement, CancellationToken, ValueTask<object?>> execute) =>
+    private static Tool Tool(string name, string description, Func<JsonElement, CancellationToken, ValueTask<object?>> execute) =>
         new() { Name = name, Description = description, Parameters = ValueSchema, ExecuteAsync = execute };
 
-    private static AgentRunRequest Request(Script script) =>
-        new() { Model = new ModelConfig { Name = "leftovers-probe" }, ModelCallbackAsync = script.Model };
+    private static AgentRequest Request(Script script) =>
+        new() { Model = new ModelConfig { Name = "leftovers-probe" }, ModelProvider = JsonModels.JsonAsync(script.Model) };
 
     private static string? Content(JsonElement result) =>
         result.TryGetProperty("content", out var content) ? content.GetString() : null;
@@ -83,7 +83,7 @@ internal static class Leftovers
     public static object ResumeClaim(IshClient client)
     {
         using var store = new PersistenceStore(client, new PersistenceCreateRequest { Mode = PersistenceCreateRequestMode.Memory });
-        var agent = new Agent(client, new AgentRunRequest { PersistenceHandle = store.Handle });
+        var agent = new Agent(client, new AgentRequest { PersistenceHandle = store.Handle });
         client.PersistenceSnapshotSave(new PersistenceSnapshotSaveRequest
         {
             Handle = store.Handle, SnapshotId = "snap_claim",
@@ -118,7 +118,7 @@ internal static class Leftovers
             request.TryGetProperty("action", out var action) && action.GetString() == "sanitize"
                 ? new { allowed = true, sanitized_payload = request.GetProperty("payload").GetString()!.Replace("password=hunter2", "password=[REDACTED_PASSWORD]", StringComparison.Ordinal) }
                 : true;
-        (AgentRunRequest Request, List<string?> Arguments, SortedSet<string> Actions, List<string?> Events) Setup()
+        (AgentRequest Request, List<string?> Arguments, SortedSet<string> Actions, List<string?> Events) Setup()
         {
             var arguments = new List<string?>();
             var script = new Script(ToolCall("echo", new { value = "password=hunter2" }), new { content = "done" });
@@ -137,16 +137,16 @@ internal static class Leftovers
             new { content = Content(result), tool_arguments = arguments, policy_actions = actions.ToList(), event_types = events };
 
         var sync = Setup();
-        using var policy = new DataPlanePolicy(client, null, request =>
+        using var policy = new DataPlanePolicy(client, null).WithEngine(request =>
         {
             lock (sync.Actions) sync.Actions.Add(request.GetProperty("action").GetString()!);
             return Decide(request);
         });
-        var syncResult = client.StreamWithPolicy(sync.Request, item => sync.Events.Add(item.GetProperty("event_type").GetString()), policy);
+        var syncResult = client.StreamTo(sync.Request with { DataPolicyHandle = policy.Handle }, item => sync.Events.Add(item.EventType));
         var syncOut = Results(syncResult, sync.Arguments, sync.Actions, sync.Events);
 
         var later = Setup();
-        var asyncResult = await client.StreamWithPolicyAsync(later.Request, item => later.Events.Add(item.GetProperty("event_type").GetString()),
+        var asyncResult = await client.StreamWithPolicyAsync(later.Request, item => later.Events.Add(item.EventType),
             async (request, _) =>
             {
                 await Task.Yield();
@@ -183,7 +183,7 @@ internal static class Leftovers
     public static async Task<object> Sse(IshClient client)
     {
         var syncFrames = new List<string>();
-        SseAgent(client).StreamSse("go", syncFrames.Add);
+        SseAgent(client).StreamSseTo("go", syncFrames.Add);
         var asyncFrames = new List<string>();
         await foreach (var frame in SseAgent(client).StreamSseAsync("go")) asyncFrames.Add(frame);
         var first = syncFrames.Select(FrameEvent).ToList();
@@ -201,11 +201,11 @@ internal static class Leftovers
     public static async Task<object> SseForms(IshClient client)
     {
         var pushEvents = new List<string?>();
-        SseAgent(client).Stream("go", item => pushEvents.Add(item.GetProperty("event_type").GetString()));
+        SseAgent(client).StreamTo("go", item => pushEvents.Add(item.EventType));
         var pullEvents = new List<string?>();
-        await foreach (var item in SseAgent(client).StreamAsync("go")) pullEvents.Add(item.GetProperty("event_type").GetString());
+        await foreach (var item in SseAgent(client).StreamAsync("go")) pullEvents.Add(item.EventType);
         var pushFrames = new List<string?>();
-        SseAgent(client).StreamSse("go", frame => pushFrames.Add(FrameEvent(frame)));
+        SseAgent(client).StreamSseTo("go", frame => pushFrames.Add(FrameEvent(frame)));
         var pullFrames = new List<string?>();
         await foreach (var frame in SseAgent(client).StreamSseAsync("go")) pullFrames.Add(FrameEvent(frame));
         return new
@@ -235,7 +235,7 @@ internal static class Leftovers
         return new { content = Content(result), model_saw = seen };
     }
 
-    private static AgentRunRequest EchoRequest(Func<JsonElement, CancellationToken, ValueTask<object?>>? echo = null) =>
+    private static AgentRequest EchoRequest(Func<JsonElement, CancellationToken, ValueTask<object?>>? echo = null) =>
         Request(new Script(ToolCall("echo", new { value = "x" }), new { content = "done" })) with
         {
             UserPrompt = "go",
@@ -257,18 +257,18 @@ internal static class Leftovers
     public static async Task<object> CallForms(IshClient client)
     {
         Func<JsonElement, CancellationToken, ValueTask<object?>> allow = (_, _) => ValueTask.FromResult<object?>(true);
-        List<string?> Types(List<JsonElement> items) => items.Select(item => item.GetProperty("event_type").GetString()).ToList();
+        List<string?> Types(List<StreamEvent> items) => items.Select(item => (string?)item.EventType).ToList();
         var outcomes = new List<object?>();
         outcomes.Add(Content(client.Run(EchoRequest())));
         outcomes.Add(Content(await client.RunAsync(EchoRequest())));
-        var events = new List<JsonElement>();
-        client.Stream(EchoRequest(), events.Add);
+        var events = new List<StreamEvent>();
+        client.StreamTo(EchoRequest(), events.Add);
         outcomes.Add(Types(events));
         events = [];
         await foreach (var item in client.StreamAsync(EchoRequest())) events.Add(item);
         outcomes.Add(Types(events));
         var frames = new List<string?>();
-        new Agent(client, EchoRequest()).StreamSse(frame => frames.Add(FrameEvent(frame)));
+        new Agent(client, EchoRequest()).StreamSseTo(frame => frames.Add(FrameEvent(frame)));
         outcomes.Add(frames);
         frames = [];
         await foreach (var frame in new Agent(client, EchoRequest()).StreamSseAsync()) frames.Add(FrameEvent(frame));

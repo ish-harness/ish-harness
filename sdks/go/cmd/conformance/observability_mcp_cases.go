@@ -278,7 +278,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		timeout := 5.0
-		owned, err := gen.NewMcpToolSet(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout})
+		owned, err := gen.NewMcpToolSet(c, gen.McpTransportStartRequest{Command: command, Timeout: &timeout}, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -294,7 +294,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		defer mcp.Close()
-		borrowed, err := gen.NewMcpToolSetWithMcpClient(mcp)
+		borrowed, err := gen.NewMcpToolSet(nil, gen.McpTransportStartRequest{}, mcp)
 		if err != nil {
 			return nil, err
 		}

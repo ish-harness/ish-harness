@@ -10,25 +10,25 @@ namespace Ish.Conformance.Glue;
 
 public sealed class EventBus : IDisposable
 {
-    private readonly EventsHandle _h;
+    private readonly RawHandle _h;
     private readonly IshClient _client;
 
-    public EventBus(IshClient client) => (_client, _h) = (client, client.G.EventsCreateHandle());
+    public EventBus(IshClient client) => (_client, _h) = (client, RawHandle.Open(client.G, "EventsCreate"));
 
     public JsonElement Publish(string topic, JsonElement payload, string? source = null) =>
-        J.El(_h.Publish(J.Req<EventsPublishRequest>(new { topic, payload, source }))).GetProperty("event").Clone();
+        J.El((object)_h.Call("Publish", J.Req<EventsPublishRequest>(new { topic, payload, source }))).GetProperty("event").Clone();
 
     public string Subscribe(string? pattern = null) =>
-        J.El(_h.Subscribe(J.Req<EventsSubscribeRequest>(new { pattern }))).GetProperty("subscription").GetString()!;
+        J.El((object)_h.Call("Subscribe", J.Req<EventsSubscribeRequest>(new { pattern }))).GetProperty("subscription").GetString()!;
 
     public JsonElement Poll(string subscription, int? limit = null) =>
         J.El(_client.G.EventsPoll(J.Req<EventsPollRequest>(new { subscription, limit })));
 
     public IReadOnlyList<JsonElement> History() =>
-        J.El(_h.History()).GetProperty("events").EnumerateArray().Select(item => item.Clone()).ToArray();
+        J.El((object)_h.Call("History")).GetProperty("events").EnumerateArray().Select(item => item.Clone()).ToArray();
 
     public IReadOnlyList<JsonElement> Inbox(string agent, bool? unreadOnly = null, double? sinceTimestamp = null) =>
-        J.El(_h.Inbox(J.Req<EventsInboxRequest>(new { agent, unread_only = unreadOnly, since_timestamp = sinceTimestamp }))).GetProperty("events")
+        J.El((object)_h.Call("Inbox", J.Req<EventsInboxRequest>(new { agent, unread_only = unreadOnly, since_timestamp = sinceTimestamp }))).GetProperty("events")
             .EnumerateArray().Select(item => item.Clone()).ToArray();
 
     public void Dispose() => _h.Dispose();
@@ -36,21 +36,21 @@ public sealed class EventBus : IDisposable
 
 public sealed class BoundedMailbox : IDisposable
 {
-    private readonly EventsMailboxHandle _h;
+    private readonly RawHandle _h;
     private readonly IshClient _client;
 
     public BoundedMailbox(IshClient client, int? maxQueueMessages = null, long? maxQueueBytes = null,
         long? maxMessageBytes = null, long? maxTenantBacklogBytes = null) =>
-        (_client, _h) = (client, client.G.EventsMailboxCreateHandle(J.Req<EventsMailboxCreateRequest>(new
+        (_client, _h) = (client, RawHandle.Open(client.G, "EventsMailboxCreate", J.Req<EventsMailboxCreateRequest>(new
         {
             max_queue_messages = maxQueueMessages, max_queue_bytes = maxQueueBytes,
             max_message_bytes = maxMessageBytes, max_tenant_backlog_bytes = maxTenantBacklogBytes,
         })));
 
     public long Send(string topic, JsonElement payload) =>
-        J.El(_h.Send(J.Req<EventsMailboxSendRequest>(new { topic, payload }))).GetProperty("sequence").GetInt64();
+        J.El((object)_h.Call("Send", J.Req<EventsMailboxSendRequest>(new { topic, payload }))).GetProperty("sequence").GetInt64();
 
-    public JsonElement Stats() => J.El(_h.Stats());
+    public JsonElement Stats() => J.El((object)_h.Call("Stats"));
 
     public IReadOnlyDictionary<string, string> StaticTelemetryTags(string messageClass, string status)
     {
@@ -67,13 +67,13 @@ public sealed class BoundedMailbox : IDisposable
 
 public sealed class Metrics : IDisposable
 {
-    private readonly MetricsHandle _h;
-    public Metrics(IshClient client) => _h = client.G.MetricsCreateHandle();
+    private readonly RawHandle _h;
+    public Metrics(IshClient client) => _h = RawHandle.Open(client.G, "MetricsCreate");
     public void RecordCall(string entityType, double? durationMs = null) =>
-        _h.RecordCall(J.Req<MetricsRecordCallRequest>(new { entity_type = entityType, duration_ms = durationMs }));
-    public void RecordError() => _h.RecordError();
-    public void OnLifecycle(JsonElement request) => _h.OnLifecycle(J.Req<MetricsOnLifecycleRequest>(new { request }));
-    public JsonElement Snapshot() => J.El(_h.Snapshot());
+        _h.Call("RecordCall", J.Req<MetricsRecordCallRequest>(new { entity_type = entityType, duration_ms = durationMs }));
+    public void RecordError() => _h.Call("RecordError");
+    public void OnLifecycle(JsonElement request) => _h.Call("OnLifecycle", J.Req<MetricsOnLifecycleRequest>(new { request }));
+    public JsonElement Snapshot() => J.El((object)_h.Call("Snapshot"));
     public void Dispose() => _h.Dispose();
 }
 
@@ -83,13 +83,13 @@ public sealed record OTelInterceptorOptions(string? Endpoint = null, string? Ser
 
 public class OTelInterceptor : IDisposable
 {
-    private readonly OtelExporterHandle _h;
+    private readonly RawHandle _h;
 
     public OTelInterceptor(IshClient client, OTelInterceptorOptions? options = null, bool? genai = null,
         string? preset = null, string? apiKey = null, string? secretKey = null)
     {
         var o = options ?? new OTelInterceptorOptions();
-        _h = client.G.OtelExporterCreateHandle(J.Req<OtelExporterCreateRequest>(new
+        _h = RawHandle.Open(client.G, "OtelExporterCreate", J.Req<OtelExporterCreateRequest>(new
         {
             preset, endpoint = o.Endpoint, headers = o.Headers, api_key = apiKey, secret_key = secretKey,
             service_name = o.ServiceName, trace_export_data = o.TraceExportData, export_to_memory = o.ExportToMemory,
@@ -98,9 +98,9 @@ public class OTelInterceptor : IDisposable
     }
 
     public IReadOnlyList<JsonElement> ExportedSpans =>
-        J.El(_h.Spans()).GetProperty("spans").EnumerateArray().Select(span => span.Clone()).ToArray();
+        J.El((object)_h.Call("Spans")).GetProperty("spans").EnumerateArray().Select(span => span.Clone()).ToArray();
 
-    public void OnLifecycle(JsonElement request) => _h.OnLifecycle(J.Req<OtelExporterOnLifecycleRequest>(new { request }));
+    public void OnLifecycle(JsonElement request) => _h.Call("OnLifecycle", J.Req<OtelExporterOnLifecycleRequest>(new { request }));
     public void Dispose() => _h.Dispose();
 }
 

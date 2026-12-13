@@ -17,8 +17,8 @@ public static class ReviewFixesTests
     public static void StreamHandlerThatThrowsEndsTheRunWithStreamHandlerFailed()
     {
         using var client = new IshClient();
-        var error = Check.Throws<IshException>(() => client.Stream(
-            new AgentRunRequest { AgentName = "cs-stream-fail", UserPrompt = "hi", ModelCallbackAsync = (_, _) => ValueTask.FromResult(Final("done")) },
+        var error = Check.Throws<IshException>(() => client.StreamTo(
+            new AgentRequest { AgentName = "cs-stream-fail", UserPrompt = "hi", ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult(Final("done"))) },
             _ => throw new InvalidOperationException("on_event exploded")), "a throwing stream handler fails the run");
         Check.Equal("stream_handler_failed", error.Code, "error code");
         Check.That(error.Message.Contains("on_event exploded"), $"message: {error.Message}");
@@ -97,7 +97,7 @@ public static class ReviewFixesTests
     public static void FleetCloseIsRetryableAndDisposeSurvivesTheClient()
     {
         var client = new IshClient();
-        var fleet = new AsyncDelegationFleet(client, new Dictionary<string, Func<CancellationToken, string, ValueTask<string>>>
+        var fleet = new AsyncDelegationFleet(new Dictionary<string, AsyncSubagentHandler>
         {
             ["worker"] = (_, _) => ValueTask.FromResult("ok"),
         });

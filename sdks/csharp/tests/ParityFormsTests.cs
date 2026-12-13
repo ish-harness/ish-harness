@@ -13,29 +13,29 @@ public static class ParityFormsTests
 
     private static object ToolCall(string name, object arguments) => new { tool_calls = new[] { new { id = "call_1", name, arguments } } };
 
-    private static AgentRunRequest Scripted(List<JsonElement>? seen, params object[] responses)
+    private static AgentRequest Scripted(List<JsonElement>? seen, params object[] responses)
     {
         var calls = 0;
-        return new AgentRunRequest
+        return new AgentRequest
         {
             Model = new ModelConfig { Name = "parity-test" }, UserPrompt = "go",
-            ModelCallback = (request, _) =>
+            ModelProvider = JsonModels.Json((request, _) =>
             {
                 if (seen is not null) lock (seen) seen.Add(request.Clone());
                 var call = Interlocked.Increment(ref calls) - 1;
                 return call < responses.Length ? responses[call] : new { content = "done" };
-            },
+            }),
         };
     }
 
-    private static AgentTool Echo(string name = "echo") =>
+    private static Tool Echo(string name = "echo") =>
         new() { Name = name, Description = "Echo a value", Parameters = ValueSchema, Execute = (_, _) => $"{name}:ok" };
 
-    private static AgentRunRequest EchoRequest() => Scripted(null, ToolCall("echo", new { value = "x" })) with { Tools = [Echo()] };
+    private static AgentRequest EchoRequest() => Scripted(null, ToolCall("echo", new { value = "x" })) with { Tools = [Echo()] };
 
     private static string? Content(JsonElement result) => result.GetProperty("content").GetString();
 
-    private static string Types(IEnumerable<JsonElement> items) => string.Join(",", items.Select(item => item.GetProperty("event_type").GetString()));
+    private static string Types(IEnumerable<StreamEvent> items) => string.Join(",", items.Select(item => item.EventType));
 
     private static string Frames(IEnumerable<string> frames) => string.Join(",", frames.Select(frame =>
         frame.Split('\n').First(line => line.StartsWith("event:", StringComparison.Ordinal))["event:".Length..].Trim()));
@@ -59,23 +59,23 @@ public static class ParityFormsTests
         Check.Equal(EchoEvents, Types(Agent().Stream("go")), "agent blocking pull with a prompt");
         Check.Equal(EchoEvents, Types(await Collect(client.StreamAsync(EchoRequest()))), "client async pull");
         Check.Equal(EchoEvents, Types(await Collect(Agent().StreamAsync())), "agent async pull");
-        var pushed = new List<JsonElement>();
-        Check.Equal("done", Content(await client.StreamAsync(EchoRequest(), pushed.Add)), "client async callback result");
+        var pushed = new List<StreamEvent>();
+        Check.Equal("done", Content(await client.StreamToAsync(EchoRequest(), pushed.Add)), "client async callback result");
         Check.Equal(EchoEvents, Types(pushed), "client async callback events");
         pushed = [];
-        Check.Equal("done", Content(await Agent().StreamAsync(pushed.Add)), "agent async callback result");
+        Check.Equal("done", Content(await Agent().StreamToAsync(pushed.Add)), "agent async callback result");
         Check.Equal(EchoEvents, Types(pushed), "agent async callback events");
         Check.Equal(EchoEvents, Frames(client.StreamSse(EchoRequest())), "client SSE blocking pull");
         Check.Equal(EchoEvents, Frames(await Collect(client.StreamSseAsync(EchoRequest()))), "client SSE async pull");
         Check.Equal(EchoEvents, Frames(Agent().StreamSse()), "agent SSE blocking pull");
         var frames = new List<string>();
-        Check.Equal("done", Content(client.StreamSse(EchoRequest(), frames.Add)), "client SSE callback result");
+        Check.Equal("done", Content(client.StreamSseTo(EchoRequest(), frames.Add)), "client SSE callback result");
         Check.Equal(EchoEvents, Frames(frames), "client SSE callback frames");
         frames = [];
-        Check.Equal("done", Content(await client.StreamSseAsync(EchoRequest(), frames.Add)), "client SSE async callback result");
+        Check.Equal("done", Content(await client.StreamSseToAsync(EchoRequest(), frames.Add)), "client SSE async callback result");
         Check.Equal(EchoEvents, Frames(frames), "client SSE async callback frames");
         frames = [];
-        Check.Equal("done", Content(await Agent().StreamSseAsync(frames.Add)), "agent SSE async callback result");
+        Check.Equal("done", Content(await Agent().StreamSseToAsync(frames.Add)), "agent SSE async callback result");
         Check.Equal(EchoEvents, Frames(frames), "agent SSE async callback frames");
     }
 
@@ -84,7 +84,7 @@ public static class ParityFormsTests
     {
         using var client = new IshClient();
         var first = client.Stream(EchoRequest()).First();
-        Check.Equal("tool_start", first.GetProperty("event_type").GetString(), "first event");
+        Check.Equal("tool_start", first.EventType, "first event");
         // The client still runs after the enumerator was disposed early.
         Check.Equal("done", Content(client.Run(EchoRequest())), "a later run");
     }
@@ -102,7 +102,7 @@ public static class ParityFormsTests
     public static async Task PolicyFormsTakeASynchronousOrAnAsynchronousDelegate()
     {
         using var client = new IshClient();
-        AgentRunRequest Request() => EchoRequest() with { SanitizeLiteralArguments = true };
+        AgentRequest Request() => EchoRequest() with { SanitizeLiteralArguments = true };
         var calls = 0;
         Func<JsonElement, object?> decide = _ => { Interlocked.Increment(ref calls); return true; };
         Func<JsonElement, CancellationToken, ValueTask<object?>> evaluate = async (_, token) =>
@@ -114,7 +114,7 @@ public static class ParityFormsTests
         Check.Equal("done", Content(client.RunWithPolicy(Request(), decide)), "client sync policy");
         Check.Equal("done", Content(await client.RunWithPolicyAsync(Request(), evaluate)), "client async policy");
         Check.Equal("done", Content(await client.RunWithPolicyAsync(Request(), decide)), "client sync policy in an async call");
-        var events = new List<JsonElement>();
+        var events = new List<StreamEvent>();
         Check.Equal("done", Content(new Agent(client, Request()).StreamWithPolicy(events.Add, decide)), "agent sync stream policy");
         Check.Equal(EchoEvents, Types(events), "agent stream policy events");
         events = [];
@@ -130,8 +130,8 @@ public static class ParityFormsTests
     public static void RegistrationFormsAreEqualOnTheAgentAndTheRequest()
     {
         using var client = new IshClient();
-        var helper = new AgentSubagent { Name = "helper", Description = "Helps", Instructions = "Help." };
-        string Names(Func<AgentRunRequest, JsonElement> run)
+        var helper = new SubagentDefinition { Name = "helper", Description = "Helps", Instructions = "Help." };
+        string Names(Func<AgentRequest, JsonElement> run)
         {
             var seen = new List<JsonElement>();
             run(Scripted(seen));
@@ -142,9 +142,7 @@ public static class ParityFormsTests
         Check.Equal(expected, Names(r => new Agent(client, r).AddTools([Echo(), Echo("lookup")]).AddWorkflows([Echo("publish")]).AddSubagents([helper]).Run()), "agent lists");
         Check.Equal(expected, Names(r => client.Run(r.AddTool(Echo()).AddTool(Echo("lookup")).AddWorkflow(Echo("publish")).AddSubagent(helper))), "request single");
         Check.Equal(expected, Names(r => client.Run(r.AddTools([Echo(), Echo("lookup")]).AddWorkflows([Echo("publish")]).AddSubagents([helper]))), "request lists");
-        var agent = new Agent(client, new AgentRunRequest()).AddTools([Echo()]);
-        Check.Equal(1, agent.Request.Tools!.Count, "the agent's request holds what was registered");
-        Check.Throws<ArgumentNullException>(() => new AgentRunRequest().AddTools([null!]), "a null item");
+        Check.Throws<ArgumentNullException>(() => new AgentRequest().AddTools([null!]), "a null item");
     }
 
     private static async ValueTask<object?> Later(object? value)
@@ -154,15 +152,15 @@ public static class ParityFormsTests
     }
 
     // Each host handler kind's request, with a synchronous or an asynchronous (pending) handler.
-    private static readonly (string Kind, Func<bool, AgentRunRequest> Request)[] Kinds =
+    private static readonly (string Kind, Func<bool, AgentRequest> Request)[] Kinds =
     [
         ("tool", sync => Scripted(null, ToolCall("echo", new { value = "x" })) with
-            { Tools = [new AgentTool { Name = "echo", Parameters = ValueSchema, Execute = sync ? (_, _) => "ok" : null, ExecuteAsync = sync ? null : (_, _) => Later("ok") }] }),
+            { Tools = [new Tool { Name = "echo", Parameters = ValueSchema, Execute = sync ? (_, _) => "ok" : null, ExecuteAsync = sync ? null : (_, _) => Later("ok") }] }),
         ("workflow", sync => Scripted(null, ToolCall("publish", new { value = "x" })) with
-            { Workflows = [new AgentTool { Name = "publish", Parameters = ValueSchema, Execute = sync ? (_, _) => "ok" : null, ExecuteAsync = sync ? null : (_, _) => Later("ok") }] }),
+            { Workflows = [new Tool { Name = "publish", Parameters = ValueSchema, Execute = sync ? (_, _) => "ok" : null, ExecuteAsync = sync ? null : (_, _) => Later("ok") }] }),
         ("subagent", sync => Scripted(null, ToolCall("task", new { subagent_name = "helper", prompt = "go" })) with
-            { Subagents = [new AgentSubagent { Name = "helper", Description = "Helps", HostExecute = sync ? (_, _) => "ok" : null, HostExecuteAsync = sync ? null : (_, _) => Later("ok") }] }),
-        ("model", sync => sync ? Scripted(null) : Scripted(null) with { ModelCallback = null, ModelCallbackAsync = (_, _) => Later(new { content = "done" }) }),
+            { Subagents = [sync ? new HostSubagent("helper", "Helps", (_, _, _) => "ok") : new HostSubagent("helper", "Helps", (_, _, _) => Later("ok"))] }),
+        ("model", sync => sync ? Scripted(null) : Scripted(null) with { ModelProvider = JsonModels.JsonAsync((_, _) => Later(new { content = "done" })) }),
         ("lifecycle", sync => sync ? Scripted(null) with { Lifecycle = _ => null }
             : Scripted(null) with { LifecycleAsync = async _ => { await Task.Delay(10); return null; } }),
     ];
@@ -188,7 +186,7 @@ public static class ParityFormsTests
         var served = new ConcurrentQueue<string>();
         var request = Scripted(null, ToolCall("echo", new { value = "x" })) with
         {
-            Tools = [new AgentTool
+            Tools = [new Tool
             {
                 Name = "echo", Parameters = ValueSchema,
                 Execute = (_, _) => { served.Enqueue("sync"); return "ok"; },
@@ -204,46 +202,36 @@ public static class ParityFormsTests
     {
         using var client = new IshClient();
         var drafts = 0;
-        var sync = Scripted(null) with { DraftModelCallback = (_, _) => { Interlocked.Increment(ref drafts); return new { content = "done" }; } };
+        var sync = Scripted(null) with { DraftModelProvider = JsonModels.Json((_, _) => { Interlocked.Increment(ref drafts); return new { content = "done" }; }) };
         Check.Equal("done", Content(client.Run(sync)), "sync draft model run");
-        var asyncDraft = Scripted(null) with { DraftModelCallbackAsync = (_, _) => { Interlocked.Increment(ref drafts); return Later(new { content = "done" }); } };
+        var asyncDraft = Scripted(null) with { DraftModelProvider = JsonModels.JsonAsync((_, _) => { Interlocked.Increment(ref drafts); return Later(new { content = "done" }); }) };
         Check.Equal("done", Content(await client.RunAsync(asyncDraft)), "async draft model run");
         var payload = IshClient.AgentPayload(sync);
         Check.Equal("""{"host":true}""", payload["speculative_draft_model"]!.ToJsonString(), "the request asks Rust for the host draft model");
-    }
-
-    // Persistence hooks in their synchronous form.
-    private sealed class SyncPersistence : IHostPersistence
-    {
-        public readonly ConcurrentQueue<string> Hooks = new();
-        public object? StartTrace(HostPersistenceCall call) { Hooks.Enqueue(call.Hook); return null; }
-        public object? EndTrace(HostPersistenceCall call) { Hooks.Enqueue(call.Hook); return null; }
-    }
-
-    // Persistence hooks in their asynchronous (pending) form.
-    private sealed class AsyncPersistence : IHostPersistence
-    {
-        public readonly ConcurrentQueue<string> Hooks = new();
-        public async ValueTask<object?> EndTraceAsync(HostPersistenceCall call)
-        {
-            await Task.Delay(5);
-            Hooks.Enqueue(call.Hook);
-            return null;
-        }
     }
 
     [Test]
     public static async Task PersistenceHooksServeInTheirSynchronousAndAsynchronousForms()
     {
         using var client = new IshClient();
-        var sync = new SyncPersistence();
-        Check.Equal("end_trace,start_trace", string.Join(",", HostPersistenceHooks.Implemented(sync).Order(StringComparer.Ordinal)), "implemented sync hooks");
+        ConcurrentQueue<string> syncHooks = new(), asyncHooks = new();
+        var sync = new HostPersistence
+        {
+            StartTrace = request => syncHooks.Enqueue(request.Hook.ToString()),
+            EndTrace = request => syncHooks.Enqueue(request.Hook.ToString()),
+        };
         Check.Equal("done", Content(client.Run(Scripted(null) with { TraceId = "t-sync", HostPersistence = sync })), "sync hooks, blocking run");
-        Check.Equal("start_trace,end_trace", string.Join(",", sync.Hooks), "sync hooks ran");
-        var pending = new AsyncPersistence();
-        Check.Equal("end_trace", string.Join(",", HostPersistenceHooks.Implemented(pending)), "implemented async hook");
+        Check.Equal("StartTrace,EndTrace", string.Join(",", syncHooks), "sync hooks ran");
+        var pending = new HostPersistence
+        {
+            EndTraceAsync = async request =>
+            {
+                await Task.Delay(5);
+                asyncHooks.Enqueue(request.Hook.ToString());
+            },
+        };
         Check.Equal("done", Content(await client.RunAsync(Scripted(null) with { TraceId = "t-async", HostPersistence = pending })), "async hook, async run");
-        Check.Equal("end_trace", string.Join(",", pending.Hooks), "async hook ran");
+        Check.Equal("EndTrace", string.Join(",", asyncHooks), "async hook ran");
     }
 
     // A connector and step store in their asynchronous form, each answer completing later.
@@ -338,7 +326,7 @@ public static class ParityFormsTests
             .AddStep("a", input => new Dictionary<string, object?> { ["a"] = 1 })
             .AddStep("b", input => new Dictionary<string, object?> { ["b"] = 2 })
             .AddJoinStep("join", async (input, token) => { await Task.Delay(5, token); return new Dictionary<string, object?> { ["joined"] = true }; })
-            .AddParallelEdges("start", "a", "b").AddEdge("a", "join").AddEdge("b", "join").AddEdge("join", "END");
+            .AddParallel("start", "a", "b").AddEdge("a", "join").AddEdge("b", "join").AddEdge("join", "END");
         Check.That(workflow.Graph.Nodes!.Single(n => n.Id == "join").Join == true, "the async join step is a join node");
         var state = (JsonElement)(await workflow.RunAsync(new Dictionary<string, object?>())).State!;
         Check.That(state.GetProperty("joined").GetBoolean(), "the async join step ran");
@@ -353,7 +341,7 @@ public static class ParityFormsTests
             async (args, token) => { await Task.Delay(5, token); return new { allowed = true, sanitized_payload = "engine:" + args.GetProperty("payload").GetString() }; });
         Check.Equal("engine:secret", sanitized, "async engine sanitize");
         var handlers = new HostHandlers();
-        handlers["policy_engine"] = (args, _) => new { allowed = true, sanitized_payload = "generic:" + args.GetProperty("payload").GetString() };
+        handlers.Add("policy_engine", (args, _) => new { allowed = true, sanitized_payload = "generic:" + args.GetProperty("payload").GetString() });
         var payload = new Dictionary<string, object?> { ["handle"] = policy.Handle, ["payload"] = "x" };
         Check.Equal("generic:x", client.CallWithHandlers("data_policy.engine.sanitize", payload, handlers).GetProperty("sanitized").GetString(), "CallWithHandlers");
         Check.Equal("generic:x", (await client.CallWithHandlersAsync("data_policy.engine.sanitize", payload, handlers)).GetProperty("sanitized").GetString(), "CallWithHandlersAsync");

@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) file_not_found (crates/ish-core/schemas/error-codes.json). context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message). */
+/** The failure of error code(s) file_not_found (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message). */
 public final class FileNotFoundException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -23,7 +23,7 @@ public final class FileNotFoundException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

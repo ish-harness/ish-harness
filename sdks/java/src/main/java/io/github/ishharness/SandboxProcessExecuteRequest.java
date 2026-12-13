@@ -5,7 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param command the command member
+ * @param cpuTimeSeconds the cpu_time_seconds member (optional)
+ * @param disableCpuLimit Only used with process_sandbox
+ * @param disableMemoryLimit Only used with process_sandbox
+ * @param handle Sandbox handle from sandbox.create
+ * @param kernelIsolation the kernel_isolation member (optional)
+ * @param memoryBytes the memory_bytes member (optional)
+ * @param network Only used with kernel_isolation
+ * @param processSandbox the process_sandbox member (optional)
+ * @param strictCpu true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default: strict when cpu_time_seconds is given
+ * @param strictMemory true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort. Default: strict when memory_bytes is given
+ * @param timeoutMs the timeout_ms member (optional)
+ */
 public record SandboxProcessExecuteRequest(
     @JsonProperty("command") @JsonInclude(JsonInclude.Include.ALWAYS) String command,
     @JsonProperty("cpu_time_seconds") @JsonInclude(JsonInclude.Include.NON_NULL) Long cpuTimeSeconds,
@@ -20,24 +35,20 @@ public record SandboxProcessExecuteRequest(
     @JsonProperty("strict_memory") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean strictMemory,
     @JsonProperty("timeout_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Long timeoutMs
 ) {
-  /** {@code cpuTimeSeconds} as a Duration (seconds, rounded up on the wire). */
-  @JsonIgnore
-  public java.time.Duration cpuTimeDuration() {
-    return cpuTimeSeconds == null ? null : java.time.Duration.ofSeconds(cpuTimeSeconds);
-  }
-
-  /** {@code timeoutMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeoutMs == null ? null : java.time.Duration.ofMillis(timeoutMs);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.command = command;
@@ -70,78 +81,145 @@ public record SandboxProcessExecuteRequest(
     private Boolean strictMemory;
     private Long timeoutMs;
 
+    private Builder() {}
+
+    /**
+     * Sets command.
+     *
+     * @param value the command member
+     * @return this builder
+     */
     public Builder command(String value) {
       this.command = value;
       return this;
     }
 
+    /**
+     * Sets cpuTimeSeconds.
+     *
+     * @param value the cpu_time_seconds member (optional)
+     * @return this builder
+     */
     public Builder cpuTimeSeconds(Long value) {
       this.cpuTimeSeconds = value;
       return this;
     }
 
+    /**
+     * Sets disableCpuLimit.
+     *
+     * @param value Only used with process_sandbox
+     * @return this builder
+     */
     public Builder disableCpuLimit(Boolean value) {
       this.disableCpuLimit = value;
       return this;
     }
 
+    /**
+     * Sets disableMemoryLimit.
+     *
+     * @param value Only used with process_sandbox
+     * @return this builder
+     */
     public Builder disableMemoryLimit(Boolean value) {
       this.disableMemoryLimit = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Sandbox handle from sandbox.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets kernelIsolation.
+     *
+     * @param value the kernel_isolation member (optional)
+     * @return this builder
+     */
     public Builder kernelIsolation(Boolean value) {
       this.kernelIsolation = value;
       return this;
     }
 
+    /**
+     * Sets memoryBytes.
+     *
+     * @param value the memory_bytes member (optional)
+     * @return this builder
+     */
     public Builder memoryBytes(Long value) {
       this.memoryBytes = value;
       return this;
     }
 
+    /**
+     * Sets network.
+     *
+     * @param value Only used with kernel_isolation
+     * @return this builder
+     */
     public Builder network(Boolean value) {
       this.network = value;
       return this;
     }
 
+    /**
+     * Sets processSandbox.
+     *
+     * @param value the process_sandbox member (optional)
+     * @return this builder
+     */
     public Builder processSandbox(Boolean value) {
       this.processSandbox = value;
       return this;
     }
 
+    /**
+     * Sets strictCpu.
+     *
+     * @param value true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default: strict when cpu_time_seconds is given
+     * @return this builder
+     */
     public Builder strictCpu(Boolean value) {
       this.strictCpu = value;
       return this;
     }
 
+    /**
+     * Sets strictMemory.
+     *
+     * @param value true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort. Default: strict when memory_bytes is given
+     * @return this builder
+     */
     public Builder strictMemory(Boolean value) {
       this.strictMemory = value;
       return this;
     }
 
+    /**
+     * Sets timeoutMs.
+     *
+     * @param value the timeout_ms member (optional)
+     * @return this builder
+     */
     public Builder timeoutMs(Long value) {
       this.timeoutMs = value;
       return this;
     }
 
-    /** Sets {@code cpuTimeSeconds} from a Duration. */
-    public Builder cpuTimeDuration(java.time.Duration value) {
-      this.cpuTimeSeconds = value == null ? null : (value.toNanos() + 999_999_999L) / 1_000_000_000L;
-      return this;
-    }
-
-    /** Sets {@code timeoutMs} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeoutMs = value == null ? null : value.toMillis();
-      return this;
-    }
-
+    /**
+     * Builds the SandboxProcessExecuteRequest.
+     *
+     * @return the value
+     */
     public SandboxProcessExecuteRequest build() {
       return new SandboxProcessExecuteRequest(command, cpuTimeSeconds, disableCpuLimit, disableMemoryLimit, handle, kernelIsolation, memoryBytes, network, processSandbox, strictCpu, strictMemory, timeoutMs);
     }

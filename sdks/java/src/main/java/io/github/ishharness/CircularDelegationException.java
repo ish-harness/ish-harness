@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) subagent_cycle (crates/ish-core/schemas/error-codes.json). A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
+/** The failure of error code(s) subagent_cycle (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
 public final class CircularDelegationException extends IshException {
   private static final long serialVersionUID = 1L;
 

@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param callerHistory the caller_history member (optional)
+ * @param history the history member
+ * @param persistedSessionHistory the persisted_session_history member (optional)
+ * @param userPrompt the user_prompt member (optional)
+ */
 public record RunnerTranscriptAfterPersistedPrefixRequest(
     @JsonProperty("caller_history") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> callerHistory,
     @JsonProperty("history") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> history,
     @JsonProperty("persisted_session_history") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> persistedSessionHistory,
     @JsonProperty("user_prompt") @JsonInclude(JsonInclude.Include.NON_NULL) String userPrompt
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.callerHistory = callerHistory;
@@ -34,26 +49,57 @@ public record RunnerTranscriptAfterPersistedPrefixRequest(
     private List<Map<String, Object>> persistedSessionHistory;
     private String userPrompt;
 
+    private Builder() {}
+
+    /**
+     * Sets callerHistory.
+     *
+     * @param value the caller_history member (optional)
+     * @return this builder
+     */
     public Builder callerHistory(List<Map<String, Object>> value) {
       this.callerHistory = value;
       return this;
     }
 
+    /**
+     * Sets history.
+     *
+     * @param value the history member
+     * @return this builder
+     */
     public Builder history(List<Map<String, Object>> value) {
       this.history = value;
       return this;
     }
 
+    /**
+     * Sets persistedSessionHistory.
+     *
+     * @param value the persisted_session_history member (optional)
+     * @return this builder
+     */
     public Builder persistedSessionHistory(List<Map<String, Object>> value) {
       this.persistedSessionHistory = value;
       return this;
     }
 
+    /**
+     * Sets userPrompt.
+     *
+     * @param value the user_prompt member (optional)
+     * @return this builder
+     */
     public Builder userPrompt(String value) {
       this.userPrompt = value;
       return this;
     }
 
+    /**
+     * Builds the RunnerTranscriptAfterPersistedPrefixRequest.
+     *
+     * @return the value
+     */
     public RunnerTranscriptAfterPersistedPrefixRequest build() {
       return new RunnerTranscriptAfterPersistedPrefixRequest(callerHistory, history, persistedSessionHistory, userPrompt);
     }

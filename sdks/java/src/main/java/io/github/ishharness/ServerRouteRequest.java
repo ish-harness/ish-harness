@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param accept the accept member (optional)
+ * @param body the body member (optional)
+ * @param method the method member
+ * @param target the target member
+ * @param extra members the schema does not name
+ */
 public record ServerRouteRequest(
     @JsonProperty("accept") @JsonInclude(JsonInclude.Include.NON_NULL) String accept,
     @JsonProperty("body") @JsonInclude(JsonInclude.Include.NON_NULL) String body,
@@ -13,18 +21,30 @@ public record ServerRouteRequest(
     @JsonProperty("target") @JsonInclude(JsonInclude.Include.ALWAYS) String target,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.accept = accept;
@@ -43,31 +63,68 @@ public record ServerRouteRequest(
     private String target = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets accept.
+     *
+     * @param value the accept member (optional)
+     * @return this builder
+     */
     public Builder accept(String value) {
       this.accept = value;
       return this;
     }
 
+    /**
+     * Sets body.
+     *
+     * @param value the body member (optional)
+     * @return this builder
+     */
     public Builder body(String value) {
       this.body = value;
       return this;
     }
 
+    /**
+     * Sets method.
+     *
+     * @param value the method member
+     * @return this builder
+     */
     public Builder method(String value) {
       this.method = value;
       return this;
     }
 
+    /**
+     * Sets target.
+     *
+     * @param value the target member
+     * @return this builder
+     */
     public Builder target(String value) {
       this.target = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ServerRouteRequest.
+     *
+     * @return the value
+     */
     public ServerRouteRequest build() {
       return new ServerRouteRequest(accept, body, method, target, extra);
     }

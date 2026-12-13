@@ -3,22 +3,24 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** Host handler shapes. A handler of an Ops completion entry point is a Callbacks.Handler: it receives the request name, its
+/** Host handler shapes. A handler of an IshClient completion entry point is a Callbacks.Handler: it receives the request name, its
  * arguments JSON and the Cancellation of that request (Rust's cancel notice or the call's cancellation fires it and
  * interrupts the handler's thread), and returns the result as JSON text. */
-public final class Callbacks {
-  private Callbacks() {}
-
+public interface Callbacks {
   /** Serves one completion request: its name, arguments JSON and Cancellation in, the result JSON text out. An exception
    * fails the request with its failure report (Rust keeps it under the request id). */
-  @FunctionalInterface public interface Handler { String handle(String name, String args, Cancellation cancellation) throws Exception; }
+  @FunctionalInterface public interface Handler {
+    String handle(String name, String args, Cancellation cancellation) throws Exception;
+  }
 
   /** Serves a JSON request: returns a JSON-encodable answer (or null), or a CompletionStage of one (awaited, see
    * IshClient.awaitStage), so one handler shape serves both synchronous and asynchronous hosts. */
-  @FunctionalInterface public interface JsonHandler { Object handle(JsonNode request) throws Exception; }
-
-  /** A Handler that parses the arguments for handler and encodes its (settled) answer. */
-  public static Handler json(JsonHandler handler) {
-    return (name, args, cancellation) -> IshJson.text(IshClient.settle(handler.handle(IshJson.parse(args)), null));
+  @FunctionalInterface public interface JsonHandler {
+    Object handle(JsonNode request) throws Exception;
   }
+  /** Serves a JSON request asynchronously: the CompletionStage of a JSON-encodable answer (or null). */
+  @FunctionalInterface public interface AsyncJsonHandler {
+    java.util.concurrent.CompletionStage<?> handle(JsonNode request) throws Exception;
+  }
+
 }

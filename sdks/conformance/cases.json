@@ -69,7 +69,7 @@
           "count": 7,
           "label": "seven"
         },
-        "text": "Plain text context with Unicode: caf\u00e9.",
+        "text": "Plain text context with Unicode: café.",
         "yaml": "invoice:\n  id: INV-42\n  total: 42",
         "code": "fn total() -> u32 { 42 }",
         "markdown": "# Ledger\nEvidence is preserved."
@@ -85,7 +85,7 @@
               "count": 7,
               "label": "seven"
             },
-            "text": "Plain text context with Unicode: caf\u00e9.",
+            "text": "Plain text context with Unicode: café.",
             "yaml": "invoice:\n  id: INV-42\n  total: 42",
             "code": "fn total() -> u32 { 42 }",
             "markdown": "# Ledger\nEvidence is preserved."
@@ -702,6 +702,36 @@
             "called": "first"
           },
           "mcp_stdio": {
+            "handled": 4,
+            "responses": [
+              {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {}
+              },
+              {
+                "jsonrpc": "2.0",
+                "error": {
+                  "code": -32700,
+                  "message": "Parse error"
+                }
+              },
+              {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": {
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "first"
+                    }
+                  ],
+                  "isError": false
+                }
+              }
+            ]
+          },
+          "mcp_stdio_async": {
             "handled": 4,
             "responses": [
               {
@@ -1424,7 +1454,7 @@
                 "virtualize": true
               },
               "subagent.task.virtualized_reference": {
-                "text": "[Source Data Reference \u2014 report]: Virtualized payload (601 chars) stored as handle `$DATA:sha256:abc`. Pass `$DATA:sha256:abc` to analytical tools to dereference in-memory."
+                "text": "[Source Data Reference — report]: Virtualized payload (601 chars) stored as handle `$DATA:sha256:abc`. Pass `$DATA:sha256:abc` to analytical tools to dereference in-memory."
               },
               "subagent.task.format_report": {
                 "agent": "reviewer",
@@ -2532,6 +2562,25 @@
       }
     },
     {
+      "id": "policy_engine_without_handler_is_not_configured",
+      "kind": "source_register_resolution",
+      "description": "The run takes a policy engine that has no handler (a null engine: Go, a nil PolicyEngine; a nil func wrapped as PolicyDecisionFunc is rejected with invalid_argument instead): it is not configured, so Rust's own data-plane policy resolves the source register; an engine with no handler never denies every access.",
+      "temperature": null,
+      "initial_source_data": {
+        "producer": "Source register payload."
+      },
+      "resolve_source_data_in_rust": true,
+      "skip_rust_deref": true,
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 2,
+        "tool_arguments": [
+          "Source register payload."
+        ]
+      }
+    },
+    {
       "id": "source_register_inherited_data_resolution",
       "kind": "source_register_resolution",
       "temperature": null,
@@ -2581,7 +2630,7 @@
         ],
         "scoped_data_fragments": [
           "invoice total = 42",
-          "[Source Data \u2014 invoice_data]"
+          "[Source Data — invoice_data]"
         ],
         "excluded_data_fragments": [
           "private unrelated notes",
@@ -2634,7 +2683,7 @@
           "grandchild-test-model"
         ],
         "reviewer_prompt_marker": "[Context Reference]",
-        "verifier_prompt_marker": "[Source Data \u2014 invoice_data]",
+        "verifier_prompt_marker": "[Source Data — invoice_data]",
         "verifier_data_fragment": "invoice total = 42",
         "depth_error": "Subagent recursion depth 3 exceeded max_depth=2",
         "auditor_model": "auditor-test-model",
@@ -2719,10 +2768,10 @@
           ],
           "a2a_correlation_count": 2,
           "a2a_fractional_limit_rejected": true,
-          "agui_sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"\u03bb\"}, \"timestamp\": 1.5}\n\n",
+          "agui_sse": "event: token\ndata: {\"event_type\": \"token\", \"data\": {\"text\":\"λ\"}, \"timestamp\": 1.5}\n\n",
           "agui_default_timestamp_is_valid": true,
           "agui_invalid_event_rejected": true,
-          "json_roundtrip_unicode": "\u03bb/\u96ea",
+          "json_roundtrip_unicode": "λ/雪",
           "json_roundtrip_nested": true
         }
       }
@@ -2949,6 +2998,7 @@
     {
       "id": "literal_argument_sanitization_is_shared",
       "kind": "literal_argument_sanitization",
+      "description": "The run names a data policy that keeps the literal sanitizer as its engine (DataPlanePolicy.with_engine) and registers no policy callback: Rust asks the kept engine, which rewrites the literal tool argument's ticket=ISH-7731 marker. Rust's default policy leaves that marker alone, so [KEPT_ENGINE] proves the kept engine answered.",
       "temperature": null,
       "max_turns": 2,
       "sanitize_literal_arguments": true,
@@ -2957,7 +3007,7 @@
         "content": "ok",
         "model_calls": 2,
         "tool_arguments": [
-          "password=[REDACTED_PASSWORD]"
+          "ticket=[KEPT_ENGINE]"
         ]
       }
     },
@@ -6291,7 +6341,7 @@
             "connection": "close"
           },
           "approval_response_body": "{\"action\":{\"tool\":\"write\"},\"reason\":\"review\",\"resume_url\":\"/v1/approvals/s1\",\"snapshot_id\":\"s1\",\"status\":\"approval_required\"}",
-          "stream_sse_agent": "event: delta\ndata: {\"event_type\":\"delta\",\"text\":\"\u03bb\"}\n\n",
+          "stream_sse_agent": "event: delta\ndata: {\"event_type\":\"delta\",\"text\":\"λ\"}\n\n",
           "stream_sse_bus": "event: inventory.updated\ndata: {\"topic\":\"inventory.updated\"}\n\n",
           "stream_plan_sse": {
             "status": 200,
@@ -6308,7 +6358,7 @@
             "connection": "keep-alive"
           },
           "not_found_status_path_body": "{\"error\":\"Path '/missing' not found\"}",
-          "stream_ndjson": "{\"text\":\"\u03bb\"}\n",
+          "stream_ndjson": "{\"text\":\"λ\"}\n",
           "stream_keepalive": ": keepalive\n\n",
           "stream_sse_error": "event: error\ndata: {\"error\":\"failed\"}\n\n",
           "stream_ndjson_error": "{\"error\":\"failed\",\"event\":\"error\"}\n",
@@ -7663,7 +7713,7 @@
           "payload": {
             "format": "ndjson",
             "data": {
-              "t": "\u00e9"
+              "t": "é"
             },
             "chunked": true
           }
@@ -7819,7 +7869,7 @@
             "path": null
           },
           "http_ndjson_chunk": {
-            "record": "b\r\n{\"t\":\"\u00e9\"}\n\r\n"
+            "record": "b\r\n{\"t\":\"é\"}\n\r\n"
           },
           "mcp_text_result": {
             "id": 7,
@@ -9966,7 +10016,7 @@
           "header_timeout": "POST /run HTTP/1.1\r\nHost: x\r\n",
           "body_limit": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 100\r\nConnection: close\r\n\r\n",
           "body_limit_unauthenticated": "POST /run HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\nConnection: close\r\n\r\n",
-          "body_not_utf8": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 1\r\nConnection: close\r\n\r\n\u00ff",
+          "body_not_utf8": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 1\r\nConnection: close\r\n\r\nÿ",
           "conflicting_content_length": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 0\r\nContent-Length: 5\r\nConnection: close\r\n\r\n",
           "repeated_authorization_first_wins": "GET /health HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nAuthorization: Bearer other\r\nConnection: close\r\n\r\n",
           "handler_failed": "POST /run HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer secret\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"prompt\":\"fail\"}",
@@ -10241,7 +10291,7 @@
           "operation": "server.json_body",
           "payload": {
             "data": {
-              "text": "\u03bb",
+              "text": "λ",
               "n": 1
             }
           }
@@ -10252,7 +10302,7 @@
           "payload": {
             "event_type": "delta",
             "data": {
-              "text": "\u03bb"
+              "text": "λ"
             }
           }
         },
@@ -10279,11 +10329,11 @@
         "model_calls": 1,
         "operation_sequence_results": {
           "json_body": {
-            "body": "{\"n\":1,\"text\":\"\u03bb\"}",
+            "body": "{\"n\":1,\"text\":\"λ\"}",
             "content_type": "application/json; charset=utf-8"
           },
           "sse_event": {
-            "frame": "event: delta\ndata: {\"text\":\"\u03bb\"}\n\n"
+            "frame": "event: delta\ndata: {\"text\":\"λ\"}\n\n"
           },
           "sse_data": {
             "frame": "data: {\"n\":1}\n\n"
@@ -12223,7 +12273,8 @@
             "subagent",
             "model",
             "lifecycle",
-            "policy"
+            "policy",
+            "persistence"
           ],
           "tool": {
             "sync_in_blocking": "done",
@@ -12260,6 +12311,74 @@
             "sync_in_async": "done",
             "async_in_async": "done",
             "async_in_blocking": "async_handler_in_sync_call"
+          },
+          "persistence": {
+            "sync_in_blocking": "done",
+            "sync_in_async": "done",
+            "async_in_async": "done",
+            "async_in_blocking": "async_handler_in_sync_call"
+          }
+        }
+      }
+    },
+    {
+      "id": "canonical_agent_request_is_composed_in_rust",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "composed",
+          "operation": "agent.request.compose",
+          "payload": {
+            "request": {
+              "user_prompt": "ship it",
+              "temperature": 0.25,
+              "tools": [
+                {
+                  "name": "lookup",
+                  "description": "Look up"
+                }
+              ],
+              "workflows": [
+                {
+                  "name": "publish",
+                  "description": "Publish"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "composed": {
+            "context_tool_names": [],
+            "host_subagent_names": [],
+            "request": {
+              "registered_tools": [
+                "lookup",
+                "publish"
+              ],
+              "subagents": [],
+              "system_prompt": "You are a helpful AI assistant.",
+              "temperature": 0.25,
+              "tools": [
+                {
+                  "description": "Look up",
+                  "name": "lookup"
+                }
+              ],
+              "user_prompt": "ship it",
+              "workflows": [
+                {
+                  "description": "Publish",
+                  "name": "publish"
+                }
+              ]
+            }
           }
         }
       }
@@ -12278,6 +12397,76 @@
           "message": "Agent.run is a blocking call and was made on a thread running an asynchronous event loop; use the asynchronous form of the call",
           "details": {
             "call": "Agent.run"
+          }
+        }
+      }
+    },
+    {
+      "id": "host_handler_table_names_are_checked_and_ordered_by_rust",
+      "kind": "basic",
+      "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "created",
+          "operation": "host.handlers.add",
+          "payload": {
+            "names": [
+              "b",
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "key": "added",
+          "operation": "host.handlers.add",
+          "payload": {
+            "table": [
+              "b",
+              "a"
+            ],
+            "names": [
+              "c",
+              "a"
+            ]
+          }
+        },
+        {
+          "key": "empty_name",
+          "operation": "host.handlers.add",
+          "payload": {
+            "table": [
+              "b"
+            ],
+            "names": [
+              ""
+            ]
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "created": {
+            "table": [
+              "b",
+              "a"
+            ]
+          },
+          "added": {
+            "table": [
+              "b",
+              "a",
+              "c"
+            ]
+          },
+          "empty_name": {
+            "error": "every names entry must be a non-empty host handler name",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
           }
         }
       }

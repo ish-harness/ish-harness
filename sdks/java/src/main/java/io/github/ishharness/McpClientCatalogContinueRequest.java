@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param maxCatalogPages Most catalog pages to follow; omitted/null keeps the Rust default (64).
+ * @param nextCursor the next_cursor member (optional)
+ * @param pagesReturned the pages_returned member
+ * @param seenCursors the seen_cursors member
+ */
 public record McpClientCatalogContinueRequest(
     @JsonProperty("max_catalog_pages") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxCatalogPages,
     @JsonProperty("next_cursor") @JsonInclude(JsonInclude.Include.NON_NULL) String nextCursor,
     @JsonProperty("pages_returned") @JsonInclude(JsonInclude.Include.ALWAYS) Long pagesReturned,
     @JsonProperty("seen_cursors") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> seenCursors
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxCatalogPages = maxCatalogPages;
@@ -34,26 +49,57 @@ public record McpClientCatalogContinueRequest(
     private Long pagesReturned;
     private List<String> seenCursors = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets maxCatalogPages.
+     *
+     * @param value Most catalog pages to follow; omitted/null keeps the Rust default (64).
+     * @return this builder
+     */
     public Builder maxCatalogPages(Long value) {
       this.maxCatalogPages = value;
       return this;
     }
 
+    /**
+     * Sets nextCursor.
+     *
+     * @param value the next_cursor member (optional)
+     * @return this builder
+     */
     public Builder nextCursor(String value) {
       this.nextCursor = value;
       return this;
     }
 
+    /**
+     * Sets pagesReturned.
+     *
+     * @param value the pages_returned member
+     * @return this builder
+     */
     public Builder pagesReturned(Long value) {
       this.pagesReturned = value;
       return this;
     }
 
+    /**
+     * Sets seenCursors.
+     *
+     * @param value the seen_cursors member
+     * @return this builder
+     */
     public Builder seenCursors(List<String> value) {
       this.seenCursors = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientCatalogContinueRequest.
+     *
+     * @return the value
+     */
     public McpClientCatalogContinueRequest build() {
       return new McpClientCatalogContinueRequest(maxCatalogPages, nextCursor, pagesReturned, seenCursors);
     }

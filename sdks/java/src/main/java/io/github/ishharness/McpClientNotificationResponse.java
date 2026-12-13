@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param jsonrpc the jsonrpc member
+ * @param method the method member
+ * @param params the params member
+ * @param extra members the schema does not name
+ */
 public record McpClientNotificationResponse(
     @JsonProperty("jsonrpc") @JsonInclude(JsonInclude.Include.ALWAYS) String jsonrpc,
     @JsonProperty("method") @JsonInclude(JsonInclude.Include.ALWAYS) String method,
     @JsonProperty("params") @JsonInclude(JsonInclude.Include.ALWAYS) Object params,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.jsonrpc = jsonrpc;
@@ -40,26 +59,57 @@ public record McpClientNotificationResponse(
     private Object params;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets jsonrpc.
+     *
+     * @param value the jsonrpc member
+     * @return this builder
+     */
     public Builder jsonrpc(String value) {
       this.jsonrpc = value;
       return this;
     }
 
+    /**
+     * Sets method.
+     *
+     * @param value the method member
+     * @return this builder
+     */
     public Builder method(String value) {
       this.method = value;
       return this;
     }
 
+    /**
+     * Sets params.
+     *
+     * @param value the params member
+     * @return this builder
+     */
     public Builder params(Object value) {
       this.params = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientNotificationResponse.
+     *
+     * @return the value
+     */
     public McpClientNotificationResponse build() {
       return new McpClientNotificationResponse(jsonrpc, method, params, extra);
     }

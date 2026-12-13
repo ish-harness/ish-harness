@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param operation the operation member
+ * @param payload the payload member
+ */
 public record AbiValidateRequest(
     @JsonProperty("operation") @JsonInclude(JsonInclude.Include.ALWAYS) String operation,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.ALWAYS) Object payload
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.operation = operation;
@@ -28,16 +41,35 @@ public record AbiValidateRequest(
     private String operation = "";
     private Object payload;
 
+    private Builder() {}
+
+    /**
+     * Sets operation.
+     *
+     * @param value the operation member
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Builds the AbiValidateRequest.
+     *
+     * @return the value
+     */
     public AbiValidateRequest build() {
       return new AbiValidateRequest(operation, payload);
     }

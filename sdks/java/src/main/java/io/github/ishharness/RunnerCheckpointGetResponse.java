@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param checkpoint the checkpoint member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record RunnerCheckpointGetResponse(
     @JsonProperty("checkpoint") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> checkpoint
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.checkpoint = checkpoint;
@@ -26,11 +38,24 @@ public record RunnerCheckpointGetResponse(
   public static final class Builder {
     private Map<String, Object> checkpoint = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets checkpoint.
+     *
+     * @param value the checkpoint member
+     * @return this builder
+     */
     public Builder checkpoint(Map<String, Object> value) {
       this.checkpoint = value;
       return this;
     }
 
+    /**
+     * Builds the RunnerCheckpointGetResponse.
+     *
+     * @return the value
+     */
     public RunnerCheckpointGetResponse build() {
       return new RunnerCheckpointGetResponse(checkpoint);
     }

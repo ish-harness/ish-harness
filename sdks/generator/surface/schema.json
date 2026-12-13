@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ish-harness.github.io/schemas/sdk-surface-v1.json",
+  "title": "ISH canonical SDK surface",
+  "type": "object",
+  "required": ["$schema", "schema_version", "authority", "source_inventory", "abi", "agent_request_contract", "error_catalog", "object_count", "feature_count", "objects", "features"],
+  "properties": {
+    "$schema": {"const": "schema.json"},
+    "schema_version": {"const": 1},
+    "authority": {"type": "string"},
+    "source_inventory": {"type": "array", "items": {"type": "string"}},
+    "abi": {
+      "type": "object",
+      "required": ["version", "operation_count"],
+      "properties": {
+        "version": {
+          "type": "object",
+          "required": ["major", "minor", "encoded"],
+          "properties": {"major": {"type": "integer"}, "minor": {"type": "integer"}, "encoded": {"type": "integer"}},
+          "additionalProperties": false
+        },
+        "operation_count": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "agent_request_contract": {
+      "type": "object",
+      "required": ["type", "applies_to", "rule", "rust_compose_operation", "rust_planner_operation"],
+      "properties": {
+        "type": {"const": "agent_request"},
+        "applies_to": {"type": "array", "items": {"type": "string"}},
+        "rule": {"type": "string"},
+        "rust_compose_operation": {"type": "string"},
+        "rust_planner_operation": {"type": "string"},
+        "host_fields": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"}},
+        "registrations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["singular", "plural", "field"],
+            "properties": {
+              "singular": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"},
+              "plural": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"},
+              "field": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "call_forms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "mode", "policy"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"},
+              "mode": {"enum": ["run", "stream_pull", "stream_callback", "sse_pull", "sse_callback"]},
+              "policy": {"type": "boolean"},
+              "callback_param": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"},
+              "doc": {"type": "string"}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "error_catalog": {
+      "type": "object",
+      "required": ["source", "codes"],
+      "properties": {"source": {"type": "string"}, "codes": {"type": "array", "items": {"type": "string"}}},
+      "additionalProperties": false
+    },
+    "object_count": {"type": "integer", "minimum": 1},
+    "feature_count": {"type": "integer", "minimum": 1},
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "features"],
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"},
+          "features": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "parity_id", "name", "object", "kind", "forms", "handler_kinds", "rust_operations", "errors"],
+        "properties": {
+          "id": {"type": "string"},
+          "parity_id": {"type": "string"},
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"},
+          "object": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"},
+          "kind": {"enum": ["type", "member", "field"]},
+          "forms": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": ["options", "cancellation", "rust_defaults"],
+              "properties": {
+                "options": {"type": "array", "items": {"type": "string"}},
+                "cancellation": {"enum": ["none", "native primitive"]},
+                "rust_defaults": {"type": "array", "items": {"type": "object"}}
+              },
+              "additionalProperties": false
+            }
+          },
+          "handler_kinds": {"type": "array", "items": {"type": "string"}},
+          "rust_operations": {"type": "array", "items": {"type": "string"}},
+          "errors": {"type": "object"}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

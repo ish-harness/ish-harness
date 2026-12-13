@@ -48,7 +48,7 @@ class _Started:
         return self
 
     async def __aexit__(self, *_):
-        await self.server.stop()
+        await self.server.stop_async()
 
 
 @pytest.mark.asyncio
@@ -232,8 +232,8 @@ async def test_settings_address_and_idempotent_stop():
     assert (server.settings["host"], server.settings["port"], server.settings["max_body_bytes"]) == ("127.0.0.1", 8000, 1048576)
     assert server.handle == server.settings["handle"]
     assert server.address()["listening"] is False
-    assert (await server.stop())["stopped"] is True
-    assert (await server.stop())["stopped"] is True
+    assert (await server.stop_async())["stopped"] is True
+    assert (await server.stop_async())["stopped"] is True
 
 
 def test_open_refuses_what_rust_refuses():

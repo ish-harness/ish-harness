@@ -439,7 +439,13 @@ fn walk_fingerprint(
                     let mut hasher = Sha256::new();
                     hasher.update(&bytes);
                     let hex_digest = hex::encode(hasher.finalize());
-                    hashes.insert(rel.to_string_lossy().into_owned(), hex_digest);
+                    // Keys use `/` on every platform so fingerprints compare across hosts.
+                    let key = rel
+                        .components()
+                        .map(|part| part.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    hashes.insert(key, hex_digest);
                 }
             }
         }

@@ -5,7 +5,25 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param content the content member (optional)
+ * @param expectedOutputContains the expected_output_contains member (optional)
+ * @param expectedOutputSchema JSON Schema subset checked against the output parsed as JSON.
+ * @param expectedRegex the expected_regex member (optional)
+ * @param expectedToolCalls the expected_tool_calls member (optional)
+ * @param expectedToolSequence Exact ordered sequence of tool calls expected in the run.
+ * @param expectedTools the expected_tools member (optional)
+ * @param forbiddenTools the forbidden_tools member (optional)
+ * @param maxTokens the max_tokens member (optional)
+ * @param maxTurns the max_turns member (optional)
+ * @param observedToolCalls the observed_tool_calls member (optional)
+ * @param toolsCalled the tools_called member (optional)
+ * @param totalTokens the total_tokens member (optional)
+ * @param turns the turns member (optional)
+ * @param extra members the schema does not name
+ */
 public record EvalAssertRequest(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.NON_NULL) String content,
     @JsonProperty("expected_output_contains") @JsonInclude(JsonInclude.Include.NON_NULL) String expectedOutputContains,
@@ -23,18 +41,30 @@ public record EvalAssertRequest(
     @JsonProperty("turns") @JsonInclude(JsonInclude.Include.NON_NULL) Long turns,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -73,81 +103,178 @@ public record EvalAssertRequest(
     private Long turns;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member (optional)
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets expectedOutputContains.
+     *
+     * @param value the expected_output_contains member (optional)
+     * @return this builder
+     */
     public Builder expectedOutputContains(String value) {
       this.expectedOutputContains = value;
       return this;
     }
 
+    /**
+     * Sets expectedOutputSchema.
+     *
+     * @param value JSON Schema subset checked against the output parsed as JSON.
+     * @return this builder
+     */
     public Builder expectedOutputSchema(Map<String, Object> value) {
       this.expectedOutputSchema = value;
       return this;
     }
 
+    /**
+     * Sets expectedRegex.
+     *
+     * @param value the expected_regex member (optional)
+     * @return this builder
+     */
     public Builder expectedRegex(String value) {
       this.expectedRegex = value;
       return this;
     }
 
+    /**
+     * Sets expectedToolCalls.
+     *
+     * @param value the expected_tool_calls member (optional)
+     * @return this builder
+     */
     public Builder expectedToolCalls(List<EvalAssertRequestExpectedToolCallsItem> value) {
       this.expectedToolCalls = value;
       return this;
     }
 
+    /**
+     * Sets expectedToolSequence.
+     *
+     * @param value Exact ordered sequence of tool calls expected in the run.
+     * @return this builder
+     */
     public Builder expectedToolSequence(List<String> value) {
       this.expectedToolSequence = value;
       return this;
     }
 
+    /**
+     * Sets expectedTools.
+     *
+     * @param value the expected_tools member (optional)
+     * @return this builder
+     */
     public Builder expectedTools(List<String> value) {
       this.expectedTools = value;
       return this;
     }
 
+    /**
+     * Sets forbiddenTools.
+     *
+     * @param value the forbidden_tools member (optional)
+     * @return this builder
+     */
     public Builder forbiddenTools(List<String> value) {
       this.forbiddenTools = value;
       return this;
     }
 
+    /**
+     * Sets maxTokens.
+     *
+     * @param value the max_tokens member (optional)
+     * @return this builder
+     */
     public Builder maxTokens(Long value) {
       this.maxTokens = value;
       return this;
     }
 
+    /**
+     * Sets maxTurns.
+     *
+     * @param value the max_turns member (optional)
+     * @return this builder
+     */
     public Builder maxTurns(Long value) {
       this.maxTurns = value;
       return this;
     }
 
+    /**
+     * Sets observedToolCalls.
+     *
+     * @param value the observed_tool_calls member (optional)
+     * @return this builder
+     */
     public Builder observedToolCalls(List<EvalAssertRequestObservedToolCallsItem> value) {
       this.observedToolCalls = value;
       return this;
     }
 
+    /**
+     * Sets toolsCalled.
+     *
+     * @param value the tools_called member (optional)
+     * @return this builder
+     */
     public Builder toolsCalled(List<String> value) {
       this.toolsCalled = value;
       return this;
     }
 
+    /**
+     * Sets totalTokens.
+     *
+     * @param value the total_tokens member (optional)
+     * @return this builder
+     */
     public Builder totalTokens(Long value) {
       this.totalTokens = value;
       return this;
     }
 
+    /**
+     * Sets turns.
+     *
+     * @param value the turns member (optional)
+     * @return this builder
+     */
     public Builder turns(Long value) {
       this.turns = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the EvalAssertRequest.
+     *
+     * @return the value
+     */
     public EvalAssertRequest build() {
       return new EvalAssertRequest(content, expectedOutputContains, expectedOutputSchema, expectedRegex, expectedToolCalls, expectedToolSequence, expectedTools, forbiddenTools, maxTokens, maxTurns, observedToolCalls, toolsCalled, totalTokens, turns, extra);
     }

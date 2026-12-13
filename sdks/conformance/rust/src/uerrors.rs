@@ -238,16 +238,11 @@ pub fn stream_pull() -> Value {
     let model_calls_before_first_pull = probe.model_calls.load(Ordering::SeqCst);
     let mut event_types = Vec::new();
     loop {
-        let page = call("agent.stream.next", json!({"stream": stream}));
-        if page["ok"] != true {
+        let page = call("agent.stream.advance", json!({"stream": stream}));
+        if page["ok"] != true || page["data"]["event"].is_null() {
             break;
         }
-        for event in page["data"]["events"].as_array().into_iter().flatten() {
-            event_types.push(event["event_type"].clone());
-        }
-        if page["data"]["done"] == true {
-            break;
-        }
+        event_types.push(page["data"]["event"]["event_type"].clone());
     }
     runner.join().ok();
     call("handle.close", json!({"handle": stream}));
@@ -266,16 +261,13 @@ pub fn stream_pull() -> Value {
         let probe = probe.clone();
         std::thread::spawn(move || run(&probe, &request, std::ptr::null_mut()))
     };
-    let first = call(
-        "agent.stream.next",
-        json!({"stream": stream, "max_events": 1}),
-    );
-    let events_seen = first["data"]["events"].as_array().map_or(0, Vec::len);
+    let first = call("agent.stream.advance", json!({"stream": stream}));
+    let events_seen = usize::from(first["data"]["event"].is_object());
     call("agent.stream.close", json!({"stream": stream}));
     let mut ended = false;
     for _ in 0..1000 {
-        let page = call("agent.stream.next", json!({"stream": stream}));
-        if page["ok"] != true || page["data"]["done"] == true {
+        let page = call("agent.stream.advance", json!({"stream": stream}));
+        if page["ok"] != true || page["data"]["event"].is_null() {
             ended = page["ok"] == true;
             break;
         }

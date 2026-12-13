@@ -231,12 +231,26 @@ class Other:
         }
         return item, record, operations, features
 
-    # The generated facades call Rust operations directly; resolve_persistence is the Python path that still
-    # reaches the C ABI through a generated _ish_core binding (NativeSqliteWalLogger.__init__).
+    @classmethod
+    def c_abi_method_record(cls):
+        """The generated facades call Rust operations directly; IshClient.open_storage_connector is a Python path that
+        still reaches the C ABI through a generated _ish_core binding (NativeSqliteWalLogger.from_connector, through
+        the _open_storage_connector helper). The record is the python_c_abi_method evidence of that real path."""
+        item, record, operations, features = cls.real_record("ish.client.IshClient.open_storage_connector")
+        record = {**record, "sdk_sources": ["sdks/python/src/ish/client.py", "sdks/python/src/ish/integrations/persistence.py"],
+                  "call_evidence": {"kind": "python_source_audit", "evidence": {
+                      "kind": "python_c_abi_method", "source": "sdks/python/src/ish/integrations/persistence.py",
+                      "symbol": "_open_storage_connector",
+                      "path": ["ish.client.IshClient.open_storage_connector", "_open_storage_connector"],
+                      "native_call": "_ish_core.NativeSqliteWalLogger.from_connector",
+                      "binding": checker.generated_c_abi_binding_record("NativeSqliteWalLogger.from_connector"),
+                      "trace": "open_storage_connector reaches the generated NativeSqliteWalLogger.from_connector."}}}
+        return item, record, operations, features
+
     def test_c_abi_method_evidence_checks_python_wrapper_to_generated_method(self):
         import copy
 
-        item, record, operations, features = self.real_record("ish.integrations.persistence.resolve_persistence")
+        item, record, operations, features = self.c_abi_method_record()
         self.assertEqual(record["call_evidence"]["evidence"]["kind"], "python_c_abi_method")
         self.assertEqual(
             checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
@@ -260,7 +274,7 @@ class Other:
     def test_generated_class_method_binding_checks_class_and_operation(self):
         import copy
 
-        item, record, operations, features = self.real_record("ish.integrations.persistence.resolve_persistence")
+        item, record, operations, features = self.c_abi_method_record()
         self.assertEqual(
             checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
             [],
@@ -475,13 +489,13 @@ impl Memory {
     def test_c_abi_record_requires_operation_in_exact_generated_method_body(self):
         import copy
 
-        item, record, operations, features = self.real_record("ish.integrations.persistence.resolve_persistence")
+        item, record, operations, features = self.c_abi_method_record()
         self.assertEqual(
             checker.check_call_path_records({"api_items": [item]}, [record], operations, features),
             [],
         )
         invalid = copy.deepcopy(record)
-        # persistence.create is a real operation, but NativeSqliteWalLogger.__init__ does not name it.
+        # persistence.create is a real operation, but NativeSqliteWalLogger.from_connector does not name it.
         invalid["call_evidence"]["evidence"]["binding"]["operations"] = ["persistence.create"]
         errors = checker.check_call_path_records({"api_items": [item]}, [invalid], operations, features)
         self.assertTrue(any(

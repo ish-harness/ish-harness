@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) tool_dispatch_error (crates/ish-core/schemas/error-codes.json). agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit). */
+/** The failure of error code(s) tool_dispatch_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit). */
 public final class ToolDispatchException extends IshException {
   private static final long serialVersionUID = 1L;
 

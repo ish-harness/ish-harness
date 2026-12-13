@@ -5,25 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param apiKey the api_key member (optional)
+ * @param prompt the prompt member
+ * @param timeout the timeout member (optional)
+ * @param url the url member
+ */
 public record RemoteAgentRunRequest(
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.NON_NULL) String apiKey,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.ALWAYS) String prompt,
     @JsonProperty("timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeout,
     @JsonProperty("url") @JsonInclude(JsonInclude.Include.ALWAYS) String url
 ) {
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.apiKey = apiKey;
@@ -40,32 +49,57 @@ public record RemoteAgentRunRequest(
     private Double timeout;
     private String url = "";
 
+    private Builder() {}
+
+    /**
+     * Sets apiKey.
+     *
+     * @param value the api_key member (optional)
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value the timeout member (optional)
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
+    /**
+     * Sets url.
+     *
+     * @param value the url member
+     * @return this builder
+     */
     public Builder url(String value) {
       this.url = value;
       return this;
     }
 
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the RemoteAgentRunRequest.
+     *
+     * @return the value
+     */
     public RemoteAgentRunRequest build() {
       return new RemoteAgentRunRequest(apiKey, prompt, timeout, url);
     }

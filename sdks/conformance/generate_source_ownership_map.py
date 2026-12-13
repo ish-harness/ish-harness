@@ -89,7 +89,7 @@ def main() -> int:
                         (name, body, owner)
                         for name, body, owner in checker.go_callable_bodies(path)
                         if name == item.get("name")
-                        and (item.get("type") is None or owner == item.get("type"))
+                        and (owner == item.get("type"))
                     ]
                     if len(candidates) == 1:
                         current_body = candidates[0][1]
@@ -192,7 +192,7 @@ def main() -> int:
         if sdk in {"go", "typescript"}:
             sdk_text = "\n".join(
                 (ROOT / raw).read_text(errors="ignore")
-                for raw in sorted(str(source.relative_to(ROOT)) for source in sdk_paths)
+                for raw in sorted(source.relative_to(ROOT).as_posix() for source in sdk_paths)
             )
             if path in staged_workflow_methods:
                 invocation_kind = "staged_dto"
@@ -210,14 +210,14 @@ def main() -> int:
             "id": item["id"],
             "sdk": sdk,
             "public_path": item.get("public_path"),
-            "sdk_sources": sorted(str(path.relative_to(ROOT)) for path in sdk_paths),
+            "sdk_sources": sorted(path.relative_to(ROOT).as_posix() for path in sdk_paths),
             "bridge_source": bridge_source,
             "rust_capability": cap,
             "rust_capability_kind": capability_kind,
             "declaration_kind": item_kind,
             "invocation_kind": invocation_kind,
             "invocation_note": invocation_note,
-            "rust_sources": sorted(str(path.relative_to(ROOT)) for path in rust_paths),
+            "rust_sources": sorted(path.relative_to(ROOT).as_posix() for path in rust_paths),
             "evidence_kind": "audited_declaration_to_implementation_path",
         }
         if sdk == "python":
@@ -245,7 +245,7 @@ def main() -> int:
                         context_facade = ROOT / "sdks/python/src/ish/context/__init__.py"
                         if context_facade.is_file():
                             source_texts.append(context_facade.read_text(errors="ignore"))
-                    callable_row = checker.python_named_callable(
+                    callable_row = checker.python_inherited_named_callable(
                         source_texts,
                         item.get("name", ""),
                         item.get("name", ""),
@@ -261,7 +261,7 @@ def main() -> int:
                     ):
                         evidence = {
                             "kind": "direct_abi_operation",
-                            "source": str(source_path.relative_to(ROOT)),
+                            "source": source_path.relative_to(ROOT).as_posix(),
                             "operation": cap,
                             "symbol": item.get("name"),
                         }
@@ -278,7 +278,7 @@ def main() -> int:
                     if entry:
                         evidence = {
                             "kind": "facade_c_abi_entrypoint",
-                            "source": str(source_path.relative_to(ROOT)),
+                            "source": source_path.relative_to(ROOT).as_posix(),
                             "symbol": f"{item.get('type')}.{item.get('name')}",
                             "entry_point": entry.group(1),
                             "trace": "The generated facade method runs this C ABI entry point; Rust owns the run and calls back only the host callbacks the method passes.",
@@ -297,6 +297,24 @@ def main() -> int:
                         f"object of Rust {cap}'s schema; Rust validates it when the operation runs."
                     ),
                 }
+            # A generated typed value's alternate constructor (a classmethod whose whole body is `return cls(...)`, as
+            # ModelConfig.from_name) builds the value through the same inherited _Dto.__init__.
+            if not isinstance(evidence, dict) and item.get("module") == "ish.dto" and item.get("type"):
+                body = re.search(
+                    rf"class {re.escape(item['type'])}\(_Dto\):.*?@classmethod\n    def {re.escape(item['name'])}\(cls\b[^\n]*\n"
+                    rf"(?:        \"\"\"[^\n]*\"\"\"\n)?        return cls\([^\n]*\)\n(?!        \S)",
+                    (ROOT / "sdks/python/src/ish/dto.py").read_text(), re.S)
+                if body and "\nclass " not in body.group(0)[1:]:
+                    evidence = {
+                        "kind": "python_inherited_method",
+                        "source": "sdks/python/src/ish/dto.py",
+                        "symbol": "_Dto",
+                        "operation": cap,
+                        "trace": (
+                            f"{item.get('type')}.{item['name']} returns cls(...), built by the _Dto.__init__ it inherits, "
+                            f"which stores the fields as the JSON object of Rust {cap}'s schema; Rust validates it when the operation runs."
+                        ),
+                    }
             # The import-time API inventory represents inherited Context
             # methods as ProgressiveContext declarations. Preserve that exact
             # inheritance path instead of emitting an unresolved null row.
@@ -419,8 +437,14 @@ def main() -> int:
                 ),
                 # IshClient.invoke passes the caller's operation to the generic invoke; call_with_handlers runs
                 # ish_ffi_call_with_completion_handlers with the caller's operation and handler table.
+                "ish.functions.abi_invoke": (
+                    "sdks/python/src/ish/functions.py", "abi_invoke", "_call", None,
+                ),
                 "ish.client.IshClient.invoke": (
                     "sdks/python/src/ish/client.py", "IshClient.invoke", "_call", None,
+                ),
+                "ish.client.IshClient.invoke_async": (
+                    "sdks/python/src/ish/client.py", "IshClient.invoke_async", "_call", None,
                 ),
                 "ish.client.IshClient.call_with_handlers": (
                     "sdks/python/src/ish/client.py", "IshClient.call_with_handlers", "_call_with_handlers_blocking", None,
@@ -471,12 +495,15 @@ def main() -> int:
                     "sdks/python/src/ish/primitives/permissions.py", "SecretMasker.__init__",
                     "_ish_core.NativeSecretMasker", "NativeSecretMasker.__init__", ["CoreSecretMasker::new"],
                 ),
-                # A host persistence object passes through; None or a path wraps the store the
-                # generated NativeSqliteWalLogger opens with persistence.resolve.
-                "ish.integrations.persistence.resolve_persistence": (
-                    "sdks/python/src/ish/integrations/persistence.py", "resolve_persistence",
-                    "_ish_core.NativeSqliteWalLogger", "NativeSqliteWalLogger.__init__", None,
-                ),
+                # The sandboxes release their Rust sandbox through the generated _Handle.close, whose
+                # NativeSandbox._CLOSE names the handle.close operation.
+                **{
+                    f"ish.integrations.sandbox.{kind}.close": (
+                        "sdks/python/src/ish/integrations/sandbox.py", "LocalSandbox.close",
+                        "self._native.close", "NativeSandbox.close", None,
+                    )
+                    for kind in ("LocalSandbox", "ProcessSandbox", "KernelSandbox")
+                },
                 "ish.memory.AgentsMdMemory.__init__": (
                     "sdks/python/src/ish/memory/__init__.py", "AgentsMdMemory.__init__",
                     "_ish_core.NativeAgentsMdMemory", "NativeAgentsMdMemory.__init__", ["CoreAgentsMdMemory::from_paths"],
@@ -484,6 +511,22 @@ def main() -> int:
             }
             if path in c_abi_methods:
                 evidence = c_abi_method(*c_abi_methods[path])
+            # IshClient.open_storage_connector / open_workflow_step_store run one persistence helper, which opens
+            # the Rust persistence handle through a generated native class (its C ABI entry point or operation).
+            client_persistence = {
+                "ish.client.IshClient.open_storage_connector": (
+                    "_open_storage_connector", "_ish_core.NativeSqliteWalLogger.from_connector", "NativeSqliteWalLogger.from_connector",
+                ),
+                "ish.client.IshClient.open_workflow_step_store": (
+                    "_open_workflow_step_store", "_ish_core.NativeWorkflowPersistenceAdapter", "NativeWorkflowPersistenceAdapter.__init__",
+                ),
+            }
+            if path in client_persistence:
+                helper, native_call, generated = client_persistence[path]
+                evidence = {
+                    **c_abi_method("sdks/python/src/ish/integrations/persistence.py", f"IshClient.{item.get('name')}", native_call, generated),
+                    "path": [path, helper],
+                }
             if path == "ish.primitives.workflows.DurableWorkflow.__init__":
                 evidence = {
                     "kind": "resource_lifecycle_glue",
@@ -537,7 +580,7 @@ def main() -> int:
             for body in evidence.get("method_body_evidence", []):
                 raw_source = body.get("source", "")
                 try:
-                    raw_source = str(Path(raw_source).resolve().relative_to(ROOT))
+                    raw_source = Path(raw_source).resolve().relative_to(ROOT).as_posix()
                 except (ValueError, OSError):
                     pass
                 method_bodies.append({
@@ -559,12 +602,12 @@ def main() -> int:
                         candidates = [
                             (header, body, owner)
                             for header, body, owner in checker.typescript_callable_bodies(str(source_path)).get(lookup_name or "", [])
-                            if item.get("type") is None or owner == item.get("type")
+                            if owner == item.get("type")
                         ]
                         if len(candidates) == 1:
                             header, body, _owner = candidates[0]
                             method_bodies.append({
-                                "source": str(source_path.relative_to(ROOT)),
+                                "source": source_path.relative_to(ROOT).as_posix(),
                                 "signature": header,
                                 "body_excerpt": body,
                                 "body_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
@@ -574,7 +617,7 @@ def main() -> int:
                         candidates = [
                             (body, owner)
                             for name, body, owner in checker.go_callable_bodies(source_path)
-                            if name == lookup_name and (item.get("type") is None or owner == item.get("type"))
+                            if name == lookup_name and (owner == item.get("type"))
                         ]
                         if len(candidates) == 1:
                             body, _owner = candidates[0]
@@ -587,7 +630,7 @@ def main() -> int:
                             if function_start >= 0 and opening >= 0:
                                 header = source_text[function_start:opening].strip()
                                 method_bodies.append({
-                                    "source": str(source_path.relative_to(ROOT)),
+                                    "source": source_path.relative_to(ROOT).as_posix(),
                                     "signature": header,
                                     "body_excerpt": body,
                                     "body_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
@@ -628,7 +671,7 @@ def main() -> int:
                 evidence = {**evidence, "mapping_assessment": "staged_or_host_no_call"}
             elif sdk == "typescript" and cap == "abi.generic-operation-invocation" and any(
                 # The generic client methods pass the caller's operation to the kernel's call.
-                re.search(r"\b(?:callHostOperation|invokeJson)\s*\(\s*operation\s*,", method.get("body_excerpt") or "")
+                re.search(r"\b(?:callHostOperation|invokeJson|invokeRustOperation|invokeRustOperationAsync)\s*(?:<[^>(]*>)?\s*\(\s*operation\s*,", method.get("body_excerpt") or "")
                 for method in method_bodies
             ):
                 actual_operations = [cap]
@@ -644,7 +687,7 @@ def main() -> int:
                 "method_body_evidence": method_bodies,
                 "rust_dispatch_sources": {
                     operation: [
-                        str(Path(source).resolve().relative_to(ROOT))
+                        Path(source).resolve().relative_to(ROOT).as_posix()
                         if Path(source).is_absolute() else source
                         for source in sources
                     ]
@@ -726,18 +769,6 @@ def main() -> int:
             if not (previous.get("invocation_kind") == "unresolved" and row.get("invocation_kind") != "unresolved"):
                 row["invocation_kind"] = previous.get("invocation_kind", row["invocation_kind"])
                 row["invocation_note"] = previous.get("invocation_note", row["invocation_note"])
-        if sdk == "python" and item.get("public_path") == "ish.primitives.agent.Agent.stream":
-            # Agent.stream delegates to Runner.stream, the agent.run request of Agent.run over Rust's pull stream.
-            row["call_evidence"] = {
-                "kind": "python_source_audit",
-                "evidence": {
-                    "kind": "direct_abi_operation",
-                    "source": "sdks/python/src/ish/primitives/agent.py",
-                    "symbol": "stream",
-                    "operation": "agent.run",
-                    "trace": "Agent.stream delegates to Runner.stream, which builds the agent.run request and the generated NativeRunner as Runner.run does and reads the run's events from Rust's pull stream (agent.stream.open/next/close).",
-                },
-            }
         if sdk == "python" and item.get("public_path") == "ish.primitives.agent.Agent.run":
             row["call_evidence"] = {
                 "kind": "python_source_audit",
@@ -804,7 +835,11 @@ def main() -> int:
                 # exact helper chain from this declaration.
                 detail["kind"] = "unresolved"
                 detail["actual_operations"] = []
-                for body in body_rows:
+                # A TypeScript blocking stream member that steps the run's Rust pump (agent.stream.advance's step).
+                if checker.typescript_stream_pump_step(item, [body.get("body_excerpt") or "" for body in body_rows], cap):
+                    detail["kind"] = "named_delegate"
+                    detail["actual_operations"] = [cap]
+                for body in body_rows if detail["kind"] == "unresolved" else []:
                     if checker.verify_rust_feature_dispatch(sdk, item, body.get("body_excerpt") or "") or checker.trace_go_ts_operation(
                         sdk,
                         body.get("body_excerpt") or "",

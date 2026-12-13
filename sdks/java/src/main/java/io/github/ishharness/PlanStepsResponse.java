@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param steps the steps member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PlanStepsResponse(
     @JsonProperty("steps") @JsonInclude(JsonInclude.Include.ALWAYS) List<PlanStepsResponseStepsItem> steps
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.steps = steps;
@@ -26,11 +38,24 @@ public record PlanStepsResponse(
   public static final class Builder {
     private List<PlanStepsResponseStepsItem> steps = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets steps.
+     *
+     * @param value the steps member
+     * @return this builder
+     */
     public Builder steps(List<PlanStepsResponseStepsItem> value) {
       this.steps = value;
       return this;
     }
 
+    /**
+     * Builds the PlanStepsResponse.
+     *
+     * @return the value
+     */
     public PlanStepsResponse build() {
       return new PlanStepsResponse(steps);
     }

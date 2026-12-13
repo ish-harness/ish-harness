@@ -481,6 +481,8 @@ public static class PortHttpServerTests
             var chunk = new byte[4096];
             while (!seen.ToString().Contains("first", StringComparison.Ordinal))
                 seen.Append(Encoding.UTF8.GetString(chunk, 0, await stream.ReadAsync(chunk).AsTask().WaitAsync(TimeSpan.FromSeconds(10))));
+            // Leave with a reset: a graceful close is only noticed when the server next writes.
+            tcp.LingerState = new LingerOption(true, 0);
         }
         await WaitFor(() => cancelled, "the stream producer to observe the client leaving");
     }

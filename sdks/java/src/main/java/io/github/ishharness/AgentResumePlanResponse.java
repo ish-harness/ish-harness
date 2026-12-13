@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param actions the actions member
+ * @param approved the approved member
+ * @param history the history member
+ * @param snapshotId the snapshot_id member
+ * @param status the status member
+ * @param stepIndex the step_index member
+ * @param traceId the trace_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AgentResumePlanResponse(
     @JsonProperty("actions") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> actions,
@@ -16,12 +26,20 @@ public record AgentResumePlanResponse(
     @JsonProperty("step_index") @JsonInclude(JsonInclude.Include.ALWAYS) Long stepIndex,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.ALWAYS) String traceId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.actions = actions;
@@ -44,41 +62,90 @@ public record AgentResumePlanResponse(
     private Long stepIndex;
     private String traceId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets actions.
+     *
+     * @param value the actions member
+     * @return this builder
+     */
     public Builder actions(List<Map<String, Object>> value) {
       this.actions = value;
       return this;
     }
 
+    /**
+     * Sets approved.
+     *
+     * @param value the approved member
+     * @return this builder
+     */
     public Builder approved(Boolean value) {
       this.approved = value;
       return this;
     }
 
+    /**
+     * Sets history.
+     *
+     * @param value the history member
+     * @return this builder
+     */
     public Builder history(List<Map<String, Object>> value) {
       this.history = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets stepIndex.
+     *
+     * @param value the step_index member
+     * @return this builder
+     */
     public Builder stepIndex(Long value) {
       this.stepIndex = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Builds the AgentResumePlanResponse.
+     *
+     * @return the value
+     */
     public AgentResumePlanResponse build() {
       return new AgentResumePlanResponse(actions, approved, history, snapshotId, status, stepIndex, traceId);
     }

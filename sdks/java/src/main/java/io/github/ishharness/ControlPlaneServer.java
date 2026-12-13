@@ -7,7 +7,7 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust control_plane handle: the handle member of every request is filled by the facade and close releases it. */
 public final class ControlPlaneServer implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final String url;
   private final String address;
@@ -19,11 +19,11 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'control_plane.start' and owns the returned handle. A null req is an empty request. */
-  public ControlPlaneServer(Ops client, ControlPlaneStartRequest req) {
+  public ControlPlaneServer(IshClient client, ControlPlaneStartRequest req) {
     this(client, open(client, req));
   }
 
-  private ControlPlaneServer(Ops client, ControlPlaneStartResponse created) {
+  private ControlPlaneServer(IshClient client, ControlPlaneStartResult created) {
     this.client = client;
     this.handle = created.handle();
     this.url = created.url();
@@ -36,11 +36,11 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'control_plane.start' with an empty request and owns the returned handle. */
-  public ControlPlaneServer(Ops client) {
+  public ControlPlaneServer(IshClient client) {
     this(client, (ControlPlaneStartRequest) null);
   }
 
-  private ControlPlaneServer(Ops client, String handle) {
+  private ControlPlaneServer(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.url = null;
@@ -53,11 +53,11 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static ControlPlaneServer fromHandle(Ops client, String handle) {
+  public static ControlPlaneServer fromHandle(IshClient client, String handle) {
     return new ControlPlaneServer(client, handle);
   }
 
-  private static ControlPlaneStartResponse open(Ops client, ControlPlaneStartRequest source) {
+  private static ControlPlaneStartResult open(IshClient client, ControlPlaneStartRequest source) {
     ControlPlaneStartRequest request = source == null ? ControlPlaneStartRequest.builder().build() : source;
     return client.controlPlaneStart(request);
   }
@@ -69,7 +69,7 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 
@@ -115,16 +115,16 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'control_plane.status'. */
-  public ControlPlaneStatusResponse status() {
+  public ControlPlaneStatus status() {
     return client.controlPlaneStatus(ControlPlaneStatusRequest.builder().handle(handle).build());
   }
 
   /** Calls Rust operation 'control_plane.stop'. The handle member is set by the facade. */
-  public ControlPlaneStopResponse stop(ControlPlaneStopRequest req) {
+  public ControlPlaneStopResult stop(ControlPlaneStopRequest req) {
     return client.controlPlaneStop(req.toBuilder().handle(handle).build());
   }
 
-  public ControlPlaneStopResponse stop() {
+  public ControlPlaneStopResult stop() {
     return client.controlPlaneStop(ControlPlaneStopRequest.builder().build().toBuilder().handle(handle).build());
   }
 }

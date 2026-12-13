@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param blockedKeywords the blocked_keywords member (optional)
+ * @param deniedCommands the denied_commands member (optional)
+ */
 public record GuardrailCreateRequest(
     @JsonProperty("blocked_keywords") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> blockedKeywords,
     @JsonProperty("denied_commands") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> deniedCommands
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.blockedKeywords = blockedKeywords;
@@ -28,16 +41,35 @@ public record GuardrailCreateRequest(
     private List<String> blockedKeywords;
     private List<String> deniedCommands;
 
+    private Builder() {}
+
+    /**
+     * Sets blockedKeywords.
+     *
+     * @param value the blocked_keywords member (optional)
+     * @return this builder
+     */
     public Builder blockedKeywords(List<String> value) {
       this.blockedKeywords = value;
       return this;
     }
 
+    /**
+     * Sets deniedCommands.
+     *
+     * @param value the denied_commands member (optional)
+     * @return this builder
+     */
     public Builder deniedCommands(List<String> value) {
       this.deniedCommands = value;
       return this;
     }
 
+    /**
+     * Builds the GuardrailCreateRequest.
+     *
+     * @return the value
+     */
     public GuardrailCreateRequest build() {
       return new GuardrailCreateRequest(blockedKeywords, deniedCommands);
     }

@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param claimToken the claim_token member
+ * @param expectedRevision the expected_revision member
+ * @param handle the handle member
+ * @param payload The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type.
+ * @param payloadText Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+ * @param snapshotId the snapshot_id member
+ * @param updatedAt the updated_at member (optional)
+ */
 public record PersistenceSnapshotSaveClaimedRequest(
     @JsonProperty("claim_token") @JsonInclude(JsonInclude.Include.ALWAYS) String claimToken,
     @JsonProperty("expected_revision") @JsonInclude(JsonInclude.Include.ALWAYS) Long expectedRevision,
@@ -15,12 +25,20 @@ public record PersistenceSnapshotSaveClaimedRequest(
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId,
     @JsonProperty("updated_at") @JsonInclude(JsonInclude.Include.NON_NULL) Double updatedAt
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.claimToken = claimToken;
@@ -43,41 +61,90 @@ public record PersistenceSnapshotSaveClaimedRequest(
     private String snapshotId = "";
     private Double updatedAt;
 
+    private Builder() {}
+
+    /**
+     * Sets claimToken.
+     *
+     * @param value the claim_token member
+     * @return this builder
+     */
     public Builder claimToken(String value) {
       this.claimToken = value;
       return this;
     }
 
+    /**
+     * Sets expectedRevision.
+     *
+     * @param value the expected_revision member
+     * @return this builder
+     */
     public Builder expectedRevision(Long value) {
       this.expectedRevision = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type.
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets payloadText.
+     *
+     * @param value Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+     * @return this builder
+     */
     public Builder payloadText(String value) {
       this.payloadText = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets updatedAt.
+     *
+     * @param value the updated_at member (optional)
+     * @return this builder
+     */
     public Builder updatedAt(Double value) {
       this.updatedAt = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSnapshotSaveClaimedRequest.
+     *
+     * @return the value
+     */
     public PersistenceSnapshotSaveClaimedRequest build() {
       return new PersistenceSnapshotSaveClaimedRequest(claimToken, expectedRevision, handle, payload, payloadText, snapshotId, updatedAt);
     }

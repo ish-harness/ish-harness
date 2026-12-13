@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param capacityBytes Effective retention bound in bytes (0 = unbounded).
+ * @param handle the handle member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataObjectCreateResponse(
     @JsonProperty("capacity_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long capacityBytes,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.capacityBytes = capacityBytes;
@@ -29,16 +42,35 @@ public record DataObjectCreateResponse(
     private Long capacityBytes;
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets capacityBytes.
+     *
+     * @param value Effective retention bound in bytes (0 = unbounded).
+     * @return this builder
+     */
     public Builder capacityBytes(Long value) {
       this.capacityBytes = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Builds the DataObjectCreateResponse.
+     *
+     * @return the value
+     */
     public DataObjectCreateResponse build() {
       return new DataObjectCreateResponse(capacityBytes, handle);
     }

@@ -52,8 +52,9 @@ class PortHostFacadesTest {
   }
 
   /** The server of IshClientTest's mcpServer: one tool, resource, template and prompt, instructions and a completion handler. */
-  private static McpServer fullServer(Ops ops) throws Exception {
-    McpServer server = new McpServer(ops, "example", "2.0.0").setInstructions("Use the catalog tool.");
+  private static McpServer fullServer(IshClient ops) throws Exception {
+    McpServer server = new McpServer(ops, "example", "2.0.0");
+    server.setInstructions("Use the catalog tool.");
     server.addTool(descriptor("name", "increment", "inputSchema", schema(), "outputSchema",
         descriptor("type", "object", "properties", descriptor("result", descriptor("type", "integer")), "required", List.of("result"))),
         args -> descriptor("result", ((Number) args.get("value")).intValue() + 1));
@@ -74,8 +75,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerServesToolResourceTemplatePromptAndCompletionThroughRust() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = fullServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = fullServer(ish);
       Map<String, Object> init = result(server.handleRequest(rpc(1, "initialize", descriptor())));
       assertEquals("example", map(init.get("serverInfo")).get("name"));
       assertEquals("2.0.0", map(init.get("serverInfo")).get("version"));
@@ -106,9 +107,9 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerHandlersReceiveRustsInputObjects() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<Object> seen = new ArrayList<>();
-      McpServer server = new McpServer(ish.ops());
+      McpServer server = new McpServer(ish);
       server.addTool(descriptor("name", "echo"), args -> {
         seen.add(args);
         return "echoed";
@@ -151,8 +152,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerEncodesBinaryResourceAsBlob() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops(), "binary-test", "1.0.0");
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish, "binary-test", "1.0.0");
       server.addResource(descriptor("uri", "file://binary", "name", "binary", "mimeType", "application/octet-stream"),
           args -> McpServer.binaryContent(new byte[] {0, 127, (byte) 255, 10}, "application/octet-stream"));
       Map<String, Object> content = map(list(result(server.handleRequest(rpc(26, "resources/read", descriptor("uri", "file://binary")))).get("contents")).get(0));
@@ -166,8 +167,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerReportsInvalidResourceContentsAsReadFailure() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       server.addResource(descriptor("uri", "file://bad", "name", "bad"), args -> descriptor("base64", "***not base64***"));
       server.addResource(descriptor("uri", "file://boom", "name", "boom"), args -> {
         throw new IllegalStateException("disk gone");
@@ -183,8 +184,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerKeepsRustsFirstDescriptorAndTheFirstHandlerForDuplicateNames() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       server.addTool(descriptor("name", "same", "description", "first"), args -> "from-first");
       server.addTool(descriptor("name", "same", "description", "second"), args -> "from-second");
       server.addResource(descriptor("uri", "file://same", "name", "one"), args -> text("first-resource"));
@@ -201,8 +202,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerToolFailureIsAToolErrorResultAndMissingHandlersAreRustErrors() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       server.addTool(descriptor("name", "fail"), args -> {
         throw new IllegalStateException("fixture failed");
       });
@@ -221,7 +222,7 @@ class PortHostFacadesTest {
       // a descriptor Rust lists but the table of this call does not serve
       McpServerHandleRequest request = McpServerHandleRequest.builder().tools(List.of(descriptor("name", "ghost")))
           .request(rpc(4, "tools/call", descriptor("name", "ghost", "arguments", descriptor()))).build();
-      Map<String, Object> unserved = map(result(ish.ops().mcpServerHandle(request, Map.of()).response()));
+      Map<String, Object> unserved = map(result(ish.mcpServerHandle(request, new HostHandlers()).response()));
       assertEquals(Boolean.TRUE, unserved.get("isError"));
       assertTrue(String.valueOf(map(list(unserved.get("content")).get(0)).get("text")).contains("host callback is not registered"));
     }
@@ -229,8 +230,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerRejectsDescriptorsWithoutAKeyOrHandler() {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       assertTrue(assertThrows(IshException.class, () -> server.addTool(descriptor("description", "no name"), args -> null)).getMessage()
           .contains("tool needs a string name and a handler"));
       assertTrue(assertThrows(IshException.class, () -> server.addTool(descriptor("name", 5), args -> null)).getMessage().contains("tool needs"));
@@ -247,8 +248,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerNotificationsHaveNoResponseAndMalformedLinesAreParseErrors() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = fullServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = fullServer(ish);
       assertNull(server.handleRequest(descriptor("jsonrpc", "2.0", "method", "notifications/initialized")));
       assertNull(server.handleRequest("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
       Map<String, Object> parse = server.handleRequest("{not json");
@@ -261,8 +262,8 @@ class PortHostFacadesTest {
 
   @Test
   void mcpServerStdioLoopIsRustsAndWritesOneLinePerResponse() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = fullServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = fullServer(ish);
       String input = String.join("\n",
           "{\"jsonrpc\":\"2.0\",\"id\":26,\"method\":\"tools/list\"}",
           "{broken\r",
@@ -289,67 +290,62 @@ class PortHostFacadesTest {
 
   @Test
   void a2aRouterRoutesToEndpointHandlersAndRustOwnsHistory() throws Exception {
-    try (IshClient ish = IshClient.load(); A2ARouter router = new A2ARouter(ish.ops())) {
+    try (IshClient ish = new IshClient(); A2ARouter router = new A2ARouter(ish)) {
       router.registerEndpoint("worker", args -> "received: " + map(args.get("payload")).get("task"));
-      Map<String, Object> message = IshJson.MAPPER.convertValue(router.createMessage(A2aMessageCreateRequest.builder()
-          .sender("client").recipient("worker").action("delegate").payload(Map.of("task", "review")).build()).message(), Map.class);
+      Map<String, Object> message = router.createMessage("client", "worker", "delegate", Map.of("task", "review"), null);
       A2aMessageSendResponse sent = router.send(message);
       assertEquals(A2aMessageSendResponseStatus.DISPATCHED, sent.status());
       assertEquals("received: review", sent.result());
       assertEquals("received: review", router.request("client", "worker", "delegate", Map.of("task", "review")).result());
-      assertEquals("dispatched", router.route(A2aMessageRouteRequest.builder().message(message).build()).status().toString().toLowerCase());
-      assertEquals(3, router.history().messages().size());
+      assertEquals("dispatched", router.route(message).status().toString().toLowerCase());
+      assertEquals(3, router.history(null, null).size());
 
       // the handler is chosen by recipient; Rust refuses an unknown recipient and records nothing
-      Map<String, Object> stray = IshJson.MAPPER.convertValue(router.createMessage(A2aMessageCreateRequest.builder()
-          .sender("client").recipient("missing").action("delegate").payload(Map.of()).build()).message(), Map.class);
+      Map<String, Object> stray = router.createMessage("client", "missing", "delegate", Map.of(), null);
       A2aMessageSendResponse unknown = router.send(stray);
       assertEquals(A2aMessageSendResponseStatus.UNKNOWN_RECIPIENT, unknown.status());
       assertNull(unknown.result());
-      assertEquals(3, router.history().messages().size());
+      assertEquals(3, router.history(null, null).size());
       assertEquals("received: review", router.sendAsync(message).join().result());
-      assertEquals(4, router.history().messages().size());
+      assertEquals(4, router.history(null, null).size());
     }
   }
 
   @Test
   void a2aRouterClearAndUnregisterEndpoint() {
-    try (IshClient ish = IshClient.load(); A2ARouter router = new A2ARouter(ish.ops())) {
+    try (IshClient ish = new IshClient(); A2ARouter router = new A2ARouter(ish)) {
       router.registerEndpoint("worker", args -> args);
-      Map<String, Object> message = IshJson.MAPPER.convertValue(router.createMessage(A2aMessageCreateRequest.builder()
-          .sender("planner").recipient("worker").action("ping").payload(Map.of("n", 1)).build()).message(), Map.class);
+      Map<String, Object> message = router.createMessage("planner", "worker", "ping", Map.of("n", 1), null);
       assertEquals("ping", map(router.send(message).result()).get("action"));
-      assertEquals(1, router.history().messages().size());
+      assertEquals(1, router.history(null, null).size());
       assertTrue(router.unregisterEndpoint("worker"));
       assertFalse(router.unregisterEndpoint("worker"));
       assertEquals(A2aMessageSendResponseStatus.UNKNOWN_RECIPIENT, router.send(message).status());
       router.clear();
-      assertTrue(router.history().messages().isEmpty());
+      assertTrue(router.history(null, null).isEmpty());
     }
   }
 
   @Test
   void a2aAppendMessageReportsAppended() {
-    try (IshClient ish = IshClient.load(); A2ARouter router = new A2ARouter(ish.ops())) {
-      var message = router.createMessage(A2aMessageCreateRequest.builder().sender("planner").recipient("worker").action("ping")
-          .payload(Map.of("n", 1)).correlationId("corr-1").build()).message();
-      assertTrue(router.appendMessage(A2aMessageAppendRequest.builder().message(IshJson.MAPPER.convertValue(message, Map.class)).build()).appended());
-      List<Object> history = router.history().messages();
+    try (IshClient ish = new IshClient(); A2ARouter router = new A2ARouter(ish)) {
+      var message = router.createMessage("planner", "worker", "ping", Map.of("n", 1), "corr-1");
+      assertTrue(router.appendMessage(IshJson.MAPPER.convertValue(message, Map.class)));
+      List<Object> history = router.history(null, null);
       assertEquals(1, history.size());
       assertEquals("corr-1", map(history.get(0)).get("correlation_id"));
-      assertEquals(1, router.history(A2aHistoryRequest.builder().correlationId("corr-1").build()).messages().size());
-      assertEquals(0, router.history(A2aHistoryRequest.builder().correlationId("other").build()).messages().size());
+      assertEquals(1, router.history("corr-1", null).size());
+      assertEquals(0, router.history("other", null).size());
     }
   }
 
   @Test
   void a2aRouterReportsHistoryFullAndHandlerFailures() {
-    try (IshClient ish = IshClient.load(); A2ARouter full = new A2ARouter(ish.ops(), A2aCreateRequest.builder().maxMessages(0L).build());
-        A2ARouter router = new A2ARouter(ish.ops())) {
+    try (IshClient ish = new IshClient(); A2ARouter full = new A2ARouter(ish, 0L, null);
+        A2ARouter router = new A2ARouter(ish)) {
       AtomicInteger calls = new AtomicInteger();
       full.registerEndpoint("worker", args -> calls.incrementAndGet());
-      Map<String, Object> created = IshJson.MAPPER.convertValue(full.createMessage(A2aMessageCreateRequest.builder().sender("a").recipient("worker")
-          .action("ping").payload(Map.of()).build()).message(), Map.class);
+      Map<String, Object> created = full.createMessage("a", "worker", "ping", Map.of(), null);
       assertEquals(A2aMessageSendResponseStatus.HISTORY_FULL, full.send(created).status());
       assertEquals(0, calls.get(), "Rust refused the message, so the host handler is not called");
 
@@ -357,15 +353,14 @@ class PortHostFacadesTest {
       router.registerEndpoint("worker", args -> {
         throw exploded;
       });
-      Map<String, Object> routed = IshJson.MAPPER.convertValue(router.createMessage(A2aMessageCreateRequest.builder().sender("a").recipient("worker")
-          .action("ping").payload(Map.of()).build()).message(), Map.class);
+      Map<String, Object> routed = router.createMessage("a", "worker", "ping", Map.of(), null);
       IshException failed = assertThrows(IshException.class, () -> router.send(routed));
       assertTrue(failed.getMessage().contains("endpoint exploded"));
       assertSame(exploded, failed.getCause(), "the endpoint's exception is the cause");
       assertTrue(assertThrows(IshException.class, () -> router.registerEndpoint("x", null)).getMessage().contains("endpoint handler is required"));
 
       // an endpoint Rust knows but the host table does not serve fails the call, never a silent success
-      router.handle().endpointRegister(A2aEndpointRegisterRequest.builder().name("orphan").build());
+      ish.a2aEndpointRegister(A2aEndpointRegisterRequest.builder().handle(router.handle()).name("orphan").build());
       Map<String, Object> orphan = new LinkedHashMap<>(routed);
       orphan.put("recipient", "orphan");
       assertTrue(assertThrows(IshException.class, () -> router.send(orphan)).getMessage().contains("no callback registered for A2A endpoint 'orphan'"));
@@ -374,9 +369,9 @@ class PortHostFacadesTest {
 
   @Test
   void acpServerRunsTheAgentTurnRustAsksFor() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> turns = new ArrayList<>();
-      try (ACPServer acp = new ACPServer(ish.ops(), (prompt, session) -> {
+      try (ACPServer acp = acpServer(ish, (prompt, session) -> {
         turns.add(prompt + "|" + session);
         return "handled: " + prompt;
       })) {
@@ -401,8 +396,8 @@ class PortHostFacadesTest {
 
   @Test
   void acpServerAnswersARunnerFailureWithAJsonRpcError() {
-    try (IshClient ish = IshClient.load()) {
-      try (ACPServer acp = new ACPServer(ish.ops(), (prompt, session) -> {
+    try (IshClient ish = new IshClient()) {
+      try (ACPServer acp = acpServer(ish, (prompt, session) -> {
         throw new IllegalStateException("agent down");
       })) {
         String sessionId = (String) map(acp.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}").get("result")).get("sessionId");
@@ -416,26 +411,38 @@ class PortHostFacadesTest {
         assertNull(failed.get("result"));
         assertNotNull(acp.handleRPC(prompt).get("error"));
       }
-      assertTrue(assertThrows(IshException.class, () -> new ACPServer(ish.ops(), null)).getMessage().contains("agent runner is required"));
+      assertTrue(assertThrows(IshException.class, () -> new ACPServer(ish).setRunner(null)).getMessage().contains("agent runner is required"));
     }
   }
 
   @Test
   void hostOperationsAlwaysSendTheRegisteredHandlerNames() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       // an empty table is still sent as an empty registered_handlers list, so Rust does not call a host that serves nothing
-      var handle = ish.ops().acpCreateHandle();
-      Map<String, Object> response = map(ish.ops().acpServeRpc(AcpServeRpcRequest.builder().handle(handle.id())
-          .request("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}").build(), Map.of()).response());
+      var handle = ish.acpCreateHandle();
+      Map<String, Object> response = map(ish.acpServeRpc(AcpServeRpcRequest.builder().handle(handle.id())
+          .request("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"session/create\"}").build(), new HostHandlers()).response());
       assertNotNull(map(response.get("result")).get("sessionId"));
       String sessionId = (String) map(response.get("result")).get("sessionId");
       String prompt = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"" + sessionId + "\",\"prompt\":\"x\"}}";
-      assertTrue(assertThrows(IshException.class, () -> ish.ops().acpServeRpc(
+      assertTrue(assertThrows(IshException.class, () -> ish.acpServeRpc(
           AcpServeRpcRequest.builder().handle(handle.id()).request(prompt).build(), null)).getMessage()
           .contains("no callback registered for ACP handler 'agent_prompt'"));
       assertEquals("x!", map(map(handle.serveRpc(AcpServeRpcRequest.builder().request(prompt).build(),
-          Map.of("agent_prompt", args -> args.get("prompt") + "!")).response()).get("result")).get("response"));
+          new HostHandlers().add("agent_prompt", args -> args.get("prompt") + "!")).response()).get("result")).get("response"));
       handle.close();
     }
+  }
+
+  private static ACPServer acpServer(IshClient ops, ACPServer.TurnRunner runner) {
+    ACPServer server = new ACPServer(ops);
+    server.setRunner(runner);
+    return server;
+  }
+
+  private static ACPServer acpServerAsync(IshClient ops, ACPServer.AsyncTurnRunner runner) {
+    ACPServer server = new ACPServer(ops);
+    server.setRunnerAsync(runner);
+    return server;
   }
 }

@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param events the events member
+ * @param handle the handle member
+ * @param source the source member (optional)
+ */
 public record EventsPublishBatchRequest(
     @JsonProperty("events") @JsonInclude(JsonInclude.Include.ALWAYS) List<EventsPublishBatchRequestEventsItem> events,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("source") @JsonInclude(JsonInclude.Include.NON_NULL) String source
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.events = events;
@@ -31,21 +45,46 @@ public record EventsPublishBatchRequest(
     private String handle = "";
     private String source;
 
+    private Builder() {}
+
+    /**
+     * Sets events.
+     *
+     * @param value the events member
+     * @return this builder
+     */
     public Builder events(List<EventsPublishBatchRequestEventsItem> value) {
       this.events = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets source.
+     *
+     * @param value the source member (optional)
+     * @return this builder
+     */
     public Builder source(String value) {
       this.source = value;
       return this;
     }
 
+    /**
+     * Builds the EventsPublishBatchRequest.
+     *
+     * @return the value
+     */
     public EventsPublishBatchRequest build() {
       return new EventsPublishBatchRequest(events, handle, source);
     }

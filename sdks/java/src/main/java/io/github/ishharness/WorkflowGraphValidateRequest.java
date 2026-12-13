@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param graph the graph member
+ * @param registeredHandlers The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name.
+ */
 public record WorkflowGraphValidateRequest(
     @JsonProperty("graph") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowGraph graph,
     @JsonProperty("registered_handlers") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> registeredHandlers
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.graph = graph;
@@ -28,16 +41,35 @@ public record WorkflowGraphValidateRequest(
     private WorkflowGraph graph;
     private List<String> registeredHandlers;
 
+    private Builder() {}
+
+    /**
+     * Sets graph.
+     *
+     * @param value the graph member
+     * @return this builder
+     */
     public Builder graph(WorkflowGraph value) {
       this.graph = value;
       return this;
     }
 
+    /**
+     * Sets registeredHandlers.
+     *
+     * @param value The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name.
+     * @return this builder
+     */
     public Builder registeredHandlers(List<String> value) {
       this.registeredHandlers = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowGraphValidateRequest.
+     *
+     * @return the value
+     */
     public WorkflowGraphValidateRequest build() {
       return new WorkflowGraphValidateRequest(graph, registeredHandlers);
     }

@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param hostSanitizePaths Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
+ * @param value The input value with every string unmasked; same JSON shape as the input
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SecurityMaskerUnmaskNestedHostResponse(
     @JsonProperty("host_sanitize_paths") @JsonInclude(JsonInclude.Include.ALWAYS) List<List<Object>> hostSanitizePaths,
     @JsonProperty("value") @JsonInclude(JsonInclude.Include.ALWAYS) Object value
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.hostSanitizePaths = hostSanitizePaths;
@@ -29,16 +42,35 @@ public record SecurityMaskerUnmaskNestedHostResponse(
     private List<List<Object>> hostSanitizePaths = List.of();
     private Object value;
 
+    private Builder() {}
+
+    /**
+     * Sets hostSanitizePaths.
+     *
+     * @param value Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
+     * @return this builder
+     */
     public Builder hostSanitizePaths(List<List<Object>> value) {
       this.hostSanitizePaths = value;
       return this;
     }
 
+    /**
+     * Sets value.
+     *
+     * @param value The input value with every string unmasked; same JSON shape as the input
+     * @return this builder
+     */
     public Builder value(Object value) {
       this.value = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityMaskerUnmaskNestedHostResponse.
+     *
+     * @return the value
+     */
     public SecurityMaskerUnmaskNestedHostResponse build() {
       return new SecurityMaskerUnmaskNestedHostResponse(hostSanitizePaths, value);
     }

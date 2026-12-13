@@ -124,16 +124,122 @@ pub(super) fn dispatch(
 }
 
 /// The host handler that answers data-policy requests (`data_policy.engine.*`).
-const POLICY_ENGINE: &str = "policy_engine";
+pub(crate) const POLICY_ENGINE: &str = "policy_engine";
 
-/// The host policy engine of a `data_policy.engine.*` call, when the host registered one: without
-/// it Rust's own policy (the data policy handle) decides.
+/// A host callback a Rust handle keeps (`ish_ffi_host_callback_open`): the handler its operations
+/// call when a call registers none. Its close callback runs once, when the last reference is gone
+/// (the owner was closed or the callback replaced, and no call still uses it).
+pub(crate) struct RegisteredHostCallback {
+    host: std::sync::Arc<dyn HostCall + Send>,
+    close: parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl RegisteredHostCallback {
+    pub(crate) fn new(
+        host: std::sync::Arc<dyn HostCall + Send>,
+        close: Box<dyn FnOnce() + Send>,
+    ) -> Self {
+        Self {
+            host,
+            close: parking_lot::Mutex::new(Some(close)),
+        }
+    }
+}
+
+impl Drop for RegisteredHostCallback {
+    fn drop(&mut self) {
+        if let Some(close) = self.close.lock().take() {
+            close();
+        }
+    }
+}
+
+/// `host.handlers.add`: the handler table (HostHandlers in every SDK) after registering `names`.
+/// The table is the ordered list of handler names a host-handler call registers
+/// (`registered_handlers`); the host keeps the handler behind each name. Every name must be a
+/// non-empty string; a name already in the table keeps its place (registering it again replaces
+/// its handler), a new one is appended.
+pub(crate) fn host_handlers_add(args: &Value) -> Result<Value, String> {
+    let names_of = |field: &str| -> Result<Vec<String>, String> {
+        match args.get(field) {
+            None | Some(Value::Null) => Ok(Vec::new()),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| match item.as_str() {
+                    Some(name) if !name.is_empty() => Ok(name.to_owned()),
+                    _ => Err(super::invalid_argument(format!(
+                        "every {field} entry must be a non-empty host handler name"
+                    ))),
+                })
+                .collect(),
+            Some(_) => Err(super::invalid_argument(format!(
+                "{field} must be an array of host handler names"
+            ))),
+        }
+    };
+    let mut table: Vec<String> = Vec::new();
+    for name in names_of("table")?.into_iter().chain(names_of("names")?) {
+        if !table.contains(&name) {
+            table.push(name);
+        }
+    }
+    Ok(json!({ "table": table }))
+}
+
+/// The handler names a handle can keep a host callback for, by handle kind: a data policy keeps
+/// its `policy_engine`.
+pub(crate) fn host_callback_owner(
+    reg: &UniversalHandleRegistry,
+    owner: &str,
+    handler: &str,
+) -> Result<(), String> {
+    if reg.data_plane_policies.contains_key(owner) {
+        return if handler == POLICY_ENGINE {
+            Ok(())
+        } else {
+            Err(super::invalid_argument(format!(
+                "a data policy keeps only the host handler '{POLICY_ENGINE}', not '{handler}'"
+            )))
+        };
+    }
+    Err(super::invalid_argument(format!(
+        "'{owner}' is not an open handle that keeps host callbacks"
+    )))
+}
+
+/// The policy engine of one `data_policy.engine.*` call: the call's own host handler, or the one
+/// the data policy keeps.
+enum Engine<'a> {
+    Call(&'a dyn HostCall),
+    Kept(std::sync::Arc<RegisteredHostCallback>),
+}
+
+impl Engine<'_> {
+    fn host(&self) -> &dyn HostCall {
+        match self {
+            Engine::Call(host) => *host,
+            Engine::Kept(kept) => kept.host.as_ref(),
+        }
+    }
+}
+
+/// The host policy engine of a `data_policy.engine.*` call: the one the call registered, else the
+/// one the data policy handle keeps (`DataPlanePolicy.with_engine`); without either Rust's own
+/// policy (the data policy handle) decides.
 fn policy_engine<'a>(
     args: &Value,
+    reg: &UniversalHandleRegistry,
     host: &'a dyn HostCall,
-) -> Result<Option<&'a dyn HostCall>, String> {
+) -> Result<Option<Engine<'a>>, String> {
     let registered = registered_handlers(args)?;
-    Ok((host.attached() && is_registered(&registered, POLICY_ENGINE)).then_some(host))
+    if host.attached() && is_registered(&registered, POLICY_ENGINE) {
+        return Ok(Some(Engine::Call(host)));
+    }
+    let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+    Ok(reg
+        .host_callbacks
+        .get(&(handle.to_string(), POLICY_ENGINE.to_string()))
+        .map(|kept| Engine::Kept(kept.clone())))
 }
 
 /// Ask the host policy engine; Rust validates and normalizes its answer (a bool or
@@ -143,7 +249,11 @@ fn policy_engine_decision(
     action: crate::permissions::PolicyCallbackAction,
     request: Value,
 ) -> Result<crate::permissions::PolicyCallbackDecision, String> {
-    let result = engine.call(POLICY_ENGINE, &request)?;
+    // A call made with a cancellation token (ish_ffi_call_with_completion_handlers) stops waiting when it fires.
+    let result = match super::call_cancellation() {
+        Some(cancel) => engine.call_cancelable(POLICY_ENGINE, &request, &cancel),
+        None => engine.call(POLICY_ENGINE, &request),
+    }?;
     crate::permissions::normalize_policy_callback_result(action, &result)
 }
 
@@ -162,6 +272,53 @@ fn policy_party<'a>(args: &'a Value, field: &str, default: &'a str) -> Result<&'
     Ok(optional_str(args, field)?.unwrap_or(default))
 }
 
+/// The policy engine the data policy an agent run names (`data_policy_handle`) keeps
+/// (`DataPlanePolicy.with_engine`), as the run's access control: a run given no policy callback
+/// asks it every policy request, and the run's cancellation stops a pending answer.
+pub(crate) fn kept_policy_engine(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+    cancellation: Option<tokio_util::sync::CancellationToken>,
+) -> Option<std::sync::Arc<dyn crate::permissions::DataPlaneAccessControl>> {
+    let handle = args.get("data_policy_handle").and_then(Value::as_str)?;
+    let kept = reg
+        .host_callbacks
+        .get(&(handle.to_string(), POLICY_ENGINE.to_string()))
+        .map(|kept| kept.clone())?;
+    Some(std::sync::Arc::new(super::DecisionAccessControl(
+        KeptPolicyEngine { kept, cancellation },
+    )))
+}
+
+/// A kept policy engine answering an agent run's policy requests.
+struct KeptPolicyEngine {
+    kept: std::sync::Arc<RegisteredHostCallback>,
+    cancellation: Option<tokio_util::sync::CancellationToken>,
+}
+
+impl super::PolicyDecisions for KeptPolicyEngine {
+    fn decision(
+        &self,
+        action: crate::permissions::PolicyCallbackAction,
+        request: Value,
+    ) -> Result<crate::permissions::PolicyCallbackDecision, String> {
+        let result = match &self.cancellation {
+            Some(cancel) => self
+                .kept
+                .host
+                .call_cancelable(POLICY_ENGINE, &request, cancel),
+            None => self.kept.host.call(POLICY_ENGINE, &request),
+        }
+        .inspect_err(|error| {
+            // The engine answers as the run's policy callback: its failure is named as one.
+            if let Some(id) = ish_data_plane::callback_failure::first_id(error) {
+                super::host_failure::note(id, "policy", None);
+            }
+        })?;
+        crate::permissions::normalize_policy_callback_result(action, &result)
+    }
+}
+
 /// `data_policy.engine.check`: may `agent_name` move data from `source_tool` to `target_tool`?
 /// The host policy engine decides when registered; otherwise the data policy handle does.
 fn data_policy_engine_check(
@@ -174,10 +331,10 @@ fn data_policy_engine_check(
     let source = policy_party(args, "source_tool", "")?;
     let target = policy_party(args, "target_tool", "")?;
     let payload = optional_str(args, "payload")?.unwrap_or("");
-    match policy_engine(args, host)? {
+    match policy_engine(args, reg, host)? {
         Some(engine) => {
             let decision = policy_engine_decision(
-                engine,
+                engine.host(),
                 crate::permissions::PolicyCallbackAction::Authorize,
                 json!({
                     "action": "authorize",
@@ -242,8 +399,9 @@ fn data_policy_engine_sanitize(
 ) -> Result<Value, String> {
     let policy = data_policy(args, reg)?;
     let payload = optional_str(args, "payload")?.unwrap_or("");
+    let engine = policy_engine(args, reg, host)?;
     let sanitized = engine_sanitize(
-        policy_engine(args, host)?,
+        engine.as_ref().map(Engine::host),
         &policy,
         policy_party(args, "agent_name", "agent")?,
         policy_party(args, "source_tool", "unknown")?,
@@ -262,7 +420,8 @@ fn data_policy_engine_unmask(
     host: &dyn HostCall,
 ) -> Result<Value, String> {
     let policy = data_policy(args, reg)?;
-    let engine = policy_engine(args, host)?;
+    let engine = policy_engine(args, reg, host)?;
+    let engine = engine.as_ref().map(Engine::host);
     let masker = args
         .get("masker_handle")
         .and_then(Value::as_str)
@@ -863,6 +1022,76 @@ mod tests {
 
     fn rpc(id: i64, method: &str, params: Value) -> Value {
         json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+    }
+
+    #[test]
+    fn host_handlers_add_keeps_one_ordered_entry_per_name() {
+        let added = |payload: &str| -> Value {
+            serde_json::from_str(&ish_invoke_json("host.handlers.add", payload)).unwrap()
+        };
+        let out = added(r#"{"table":["b","a"],"names":["c","a"]}"#);
+        assert_eq!(out["data"]["table"], json!(["b", "a", "c"]), "{out}");
+        assert_eq!(added(r#"{"names":["x"]}"#)["data"]["table"], json!(["x"]));
+        for bad in [r#"{"names":[""]}"#, r#"{"names":[1]}"#, r#"{"table":"a"}"#] {
+            let out = added(bad);
+            assert_eq!(out["ok"], false, "{bad}: {out}");
+            assert_eq!(out["code"], "invalid_argument", "{bad}: {out}");
+        }
+    }
+
+    #[test]
+    fn a_kept_policy_engine_answers_runs_and_engine_calls_until_its_policy_closes() {
+        let reg = global_registry();
+        let policy = create("data_policy.create");
+        let run = json!({"data_policy_handle": policy});
+        assert!(
+            kept_policy_engine(&run, reg, None).is_none(),
+            "a policy without an engine leaves the run's policy to Rust"
+        );
+        assert!(host_callback_owner(reg, &policy, "tool").is_err());
+        assert!(host_callback_owner(reg, "nope", POLICY_ENGINE).is_err());
+        host_callback_owner(reg, &policy, POLICY_ENGINE).unwrap();
+        let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = closed.clone();
+        let engine: std::sync::Arc<dyn HostCall + Send> =
+            std::sync::Arc::new(Mock::new(|name, request| {
+                assert_eq!(name, POLICY_ENGINE);
+                Ok(json!({"allowed": request["action"] != "deny", "reason": "kept"}))
+            }));
+        reg.host_callbacks.insert(
+            (policy.clone(), POLICY_ENGINE.to_owned()),
+            std::sync::Arc::new(RegisteredHostCallback::new(
+                engine,
+                Box::new(move || seen.store(true, std::sync::atomic::Ordering::SeqCst)),
+            )),
+        );
+        // An agent run naming the policy asks the kept engine.
+        let access = kept_policy_engine(&run, reg, None).expect("the kept engine");
+        assert!(access.check_access("agent", "a", "b", 3).unwrap());
+        assert_eq!(
+            access.sanitize_payload("agent", "a", "b", "x").unwrap(),
+            None
+        );
+        // A run holds the engine until it ends (the engine is released once no run uses it).
+        drop(access);
+        // data_policy.engine.check without a handler of its own asks the kept engine.
+        let checked = dispatch(
+            "data_policy.engine.check",
+            &json!({"handle": policy, "source_tool": "a", "target_tool": "b"}),
+            reg,
+            &NoHost,
+        )
+        .expect("host operation")
+        .unwrap();
+        assert_eq!(checked["reason"], "kept");
+        let _ = ish_invoke_json("handle.close", &json!({"handle": policy}).to_string());
+        assert!(
+            closed.load(std::sync::atomic::Ordering::SeqCst),
+            "closing the policy releases its engine"
+        );
+        assert!(!reg
+            .host_callbacks
+            .contains_key(&(policy.clone(), POLICY_ENGINE.to_owned())));
     }
 
     #[test]

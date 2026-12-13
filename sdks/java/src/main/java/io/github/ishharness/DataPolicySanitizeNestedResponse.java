@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param sanitized The input value with every string sanitized; same JSON shape as the input
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataPolicySanitizeNestedResponse(
     @JsonProperty("sanitized") @JsonInclude(JsonInclude.Include.ALWAYS) Object sanitized
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.sanitized = sanitized;
@@ -26,11 +38,24 @@ public record DataPolicySanitizeNestedResponse(
   public static final class Builder {
     private Object sanitized;
 
+    private Builder() {}
+
+    /**
+     * Sets sanitized.
+     *
+     * @param value The input value with every string sanitized; same JSON shape as the input
+     * @return this builder
+     */
     public Builder sanitized(Object value) {
       this.sanitized = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicySanitizeNestedResponse.
+     *
+     * @return the value
+     */
     public DataPolicySanitizeNestedResponse build() {
       return new DataPolicySanitizeNestedResponse(sanitized);
     }

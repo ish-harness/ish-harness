@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param accepted the accepted member
+ * @param backend the backend member
+ * @param isolationLevel the isolation_level member
+ * @param profile the profile member
+ * @param unsupported the unsupported member
+ * @param extra members the schema does not name
+ */
 public record SandboxAssessResponse(
     @JsonProperty("accepted") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean accepted,
     @JsonProperty("backend") @JsonInclude(JsonInclude.Include.ALWAYS) String backend,
@@ -14,18 +23,30 @@ public record SandboxAssessResponse(
     @JsonProperty("unsupported") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> unsupported,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.accepted = accepted;
@@ -46,36 +67,79 @@ public record SandboxAssessResponse(
     private List<String> unsupported = List.of();
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets accepted.
+     *
+     * @param value the accepted member
+     * @return this builder
+     */
     public Builder accepted(Boolean value) {
       this.accepted = value;
       return this;
     }
 
+    /**
+     * Sets backend.
+     *
+     * @param value the backend member
+     * @return this builder
+     */
     public Builder backend(String value) {
       this.backend = value;
       return this;
     }
 
+    /**
+     * Sets isolationLevel.
+     *
+     * @param value the isolation_level member
+     * @return this builder
+     */
     public Builder isolationLevel(String value) {
       this.isolationLevel = value;
       return this;
     }
 
+    /**
+     * Sets profile.
+     *
+     * @param value the profile member
+     * @return this builder
+     */
     public Builder profile(Map<String, Object> value) {
       this.profile = value;
       return this;
     }
 
+    /**
+     * Sets unsupported.
+     *
+     * @param value the unsupported member
+     * @return this builder
+     */
     public Builder unsupported(List<String> value) {
       this.unsupported = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxAssessResponse.
+     *
+     * @return the value
+     */
     public SandboxAssessResponse build() {
       return new SandboxAssessResponse(accepted, backend, isolationLevel, profile, unsupported, extra);
     }

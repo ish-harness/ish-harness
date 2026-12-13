@@ -45,10 +45,11 @@ EMPTY_WASI_COMMAND = bytes(
 
 
 def test_rust_wasi_runner_executes_wasm_and_returns_bytes():
-    from ish import run_wasi_module
+    import base64
+    from ish.functions import run_wasi_module
 
     result = run_wasi_module(
-        EMPTY_WASI_COMMAND,
+        module_b64=base64.b64encode(EMPTY_WASI_COMMAND).decode(),
         profile={
             "required_isolation": "runtime",
             "limits": {
@@ -64,55 +65,29 @@ def test_rust_wasi_runner_executes_wasm_and_returns_bytes():
         "exit_code": 0,
         "timed_out": False,
         "output_truncated": False,
-        "stdout": b"",
-        "stderr": b"",
+        "stdout_b64": "",
+        "stderr_b64": "",
     }
 
 
 def test_rust_wasi_runner_uses_runtime_isolation_when_profile_is_omitted():
-    from ish import run_wasi_module
+    import base64
+    from ish.functions import run_wasi_module
 
-    result = run_wasi_module(EMPTY_WASI_COMMAND)
+    result = run_wasi_module(module_b64=base64.b64encode(EMPTY_WASI_COMMAND).decode())
     assert result["exit_code"] == 0
-    assert result["stdout"] == b""
-    assert result["stderr"] == b""
-
-
-def test_wasi_wrapper_forwards_inputs_to_rust_binding(monkeypatch):
-    from ish.integrations import sandbox
-
-    calls = []
-
-    def invoke(module, **options):
-        calls.append((module, options))
-        return {"exit_code": 0, "stdout": b"", "stderr": b""}
-
-    monkeypatch.setattr(sandbox._ish_core, "run_wasi_module_py", invoke)
-    assert sandbox.run_wasi_module(EMPTY_WASI_COMMAND) == {
-        "exit_code": 0,
-        "stdout": b"",
-        "stderr": b"",
-    }
-
-    assert calls == [(
-        EMPTY_WASI_COMMAND,
-        {
-            "profile": None,
-            "args": None,
-            "env": None,
-            "stdin": b"",
-            "fuel_limit": None,
-        },
-    )]
+    assert result["stdout_b64"] == ""
+    assert result["stderr_b64"] == ""
 
 
 def test_rust_wasi_runner_rejects_invalid_module_and_host_code():
-    from ish import run_wasi_module
+    import base64
+    from ish.functions import run_wasi_module
 
     with pytest.raises(IshError, match="invalid WASI WebAssembly module: expected `\\(`"):
-        run_wasi_module(b"not wasm")
+        run_wasi_module(module_b64=base64.b64encode(b"not wasm").decode())
     with pytest.raises(TypeError):
-        run_wasi_module("(module)")
+        run_wasi_module(module_b64=b"(module)")
 
 
 @pytest.mark.asyncio
@@ -125,5 +100,5 @@ async def test_fetch_page_uses_shared_rust_tool_catalog_and_operation():
     (fetch_page,) = web.agent_tools()
     assert fetch_page.name == "fetch_page"
     assert (
-        fetch_page.parameters_schema["properties"]["max_chars"]["maximum"] == 1_000_000
+        fetch_page.parameters["properties"]["max_chars"]["maximum"] == 1_000_000
     )

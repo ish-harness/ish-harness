@@ -1,4 +1,7 @@
-from mock_model import MockModel
+from ish.functions import mark_prompt_cacheable
+from ish.dto import PermissionRule
+from ish import AgentRequest
+from mock_model import host_model, host_of, with_request, MockModel
 import asyncio
 import json
 import math
@@ -13,9 +16,7 @@ from ish import (
     Agent,
     Tool,
     tool,
-    PermissionRule,
     PermissionsManager,
-    mark_prompt_cacheable,
     AgentsMdMemory,
     MemoryStore,
     AsyncJobStore,
@@ -81,7 +82,7 @@ async def test_context_offload_interceptor():
             def __init__(self):
                 self.turn = 0
 
-            async def generate(self, messages, tools=None, on_chunk=None):
+            async def generate_async(self, messages, tools=None, chunks=None):
                 from ish import ModelResponse, ToolCall
 
                 self.turn += 1
@@ -94,16 +95,16 @@ async def test_context_offload_interceptor():
                     )
                 return ModelResponse(content="Done processing huge output")
 
-        agent = Agent(
-            name="OffloadAgent",
-            model=MockModelCaller(),
+        agent = Agent(request=AgentRequest(
+            agent_name="OffloadAgent",
+            model_provider=host_model(MockModelCaller()),
             tools=[dump_huge_data],
             context_offload={
                 "max_bytes": 100,
                 "offload_dir": offload_dir,
                 "preview_chars": 20,
             },
-        )
+        ))
 
         res = await agent.run_async("Dump data")
         assert res.content == "Done processing huge output"
@@ -118,7 +119,7 @@ async def test_context_offload_interceptor():
 
 
 def test_prompt_caching_helper():
-    block = mark_prompt_cacheable("System base prompt content")
+    block = mark_prompt_cacheable(content="System base prompt content")
     assert block["type"] == "text"
     assert block["cache_control"] == {"type": "ephemeral"}
     assert block["text"] == "System base prompt content"
@@ -134,7 +135,7 @@ def test_prompt_caching_helper():
 async def test_agents_md_memory():
     with tempfile.TemporaryDirectory() as tmpdir:
         agents_md_path = os.path.join(tmpdir, "AGENTS.md")
-        with open(agents_md_path, "w") as f:
+        with open(agents_md_path, "w", encoding="utf-8", newline="") as f:
             f.write("# AGENTS.md\n## Guidelines\n- Always write unit tests.\n")
 
         mem = AgentsMdMemory(path=agents_md_path)
@@ -154,7 +155,7 @@ async def test_agents_md_memory():
 
         # Attach Rust-provided content explicitly; Agent has no Python-only
         # memory auto-mount option.
-        agent = Agent(name="MemAgent", instructions=mem.load())
+        agent = host_of(Agent(request=AgentRequest(agent_name="MemAgent", instructions=mem.load())))
         assert "Always write unit tests" in agent.instructions
         assert "Keep portable decision logic in Rust." in agent.instructions
         assert "Do not use mutable default arguments" in agent.instructions
@@ -269,17 +270,17 @@ def test_sandbox_profile_assessment_normalizes_and_fails_closed(tmp_path):
         "required_isolation": "process",
         "limits": {"wall_time_ms": 1000, "output_bytes": 1024},
     }
-    plan = assess_sandbox_profile(profile, capabilities)
+    plan = assess_sandbox_profile(profile=profile, capabilities=capabilities)
     assert plan["accepted"] is True
     assert plan["profile"]["read_roots"] == [root + "/sub"]
     unsupported = assess_sandbox_profile(
-        profile, {**capabilities, "output_limit": False}
+        profile=profile, capabilities={**capabilities, "output_limit": False}
     )
     assert unsupported["accepted"] is False
     assert "output_limit" in unsupported["unsupported"]
     with pytest.raises(IshError, match="must not contain"):
         assess_sandbox_profile(
-            {**profile, "read_roots": [root + "/../escape"]}, capabilities
+            profile={**profile, "read_roots": [root + "/../escape"]}, capabilities=capabilities
         )
 
 
@@ -291,7 +292,8 @@ async def test_acp_server_protocol():
     async def runner(prompt: str, session_id: str):
         return f"Echo: {prompt}"
 
-    server = ACPServer(runner)
+    server = ACPServer()
+    server.set_runner(runner)
     init_res = await server.handle_rpc_async('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}')
     assert init_res["result"]["serverInfo"]["name"] == "ish-acp"
     sess_res = await server.handle_rpc_async('{"jsonrpc": "2.0", "id": 2, "method": "session/create"}')
@@ -309,7 +311,8 @@ async def test_acp_server_answers_a_failed_turn_with_a_jsonrpc_error_and_keeps_s
     def runner(prompt: str, session_id: str):
         raise ValueError(f"cannot answer {prompt}")
 
-    server = ACPServer(runner)
+    server = ACPServer()
+    server.set_runner(runner)
     session_id = (await server.handle_rpc_async('{"jsonrpc": "2.0", "id": 1, "method": "session/create"}'))["result"]["sessionId"]
     prompt = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {"sessionId": session_id, "prompt": "x"}})
     failed = await server.handle_rpc_async(prompt)
@@ -400,12 +403,12 @@ async def test_a2a_router_rejects_unretained_message_and_can_clear_history():
 
 @pytest.mark.asyncio
 async def test_agent_stream_events_have_stable_run_identity_and_order(tmp_path):
-    agent = Agent(
-        model=MockModel([ModelResponse(content="done")]),
-        persistence=PersistenceStore(path=str(tmp_path / "event-identity.db")),
-    )
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(MockModel([ModelResponse(content="done")])),
+        persistence_handle=PersistenceStore(path=str(tmp_path / "event-identity.db")),
+    ))
     events = [
-        event async for event in agent.stream_async("hello", session_id="session-stream-1")
+        event async for event in with_request(agent, session_id="session-stream-1").stream_async("hello")
     ]
 
     assert events
@@ -458,7 +461,7 @@ async def test_granular_require_approval():
         return f"Executed {command}"
 
     class MockCaller:
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             from ish import ModelResponse, ToolCall
 
             return ModelResponse(
@@ -471,11 +474,11 @@ async def test_granular_require_approval():
                 ]
             )
 
-    agent = Agent(
-        name="SafeAgent",
-        model=MockCaller(),
+    agent = Agent(request=AgentRequest(
+        agent_name="SafeAgent",
+        model_provider=host_model(MockCaller()),
         tools=[dangerous_operation],
-    )
+    ))
 
     with pytest.raises(ApprovalRequiredError) as exc_info:
         await agent.run_async("Run format")
@@ -495,20 +498,20 @@ async def test_agent_realtime_streaming():
         def __init__(self):
             self.finished = False
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             from ish import ModelResponse
 
-            if on_chunk:
-                on_chunk("Hello")
+            if chunks:
+                chunks.send("Hello")
                 await asyncio.sleep(0.02)
-                on_chunk(" streaming")
+                chunks.send(" streaming")
                 await asyncio.sleep(0.02)
-                on_chunk(" world!")
+                chunks.send(" world!")
             self.finished = True
             return ModelResponse(content="Hello streaming world!")
 
     model = StreamingMockModel()
-    agent = Agent(name="StreamAgent", model=model)
+    agent = Agent(request=AgentRequest(agent_name="StreamAgent", model_provider=host_model(model)))
     events = []
     received_before_completion = False
     async for ev in agent.stream_async("Say hello"):
@@ -585,11 +588,11 @@ async def test_memory_tool_schema_matches_rust_content_contract():
     tools = {item.name: item for item in store.agent_tools()}
     persist_descriptor = next(item for item in descriptors if item["name"] == "persist_memory")
     persist = tools["persist_memory"]
-    assert persist.parameters_schema == persist_descriptor["parameters"]
+    assert persist.parameters == persist_descriptor["parameters"]
     assert persist.description == persist_descriptor["description"]
     assert persist.mutates == persist_descriptor["mutates"]
-    assert persist.parameters_schema["required"] == ["key", "content"]
-    assert "value" not in persist.parameters_schema["properties"]
+    assert persist.parameters["required"] == ["key", "content"]
+    assert "value" not in persist.parameters["properties"]
     # Extra callback input is interpreted by the Rust memory tool contract; the
     # wrapper does not add a Python-only signature/schema rejection.
     assert await persist(key="cache-entry", value="unsupported alias") == '{"ok":true}'
@@ -613,15 +616,15 @@ async def test_http_and_sse_server():
     from ish import AgentHttpServer, HttpAgentAdapter
 
     class ServerMockModel:
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             from ish import ModelResponse
 
-            if on_chunk:
-                on_chunk("Server")
-                on_chunk(" response")
+            if chunks:
+                chunks.send("Server")
+                chunks.send(" response")
             return ModelResponse(content="Server response")
 
-    agent = Agent(name="HttpAgent", model=ServerMockModel())
+    agent = Agent(request=AgentRequest(agent_name="HttpAgent", model_provider=host_model(ServerMockModel())))
     server = AgentHttpServer(IshClient(), HttpAgentAdapter(run=agent.run_async, stream=agent.stream_async), {"port": 0, "stream_events": True})
     base_url = server.start()["url"]
 
@@ -661,7 +664,7 @@ async def test_http_and_sse_server():
         assert "text/event-stream" in content_type
         assert "Server" in stream_body
     finally:
-        await server.stop()
+        await server.stop_async()
 
 
 # -------------------------------------------------------------
@@ -670,7 +673,7 @@ async def test_http_and_sse_server():
 @pytest.mark.asyncio
 async def test_delete_tool_and_eval_code():
     with tempfile.TemporaryDirectory() as tmpdir:
-        tools = filesystem_tools(root_dir=tmpdir)
+        tools = filesystem_tools(root_dir=tmpdir).tools
         write_fn = next(t for t in tools if t.name == "write_file")
         delete_fn = next(t for t in tools if t.name == "delete")
 
@@ -800,7 +803,7 @@ async def test_remote_mcp_server_connection_and_tool_call():
                 ),
             ]
         )
-        agent = Agent(name="weather_bot", model=mock_model, tools=tools)
+        agent = Agent(request=AgentRequest(agent_name="weather_bot", model_provider=host_model(mock_model), tools=tools))
         agent_res = await agent.run_async("What's the weather in Kyoto?")
         assert "Sunny in Kyoto" in agent_res.content
         assert agent_res.tool_calls_count == 1

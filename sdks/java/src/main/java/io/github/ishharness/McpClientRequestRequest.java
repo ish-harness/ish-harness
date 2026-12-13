@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param clientName the client_name member (optional)
+ * @param clientVersion the client_version member (optional)
+ * @param id the id member (optional)
+ * @param method the method member
+ * @param params non-object values are replaced by {}
+ * @param protocolVersion the protocol_version member (optional)
+ */
 public record McpClientRequestRequest(
     @JsonProperty("client_name") @JsonInclude(JsonInclude.Include.NON_NULL) String clientName,
     @JsonProperty("client_version") @JsonInclude(JsonInclude.Include.NON_NULL) String clientVersion,
@@ -14,12 +23,20 @@ public record McpClientRequestRequest(
     @JsonProperty("params") @JsonInclude(JsonInclude.Include.NON_NULL) Object params,
     @JsonProperty("protocol_version") @JsonInclude(JsonInclude.Include.NON_NULL) String protocolVersion
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.clientName = clientName;
@@ -40,36 +57,79 @@ public record McpClientRequestRequest(
     private Object params;
     private String protocolVersion;
 
+    private Builder() {}
+
+    /**
+     * Sets clientName.
+     *
+     * @param value the client_name member (optional)
+     * @return this builder
+     */
     public Builder clientName(String value) {
       this.clientName = value;
       return this;
     }
 
+    /**
+     * Sets clientVersion.
+     *
+     * @param value the client_version member (optional)
+     * @return this builder
+     */
     public Builder clientVersion(String value) {
       this.clientVersion = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member (optional)
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets method.
+     *
+     * @param value the method member
+     * @return this builder
+     */
     public Builder method(String value) {
       this.method = value;
       return this;
     }
 
+    /**
+     * Sets params.
+     *
+     * @param value non-object values are replaced by {}
+     * @return this builder
+     */
     public Builder params(Object value) {
       this.params = value;
       return this;
     }
 
+    /**
+     * Sets protocolVersion.
+     *
+     * @param value the protocol_version member (optional)
+     * @return this builder
+     */
     public Builder protocolVersion(String value) {
       this.protocolVersion = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientRequestRequest.
+     *
+     * @return the value
+     */
     public McpClientRequestRequest build() {
       return new McpClientRequestRequest(clientName, clientVersion, id, method, params, protocolVersion);
     }

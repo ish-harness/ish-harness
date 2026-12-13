@@ -1,5 +1,6 @@
 from __future__ import annotations
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, MockModel
 
 from typing import Optional
 
@@ -13,7 +14,7 @@ from ish import (
     ToolCall,
     Tool,
 )
-from ish.primitives.base import minify_json_schema
+from ish.functions import minify_json_schema
 
 
 def test_json_schema_minification_is_recursive_and_preserves_nonempty_metadata():
@@ -33,13 +34,13 @@ def test_json_schema_minification_is_recursive_and_preserves_nonempty_metadata()
         },
         "default": {"title": "A value", "description": "kept"},
     }
-    assert minify_json_schema(schema) == {
+    assert minify_json_schema(schema=schema) == {
         "properties": {"nested": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
         "default": {"description": "kept"},
     }
 
 
-@tool(parameters_schema={'type': 'object', 'properties': {'a': {'type': 'integer'}, 'b': {'type': 'integer'}}, 'required': ['a', 'b']}, name='add_numbers', description='Add two numbers together.')
+@tool(parameters={'type': 'object', 'properties': {'a': {'type': 'integer'}, 'b': {'type': 'integer'}}, 'required': ['a', 'b']}, name='add_numbers', description='Add two numbers together.')
 async def add_numbers(a: int, b: int) -> int:
     """Add two numbers together."""
     return a + b
@@ -59,7 +60,7 @@ def resolve_value(value: int) -> object:
     return sync_factory(value)
 
 
-@tool(parameters_schema={'type': 'object', 'properties': {'label': {'anyOf': [{'type': 'string'}, {'type': 'null'}], 'default': None}}}, name='optional_label', description='Test helper for optional_label.')
+@tool(parameters={'type': 'object', 'properties': {'label': {'anyOf': [{'type': 'string'}, {'type': 'null'}], 'default': None}}}, name='optional_label', description='Test helper for optional_label.')
 def optional_label(label: Optional[str] = None) -> str:
     return label or "unset"
 
@@ -104,7 +105,7 @@ def test_tool_schema_is_inferred_from_python_signature():
     def parameterized(value: int, enabled: bool = False):
         return value, enabled
 
-    assert parameterized.parameters_schema == {
+    assert parameterized.parameters == {
         "type": "object",
         "properties": {"value": {"type": "integer"}, "enabled": {"type": "boolean", "default": False}},
         "required": ["value"],
@@ -133,7 +134,7 @@ def test_tool_descriptor_infers_identity_but_not_execution_metadata():
     assert descriptor.read_only is True
     assert descriptor.mutates is False
     assert descriptor.parallel_safe is None
-    assert descriptor.parameters_schema == {
+    assert descriptor.parameters == {
         "type": "object",
         "properties": {"token": {"type": "string", "x-ish-secret-input": True}},
         "required": ["token"],
@@ -148,7 +149,7 @@ def test_tool_options_do_not_mutate_the_explicit_schema():
 
     @tool(
         name="schema_options",
-        parameters_schema=schema,
+        parameters=schema,
         secret_inputs=["token"],
         unfoldable=True,
         unfold_strategy="zip",
@@ -156,9 +157,9 @@ def test_tool_options_do_not_mutate_the_explicit_schema():
     def schema_options(token: str, items: list[str]):
         return token, items
 
-    assert schema_options.parameters_schema == schema
-    assert "x-ish-unfoldable" not in schema_options.parameters_schema
-    assert "x-ish-unfold-strategy" not in schema_options.parameters_schema
+    assert schema_options.parameters == schema
+    assert "x-ish-unfoldable" not in schema_options.parameters
+    assert "x-ish-unfold-strategy" not in schema_options.parameters
     assert "x-ish-secret-input" not in schema["properties"]["token"]
 
 
@@ -188,12 +189,12 @@ async def test_in_memory_sqlite_logger():
         ]
     )
 
-    agent = Agent(
-        name="calc_bot",
-        model=mock,
+    agent = Agent(request=AgentRequest(
+        agent_name="calc_bot",
+        model_provider=host_model(mock),
         tools=[multiply],
-        persistence=mem_store,
-    )
+        persistence_handle=mem_store,
+    ))
 
     result = await agent.run_async("3 times 4")
     assert result.content == "Result is 12"

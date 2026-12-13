@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust guardrail handle: the handle member of every request is filled by the facade and close releases it. */
 public final class GuardrailChecker implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'guardrail.create' and owns the returned handle. A null req is an empty request. */
-  public GuardrailChecker(Ops client, GuardrailCreateRequest req) {
+  public GuardrailChecker(IshClient client, GuardrailCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'guardrail.create' with an empty request and owns the returned handle. */
-  public GuardrailChecker(Ops client) {
+  public GuardrailChecker(IshClient client) {
     this(client, (GuardrailCreateRequest) null);
   }
 
-  private GuardrailChecker(Ops client, String handle) {
+  private GuardrailChecker(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static GuardrailChecker fromHandle(Ops client, String handle) {
+  public static GuardrailChecker fromHandle(IshClient client, String handle) {
     return new GuardrailChecker(client, handle);
   }
 
-  private static String open(Ops client, GuardrailCreateRequest source) {
+  private static String open(IshClient client, GuardrailCreateRequest source) {
     GuardrailCreateRequest request = source == null ? GuardrailCreateRequest.builder().build() : source;
     return client.guardrailCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class GuardrailChecker implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

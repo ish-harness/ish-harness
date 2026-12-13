@@ -19,7 +19,7 @@
   },
   {
    "stmt": [
-    "from typing import Any, Callable, Optional, Protocol"
+    "from typing import Any, Awaitable, Callable, Optional, Protocol, Union"
    ]
   },
   {
@@ -29,92 +29,23 @@
   },
   {
    "stmt": [
+    "from ish.dto import HostModelRequest",
     "from ish.primitives.types import ChatMessage, ModelResponse"
    ]
   },
   {
-   "class": "ModelProvider",
-   "bases": "(Protocol)",
-   "items": [
-    {
-     "def": "generate",
-     "async": true,
-     "sig": "(self, messages: list[ChatMessage], **kwargs: Any) -> ModelResponse",
-     "body": [
-      "..."
-     ]
-    }
-   ]
-  },
-  {
-   "class": "HostModelRequest",
-   "decorators": [
-    "dataclass"
-   ],
-   "bases": "",
-   "items": [
-    {
-     "stmt": [
-      "\"\"\"The shared Rust-prepared request for a host-defined model provider.\"\"\""
-     ]
-    },
-    {
-     "stmt": [
-      "messages: list[ChatMessage]"
-     ]
-    },
-    {
-     "stmt": [
-      "tools: list[dict[str, Any]]"
-     ]
-    },
-    {
-     "stmt": [
-      "output_schema: Optional[dict[str, Any]]"
-     ]
-    },
-    {
-     "stmt": [
-      "options: dict[str, Any]"
-     ]
-    }
-   ]
-  },
-  {
-   "class": "HostModelProvider",
-   "bases": "",
-   "items": [
-    {
-     "stmt": [
-      "\"\"\"Opt into the cross-SDK host-model request contract.",
-      "",
-      "Existing ModelProvider implementations keep receiving messages and keyword",
-      "arguments. This adapter receives the complete Rust-built request, including",
-      "tool schemas, structured-output schema, and caller-supplied model options.",
-      "\"\"\""
-     ]
-    },
-    {
-     "stmt": [
-      "__ish_host_model_provider__ = True"
-     ]
-    },
-    {
-     "glue": "HostModelProvider.__init__"
-    },
-    {
-     "def": "generate",
-     "sig": "(self, request: HostModelRequest) -> Any",
-     "body": [
-      "return self._generate(request)"
-     ]
-    }
-   ]
+   "generated": "python_model_types"
   },
   {
    "class": "ModelCascade",
    "bases": "",
    "items": [
+    {
+     "stmt": [
+      "# Rust's normalized provider objects (the `providers` of the model configuration)",
+      "providers: list[dict[str, Any]]"
+     ]
+    },
     {
      "def": "__init__",
      "sig": "(self, providers)",
@@ -126,10 +57,11 @@
      ]
     },
     {
-     "def": "_ish_rust_model_config",
+     "def": "to_model_config",
      "sig": "(self)",
      "body": [
-      "return {\"providers\": list(self.providers)}"
+      "\"\"\"The model configuration of an agent request: Rust's normalization of the providers.\"\"\"",
+      "return {\"providers\": self._normalized_configs(self.providers)}"
      ]
     },
     {
@@ -141,6 +73,13 @@
      "body": [
       "raw = _ish_core.ish_invoke_json_py(Op.ModelCascadeNormalize, json.dumps({\"providers\": list(providers)}))",
       "return _ish_core._unwrap(Op.ModelCascadeNormalize, raw)[\"providers\"]"
+     ]
+    },
+    {
+     "def": "_ish_rust_model_config",
+     "sig": "(self)",
+     "body": [
+      "return self.to_model_config()"
      ]
     }
    ]

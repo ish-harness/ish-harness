@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.ffi.NativeLocator;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,7 +24,7 @@ class PortAStateTest {
 
   /** A storage connector serving a Rust persistence handle: it only stores rows (get, put, putIf, scan, delete); Rust applies
    * every filter, order and limit to what scan returns. */
-  private static final class MemoryStorageConnector implements IStorageConnector {
+  private static final class MemoryStorageConnector implements StorageConnector {
     private final ConcurrentHashMap<String, JsonNode> rows = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger scans = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -80,8 +79,8 @@ class PortAStateTest {
     String library = System.getenv("ISH_NATIVE_LIBRARY");
     assertTrue(library != null && Files.isRegularFile(Path.of(library)),
         "Set ISH_NATIVE_LIBRARY to the built Rust shared library before running the Java tests.");
-    try (IshClient ish = new IshClient(Path.of(library))) {
-      assertEquals("crypto.sha256", ish.schema("crypto.sha256").path("operation").asText());
+    try (IshClient ish = new IshClient(library)) {
+      assertEquals("crypto.sha256", ish.abiSchema(AbiSchemaRequest.builder().operation("crypto.sha256").build()).operation());
     }
   }
 
@@ -99,7 +98,7 @@ class PortAStateTest {
     String resource = NativeLocator.resourcePath(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
     Assumptions.assumeTrue(resource != null && NativeLocator.class.getResource(resource) != null,
         "no native runtime is bundled in this build");
-    try (IshClient ish = new IshClient(NativeLocator.extractBundled())) {
+    try (IshClient ish = new IshClient(NativeLocator.extractBundled().toString())) {
       JsonNode hash = ish.invoke("crypto.sha256", MAPPER.createObjectNode().put("text", "hello"));
       assertTrue(hash.isObject());
     }
@@ -109,7 +108,7 @@ class PortAStateTest {
 
   @Test
   void memoryStoreUsesRustHandleErrorAfterClose() {
-    try (IshClient ish = IshClient.load(); MemoryStore memory = new MemoryStore(ish.ops())) {
+    try (IshClient ish = new IshClient(); MemoryStore memory = new MemoryStore(ish)) {
       memory.close();
       memory.close();
       IshException error = assertThrows(IshException.class, () -> memory.get(MemoryGetRequest.builder().key("post-close").build()));
@@ -119,7 +118,7 @@ class PortAStateTest {
 
   @Test
   void revisionedContextWritesPreservePortableValues() {
-    try (IshClient ish = IshClient.load(); ContextStore context = new ContextStore(ish.ops())) {
+    try (IshClient ish = new IshClient(); ContextStore context = new ContextStore(ish)) {
       long revision = context.set(ContextSetRequest.builder().key("portable").value("original").author("system")
           .description("").expectedRev(0L).build());
       assertEquals("original", context.get(ContextGetRequest.builder().key("portable").build()).value());
@@ -132,17 +131,17 @@ class PortAStateTest {
   @Test
   void durableStateNamespaceValidationComesFromRust() throws Exception {
     Path database = Files.createTempFile("ish-namespace-validation-", ".db");
-    try (IshClient ish = IshClient.load();
-        PersistenceStore persistence = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(database.toString()).build())) {
+    try (IshClient ish = new IshClient();
+        PersistenceStore persistence = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(database.toString()).build())) {
       IshException contextError = assertThrows(IshException.class,
-          () -> new ContextStore(ish.ops(), ContextCreateRequest.builder().namespace(" \t ").build(), persistence));
+          () -> new ContextStore(ish, ContextCreateRequest.builder().namespace(" \t ").build(), persistence));
       assertEquals("persistence_handle and namespace must not be empty", contextError.getMessage());
       IshException memoryError = assertThrows(IshException.class,
-          () -> new MemoryStore(ish.ops(), MemoryCreateRequest.builder().namespace(" \t ").build(), persistence));
+          () -> new MemoryStore(ish, MemoryCreateRequest.builder().namespace(" \t ").build(), persistence));
       assertEquals("persistence_handle and namespace must not be empty", memoryError.getMessage());
 
       IshException unpaired = assertThrows(IshException.class,
-          () -> ish.ops().contextCreate(ContextCreateRequest.builder().persistenceHandle(persistence.handle()).build()));
+          () -> ish.contextCreate(ContextCreateRequest.builder().persistenceHandle(persistence.handle()).build()));
       assertEquals("persistence_handle and namespace must be provided together", unpaired.getMessage());
     } finally {
       deleteDatabase(database);
@@ -152,9 +151,9 @@ class PortAStateTest {
   @Test
   void durableContextAndMemoryStoresReopenByNamespace() throws Exception {
     Path database = Files.createTempFile("ish-context-memory-", ".db");
-    try (IshClient ish = IshClient.load();
-        PersistenceStore persistence = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(database.toString()).build())) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient();
+        PersistenceStore persistence = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(database.toString()).build())) {
+      IshClient ops = ish;
       try (ContextStore context = new ContextStore(ops, ContextCreateRequest.builder().namespace("customer-42").build(), persistence)) {
         context.set(ContextSetRequest.builder().key("profile").value(Map.of("name", "Ada")).build());
       }
@@ -187,8 +186,8 @@ class PortAStateTest {
   @Test
   void connectorBackedPersistenceRoundTripsAndCloses() throws Exception {
     MemoryStorageConnector connector = new MemoryStorageConnector();
-    try (IshClient ish = IshClient.load();
-        PersistenceStore store = ish.ops().openStorageConnector(
+    try (IshClient ish = new IshClient();
+        PersistenceStore store = ish.openStorageConnector(
             PersistenceOpenConnectorRequest.builder().mode(PersistenceOpenConnectorRequestMode.MEMORY).capacity(32L)
                 .overflowPolicy(PersistenceOpenConnectorRequestOverflowPolicy.REJECT).build(), connector)) {
       store.startTrace(PersistenceTraceStartRequest.builder().traceId("java-connector-trace").agentName("agent").inputPrompt("hello").build());
@@ -206,8 +205,8 @@ class PortAStateTest {
 
   @Test
   void connectorPersistenceUsesRustDefaultsForOmittedOptions() {
-    try (IshClient ish = IshClient.load();
-        PersistenceStore store = ish.ops().openStorageConnector(
+    try (IshClient ish = new IshClient();
+        PersistenceStore store = ish.openStorageConnector(
             PersistenceOpenConnectorRequest.builder().capacity(16L).build(), new MemoryStorageConnector())) {
       store.startTrace(PersistenceTraceStartRequest.builder().traceId("java-connector-defaults").build());
       store.finishTrace(PersistenceTraceFinishRequest.builder().traceId("java-connector-defaults").build());
@@ -219,7 +218,7 @@ class PortAStateTest {
   @Test
   void workflowAdapterReplaysThroughRustStepStateMachine() {
     Map<String, JsonNode> rows = new java.util.LinkedHashMap<>();
-    IWorkflowStepStore adapter = new IWorkflowStepStore() {
+    WorkflowStepStore adapter = new WorkflowStepStore() {
       String key(JsonNode request) {
         return request.path("workflow_id").asText() + "/" + request.path("step_name").asText() + "/" + request.path("step_key").asText();
       }
@@ -246,14 +245,14 @@ class PortAStateTest {
       }
     };
     var executions = new AtomicInteger();
-    try (IshClient ish = IshClient.load(); PersistenceStore store = ish.ops().openWorkflowStepStore(adapter)) {
+    try (IshClient ish = new IshClient(); PersistenceStore store = ish.openWorkflowStepStore(adapter)) {
       WorkflowCallbackStepRunRequest request = WorkflowCallbackStepRunRequest.builder().handle(store.handle())
           .workflowId("java-adapter").stepName("work").stepKey("fixed").input(Map.of("value", 1)).build();
-      var first = ish.ops().workflowCallbackStepRunHandler(request, input -> {
+      var first = ish.workflowCallbackStepRunHandler(request, (Callbacks.JsonHandler) input -> {
         executions.incrementAndGet();
         return Map.of("answer", 42);
       });
-      var replay = ish.ops().workflowCallbackStepRunHandler(request, input -> {
+      var replay = ish.workflowCallbackStepRunHandler(request, (Callbacks.JsonHandler) input -> {
         executions.incrementAndGet();
         return Map.of("answer", -1);
       });
@@ -272,12 +271,12 @@ class PortAStateTest {
     Thread callerThread = Thread.currentThread();
     AtomicReference<Thread> callbackThread = new AtomicReference<>();
     MemoryStorageConnector connector = new MemoryStorageConnector();
-    try (IshClient ish = IshClient.load();
-        PersistenceStore store = ish.ops().openStorageConnector(
+    try (IshClient ish = new IshClient();
+        PersistenceStore store = ish.openStorageConnector(
             PersistenceOpenConnectorRequest.builder().capacity(32L).build(), connector)) {
       WorkflowGraph graph = new WorkflowGraphBuilder().entry("start").addStep("start", "echo").addEdge("start", "END").build();
-      assertTrue(ish.ops().workflowGraphValidate(WorkflowGraphValidateRequest.builder().graph(graph).build()).valid());
-      WorkflowGraphRunResponse result = ish.ops().workflowGraphRunHandlers(
+      assertTrue(ish.workflowGraphValidate(WorkflowGraphValidateRequest.builder().graph(graph).build()).valid());
+      WorkflowGraphRunResponse result = ish.workflowGraphRunHandlers(
           WorkflowGraphRunRequest.builder().handle(store.handle()).workflowId("java-graph-test").graph(graph)
               .initialState(Map.of("value", 42)).build(),
           Map.of(), (name, input) -> {
@@ -295,15 +294,15 @@ class PortAStateTest {
   @Test
   void workflowPerStepCallbacksCoverStepsJoinsAndMaps() throws Exception {
     JsonNode items = MAPPER.readTree("[\"a\",\"b\"]");
-    try (IshClient ish = IshClient.load(); PersistenceStore store = new PersistenceStore(ish.ops())) {
+    try (IshClient ish = new IshClient(); PersistenceStore store = new PersistenceStore(ish)) {
       WorkflowGraph mapGraph = new WorkflowGraphBuilder().entry("start")
           .addStep("start", "start_handler")
-          .addMapFanOut("map", "map_handler", node -> node.toBuilder().itemsPath("items").outputKey("mapped").build())
+          .addNode(GraphNode.builder().id("map").kind(GraphNodeKind.MAP_FAN_OUT).handler("map_handler").itemsPath("items").outputKey("mapped").build())
           .addEdge("start", "map").addEdge("map", "END").build();
       Map<String, StepHandler> mapHandlers = Map.of(
           "start_handler", (name, input) -> MAPPER.createObjectNode().set("items", items),
           "map_handler", (name, input) -> input.path("item"));
-      WorkflowGraphRunResponse result = ish.ops().workflowGraphRunHandlers(
+      WorkflowGraphRunResponse result = ish.workflowGraphRunHandlers(
           WorkflowGraphRunRequest.builder().handle(store.handle()).workflowId("java-per-step-callbacks").graph(mapGraph)
               .initialState(Map.of()).build(), mapHandlers);
       assertEquals(MAPPER.readTree("[\"a\",\"b\"]"), MAPPER.valueToTree(result.state()).path("mapped"));
@@ -312,7 +311,7 @@ class PortAStateTest {
           .addStep("start", "start_handler")
           .addStep("left", "left_handler")
           .addStep("right", "right_handler")
-          .addStep("join", "join_handler", node -> node.toBuilder().join(true).build())
+          .addNode(GraphNode.builder().id("join").kind(GraphNodeKind.STEP).handler("join_handler").join(true).build())
           .addParallelEdge("start", "left", "right")
           .addEdge("left", "join").addEdge("right", "join").addEdge("join", "END").build();
       Map<String, StepHandler> joinHandlers = Map.of(
@@ -320,7 +319,7 @@ class PortAStateTest {
           "left_handler", (name, input) -> MAPPER.createObjectNode().put("left", true),
           "right_handler", (name, input) -> MAPPER.createObjectNode().put("right", true),
           "join_handler", (name, input) -> MAPPER.createObjectNode().put("joined", true));
-      JsonNode joined = MAPPER.valueToTree(ish.ops().workflowGraphRunHandlers(
+      JsonNode joined = MAPPER.valueToTree(ish.workflowGraphRunHandlers(
           WorkflowGraphRunRequest.builder().handle(store.handle()).workflowId("java-per-step-join").graph(joinGraph)
               .initialState(Map.of()).build(), joinHandlers).state());
       assertTrue(joined.path("joined").asBoolean(), joined.toString());
@@ -335,21 +334,21 @@ class PortAStateTest {
     assertEquals("{\"all\":[{\"op\":\"gte\",\"path\":\"score\",\"value\":1},{\"not\":{\"op\":\"exists\",\"path\":\"error\"}}]}",
         MAPPER.writeValueAsString(condition));
     // Rust accepts the canonical shape inside a graph and rejects nothing about it.
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       WorkflowGraph graph = new WorkflowGraphBuilder().entry("a").addStep("a", "h")
           .setConditionalEdge("a", new ConditionalEdges(List.of(new ConditionalBranch("END", condition)), "END")).build();
-      assertTrue(ish.ops().workflowGraphValidate(WorkflowGraphValidateRequest.builder().graph(graph).build()).valid());
+      assertTrue(ish.workflowGraphValidate(WorkflowGraphValidateRequest.builder().graph(graph).build()).valid());
     }
   }
 
   @Test
   void workflowMapStepOptionsArePassedToRustValidation() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       WorkflowGraph graph = new WorkflowGraphBuilder().entry("map")
-          .addMapFanOut("map", "map_item", node -> node.toBuilder().itemsPath("items").outputKey("mapped").maxConcurrency(1L).maxVisits(0L).build())
+          .addNode(GraphNode.builder().id("map").kind(GraphNodeKind.MAP_FAN_OUT).handler("map_item").itemsPath("items").outputKey("mapped").maxConcurrency(1L).maxVisits(0L).build())
           .build();
       IshException error = assertThrows(IshException.class,
-          () -> ish.ops().workflowGraphValidate(WorkflowGraphValidateRequest.builder().graph(graph).build()));
+          () -> ish.workflowGraphValidate(WorkflowGraphValidateRequest.builder().graph(graph).build()));
       assertTrue(error.getMessage().contains("max_visits"), error.getMessage());
     }
   }
@@ -357,18 +356,18 @@ class PortAStateTest {
   @Test
   void workflowGraphOrdersMapAndParallelReducersAndRunsBoundedLoop() throws Exception {
     MemoryStorageConnector connector = new MemoryStorageConnector();
-    try (IshClient ish = IshClient.load();
-        PersistenceStore store = ish.ops().openStorageConnector(PersistenceOpenConnectorRequest.builder().capacity(64L).build(), connector)) {
+    try (IshClient ish = new IshClient();
+        PersistenceStore store = ish.openStorageConnector(PersistenceOpenConnectorRequest.builder().capacity(64L).build(), connector)) {
       var calls = new ConcurrentHashMap<String, AtomicInteger>();
       var activeMap = new AtomicInteger();
       var maxActiveMap = new AtomicInteger();
       WorkflowGraph graph = new WorkflowGraphBuilder().entry("start")
           .addStep("start", "noop")
-          .addMapFanOut("map", "map_item", node -> node.toBuilder().itemsPath("items").outputKey("mapped").maxConcurrency(2L).build())
+          .addNode(GraphNode.builder().id("map").kind(GraphNodeKind.MAP_FAN_OUT).handler("map_item").itemsPath("items").outputKey("mapped").maxConcurrency(2L).build())
           .addStep("fork", "noop")
           .addStep("branch_a", "branch_a")
           .addStep("branch_b", "branch_b")
-          .addStep("join", "noop", node -> node.toBuilder().join(true).build())
+          .addNode(GraphNode.builder().id("join").kind(GraphNodeKind.STEP).handler("noop").join(true).build())
           .addStep("draft", "draft")
           .addStep("verify", "noop")
           .addEdge("start", "map").addEdge("map", "fork")
@@ -377,7 +376,7 @@ class PortAStateTest {
           .setConditionalEdge("verify", new ConditionalEdges(
               List.of(new ConditionalBranch("draft", Condition.all(Condition.lt("score", 0.8), Condition.gte("score", 0)))), "END"))
           .setReducer("ordered", StateReducer.APPEND).setReducer("sum", StateReducer.SUM).maxSteps(24L).build();
-      WorkflowGraphRunResponse response = ish.ops().workflowGraphRunHandlers(
+      WorkflowGraphRunResponse response = ish.workflowGraphRunHandlers(
           WorkflowGraphRunRequest.builder().handle(store.handle()).workflowId("java-graph-fanout-loop").graph(graph)
               .initialState(Map.of("items", List.of("first", "second", "third"), "score", 0)).build(),
           Map.of(), (name, state) -> {

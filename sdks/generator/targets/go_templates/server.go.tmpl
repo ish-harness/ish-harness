@@ -26,8 +26,8 @@ type HTTPStreamWriter func(any) error
 // context when the request ends or the client leaves. An error a producer returns ends the stream with Rust's error
 // frame.
 //
-// Run, LookupApproval and Resume may return a *Future of their result (an asynchronous callback): the server awaits it.
-// AsyncHTTPProducer and AsyncApprovalNotifier are the asynchronous forms of Stream/Events and OnApprovalRequired.
+// Each callback has an asynchronous form (RunAsync, StreamAsync, ...) returning at once with the future of its result;
+// the server awaits it. When both forms of one callback are set, the blocking one serves.
 type HTTPAgentAdapter struct {
 	Run            func(context.Context, string) (any, error)
 	Stream         func(context.Context, string, HTTPStreamWriter) error
@@ -35,27 +35,47 @@ type HTTPAgentAdapter struct {
 	LookupApproval func(context.Context, string) (any, error)
 	Resume         func(context.Context, string, bool, any) (any, error)
 	// OnApprovalRequired is an optional notification, called when Run asks for approval.
-	OnApprovalRequired func(context.Context, *ApprovalRequiredError)
+	OnApprovalRequired      func(context.Context, *ApprovalRequiredError)
+	RunAsync                func(context.Context, string) *Future[any]
+	StreamAsync             func(context.Context, string, HTTPStreamWriter) *Future[any]
+	EventsAsync             func(context.Context, string, HTTPStreamWriter) *Future[any]
+	LookupApprovalAsync     func(context.Context, string) *Future[any]
+	ResumeAsync             func(context.Context, string, bool, any) *Future[any]
+	OnApprovalRequiredAsync func(context.Context, *ApprovalRequiredError) *Future[any]
 }
 
-// AsyncHTTPProducer is the asynchronous form of a Stream or Events producer: it returns at once with the future of its
-// end (its error ends the stream with Rust's error frame).
-type AsyncHTTPProducer func(ctx context.Context, input string, emit HTTPStreamWriter) *Future[any]
-
-// Producer adapts p to the producer signature of HTTPAgentAdapter.Stream and Events; the server awaits its future.
-func (p AsyncHTTPProducer) Producer() func(context.Context, string, HTTPStreamWriter) error {
-	return func(ctx context.Context, input string, emit HTTPStreamWriter) error {
-		_, err := settle(asyncCall(ctx), p(ctx, input, emit), nil)
-		return err
+// blocking returns the adapter with every callback in its blocking form: an asynchronous one returns its future, which
+// the server awaits (see settle).
+func (a HTTPAgentAdapter) blocking() HTTPAgentAdapter {
+	if a.Run == nil && a.RunAsync != nil {
+		a.Run = func(ctx context.Context, prompt string) (any, error) { return a.RunAsync(ctx, prompt), nil }
 	}
-}
-
-// AsyncApprovalNotifier is the asynchronous form of HTTPAgentAdapter.OnApprovalRequired.
-type AsyncApprovalNotifier func(ctx context.Context, err *ApprovalRequiredError) *Future[any]
-
-// Notifier adapts n to HTTPAgentAdapter.OnApprovalRequired; the server awaits its future.
-func (n AsyncApprovalNotifier) Notifier() func(context.Context, *ApprovalRequiredError) {
-	return func(ctx context.Context, err *ApprovalRequiredError) { _, _ = settle(asyncCall(ctx), n(ctx, err), nil) }
+	producer := func(p func(context.Context, string, HTTPStreamWriter) *Future[any]) func(context.Context, string, HTTPStreamWriter) error {
+		return func(ctx context.Context, input string, emit HTTPStreamWriter) error {
+			_, err := settle(asyncCall(ctx), p(ctx, input, emit), nil)
+			return err
+		}
+	}
+	if a.Stream == nil && a.StreamAsync != nil {
+		a.Stream = producer(a.StreamAsync)
+	}
+	if a.Events == nil && a.EventsAsync != nil {
+		a.Events = producer(a.EventsAsync)
+	}
+	if a.LookupApproval == nil && a.LookupApprovalAsync != nil {
+		a.LookupApproval = func(ctx context.Context, id string) (any, error) { return a.LookupApprovalAsync(ctx, id), nil }
+	}
+	if a.Resume == nil && a.ResumeAsync != nil {
+		a.Resume = func(ctx context.Context, id string, approved bool, feedback any) (any, error) {
+			return a.ResumeAsync(ctx, id, approved, feedback), nil
+		}
+	}
+	if a.OnApprovalRequired == nil && a.OnApprovalRequiredAsync != nil {
+		a.OnApprovalRequired = func(ctx context.Context, err *ApprovalRequiredError) {
+			_, _ = settle(asyncCall(ctx), a.OnApprovalRequiredAsync(ctx, err), nil)
+		}
+	}
+	return a
 }
 
 // AgentHttpServer is a Rust agent HTTP server. NewAgentHttpServer registers it; Start binds and serves, Address
@@ -103,7 +123,7 @@ func NewAgentHttpServer(c *Client, agent HTTPAgentAdapter, options HttpServerOpt
 			request.Handlers = append(request.Handlers, HttpServerOpenRequestHandlersItem(name))
 		}
 	}
-	out, err := c.HttpServerOpen(request, Handlers{"*": func(ctx context.Context, name, argumentsJSON string) (string, error) {
+	out, err := c.httpServerOpen(request, kernelHandlers{"*": func(ctx context.Context, name, argumentsJSON string) (string, error) {
 		handler := handlers[name]
 		if handler == nil {
 			return "", errors.New("no host handler for " + name)
@@ -142,6 +162,17 @@ func (s *AgentHttpServer) Stop() (*HttpServerStopResponse, error) {
 	return s.c.HttpServerStop(HttpServerStopRequest{Handle: s.Handle})
 }
 
+// StopAsync is the asynchronous form of Stop: it returns at once with the future of its answer.
+func (s *AgentHttpServer) StopAsync(ctx context.Context) *Future[*HttpServerStopResponse] {
+	return Go(func() (*HttpServerStopResponse, error) { return s.Stop() })
+}
+
+// Close stops the server (see Stop) and releases it.
+func (s *AgentHttpServer) Close() error {
+	_, err := s.Stop()
+	return err
+}
+
 // httpHandler serves one Rust handler call of request id under the call's own context.
 type httpHandler func(ctx context.Context, id string, args map[string]any) (any, error)
 
@@ -153,6 +184,7 @@ func call(fn func(context.Context, map[string]any) (any, error)) httpHandler {
 }
 
 func (s *AgentHttpServer) handlers(agent HTTPAgentAdapter) map[string]httpHandler {
+	agent = agent.blocking()
 	h := map[string]httpHandler{
 		"@@NEXT@@":  s.next,
 		"@@CLOSE@@": s.close,
@@ -194,7 +226,7 @@ func (s *AgentHttpServer) handlers(agent HTTPAgentAdapter) map[string]httpHandle
 		h["@@NOTIFY@@"] = call(func(ctx context.Context, args map[string]any) (any, error) {
 			message, _ := args["message"].(string) // Rust's approval text
 			agent.OnApprovalRequired(ctx, NewApprovalRequiredError(message, map[string]any{
-				"kind": "approval_required", "snapshot_id": args["snapshot_id"], "reason": args["reason"], "action": args["action"]}))
+				"kind": "approval_required", "snapshot_id": args["snapshot_id"], "reason": args["reason"], "action": args["action"]}, nil))
 			return nil, nil
 		})
 	}

@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param description Omitted from the tool when absent.
+ * @param minify Minify the schema first (schema.minify).
+ * @param name the name member
+ * @param parametersSchema JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent.
+ */
 public record ToolOpenaiToolRequest(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
     @JsonProperty("minify") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean minify,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonProperty("parameters_schema") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> parametersSchema
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -34,26 +49,57 @@ public record ToolOpenaiToolRequest(
     private String name = "";
     private Map<String, Object> parametersSchema;
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value Omitted from the tool when absent.
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets minify.
+     *
+     * @param value Minify the schema first (schema.minify).
+     * @return this builder
+     */
     public Builder minify(Boolean value) {
       this.minify = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets parametersSchema.
+     *
+     * @param value JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent.
+     * @return this builder
+     */
     public Builder parametersSchema(Map<String, Object> value) {
       this.parametersSchema = value;
       return this;
     }
 
+    /**
+     * Builds the ToolOpenaiToolRequest.
+     *
+     * @return the value
+     */
     public ToolOpenaiToolRequest build() {
       return new ToolOpenaiToolRequest(description, minify, name, parametersSchema);
     }

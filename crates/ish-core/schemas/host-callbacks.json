@@ -1230,7 +1230,7 @@
           "approval_resume",
           "on_approval_required"
         ],
-        "description": "Every call carries the HTTP request's request_id. run {prompt} returns the agent result (any JSON); it asks for approval with a failure report of code approval_required and details {snapshot_id,reason,action} (the SDK's ApprovalRequired error) or the result {approval_required:{...}}; an approval with a missing, null or empty snapshot_id is answered 500. stream {prompt, ndjson} and events {topic} open a producer; then each stream_next {max_events: 1} answers as agent.stream.next does, {\"events\": [item], \"done\": bool} (the one Rust pull contract) (Rust asks for the next item only after the previous frame was written: the host buffers nothing), and stream_close {} is called once after an opened producer ended, failed or its client left. A failing stream_next ends the stream (agent stream or event feed) with Rust's error frame. approval_lookup {snapshot_id} and approval_resume {snapshot_id, approved, feedback} return the 200 body. on_approval_required {snapshot_id, reason, action, message} is an optional notification. Rust alone times the default handler deadline of run, approval_lookup and approval_resume (handler_deadline_ms, unless handler_timeout_ms is set): the host arms no timer; once it passes Rust abandons the call and answers 500 {\"error\":\"context deadline exceeded\"} (as it answers a handler that fails on its own after it). Rust abandons a running handler when its client leaves, when the deadline or the hard handler timeout is spent or when the server stops, and answers the request itself (503 cancelled, 500 context deadline exceeded, 504 handler_timeout).",
+        "description": "Every call carries the HTTP request's request_id. run {prompt} returns the agent result (any JSON); it asks for approval with a failure report of code approval_required and details {snapshot_id,reason,action} (the SDK's ApprovalRequired error) or the result {approval_required:{...}}; an approval with a missing, null or empty snapshot_id is answered 500. stream {prompt, ndjson} and events {topic} open a producer; then each stream_next {max_events: 1} answers {\"events\": [item], \"done\": bool} (the one Rust pull contract) (Rust asks for the next item only after the previous frame was written: the host buffers nothing), and stream_close {} is called once after an opened producer ended, failed or its client left. A failing stream_next ends the stream (agent stream or event feed) with Rust's error frame. approval_lookup {snapshot_id} and approval_resume {snapshot_id, approved, feedback} return the 200 body. on_approval_required {snapshot_id, reason, action, message} is an optional notification. Rust alone times the default handler deadline of run, approval_lookup and approval_resume (handler_deadline_ms, unless handler_timeout_ms is set): the host arms no timer; once it passes Rust abandons the call and answers 500 {\"error\":\"context deadline exceeded\"} (as it answers a handler that fails on its own after it). Rust abandons a running handler when its client leaves, when the deadline or the hard handler timeout is spent or when the server stops, and answers the request itself (503 cancelled, 500 context deadline exceeded, 504 handler_timeout).",
         "reserved_names": {
           "__ish_cancel": {
             "description": "Called from another thread when Rust abandons the running handler of one request: the host cancels that request's handlers and producer. The result and status are ignored; Rust no longer waits for the abandoned call.",
@@ -1464,6 +1464,67 @@
         "callback": "completion",
         "closed_notice": "__ish_http_server_closed",
         "description": "Same options, response and handlers. Each handler call is one completion request completed with the handler's JSON result or failed with its error. Rust abandons a request (the client left, the hard timeout, stop) by sending the generic `__ish_cancel` notice (id 0, {id, reason}); no `__ish_cancel` request is sent. After http_server.stop, once no handler call is running, Rust sends `__ish_http_server_closed` (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
+      }
+    },
+    "ish_ffi_host_callback_open": {
+      "callback": "tool",
+      "callbacks_outlive_call": {
+        "until": "storage_close",
+        "description": "Rust calls the tool callback from its own threads, possibly several at a time, for as long as the owner keeps the callback, and calls storage_close once after the owner is closed (or the callback replaced) and the last call using it has returned; the host must keep the callback state alive until then. When the call fails nothing is retained and storage_close is not called."
+      },
+      "dispatch": {
+        "by": "handler_name",
+        "description": "The tool callback is called with the kept handler's name and that handler's arguments: a data policy's policy_engine gets the data_policy.engine.* policy requests ({action, calling_agent, source_tool, target_tool, payload_length} to authorize, {action, calling_agent, source_tool, target_tool, payload} to sanitize) and answers a bool or {allowed, reason, sanitized_payload}, which Rust validates and normalizes. A nonzero status fails the operation with the result text."
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_host_callback_open request",
+        "type": "object",
+        "required": [
+          "owner",
+          "handler"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The handle that keeps the callback: a data policy handle of data_policy.create."
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The handler name the owner's operations call: policy_engine for a data policy."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_host_callback_open response data",
+        "type": "object",
+        "required": [
+          "owner",
+          "handler"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The owner handle, as given."
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The handler name, as given."
+          }
+        },
+        "additionalProperties": false
+      },
+      "completion_form": {
+        "entry_point": "ish_ffi_host_callback_open_completion",
+        "callback": "completion",
+        "closed_notice": "__ish_host_callback_closed",
+        "description": "Same options and response. Each handler call is one completion request (handler name, arguments) completed with the handler's JSON result or failed with its error. Once the owner is closed (or the callback replaced) and the last call using it has returned Rust sends __ish_host_callback_closed (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
       }
     }
   },

@@ -28,15 +28,15 @@ func probes(c *ish.Client) map[string]func() (any, error) {
 			return c.WorkflowStepKey(ish.WorkflowStepKeyRequest{StepName: "s", Input: map[string]any{"a": 1}})
 		},
 		"scratchpad.get": func() (any, error) {
-			h, _, err := c.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{})
+			h, _, err := handleOf(c)(c.ScratchpadCreate(ish.ScratchpadCreateRequest{}))
 			if err != nil {
 				return nil, err
 			}
 			defer h.Close()
-			if _, err := h.Set(ish.ScratchpadSetRequest{Key: "k", Value: "v"}); err != nil {
+			if _, err := h.c.ScratchpadSet(ish.ScratchpadSetRequest{Handle: h.ID, Key: "k", Value: "v"}); err != nil {
 				return nil, err
 			}
-			return h.Get(ish.ScratchpadGetRequest{Key: "k"})
+			return h.c.ScratchpadGet(ish.ScratchpadGetRequest{Handle: h.ID, Key: "k"})
 		},
 		"security.sanitize": func() (any, error) {
 			payload := "password=hunter2"

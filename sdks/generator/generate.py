@@ -48,7 +48,7 @@ def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
     # files that are no longer generated must not linger
-    owned = {str(p.relative_to(target.OUT)) for d in target.OWNED_DIRS for p in (target.OUT / d).glob("*") if p.is_file()}
+    owned = {p.relative_to(target.OUT).as_posix() for d in target.OWNED_DIRS for p in (target.OUT / d).glob("*") if p.is_file()}
     owned -= set(getattr(target, "HAND_WRITTEN", ()))  # a kernel file kept in an owned directory (same package)
     lingering = sorted(owned - set(files))
     if check:

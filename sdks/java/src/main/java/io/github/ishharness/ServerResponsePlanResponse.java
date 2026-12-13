@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param body the body member
+ * @param connection the connection member
+ * @param contentType the content_type member
+ * @param data the data member
+ * @param reasonPhrase the reason_phrase member
+ * @param status the status member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerResponsePlanResponse(
     @JsonProperty("body") @JsonInclude(JsonInclude.Include.ALWAYS) String body,
@@ -15,12 +24,20 @@ public record ServerResponsePlanResponse(
     @JsonProperty("reason_phrase") @JsonInclude(JsonInclude.Include.ALWAYS) String reasonPhrase,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) Long status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.body = body;
@@ -41,36 +58,79 @@ public record ServerResponsePlanResponse(
     private String reasonPhrase = "";
     private Long status;
 
+    private Builder() {}
+
+    /**
+     * Sets body.
+     *
+     * @param value the body member
+     * @return this builder
+     */
     public Builder body(String value) {
       this.body = value;
       return this;
     }
 
+    /**
+     * Sets connection.
+     *
+     * @param value the connection member
+     * @return this builder
+     */
     public Builder connection(String value) {
       this.connection = value;
       return this;
     }
 
+    /**
+     * Sets contentType.
+     *
+     * @param value the content_type member
+     * @return this builder
+     */
     public Builder contentType(Object value) {
       this.contentType = value;
       return this;
     }
 
+    /**
+     * Sets data.
+     *
+     * @param value the data member
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets reasonPhrase.
+     *
+     * @param value the reason_phrase member
+     * @return this builder
+     */
     public Builder reasonPhrase(String value) {
       this.reasonPhrase = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(Long value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the ServerResponsePlanResponse.
+     *
+     * @return the value
+     */
     public ServerResponsePlanResponse build() {
       return new ServerResponsePlanResponse(body, connection, contentType, data, reasonPhrase, status);
     }

@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param flushed Number of entries flushed
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceFlushResponse(
     @JsonProperty("flushed") @JsonInclude(JsonInclude.Include.ALWAYS) Long flushed
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.flushed = flushed;
@@ -26,11 +38,24 @@ public record PersistenceFlushResponse(
   public static final class Builder {
     private Long flushed;
 
+    private Builder() {}
+
+    /**
+     * Sets flushed.
+     *
+     * @param value Number of entries flushed
+     * @return this builder
+     */
     public Builder flushed(Long value) {
       this.flushed = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceFlushResponse.
+     *
+     * @return the value
+     */
     public PersistenceFlushResponse build() {
       return new PersistenceFlushResponse(flushed);
     }

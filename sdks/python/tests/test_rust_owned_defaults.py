@@ -1,3 +1,6 @@
+from ish.primitives.runner import RunnerOptions
+from ish.dto import PermissionRule
+from ish import AgentRequest
 import json
 import asyncio
 
@@ -10,7 +13,8 @@ from ish.context import BM25Index, ContextStore, Scratchpad, _invoke_core
 from ish.events import EventBus
 from ish.integrations.sandbox import ProcessSandbox
 from ish.primitives.agent import RemoteAgent
-from ish.primitives.permissions import PermissionRule, PermissionsManager
+from ish.primitives.permissions import PermissionsManager
+from mock_model import host_model, host_of
 
 
 def _capture_native_calls(monkeypatch):
@@ -154,17 +158,16 @@ def test_remote_agent_forwards_url_and_omits_rust_defaults(monkeypatch):
 def test_agent_does_not_prevalidate_or_coerce_forwarded_options():
     from ish import Agent
 
-    agent = Agent(
+    agent = host_of(Agent(request=AgentRequest(
         resolve_source_data_in_rust="enabled",
         skip_rust_deref=1,
         initial_source_data={},
         inherited_source_data={},
         sanitize_literal_arguments="yes",
         known_secrets="secret",
-    )
+    )))
     assert agent.runner.resolve_source_data_in_rust_override == "enabled"
     assert agent.runner.skip_rust_deref_override == 1
-    assert agent.runner.known_secrets == "secret"
     assert agent.runner.sanitize_literal_arguments == "yes"
 
 
@@ -182,7 +185,7 @@ def test_runner_omits_unset_source_dereference_overrides(monkeypatch):
             pass
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
-    runner = Runner(model=MockModel())
+    runner = Runner(RunnerOptions(model_provider=host_model(MockModel())))
     try:
         runner._build_native_runner(False, [])
         config = captured["config_json"]
@@ -206,11 +209,11 @@ def test_runner_forwards_timeout_override_to_rust_without_local_rewriting(monkey
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
     provider = {"provider": "openai_chat", "model": "gpt-4o-mini", "timeout": 120}
-    runner = Runner(model=provider, timeout=7.5)
+    runner = Runner(RunnerOptions(model=provider, timeout=7.5))
     try:
         runner._build_native_runner(False, [], timeout=7.5)
         assert captured["model_timeout_override"] == 7.5
-        assert captured["model"].inner["timeout"] == 120
+        assert captured["model"]["timeout"] == 120
     finally:
         runner.close()
 
@@ -229,7 +232,7 @@ def test_runner_omits_unfolded_call_default_for_rust(monkeypatch):
             pass
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
-    runner = Runner(model=MockModel())
+    runner = Runner(RunnerOptions(model_provider=host_model(MockModel())))
     try:
         runner._build_native_runner(False, [])
         assert "max_unfolded_calls" not in captured["config_json"]
@@ -251,7 +254,7 @@ def test_runner_omits_structured_output_retry_default_for_rust(monkeypatch):
             pass
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
-    runner = Runner(model=MockModel())
+    runner = Runner(RunnerOptions(model_provider=host_model(MockModel())))
     try:
         runner._build_native_runner(False, [])
         assert "structured_output_retries" not in captured["config_json"]
@@ -267,7 +270,7 @@ def test_native_runner_is_not_cached_by_the_host():
     from mock_model import MockModel
     from ish.primitives.runner import Runner
 
-    runner = Runner(model=MockModel())
+    runner = Runner(RunnerOptions(model_provider=host_model(MockModel())))
     try:
         first = runner._build_native_runner(False, [])
         second = runner._build_native_runner(False, [])
@@ -291,7 +294,7 @@ def test_runner_leaves_unset_sovereign_mode_to_rust(monkeypatch):
             pass
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
-    runner = Runner(model=MockModel())
+    runner = Runner(RunnerOptions(model_provider=host_model(MockModel())))
     try:
         runner._build_native_runner(False, [])
         assert "sovereign" not in captured["config_json"]
@@ -317,7 +320,7 @@ def test_runner_omits_policy_defaults_but_preserves_explicit_values(monkeypatch)
             pass
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
-    defaults = Runner(model=MockModel())
+    defaults = Runner(RunnerOptions(model_provider=host_model(MockModel())))
     try:
         defaults._build_native_runner(False, [])
         config = captured["config_json"]
@@ -344,13 +347,7 @@ def test_runner_omits_policy_defaults_but_preserves_explicit_values(monkeypatch)
         defaults.close()
 
     overrides = Runner(
-        model=MockModel(),
-        auto_virtualize=False,
-        virtualize_threshold=600,
-        tombstone_observations=False,
-        enable_circuit_breaker=False,
-        on_budget_exceeded="summarize_and_exit",
-        context_compaction=False,
+        RunnerOptions(model_provider=host_model(MockModel()), auto_virtualize=False, virtualize_threshold=600, tombstone_observations=False, enable_circuit_breaker=False, on_budget_exceeded="summarize_and_exit", context_compaction=False),
     )
     try:
         overrides._build_native_runner(False, [])
@@ -380,14 +377,7 @@ def test_runner_preserves_explicit_policy_options(monkeypatch):
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
     runner = Runner(
-        model=MockModel(),
-        sovereign=False,
-        speculative_gate="read_only",
-        sanitize_literal_arguments=False,
-        guardrails={"tool_output": [{"blocked_keywords": ["secret"]}]},
-        max_depth=3,
-        pass_by_reference=False,
-        agent_name="custom-runner",
+        RunnerOptions(model_provider=host_model(MockModel()), sovereign=False, speculative_gate="read_only", sanitize_literal_arguments=False, guardrails={"tool_output": [{"blocked_keywords": ["secret"]}]}, max_depth=3, pass_by_reference=False, agent_name="custom-runner"),
     )
     try:
         runner._build_native_runner(False, [])
@@ -420,10 +410,7 @@ def test_runner_preserves_explicit_artifact_options(monkeypatch):
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
     runner = Runner(
-        model=MockModel(),
-        artifact_barrier=True,
-        expected_artifacts=["result.json"],
-        max_artifact_retries=4,
+        RunnerOptions(model_provider=host_model(MockModel()), artifact_barrier=True, expected_artifacts=["result.json"], max_artifact_retries=4),
     )
     try:
         runner._build_native_runner(True, ["result.json"])
@@ -448,7 +435,7 @@ def test_runner_does_not_gate_auto_virtualization_on_python_blob_table(monkeypat
             pass
 
     monkeypatch.setattr(_ish_core, "NativeRunner", FakeNativeRunner)
-    runner = Runner(model=MockModel(), auto_virtualize=True)
+    runner = Runner(RunnerOptions(model_provider=host_model(MockModel()), auto_virtualize=True))
     runner.blob_table = None
     try:
         runner._build_native_runner(False, [])
@@ -477,9 +464,9 @@ def test_runner_worker_id_normalization_is_rust_owned():
 def test_identity_and_exporter_defaults_come_from_rust():
     from ish import Agent, OTelInterceptor
 
-    agent = Agent()
+    agent = host_of(Agent())
     assert (agent.name, agent.max_depth) == ("agent", 3)
-    named = Agent(name="planner", max_depth=5)
+    named = host_of(Agent(request=AgentRequest(agent_name="planner", max_depth=5)))
     assert (named.name, named.max_depth) == ("planner", 5)
     exporter = OTelInterceptor(export_to_memory=True)
     assert (exporter.service_name, exporter.trace_export_data) == ("ish-agent", "digest")
@@ -496,7 +483,7 @@ async def test_http_server_bind_defaults_come_from_rust():
     try:
         assert started["host"] == "127.0.0.1" and started["port"] > 0
     finally:
-        await server.stop()
+        await server.stop_async()
 
 
 def test_permission_rule_objects_are_sent_as_their_fields():

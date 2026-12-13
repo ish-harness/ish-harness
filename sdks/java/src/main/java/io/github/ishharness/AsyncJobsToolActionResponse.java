@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param action the action member
+ * @param cancelCallback the cancel_callback member (optional)
+ * @param job the job member (optional)
+ * @param text the text member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncJobsToolActionResponse(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) AsyncJobsToolActionResponseAction action,
@@ -13,12 +20,20 @@ public record AsyncJobsToolActionResponse(
     @JsonProperty("job") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> job,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -35,26 +50,57 @@ public record AsyncJobsToolActionResponse(
     private Map<String, Object> job;
     private String text = "";
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(AsyncJobsToolActionResponseAction value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets cancelCallback.
+     *
+     * @param value the cancel_callback member (optional)
+     * @return this builder
+     */
     public Builder cancelCallback(Boolean value) {
       this.cancelCallback = value;
       return this;
     }
 
+    /**
+     * Sets job.
+     *
+     * @param value the job member (optional)
+     * @return this builder
+     */
     public Builder job(Map<String, Object> value) {
       this.job = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value the text member
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsToolActionResponse.
+     *
+     * @return the value
+     */
     public AsyncJobsToolActionResponse build() {
       return new AsyncJobsToolActionResponse(action, cancelCallback, job, text);
     }

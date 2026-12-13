@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param text the text member
+ * @param threshold the threshold member (optional)
+ */
 public record SubagentTaskVirtualizationPlanRequest(
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text,
     @JsonProperty("threshold") @JsonInclude(JsonInclude.Include.NON_NULL) Long threshold
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.text = text;
@@ -28,16 +41,35 @@ public record SubagentTaskVirtualizationPlanRequest(
     private String text = "";
     private Long threshold;
 
+    private Builder() {}
+
+    /**
+     * Sets text.
+     *
+     * @param value the text member
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Sets threshold.
+     *
+     * @param value the threshold member (optional)
+     * @return this builder
+     */
     public Builder threshold(Long value) {
       this.threshold = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskVirtualizationPlanRequest.
+     *
+     * @return the value
+     */
     public SubagentTaskVirtualizationPlanRequest build() {
       return new SubagentTaskVirtualizationPlanRequest(text, threshold);
     }

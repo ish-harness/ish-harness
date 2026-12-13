@@ -5,24 +5,42 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param requiresSkill the requires_skill member
+ * @param skillCatalogHandle the skill_catalog_handle member
+ * @param extra members the schema does not name
+ */
 public record SkillsBindToolResponseTool(
     @JsonProperty("requires_skill") @JsonInclude(JsonInclude.Include.ALWAYS) String requiresSkill,
     @JsonProperty("skill_catalog_handle") @JsonInclude(JsonInclude.Include.ALWAYS) String skillCatalogHandle,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.requiresSkill = requiresSkill;
@@ -37,21 +55,46 @@ public record SkillsBindToolResponseTool(
     private String skillCatalogHandle = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets requiresSkill.
+     *
+     * @param value the requires_skill member
+     * @return this builder
+     */
     public Builder requiresSkill(String value) {
       this.requiresSkill = value;
       return this;
     }
 
+    /**
+     * Sets skillCatalogHandle.
+     *
+     * @param value the skill_catalog_handle member
+     * @return this builder
+     */
     public Builder skillCatalogHandle(String value) {
       this.skillCatalogHandle = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsBindToolResponseTool.
+     *
+     * @return the value
+     */
     public SkillsBindToolResponseTool build() {
       return new SkillsBindToolResponseTool(requiresSkill, skillCatalogHandle, extra);
     }

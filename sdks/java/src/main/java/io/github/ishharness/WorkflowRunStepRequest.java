@@ -5,7 +5,22 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param backoffFactor the backoff_factor member (optional)
+ * @param backoffSeconds the backoff_seconds member (optional)
+ * @param basePayload Fixed payload entries overriding input
+ * @param handle Persistence handle (workflow WAL)
+ * @param input Step input merged into the operation payload (object)
+ * @param operation ABI op to run as the step; agent.run and workflow.run_step are rejected
+ * @param position the position member (optional)
+ * @param requiresApproval the requires_approval member (optional)
+ * @param retries Clamped to 20
+ * @param stepKey Explicit replay key; derived from step_name/position/input when absent
+ * @param stepName the step_name member (optional)
+ * @param workflowId the workflow_id member (optional)
+ */
 public record WorkflowRunStepRequest(
     @JsonProperty("backoff_factor") @JsonInclude(JsonInclude.Include.NON_NULL) Double backoffFactor,
     @JsonProperty("backoff_seconds") @JsonInclude(JsonInclude.Include.NON_NULL) Double backoffSeconds,
@@ -20,18 +35,20 @@ public record WorkflowRunStepRequest(
     @JsonProperty("step_name") @JsonInclude(JsonInclude.Include.NON_NULL) String stepName,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.NON_NULL) String workflowId
 ) {
-  /** {@code backoffSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration backoffDuration() {
-    return backoffSeconds == null ? null : java.time.Duration.ofNanos((long) (backoffSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.backoffFactor = backoffFactor;
@@ -64,72 +81,145 @@ public record WorkflowRunStepRequest(
     private String stepName;
     private String workflowId;
 
+    private Builder() {}
+
+    /**
+     * Sets backoffFactor.
+     *
+     * @param value the backoff_factor member (optional)
+     * @return this builder
+     */
     public Builder backoffFactor(Double value) {
       this.backoffFactor = value;
       return this;
     }
 
+    /**
+     * Sets backoffSeconds.
+     *
+     * @param value the backoff_seconds member (optional)
+     * @return this builder
+     */
     public Builder backoffSeconds(Double value) {
       this.backoffSeconds = value;
       return this;
     }
 
+    /**
+     * Sets basePayload.
+     *
+     * @param value Fixed payload entries overriding input
+     * @return this builder
+     */
     public Builder basePayload(Map<String, Object> value) {
       this.basePayload = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence handle (workflow WAL)
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets input.
+     *
+     * @param value Step input merged into the operation payload (object)
+     * @return this builder
+     */
     public Builder input(Object value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value ABI op to run as the step; agent.run and workflow.run_step are rejected
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets position.
+     *
+     * @param value the position member (optional)
+     * @return this builder
+     */
     public Builder position(Long value) {
       this.position = value;
       return this;
     }
 
+    /**
+     * Sets requiresApproval.
+     *
+     * @param value the requires_approval member (optional)
+     * @return this builder
+     */
     public Builder requiresApproval(Boolean value) {
       this.requiresApproval = value;
       return this;
     }
 
+    /**
+     * Sets retries.
+     *
+     * @param value Clamped to 20
+     * @return this builder
+     */
     public Builder retries(Long value) {
       this.retries = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value Explicit replay key; derived from step_name/position/input when absent
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member (optional)
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member (optional)
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
-    /** Sets {@code backoffSeconds} from a Duration. */
-    public Builder backoffDuration(java.time.Duration value) {
-      this.backoffSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the WorkflowRunStepRequest.
+     *
+     * @return the value
+     */
     public WorkflowRunStepRequest build() {
       return new WorkflowRunStepRequest(backoffFactor, backoffSeconds, basePayload, handle, input, operation, position, requiresApproval, retries, stepKey, stepName, workflowId);
     }

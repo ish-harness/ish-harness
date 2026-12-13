@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param maxRepeatedCalls the max_repeated_calls member (optional)
+ * @param windowSize the window_size member (optional)
+ */
 public record CycleDetectorCreateRequest(
     @JsonProperty("max_repeated_calls") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxRepeatedCalls,
     @JsonProperty("window_size") @JsonInclude(JsonInclude.Include.NON_NULL) Long windowSize
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxRepeatedCalls = maxRepeatedCalls;
@@ -28,16 +41,35 @@ public record CycleDetectorCreateRequest(
     private Long maxRepeatedCalls;
     private Long windowSize;
 
+    private Builder() {}
+
+    /**
+     * Sets maxRepeatedCalls.
+     *
+     * @param value the max_repeated_calls member (optional)
+     * @return this builder
+     */
     public Builder maxRepeatedCalls(Long value) {
       this.maxRepeatedCalls = value;
       return this;
     }
 
+    /**
+     * Sets windowSize.
+     *
+     * @param value the window_size member (optional)
+     * @return this builder
+     */
     public Builder windowSize(Long value) {
       this.windowSize = value;
       return this;
     }
 
+    /**
+     * Builds the CycleDetectorCreateRequest.
+     *
+     * @return the value
+     */
     public CycleDetectorCreateRequest build() {
       return new CycleDetectorCreateRequest(maxRepeatedCalls, windowSize);
     }

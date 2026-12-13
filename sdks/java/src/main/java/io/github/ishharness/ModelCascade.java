@@ -15,44 +15,27 @@ public final class ModelCascade {
   private static final ObjectMapper JSON = new ObjectMapper();
   private final ArrayNode providers = JSON.createArrayNode();
 
-  /** Normalises providers through the Rust library the client has loaded. */
-  public ModelCascade(IshClient client, List<JsonNode> providers) {
-    normalize(client, providers);
-  }
-
-  /** Normalises providers through a library found the way {@link IshClient#load()} finds it, then releases it. */
+  /** Normalises providers (Rust model.cascade.normalize) on the process-wide native library. */
   public ModelCascade(List<JsonNode> providers) {
-    try (IshClient client = IshClient.load()) {
-      normalize(client, providers);
-    }
+    Objects.requireNonNull(providers, "providers");
+    for (JsonNode provider : providers) Objects.requireNonNull(provider, "provider");
+    JsonNode normalized = Functions.abiInvoke(OpNames.MODEL_CASCADE_NORMALIZE, JSON.valueToTree(Map.of("providers", providers)));
+    normalized.path("providers").forEach(item -> this.providers.add(item.deepCopy()));
   }
 
   public ModelCascade(JsonNode... providers) {
     this(List.of(providers));
   }
 
-  private void normalize(IshClient client, List<JsonNode> list) {
-    Objects.requireNonNull(client, "client");
-    Objects.requireNonNull(list, "providers");
-    for (JsonNode provider : list) Objects.requireNonNull(provider, "provider");
-    JsonNode normalized = client.invoke(OpNames.MODEL_CASCADE_NORMALIZE, JSON.valueToTree(Map.of("providers", list)));
-    normalized.path("providers").forEach(item -> providers.add(item.deepCopy()));
-  }
-
-  /** Creates a cascade from typed provider settings. */
-  public static ModelCascade fromOptions(IshClient client, List<ModelConfigProvidersItem> providers) {
-    Objects.requireNonNull(providers, "providers");
-    return new ModelCascade(client, providers.stream().map(p -> (JsonNode) JSON.valueToTree(Objects.requireNonNull(p, "provider"))).toList());
-  }
-
-  /** Creates a cascade from typed provider settings, loading its own library. */
-  public static ModelCascade fromOptions(List<ModelConfigProvidersItem> providers) {
-    Objects.requireNonNull(providers, "providers");
-    return new ModelCascade(providers.stream().map(p -> (JsonNode) JSON.valueToTree(Objects.requireNonNull(p, "provider"))).toList());
+  /** Rust's normalized provider objects (the `providers` of the model configuration). */
+  public List<JsonNode> providers() {
+    List<JsonNode> copy = new java.util.ArrayList<>();
+    providers.forEach(item -> copy.add(item.deepCopy()));
+    return copy;
   }
 
   /** The `model` object of an agent request. */
-  public ObjectNode toJson() {
+  public ObjectNode toModelConfig() {
     ObjectNode model = JSON.createObjectNode();
     model.set("providers", providers.deepCopy());
     return model;

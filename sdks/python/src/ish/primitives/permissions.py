@@ -4,17 +4,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional, Union
 from ish import _ish_core
-from ish.abi import abi_invoke
+from ish.functions import abi_invoke
 from .types import _BaseTypeMixin
-
-
-@dataclass(slots=True)
-class PermissionRule(_BaseTypeMixin):
-    paths: list[str]
-    operations: Optional[list[str]] = None
-    mode: Optional[Literal["allow", "deny"]] = None
-
-
 from ish.facades import DataPlanePolicy, PermissionsManager, SecretMasker, SecurityClient
 from ..errors import (  # the generated catalogue errors (ish.errors)
     AmbiguityError,
@@ -23,13 +14,6 @@ from ..errors import (  # the generated catalogue errors (ish.errors)
     MissingHandleError,
     SecurityPolicyError,
 )
-
-
-@dataclass(slots=True)
-class PolicyDecision(_BaseTypeMixin):
-    allowed: bool = True
-    reason: str = ""
-    sanitized_payload: Optional[str] = None
 
 
 # glue:begin _normalize_policy_callback_result
@@ -45,11 +29,3 @@ def _normalize_policy_callback_result(action: str, result: Any) -> dict[str, Any
 def _policy_payload_length(payload: Optional[str]) -> int:
     response = _ish_core._unwrap(Op.DataPolicyPayloadLength, _ish_core.ish_invoke_json_py(Op.DataPolicyPayloadLength, _ish_core._dumps({"payload": payload})))
     return int(response["payload_length"])
-
-
-@dataclass(slots=True)
-class RegisterAccessRule(_BaseTypeMixin):
-    agent_pattern: str = "*"
-    source_tool_pattern: str = "*"
-    target_tool_pattern: str = "*"
-    mode: Literal["allow", "deny"] = "allow"

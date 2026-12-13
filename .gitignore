@@ -82,6 +82,8 @@ bin/
 !/crates/ish-harness/src/bin/*.rs
 obj/
 .local/
+# `go build ./cmd/conformance` run in sdks/go leaves the runner binary here
+/sdks/go/conformance
 
 # Local cross-SDK audit scratch and generated reports
 /sdks/conformance/proposals/

@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param resolution the resolution member
+ * @param resolved the resolved member
+ * @param snapshotId the snapshot_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record WorkflowReconcileClaimResponse(
     @JsonProperty("resolution") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowReconcileClaimResponseResolution resolution,
     @JsonProperty("resolved") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean resolved,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.resolution = resolution;
@@ -32,21 +46,46 @@ public record WorkflowReconcileClaimResponse(
     private Boolean resolved;
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets resolution.
+     *
+     * @param value the resolution member
+     * @return this builder
+     */
     public Builder resolution(WorkflowReconcileClaimResponseResolution value) {
       this.resolution = value;
       return this;
     }
 
+    /**
+     * Sets resolved.
+     *
+     * @param value the resolved member
+     * @return this builder
+     */
     public Builder resolved(Boolean value) {
       this.resolved = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowReconcileClaimResponse.
+     *
+     * @return the value
+     */
     public WorkflowReconcileClaimResponse build() {
       return new WorkflowReconcileClaimResponse(resolution, resolved, snapshotId);
     }

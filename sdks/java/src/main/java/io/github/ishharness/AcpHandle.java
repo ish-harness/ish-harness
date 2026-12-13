@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned acp handle; close releases it in Rust (operation 'handle.close'). */
-public final class AcpHandle implements AutoCloseable {
-  private final Ops client;
+final class AcpHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  AcpHandle(Ops client, String id) {
+  AcpHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }
@@ -43,12 +43,12 @@ public final class AcpHandle implements AutoCloseable {
   }
 
   /** Calls 'acp.serve_rpc' with this handle; handlers serves the host handlers Rust dispatches to. */
-  public AcpServeRpcResponse serveRpc(AcpServeRpcRequest req, Map<String, HostHandler> handlers) {
+  public AcpServeRpcResponse serveRpc(AcpServeRpcRequest req, HostHandlers handlers) {
     return client.acpServeRpc(req.toBuilder().handle(id).build(), handlers);
   }
 
   /** serveRpc with a cancellation: cancelling it cancels the call in Rust. */
-  public AcpServeRpcResponse serveRpc(AcpServeRpcRequest req, Map<String, HostHandler> handlers, Cancellation cancellation) {
+  public AcpServeRpcResponse serveRpc(AcpServeRpcRequest req, HostHandlers handlers, Cancellation cancellation) {
     return client.acpServeRpc(req.toBuilder().handle(id).build(), handlers, cancellation);
   }
 

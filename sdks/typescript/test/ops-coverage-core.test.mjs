@@ -15,7 +15,6 @@ import {
   EventBus,
   IshClient,
   McpClient,
-  McpProtocol,
   PermissionsManager,
   PersistenceStore,
   RemoteAgent,
@@ -118,7 +117,7 @@ test("DurableWorkflow.reconcileClaim resolves an uncertain host step claim", wit
         await new Promise((_resolve, reject) => {
           signal.addEventListener("abort", () => reject(signal.reason), { once: true });
         });
-      }, { signal: ({ stepKey: "charge-1", signal: controller.signal }).signal });
+      }, controller.signal);
     await callbackStarted;
     controller.abort(new Error("stop"));
     await assert.rejects(running, /stop/);
@@ -300,21 +299,20 @@ test("EventBus.runTool and clearHistory execute Rust tool actions", withClient((
   }
 }));
 
-test("McpProtocol notification, response routing, catalog, toolText and serverError are Rust-encoded", withClient((ish) => {
-  const mcp = new McpProtocol(ish);
-  const notification = mcp.clientNotification("notifications/initialized");
+test("MCP notification, response routing, catalog, toolText and serverError are Rust-encoded", withClient((ish) => {
+  const notification = ish.mcpClientNotification({ method: "notifications/initialized" });
   assert.equal(notification.jsonrpc, "2.0");
   assert.equal(notification.method, "notifications/initialized");
   assert.equal(notification.id, undefined);
 
-  const routed = mcp.routeResponse(JSON.stringify({ jsonrpc: "2.0", id: 7, result: { ok: true } }));
+  const routed = ish.mcpClientRouteResponse({ response_json: JSON.stringify({ jsonrpc: "2.0", id: 7, result: { ok: true } }) });
   assert.equal(routed.id, 7);
   assert.deepEqual(routed.result, { ok: true });
 
-  assert.deepEqual(mcp.catalog({ tools: [{ name: "a" }, { name: "b" }] }, "tools").map((t) => t.name), ["a", "b"]);
-  assert.equal(mcp.toolText({ content: [{ type: "text", text: "hello" }] }), "hello");
+  assert.deepEqual(ish.mcpClientCatalog({ result: { tools: [{ name: "a" }, { name: "b" }] }, kind: "tools" }).items.map((t) => t.name), ["a", "b"]);
+  assert.equal(ish.mcpClientToolText({ result: { content: [{ type: "text", text: "hello" }] } }).text, "hello");
 
-  const error = mcp.serverError(5, -32601, "Method not found");
+  const error = ish.mcpServerError({ id: 5, code: -32601, message: "Method not found" });
   assert.equal(error.id, 5);
   assert.equal(error.error.code, -32601);
   assert.equal(error.error.message, "Method not found");
@@ -443,4 +441,19 @@ test("EventBus delivery failure log starts empty and clears through Rust", withC
   } finally {
     bus.close();
   }
+}));
+
+test("IshClient.mcpClientCatalogPage parses paginated MCP catalog pages through Rust", withClient((ish) => {
+  const page = ish.mcpClientCatalogPage({
+    kind: "tools",
+    result: { tools: [{ name: "echo", description: "Echo" }], nextCursor: "cursor-2" },
+  });
+  assert.deepEqual(page.items, [{ name: "echo", description: "Echo" }]);
+  assert.equal(page.next_cursor, "cursor-2");
+  const last = ish.mcpClientCatalogPage({
+    kind: "prompts",
+    result: { prompts: [{ name: "summarize" }] },
+  });
+  assert.deepEqual(last.items, [{ name: "summarize" }]);
+  assert.equal(last.next_cursor, null);
 }));

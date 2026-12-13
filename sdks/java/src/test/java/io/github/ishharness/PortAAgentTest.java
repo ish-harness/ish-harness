@@ -61,10 +61,12 @@ class PortAAgentTest {
 
   private static IshClient.AgentRequest httpRequest(String name, String system, String prompt, HttpServer server) {
     return new IshClient.AgentRequest(name, system, prompt)
-        .provider("openai_chat")
-        .apiKey("test")
-        .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
-        .modelOptions(Map.of("retry_attempts", 0));
+        .model(MAPPER.createObjectNode()
+            .put("provider", "openai_chat")
+            .put("model", name)
+            .put("api_key", "test")
+            .put("base_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
+            .put("retry_attempts", 0));
   }
 
   private static ObjectNode assistant(String content) {
@@ -73,8 +75,8 @@ class PortAAgentTest {
 
   @Test
   void asyncDelegationFleetRustToolDefinitionsAndHostLaunchScheduling() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       List<Map<String, Object>> definitions = ops.asyncJobToolDefinitions().tools();
       assertEquals(6, definitions.size());
       List<String> names = definitions.stream().map(tool -> String.valueOf(tool.get("name"))).toList();
@@ -89,7 +91,7 @@ class PortAAgentTest {
       var request = new IshClient.AgentRequest("fixture", "Delegate then answer.", "Inspect this");
       for (Map<String, Object> definition : definitions) {
         String toolName = String.valueOf(definition.get("name"));
-        request.addTool(IshClient.AgentTool.of(toolName, String.valueOf(definition.get("description")), MAPPER.valueToTree(definition.get("parameters")), arguments -> {
+        request.addTool(new IshClient.Tool(toolName).description(String.valueOf(definition.get("description"))).parameters(MAPPER.valueToTree(definition.get("parameters"))).execute(arguments -> {
           AsyncJobsToolActionResponse response = ops.asyncJobsToolAction(AsyncJobsToolActionRequest.builder()
               .handle(jobs.id()).toolName(AsyncJobsToolActionRequestToolName.fromValue(toolName))
               .arguments(MAPPER.convertValue(arguments, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}))
@@ -118,7 +120,8 @@ class PortAAgentTest {
 
   @Test
   void agentRequestUsesRustForMaxUnfoldedCallsValidation() {
-    try (IshClient ish = IshClient.load(); var request = new IshClient.AgentRequest("invalid limit").maxUnfoldedCalls(-1)) {
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("invalid limit").maxUnfoldedCalls(-1);
       IshException error = assertThrows(IshException.class, () -> ish.run(request));
       assertEquals("max_unfolded_calls must be a non-negative integer", error.getMessage());
     }
@@ -126,7 +129,8 @@ class PortAAgentTest {
 
   @Test
   void agentRequestUsesRustForCostRateValidation() {
-    try (IshClient ish = IshClient.load(); var request = new IshClient.AgentRequest("invalid rate").promptCostPerMillionTokens(-1.0)) {
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("invalid rate").promptCostPerMillionTokens(-1.0);
       IshException error = assertThrows(IshException.class, () -> ish.run(request));
       assertEquals("CostConfigurationError: agent.prompt_cost_per_million_tokens must be a finite non-negative number",
           error.getMessage());
@@ -135,18 +139,17 @@ class PortAAgentTest {
 
   @Test
   void agentRequestForwardsNegativeOptionsToRustNormalization() {
-    try (IshClient ish = IshClient.load();
-        var request = new IshClient.AgentRequest("negative options")
-            .provider("unsupported-provider")
-            .modelTimeout(-1.0)
-            .virtualizeThreshold(-1)
-            .contextOffload(-1, "artifacts", -1)
-            .tombstoneThreshold(-1)
-            .contextCompaction(true)
-            .compactionTurnThreshold(-1)
-            .expectedArtifacts(List.of("required.txt"))
-            .artifactBarrier(true)
-            .maxArtifactRetries(-1)) {
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("negative options")
+          .model(MAPPER.createObjectNode().put("provider", "unsupported-provider").put("timeout", -1.0))
+          .virtualizeThreshold(-1)
+          .contextOffload(MAPPER.createObjectNode().put("max_bytes", -1).put("storage_dir", "artifacts").put("preview_chars", -1))
+          .tombstoneThreshold(-1)
+          .contextCompaction(true)
+          .compactionTurnThreshold(-1)
+          .expectedArtifacts(List.of("required.txt"))
+          .artifactBarrier(true)
+          .maxArtifactRetries(-1);
       JsonNode payload = request.toJson();
       assertEquals(-1.0, payload.path("model").path("timeout").asDouble());
       assertEquals(-1, payload.path("virtualize_threshold").asInt());
@@ -168,19 +171,17 @@ class PortAAgentTest {
     AtomicInteger toolCalls = new AtomicInteger();
     JsonNode answerSchema = MAPPER.readTree(
         "{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\"}},\"required\":[\"answer\"]}");
-    try (IshClient ish = IshClient.load();
-        var request = new IshClient.AgentRequest("host-fixture", "Use lookup, then report.", "Look up value")) {
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("host-fixture", "Use lookup, then report.", "Look up value");
       request
-          .modelOptions(Map.of("temperature", 0.25))
+          .model(MAPPER.createObjectNode().put("model", "host-fixture").put("temperature", 0.25))
           .structuredOutputSchema(answerSchema)
-          .addTool(IshClient.AgentTool.of("lookup", "Lookup a value",
-              MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}"),
-              arguments -> {
+          .addTool(new IshClient.Tool("lookup").description("Lookup a value").parameters(MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}")).execute(arguments -> {
                 assertEquals("value", arguments.path("key").asText());
                 toolCalls.incrementAndGet();
                 return "found value";
               }))
-          .modelProvider(modelRequest -> {
+          .modelProvider(JsonModels.json(modelRequest -> {
             requests.add(modelRequest.deepCopy());
             if (modelCalls.incrementAndGet() == 1)
               return Map.of("content", "", "tool_calls",
@@ -190,7 +191,7 @@ class PortAAgentTest {
             return Map.of("content", "{\"answer\":\"host callback completed\"}", "tool_calls", List.of(),
                 "prompt_tokens", 3, "completion_tokens", 2, "total_tokens", 5, "latency_ms", 0.1,
                 "provider", "host", "model", "fixture");
-          });
+          }));
 
       JsonNode result = ish.run(request);
       assertEquals("{\"answer\":\"host callback completed\"}", result.path("content").asText());
@@ -203,14 +204,15 @@ class PortAAgentTest {
       assertEquals(answerSchema, first.path("output_schema"));
       assertEquals("key", first.path("tools").get(0).path("function").path("parameters").path("required").get(0).asText());
 
-      List<JsonNode> events = new ArrayList<>();
-      try (var streamRequest = new IshClient.AgentRequest("host-fixture", "Stream the response.", "Stream from the host model")) {
-        streamRequest.modelProvider(modelRequest -> {
+      List<StreamEvent> events = new ArrayList<>();
+      {
+        var streamRequest = new IshClient.AgentRequest("host-fixture", "Stream the response.", "Stream from the host model");
+        streamRequest.modelProvider(JsonModels.json(modelRequest -> {
           requests.add(modelRequest.deepCopy());
           return Map.of("content", "host stream completed", "tool_calls", List.of(), "prompt_tokens", 1,
               "completion_tokens", 2, "total_tokens", 3, "latency_ms", 0.1, "provider", "host", "model", "fixture");
-        });
-        JsonNode streamed = ish.stream(streamRequest, events::add);
+        }));
+        JsonNode streamed = ish.streamTo(streamRequest, events::add);
         assertEquals("host stream completed", streamed.path("content").asText());
         assertTrue(events.stream().anyMatch(event -> event.toString().contains("host stream completed")));
         JsonNode last = requests.getLast();
@@ -222,8 +224,8 @@ class PortAAgentTest {
 
   @Test
   void metricsInterceptorRecordsAnAgentRunThroughItsObserver() {
-    try (IshClient ish = IshClient.load(); MetricsInterceptor metrics = new MetricsInterceptor(ish.ops());
-        var request = new IshClient.AgentRequest("metrics-fixture", "Answer.", "Say hello")) {
+    try (IshClient ish = new IshClient(); MetricsInterceptor metrics = new MetricsInterceptor(ish)) {
+      var request = new IshClient.AgentRequest("metrics-fixture", "Answer.", "Say hello");
       assertFalse(metrics.handle().isEmpty());
       assertEquals(0L, metrics.errorsCount());
       // observer() is Rust's metrics.observer descriptor, the LifecycleObserver the agent request takes as is.
@@ -242,21 +244,21 @@ class PortAAgentTest {
 
   @Test
   void asyncHostModelProviderAnswersTheRun() {
-    try (IshClient ish = IshClient.load();
-        var request = new IshClient.AgentRequest("async-host-fixture", "Answer.", "Say hello")) {
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("async-host-fixture", "Answer.", "Say hello");
       AtomicInteger calls = new AtomicInteger();
-      request.modelProviderAsync(modelRequest -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+      request.modelProvider(JsonModels.json(modelRequest -> java.util.concurrent.CompletableFuture.supplyAsync(() -> {
         calls.incrementAndGet();
         return Map.of("content", "async hello", "tool_calls", List.of(), "prompt_tokens", 1, "completion_tokens", 1,
             "total_tokens", 2, "latency_ms", 0.1, "provider", "host", "model", "fixture");
-      }));
+      })));
       // An asynchronous provider is awaited by the asynchronous form; a blocking run refuses its pending stage.
       assertEquals("async hello", ish.runAsync(request).join().path("content").asText());
       assertEquals(1, calls.get());
     }
-    try (IshClient ish = IshClient.load();
-        var request = new IshClient.AgentRequest("async-host-failure", "Answer.", "Say hello")) {
-      request.modelProviderAsync(modelRequest -> java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("provider offline")));
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("async-host-failure", "Answer.", "Say hello");
+      request.modelProvider(JsonModels.json(modelRequest -> java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("provider offline"))));
       IshException failed = assertThrows(IshException.class, () -> ish.run(request));
       assertTrue(String.valueOf(failed.getMessage()).contains("provider offline") || String.valueOf(failed.getCause()).contains("provider offline"), String.valueOf(failed));
     }
@@ -264,24 +266,24 @@ class PortAAgentTest {
 
   @Test
   void duplicateToolRegistrationIsRefusedAndRustPlanningRejectsDuplicateToolDefinitions() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       // The adapter keeps no duplicate check: registering twice is accepted and Rust rejects the planned request.
       var request = new IshClient.AgentRequest("duplicate-tool-test", "system", "prompt");
       IshClient.ToolHandler handler = arguments -> "ok";
-      request.addTool(IshClient.AgentTool.of("lookup", "Lookup", objectSchema(), handler));
-      request.addTool(IshClient.AgentTool.of("lookup", "Lookup again", objectSchema(), handler));
-      request.modelProvider(model -> {
+      request.addTool(new IshClient.Tool("lookup").description("Lookup").parameters(objectSchema()).execute(handler));
+      request.addTool(new IshClient.Tool("lookup").description("Lookup again").parameters(objectSchema()).execute(handler));
+      request.modelProvider(JsonModels.json(model -> {
         throw new AssertionError("model must not run when Rust planning rejects the request");
-      });
+      }));
       IshException planned = assertThrows(IshException.class, () -> ish.run(request));
       assertTrue(planned.getMessage().contains("Duplicate tool name: lookup"), planned.getMessage());
 
       // Rust itself rejects duplicate tool definitions in a raw agent.run request, before the model is called.
       JsonNode tool = IshJson.MAPPER.valueToTree(Map.of("name", "lookup", "description", "Lookup", "parameters", Map.of("type", "object")));
-      var raw = new IshClient.AgentRequest("m", "system", "prompt").agentName("duplicate-tool-test").operationTool(tool).operationTool(tool)
-          .modelProvider(model -> {
+      var raw = new IshClient.AgentRequest("m", "system", "prompt").agentName("duplicate-tool-test").addTools(IshClient.Tool.fromDescriptors(IshJson.MAPPER.createArrayNode().add(tool).add(tool)))
+          .modelProvider(JsonModels.json(model -> {
             throw new AssertionError("model must not run when Rust planning rejects the request");
-          });
+          }));
       IshException error = assertThrows(IshException.class, () -> ish.run(raw));
       assertTrue(error.getMessage().contains("Duplicate tool name: lookup"), error.getMessage());
     }
@@ -289,16 +291,16 @@ class PortAAgentTest {
 
   @Test
   void hostSubagentRoutesThroughRustPlannedTaskAndReplacesUserTaskTool() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var received = new AtomicReference<JsonNode>();
       var userTaskCalls = new AtomicInteger();
       var request = new IshClient.AgentRequest("host-subagent-test", "system", "prompt")
-          .addTool(IshClient.AgentTool.of("task", "user task", objectSchema(), arguments -> {
+          .addTool(new IshClient.Tool("task").description("user task").parameters(objectSchema()).execute(arguments -> {
             userTaskCalls.incrementAndGet();
             return "user task";
           }))
-          .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Reviews text").hostExecute((arguments, token) -> {
-            received.set(arguments.deepCopy());
+          .addSubagents(List.of(new IshClient.HostSubagent("reviewer", "", (String task, String context, IshClient.CancellationToken token) -> {
+            received.set(MAPPER.createObjectNode().put("subagent_name", "reviewer").put("prompt", task).set("delegation", AgentDelegation.delegationFromContext()));
             return "reviewed";
           })));
       var run = MockModelSupport.run(ish, request, turn -> turn == 0
@@ -308,7 +310,6 @@ class PortAAgentTest {
       assertEquals(0, userTaskCalls.get());
       assertEquals("reviewer", received.get().path("subagent_name").asText());
       assertEquals("check this", received.get().path("prompt").asText());
-      assertTrue(received.get().has("prepared_prompt"));
       assertTrue(received.get().path("delegation").path("depth").asInt() >= 1);
       assertTrue(run.systemPrompt(0).contains("reviewer"));
       assertTrue(run.request(1).toString().contains("reviewed"));
@@ -317,8 +318,8 @@ class PortAAgentTest {
 
   @Test
   void standaloneAgentRequestPlanOperationPlansHostSubagentTask() {
-    try (IshClient ish = IshClient.load()) {
-      AgentRequestPlanResponse planned = ish.ops().agentRequestPlan(AgentRequestPlanRequest.builder()
+    try (IshClient ish = new IshClient()) {
+      AgentRequestPlanResponse planned = ish.agentRequestPlan(AgentRequestPlanRequest.builder()
           .agentName("planner-check").instructions("Base instructions.")
           .hostSubagents(List.of(Map.of("name", "reviewer", "description", "Reviews text"))).build());
       assertTrue(planned.systemPrompt().contains("- `reviewer`: Reviews text"), planned.systemPrompt());
@@ -330,10 +331,10 @@ class PortAAgentTest {
 
   @Test
   void unknownHostSubagentNameIsAnsweredByRustWithoutCallingTheHost() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var hostCalls = new AtomicInteger();
       var request = new IshClient.AgentRequest("unknown-subagent-test", "system", "prompt")
-          .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Reviews text").hostExecute((arguments, token) -> {
+          .addSubagents(List.of(new IshClient.HostSubagent("reviewer", "", (String task, String context, IshClient.CancellationToken token) -> {
             hostCalls.incrementAndGet();
             return "no";
           })));
@@ -348,12 +349,12 @@ class PortAAgentTest {
 
   @Test
   void toolWithoutHostCallbackFailsBeforeTheFirstModelCall() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = new IshClient.AgentRequest("unregistered-tool-test", "system", "prompt")
-          .operationTool(MAPPER.createObjectNode().put("name", "orphan").set("parameters", objectSchema()));
-      request.modelProvider(modelRequest -> {
+          .addTool(new IshClient.Tool("orphan").parameters(objectSchema()));
+      request.modelProvider(JsonModels.json(modelRequest -> {
         throw new AssertionError("model must not run");
-      });
+      }));
       IshException error = assertThrows(IshException.class, () -> ish.run(request));
       assertTrue(error.getMessage().contains("no callback registered for tool 'orphan'"), error.getMessage());
     }
@@ -361,10 +362,10 @@ class PortAAgentTest {
 
   @Test
   void emptySkillMetadataValidationIsDeferredToRustPlanning() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = new IshClient.AgentRequest("empty-skill-test", "system", "prompt")
-          .addTool(IshClient.AgentTool.of("lookup", "Lookup", objectSchema(), arguments -> "ok").options(new IshClient.AgentToolOptions().requiresSkill("")));
-      JsonNode planned = request.toJson(ish);
+          .addTool(new IshClient.Tool("lookup").description("Lookup").parameters(objectSchema()).execute(arguments -> "ok").requiresSkill(""));
+      JsonNode planned = request.toJson();
       assertTrue(planned.path("tools").get(0).path("requires_skill").isTextual());
       assertEquals("", planned.path("tools").get(0).path("requires_skill").asText());
     }
@@ -372,11 +373,11 @@ class PortAAgentTest {
 
   @Test
   void knownSecretsBuilderDoesNotApplyJavaOnlyNullElementPolicy() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var secrets = new ArrayList<String>();
       secrets.add("secret");
       secrets.add(null);
-      JsonNode request = new IshClient.AgentRequest("null-secret-test", "system", "prompt").knownSecrets(secrets).toJson(ish);
+      JsonNode request = new IshClient.AgentRequest("null-secret-test", "system", "prompt").knownSecrets(secrets).toJson();
       assertEquals("secret", request.path("known_secrets").get(0).asText());
       assertTrue(request.path("known_secrets").get(1).isNull());
     }
@@ -394,9 +395,9 @@ class PortAAgentTest {
     });
     var callbackStarted = new CountDownLatch(1);
     var callbackObservedCancellation = new AtomicBoolean();
-    try (IshClient ish = IshClient.load(); var cancellation = ish.newCancellationToken()) {
+    try (IshClient ish = new IshClient(); var cancellation = ish.newCancellationToken()) {
       var request = httpRequest("tool-cancel-test", "Use the wait tool", "Wait.", server)
-          .addTool(IshClient.AgentTool.ofAsync("wait", "Wait for cancellation", objectSchema(), (arguments, token) -> CompletableFuture.supplyAsync(() -> {
+          .addTool(new IshClient.Tool("wait").description("Wait for cancellation").parameters(objectSchema()).executeAsync((arguments, token) -> CompletableFuture.supplyAsync(() -> {
             callbackStarted.countDown();
             while (!token.isCancelled()) Thread.onSpinWait();
             callbackObservedCancellation.set(true);
@@ -421,7 +422,7 @@ class PortAAgentTest {
   void agentStructuredOutputRepairUsesRustRetryBound() throws Exception {
     List<JsonNode> modelRequests = new CopyOnWriteArrayList<>();
     HttpServer server = chatServer(modelRequests, index -> assistant(index == 0 ? "{\"answer\":42}" : "{\"answer\":\"ok\"}"));
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       JsonNode schema = MAPPER.readTree(
           "{\"type\":\"object\",\"required\":[\"answer\"],\"properties\":{\"answer\":{\"type\":\"string\"}}}");
       var request = httpRequest("structured-repair-test", "Return JSON", "Return an answer.", server)
@@ -441,7 +442,7 @@ class PortAAgentTest {
     List<JsonNode> modelRequests = new CopyOnWriteArrayList<>();
     HttpServer server = chatServer(modelRequests, index -> assistant("Done."));
     String requiredArtifact = Path.of(System.getProperty("java.io.tmpdir"), "ish-missing-artifact-" + java.util.UUID.randomUUID()).toString();
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = httpRequest("artifact-barrier-test", "Create the required artifact.", "Create it.", server)
           .maxTurns(3).artifactBarrier(true).expectedArtifacts(List.of(requiredArtifact)).maxArtifactRetries(1);
       JsonNode result = ish.run(request);

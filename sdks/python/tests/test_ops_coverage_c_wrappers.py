@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from ish import AsyncJobStore, EvalCase, McpClient
+from ish import AsyncJobStore, EvalCase, IshClient, McpClient
 
 
 def _claim(store, worker="w1"):
@@ -46,7 +46,7 @@ def test_async_job_claimed_lifecycle(tmp_path):
 
 def test_eval_case_generates_id_from_input():
     case = EvalCase(input="hello")
-    assert case.id
+    assert IshClient().eval_case_id(input=case.input).id
 
 
 def test_mcp_stdio_client_start_and_notify():

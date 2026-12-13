@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Persistence (WAL) handle from persistence.create
+ * @param sessionId the session_id member (optional)
+ */
 public record PersistenceSessionGetMessagesRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("session_id") @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record PersistenceSessionGetMessagesRequest(
     private String handle = "";
     private String sessionId;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence (WAL) handle from persistence.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets sessionId.
+     *
+     * @param value the session_id member (optional)
+     * @return this builder
+     */
     public Builder sessionId(String value) {
       this.sessionId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSessionGetMessagesRequest.
+     *
+     * @return the value
+     */
     public PersistenceSessionGetMessagesRequest build() {
       return new PersistenceSessionGetMessagesRequest(handle, sessionId);
     }

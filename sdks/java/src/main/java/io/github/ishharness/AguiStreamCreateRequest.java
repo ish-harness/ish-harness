@@ -7,12 +7,20 @@ import java.util.*;
 
 /** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
 public record AguiStreamCreateRequest() {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     return $b;
@@ -21,6 +29,13 @@ public record AguiStreamCreateRequest() {
   /** Builder of {@link AguiStreamCreateRequest}. */
   public static final class Builder {
 
+    private Builder() {}
+
+    /**
+     * Builds the AguiStreamCreateRequest.
+     *
+     * @return the value
+     */
     public AguiStreamCreateRequest build() {
       return new AguiStreamCreateRequest();
     }

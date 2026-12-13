@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param inputJson the input_json member
+ * @param name the name member
+ * @param stepKey the step_key member
+ */
 public record WorkflowStepCacheKeyRequest(
     @JsonProperty("input_json") @JsonInclude(JsonInclude.Include.ALWAYS) String inputJson,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonProperty("step_key") @JsonInclude(JsonInclude.Include.ALWAYS) String stepKey
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.inputJson = inputJson;
@@ -31,21 +45,46 @@ public record WorkflowStepCacheKeyRequest(
     private String name = "";
     private String stepKey = "";
 
+    private Builder() {}
+
+    /**
+     * Sets inputJson.
+     *
+     * @param value the input_json member
+     * @return this builder
+     */
     public Builder inputJson(String value) {
       this.inputJson = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value the step_key member
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowStepCacheKeyRequest.
+     *
+     * @return the value
+     */
     public WorkflowStepCacheKeyRequest build() {
       return new WorkflowStepCacheKeyRequest(inputJson, name, stepKey);
     }

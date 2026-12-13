@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param attributes the attributes member (optional)
+ * @param durationMs Defaults to 50 when absent.
+ * @param entityName the entity_name member (optional)
+ * @param entityType the entity_type member (optional)
+ * @param error When present status.code is 2, otherwise 1.
+ * @param mode Trace export-data mode (e.g. digest, full) controlling attribute projection.
+ * @param nowNs the now_ns member (optional)
+ * @param parentSpanId the parent_span_id member (optional)
+ * @param serviceName the service_name member (optional)
+ * @param spanId the span_id member (optional)
+ * @param traceId the trace_id member (optional)
+ */
 public record OtelBuildSpanRequest(
     @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> attributes,
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Double durationMs,
@@ -19,18 +33,20 @@ public record OtelBuildSpanRequest(
     @JsonProperty("span_id") @JsonInclude(JsonInclude.Include.NON_NULL) String spanId,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.NON_NULL) String traceId
 ) {
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return durationMs == null ? null : java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.attributes = attributes;
@@ -61,67 +77,134 @@ public record OtelBuildSpanRequest(
     private String spanId;
     private String traceId;
 
+    private Builder() {}
+
+    /**
+     * Sets attributes.
+     *
+     * @param value the attributes member (optional)
+     * @return this builder
+     */
     public Builder attributes(Map<String, Object> value) {
       this.attributes = value;
       return this;
     }
 
+    /**
+     * Sets durationMs.
+     *
+     * @param value Defaults to 50 when absent.
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets entityName.
+     *
+     * @param value the entity_name member (optional)
+     * @return this builder
+     */
     public Builder entityName(String value) {
       this.entityName = value;
       return this;
     }
 
+    /**
+     * Sets entityType.
+     *
+     * @param value the entity_type member (optional)
+     * @return this builder
+     */
     public Builder entityType(String value) {
       this.entityType = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value When present status.code is 2, otherwise 1.
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets mode.
+     *
+     * @param value Trace export-data mode (e.g. digest, full) controlling attribute projection.
+     * @return this builder
+     */
     public Builder mode(String value) {
       this.mode = value;
       return this;
     }
 
+    /**
+     * Sets nowNs.
+     *
+     * @param value the now_ns member (optional)
+     * @return this builder
+     */
     public Builder nowNs(Long value) {
       this.nowNs = value;
       return this;
     }
 
+    /**
+     * Sets parentSpanId.
+     *
+     * @param value the parent_span_id member (optional)
+     * @return this builder
+     */
     public Builder parentSpanId(String value) {
       this.parentSpanId = value;
       return this;
     }
 
+    /**
+     * Sets serviceName.
+     *
+     * @param value the service_name member (optional)
+     * @return this builder
+     */
     public Builder serviceName(String value) {
       this.serviceName = value;
       return this;
     }
 
+    /**
+     * Sets spanId.
+     *
+     * @param value the span_id member (optional)
+     * @return this builder
+     */
     public Builder spanId(String value) {
       this.spanId = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member (optional)
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
-    /** Sets {@code durationMs} from a Duration. */
-    public Builder duration(java.time.Duration value) {
-      this.durationMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Builds the OtelBuildSpanRequest.
+     *
+     * @return the value
+     */
     public OtelBuildSpanRequest build() {
       return new OtelBuildSpanRequest(attributes, durationMs, entityName, entityType, error, mode, nowNs, parentSpanId, serviceName, spanId, traceId);
     }

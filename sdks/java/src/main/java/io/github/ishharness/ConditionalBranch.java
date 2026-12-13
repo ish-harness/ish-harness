@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param to the to member
+ * @param when the when member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ConditionalBranch(
     @JsonProperty("to") @JsonInclude(JsonInclude.Include.ALWAYS) String to,
     @JsonProperty("when") @JsonInclude(JsonInclude.Include.ALWAYS) Condition when
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.to = to;
@@ -29,16 +42,35 @@ public record ConditionalBranch(
     private String to = "";
     private Condition when;
 
+    private Builder() {}
+
+    /**
+     * Sets to.
+     *
+     * @param value the to member
+     * @return this builder
+     */
     public Builder to(String value) {
       this.to = value;
       return this;
     }
 
+    /**
+     * Sets when.
+     *
+     * @param value the when member
+     * @return this builder
+     */
     public Builder when(Condition value) {
       this.when = value;
       return this;
     }
 
+    /**
+     * Builds the ConditionalBranch.
+     *
+     * @return the value
+     */
     public ConditionalBranch build() {
       return new ConditionalBranch(to, when);
     }

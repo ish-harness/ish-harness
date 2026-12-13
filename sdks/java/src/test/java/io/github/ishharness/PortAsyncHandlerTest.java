@@ -40,8 +40,8 @@ class PortAsyncHandlerTest {
 
   @Test
   void mcpAsyncToolHandlerIsAwaited() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       server.addToolAsync(descriptor("name", "later"), args -> CompletableFuture.supplyAsync(() -> {
         try {
           Thread.sleep(30);
@@ -59,8 +59,8 @@ class PortAsyncHandlerTest {
 
   @Test
   void mcpAsyncFailureIsTheHandlersFailureWithTheCauseUnwrapped() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       server.addToolAsync(descriptor("name", "boom"), args -> CompletableFuture.failedFuture(new IllegalStateException("async handler exploded")));
       String text = IshJson.text(server.handleRequest(rpc(1, "tools/call", descriptor("name", "boom", "arguments", descriptor()))));
       assertTrue(text.contains("async handler exploded"), text);
@@ -70,8 +70,8 @@ class PortAsyncHandlerTest {
 
   @Test
   void mcpAsyncResourceAndFixedSettersWork() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       server.addResourceAsync(descriptor("uri", "mem://a", "name", "a"),
           args -> CompletableFuture.completedFuture("resource-body"));
       String text = IshJson.text(server.handleRequest(rpc(1, "resources/read", descriptor("uri", "mem://a"))));
@@ -82,22 +82,22 @@ class PortAsyncHandlerTest {
 
   @Test
   void a2aAsyncEndpointRuns() throws Exception {
-    try (IshClient ish = IshClient.load(); A2ARouter router = new A2ARouter(ish.ops())) {
+    try (IshClient ish = new IshClient(); A2ARouter router = new A2ARouter(ish)) {
       AtomicBoolean ran = new AtomicBoolean();
       router.registerEndpointAsync("worker", message -> {
         ran.set(true);
         return CompletableFuture.completedFuture(descriptor("accepted", true));
       });
-      var created = router.createMessage(A2aMessageCreateRequest.builder().sender("a").recipient("worker").action("ping").build());
-      router.send(map(IshJson.MAPPER.convertValue(created.message(), Map.class)));
+      var created = router.createMessage("a", "worker", "ping", null, null);
+      router.send(created);
       assertTrue(ran.get());
     }
   }
 
   @Test
   void acpAsyncRunnerIsAwaited() throws Exception {
-    try (IshClient ish = IshClient.load();
-        ACPServer acp = new ACPServer(ish.ops(), ACPServer.Runner.async((prompt, session) -> CompletableFuture.completedFuture("async:" + prompt)))) {
+    try (IshClient ish = new IshClient();
+        ACPServer acp = acpServerAsync(ish, (prompt, session) -> CompletableFuture.completedFuture("async:" + prompt))) {
       Map<String, Object> created = acp.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/create\"}");
       String sessionId = (String) map(created.get("result")).get("sessionId");
       Map<String, Object> reply = acp.handleRPC(IshJson.text(rpc(5, "session/prompt", descriptor("sessionId", sessionId, "prompt", "go"))));
@@ -107,7 +107,7 @@ class PortAsyncHandlerTest {
 
   @Test
   void workflowAsyncStepHandlerIsAwaited() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       StepHandler handler = StepHandler.async((name, input) -> CompletableFuture.completedFuture(descriptor("ran", name)));
       assertEquals("ran", handler.handle("x", null) instanceof Map<?, ?> m ? m.keySet().iterator().next() : null);
       StepHandler failing = StepHandler.async((name, input) -> CompletableFuture.failedFuture(new IllegalArgumentException("step failed")));
@@ -120,7 +120,7 @@ class PortAsyncHandlerTest {
 
   @Test
   void handlerTimeoutBoundsASlowRunAndRustAnswers() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       AtomicBoolean release = new AtomicBoolean();
       HttpAgentAdapter adapter = new HttpAgentAdapter((prompt, cancellation) -> {
         if (prompt.equals("slow")) {
@@ -133,7 +133,7 @@ class PortAsyncHandlerTest {
           }
         }
         return IshJson.MAPPER.createObjectNode().put("content", "done:" + prompt);
-      }, null, null, null, null, null);
+      }, null, null, null, null, null, null, null, null, null, null, null);
       AgentHttpServer server = new AgentHttpServer(ish, adapter, HttpServerOptions.builder().port(0L).handlerTimeoutMs(300L).build());
       try {
         URI base = URI.create("http://127.0.0.1:" + server.start().port());
@@ -159,12 +159,24 @@ class PortAsyncHandlerTest {
 
   @Test
   void handlerTimeoutIsValidatedByRustWhenTheServerOpens() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      HttpAgentAdapter adapter = new HttpAgentAdapter((prompt, cancellation) -> IshJson.MAPPER.createObjectNode(), null, null, null, null, null);
+    try (IshClient ish = new IshClient()) {
+      HttpAgentAdapter adapter = new HttpAgentAdapter((prompt, cancellation) -> IshJson.MAPPER.createObjectNode(), null, null, null, null, null, null, null, null, null, null, null);
       IshException refused = assertThrows(IshException.class,
           () -> new AgentHttpServer(ish, adapter, HttpServerOptions.builder().handlerTimeoutMs(-1L).build()));
       assertTrue(refused.getMessage().contains("handler_timeout"), refused.getMessage());
       new AgentHttpServer(ish, adapter, HttpServerOptions.builder().handlerTimeoutMs(0L).build()).stop();
     }
+  }
+
+  private static ACPServer acpServer(IshClient ops, ACPServer.TurnRunner runner) {
+    ACPServer server = new ACPServer(ops);
+    server.setRunner(runner);
+    return server;
+  }
+
+  private static ACPServer acpServerAsync(IshClient ops, ACPServer.AsyncTurnRunner runner) {
+    ACPServer server = new ACPServer(ops);
+    server.setRunnerAsync(runner);
+    return server;
   }
 }

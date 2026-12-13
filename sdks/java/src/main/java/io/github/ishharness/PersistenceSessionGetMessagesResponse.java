@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param messages the messages member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceSessionGetMessagesResponse(
     @JsonProperty("messages") @JsonInclude(JsonInclude.Include.ALWAYS) List<PersistenceSessionGetMessagesResponseMessagesItem> messages
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.messages = messages;
@@ -26,11 +38,24 @@ public record PersistenceSessionGetMessagesResponse(
   public static final class Builder {
     private List<PersistenceSessionGetMessagesResponseMessagesItem> messages = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets messages.
+     *
+     * @param value the messages member
+     * @return this builder
+     */
     public Builder messages(List<PersistenceSessionGetMessagesResponseMessagesItem> value) {
       this.messages = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSessionGetMessagesResponse.
+     *
+     * @return the value
+     */
     public PersistenceSessionGetMessagesResponse build() {
       return new PersistenceSessionGetMessagesResponse(messages);
     }

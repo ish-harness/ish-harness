@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param delivered the delivered member
+ * @param events the events member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsPublishBatchResponse(
     @JsonProperty("delivered") @JsonInclude(JsonInclude.Include.ALWAYS) Long delivered,
     @JsonProperty("events") @JsonInclude(JsonInclude.Include.ALWAYS) List<EventsPublishBatchResponseEventsItem> events
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.delivered = delivered;
@@ -29,16 +42,35 @@ public record EventsPublishBatchResponse(
     private Long delivered;
     private List<EventsPublishBatchResponseEventsItem> events = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets delivered.
+     *
+     * @param value the delivered member
+     * @return this builder
+     */
     public Builder delivered(Long value) {
       this.delivered = value;
       return this;
     }
 
+    /**
+     * Sets events.
+     *
+     * @param value the events member
+     * @return this builder
+     */
     public Builder events(List<EventsPublishBatchResponseEventsItem> value) {
       this.events = value;
       return this;
     }
 
+    /**
+     * Builds the EventsPublishBatchResponse.
+     *
+     * @return the value
+     */
     public EventsPublishBatchResponse build() {
       return new EventsPublishBatchResponse(delivered, events);
     }

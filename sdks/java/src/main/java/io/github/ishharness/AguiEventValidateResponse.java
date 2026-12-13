@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param timestamp the timestamp member
+ * @param valid the valid member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AguiEventValidateResponse(
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.ALWAYS) Double timestamp,
     @JsonProperty("valid") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean valid
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.timestamp = timestamp;
@@ -29,16 +42,35 @@ public record AguiEventValidateResponse(
     private Double timestamp;
     private Boolean valid;
 
+    private Builder() {}
+
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Sets valid.
+     *
+     * @param value the valid member
+     * @return this builder
+     */
     public Builder valid(Boolean value) {
       this.valid = value;
       return this;
     }
 
+    /**
+     * Builds the AguiEventValidateResponse.
+     *
+     * @return the value
+     */
     public AguiEventValidateResponse build() {
       return new AguiEventValidateResponse(timestamp, valid);
     }

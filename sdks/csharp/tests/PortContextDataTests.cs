@@ -257,7 +257,7 @@ public static class PortContextDataTests
     }
 
     // The old EvalArtifactCase { Id = "c1", Observed = {output:y}, Expected = {output:y} }.
-    private static EvalSuiteRequestCasesItem PassingCase() => new()
+    private static EvalArtifactCase PassingCase() => new()
     {
         Id = "c1",
         Observed = new Dictionary<string, object?> { ["output"] = "y" },

@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param maxInFlight How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.
+ */
 public record ServerConfigureWebhooksRequest(
     @JsonProperty("max_in_flight") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxInFlight
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxInFlight = maxInFlight;
@@ -25,11 +37,24 @@ public record ServerConfigureWebhooksRequest(
   public static final class Builder {
     private Long maxInFlight;
 
+    private Builder() {}
+
+    /**
+     * Sets maxInFlight.
+     *
+     * @param value How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.
+     * @return this builder
+     */
     public Builder maxInFlight(Long value) {
       this.maxInFlight = value;
       return this;
     }
 
+    /**
+     * Builds the ServerConfigureWebhooksRequest.
+     *
+     * @return the value
+     */
     public ServerConfigureWebhooksRequest build() {
       return new ServerConfigureWebhooksRequest(maxInFlight);
     }

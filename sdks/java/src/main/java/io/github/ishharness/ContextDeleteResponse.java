@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param deleted the deleted member
+ * @param revision the revision member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ContextDeleteResponse(
     @JsonProperty("deleted") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean deleted,
     @JsonProperty("revision") @JsonInclude(JsonInclude.Include.ALWAYS) Long revision
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.deleted = deleted;
@@ -29,16 +42,35 @@ public record ContextDeleteResponse(
     private Boolean deleted;
     private Long revision;
 
+    private Builder() {}
+
+    /**
+     * Sets deleted.
+     *
+     * @param value the deleted member
+     * @return this builder
+     */
     public Builder deleted(Boolean value) {
       this.deleted = value;
       return this;
     }
 
+    /**
+     * Sets revision.
+     *
+     * @param value the revision member
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Builds the ContextDeleteResponse.
+     *
+     * @return the value
+     */
     public ContextDeleteResponse build() {
       return new ContextDeleteResponse(deleted, revision);
     }

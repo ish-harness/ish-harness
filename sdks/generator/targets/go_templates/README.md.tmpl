@@ -27,7 +27,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -55,7 +55,7 @@ import (
 )
 
 func main() {
-	client, err := ish.Open("")
+	client, err := ish.NewClient("")
 	if err != nil {
 		panic(err)
 	}
@@ -114,12 +114,12 @@ An `Async` form returns an `*ish.Future[*ish.AgentRunResponse]` at once (`Wait`,
 
 ### Tools and subagents
 
-- `Tools` are `AgentTool{Descriptor, Execute}`. With `Execute`, Go serves the tool: its name is added to `registered_tools` and Rust ignores its `operation`. Without `Execute`, Rust runs `Descriptor.Operation`.
+- `Tools` are `Tool`s (Rust's tool descriptor fields plus `Execute`). With `Execute`, Go serves the tool: its name is added to `registered_tools` and Rust ignores its `operation`. Without `Execute`, Rust runs `Operation`.
 - A tool result that is a `string` goes to the model as is; any other value is JSON-encoded.
-- `AgentRequest` and `Agent` have the same six adders: `AddTool`, `AddTools`, `AddWorkflow`, `AddWorkflows`, `AddSubagent` and `AddSubagents` (each returns its receiver, so calls chain). The `Agent` adds to `Agent.Defaults`, which every run of the agent uses.
-- Every handler kind has an asynchronous form returning an `*ish.Future`: `ExecuteAsync` (tools, workflows, host subagents), `ModelAsync`, `DraftModelAsync`, `LifecycleAsync`, a policy returning a `*Future`, the `Async` persistence hooks (`AsyncTraceStarter`, ...), `ish.AsyncHandler` (MCP, A2A, handler tables), `AsyncStepHandler` and `AsyncExecutor` (workflow steps), `NewACPServerAsync`, `Client.OpenStorageConnectorAsync`, `Client.OpenWorkflowStepStoreAsync`, `AsyncSubagentFutureHandler` (fleet), `AsyncHTTPProducer` and `AsyncApprovalNotifier` (HTTP server).
+- `AgentRequest` and `Agent` have the same six adders: `AddTool`, `AddTools`, `AddWorkflow`, `AddWorkflows`, `AddSubagent` and `AddSubagents` (each returns its receiver, so calls chain). The `Agent` adds to its request, which every run of the agent uses.
+- A handler parameter is a Go interface implemented by two named func types (the `net/http` `HandlerFunc` pattern), so one parameter takes both handler forms. Wrap a func literal in the form you want: `ish.ToolFunc(func(ctx context.Context, args map[string]any) (any, error) {...})` is blocking, `ish.AsyncToolFunc(func(ctx context.Context, args map[string]any) *ish.Future[any] {...})` returns a future (`ish.NewFuture` and `ish.Go` build futures). The kinds are `ToolHandler` (tools, workflows, host subagents; `Tool.Execute`, `AgentSubagent.Execute`), `HostHandler` (MCP, A2A and handler tables: `HostFunc`/`AsyncHostFunc`), `StepHandler` and `ExecutorHandler` (workflow steps and durable host steps), `PolicyDecisionHandler`, `EventHandler` and `FrameHandler` (`StreamTo`, `StreamSseTo`, `RunWithPolicy`, `StreamWithPolicy`); every kind `X` has `XFunc` and `AsyncXFunc`. `AgentRequest.ModelProvider` and `DraftModelProvider` take a `*HostModelProvider`: `NewHostModelProvider(HostModelFunc|AsyncHostModelFunc, options)`, or `HostModelProviderOf(ModelProvider, options)` / `HostModelProviderOfAsync(AsyncModelProvider, options)` for a message-based model, which receives the `*ModelChunks` of a streaming request. Other handler kinds keep a separate asynchronous field or type: `LifecycleAsync`, the `...Async` persistence hooks, `NewACPServer` with `SetRunnerAsync`, `OpenStorageConnectorAsync`, `OpenWorkflowStepStoreAsync`, `AsyncSubagentFutureHandler` (fleet), `AsyncHTTPProducer` and `AsyncApprovalNotifier` (HTTP server).
 - Every call that serves handlers has an `Async` form, which awaits their futures. A blocking call serves its handlers synchronously: a future that is not yet done when the handler returns is rejected, and Rust ends the call with code `async_handler_in_sync_call` (`*ish.AsyncHandlerInSyncCallError`), the same rule in every SDK.
-- `Subagents` are `AgentSubagent` values of either shape. With `Execute` or `ExecuteAsync` it is a host subagent: Rust plans the `task` tool and calls it through the reserved `__ish_host_subagent` callback. Without them it is a portable Rust child agent (`Instructions`, `Model`, `Tools`, ...).
+- `Subagents` are `*SubagentDefinition` (a portable Rust child agent: `NewSubagentDefinition(name, options)`), `*HostSubagent` (`NewHostSubagent(name, description, handler, options)`: Rust plans the `task` tool and calls the handler with the task and its context through the reserved `__ish_host_subagent` callback) or `*Subagent` (`NewSubagent(handler, agent, options)`: a handler, or an `*Agent` whose run answers the task) values; `AddSubagent` and `AddSubagents` take any of them.
 - `DraftModel`/`DraftModelAsync` serve Rust's speculative-decoding draft model on the host.
 - MCP server tools: `transport.AgentTools(ish.McpTransportAgentToolsRequest{})` on an `McpTransportHandle` returns `agent.run` tool descriptors (`operation` `mcp.transport.call`). Put them in `Request.Tools` (no `Execute`): Rust calls the MCP server itself.
 
@@ -127,12 +127,12 @@ An `Async` form returns an `*ish.Future[*ish.AgentRunResponse]` at once (`Wait`,
 
 Rust attaches its delegation object to each host-subagent call. It is carried on the `context.Context` given to `Execute`, so a nested `client.Run(ctx, ...)` forwards it unchanged and Rust enforces the depth limit (`max_depth`) and refuses cycles (A -> B -> A).
 
-Use `ish.WithDelegation` and `ish.DelegationFromContext` to set or read it.
+Use `ish.WithDelegation` (a `*DelegationScope`, itself a `context.Context`; `Close` restores the previous delegation) and `ish.DelegationFromContext` to set or read it.
 
 ### Callbacks, context and cancellation
 
 - `PolicyDecision` (a bool allows or denies), `Lifecycle` and `Model` serve the matching Rust callbacks.
-- `Policy` is a `*DataPlanePolicy` whose engine (`policy.WithEngine(fn)`) answers the policy-decision callback.
+- A `*DataPlanePolicy` named by the request's `DataPolicyHandle` (or a Runner's `DataPlanePolicy` option) answers a run's policy requests with its engine (`policy.WithEngine(fn)`) when the run has no policy handler: Rust keeps and asks the engine.
 - `Context` fills `Request.ContextHandle` from a `ContextStore`.
 - Cancel the `context.Context` to cancel the run natively. `Model` and tool `Execute` functions receive that context. Rust abandons an in-flight model call and an in-flight read-only (`ReadOnly`, not `Staged`) tool at once; a mutating or staged tool is awaited.
 - Every host callback goes through Rust's completion ABI. Each host request (tool, model, lifecycle, policy decision, workflow step, storage, fleet job, server handler) runs on its own goroutine with a context derived from the run's; Rust's cancel notice for that request cancels it. A cancelled run fails with code `stream_cancelled` (`ish.ErrCancelled`), also when the context was cancelled before the call.
@@ -140,11 +140,11 @@ Use `ish.WithDelegation` and `ish.DelegationFromContext` to set or read it.
 
 ### Host persistence
 
-`Persistence` takes the 0.1.2 persistence object: any value implementing one or more of `TraceStarter` (`StartTrace`), `SessionHistoryGetter` (`GetSessionHistory`), `SpanLogger` (`LogSpan`), `TraceEnder` (`EndTrace`) and `SessionMessageSaver` (`SaveSessionMessage`).
+`HostPersistence` takes the 0.1.2 persistence object: an `ish.HostPersistence` whose fields are `StartTrace`, `GetSessionHistory`, `LogSpan`, `EndTrace` and `SaveSessionMessage` (blocking) and `StartTraceAsync`, ... `SaveSessionMessageAsync` (returning a future); a hook with neither field set is not implemented.
 
 - Each method receives a `HostPersistenceRequest` holding the fields Rust sends for that hook.
-- Only the implemented hooks are declared to Rust (`host_persistence: {"hooks": [...]}`).
-- Rust decides when each hook runs, the span ids (`sp_<entity_type>_<trace_id>_<index>_<6 hex>`) and which failures are fatal: `StartTrace`/`EndTrace` errors are ignored, the others fail the run.
+- Only the hooks whose field is set are declared to Rust (`host_persistence: {"hooks": [...]}`).
+- Rust decides when each hook runs, the span ids (`sp_<entity_type>_<trace_id>_<index>_<6 hex>`) and which failures are fatal: `StartTrace`/`EndTrace` errors are ignored, the others fail the run. An asynchronous hook still pending in a blocking run ends it with `async_handler_in_sync_call`, whichever hook it is.
 - `GetSessionHistory` returns the session's earlier messages (or `nil`).
 - A stream cancelled through its context ends the trace with `Status` `"cancelled"`.
 - Hooks get a context that is not cancelled with the run.
@@ -157,19 +157,20 @@ Use `ish.WithDelegation` and `ish.DelegationFromContext` to set or read it.
 - `Client.StreamEvents(ctx, r)` returns an `*AgentStream`, a pull iterator over Rust's `agent.stream.open/next/close`: the run starts at the first `Next()`; use `Event()`, `Err()`, `Result()` or `for event := range s.All()`. `Close()` before the end stops the run without an error; `Fail(err)` ends it with code `stream_handler_failed` and `err` as `Cause`.
 - `Stream` is a loop over `StreamEvents` calling `onEvent(event) error` for each event; a non-nil return is `Fail(err)`.
 - `RunRaw` and `StreamRaw` return the response JSON unparsed.
-- `Client.NewModelCascade(providers)` has Rust normalize an ordered provider list; `cascade.Model()` gives a request model.
-- `ish.NewAgent(client)` has every client call. Its forms take a prompt (`agent.Run(ctx, "...")`) and run the agent's `Defaults` request (its registrations, host handlers and `agent.run` options) with that prompt as the user prompt; the client forms take an `AgentRequest`. `Agent.PersistenceHandle` applies to every run of the agent unless the run sets its own `Request.PersistenceHandle` or `Persistence`, and is the store of `GetResumeClaim` and `ReconcileResume`.
+- `NewModelCascade(providers)` has Rust normalize an ordered provider list; `cascade.ToModelConfig()` gives a request model.
+- `ish.NewAgent(client, request)` has every client call. Its forms take a prompt (`agent.Run(ctx, "...")`) and run the agent's request (its registrations, host handlers and `agent.run` options) with that prompt as the user prompt; the client forms take an `AgentRequest`. The request's `Request.PersistenceHandle` is the store of every run of the agent and of `GetResumeClaim` and `ReconcileResume`.
 
 ### Errors
 
 Tool errors (`Request.ToolErrors`, `ish.AgentRunRequestToolErrorsRaise`: `tool_errors`, the same setting in every SDK): by default (`"report"`, Rust's default) a failed host tool becomes the tool result the model sees, and the run continues; an unfolded call counts the child as a failed call. With `"raise"`, the first failed host tool ends the run and you get the error your tool raised, as for any failed callback (below). In both modes Rust still ends the run for a fatal failure, such as a policy or approval error.
 
-Errors from Rust are `*ish.Error` (message, code, details, raw envelope); use `errors.As`. Classify them by `Code`,
-never by message text.
+Errors from Rust are `*ish.Error`: `Error()` is Rust's message, `Code` and `Details` the envelope's code and details,
+`CallbackID()`, `CallbackKind()` and `CallbackName()` the failed host callback, `Unwrap()` its cause; use `errors.As`.
+Classify them by `Code`, never by message text. `ish.NewError(message, code, details, cause)` builds one.
 
 Every code of Rust's error catalogue (`crates/ish-core/schemas/error-codes.json`) has a typed error: a sentinel
-`ish.Err<Type>` and a view `*ish.<Type>Error` with typed detail fields plus `CallbackID`, `CallbackKind` and
-`CallbackName`. The error you get is still the `*ish.Error`; `errors.Is` and `errors.As` map its code:
+`ish.Err<Type>` and a view `*ish.<Type>Error` with `Code()`, `Details()`, typed detail fields (a detail named `message` is
+`DetailMessage`) plus `CallbackID`, `CallbackKind` and `CallbackName`. The error you get is still the `*ish.Error`; `errors.Is` and `errors.As` map its code:
 
 ```go
 var budget *ish.BudgetExceededError
@@ -184,14 +185,14 @@ if errors.Is(err, ish.ErrApprovalRequired) && errors.As(err, &approval) {
 
 When a host callback (a tool, step, side effect, handler, A2A endpoint, storage, lifecycle, policy or model callback)
 makes the call fail, Rust names it in `details.callback_id` and the `*ish.Error` carries exactly that callback's error
-as `Cause`, so `errors.Is(err, yourErr)` and `errors.As` reach it. A failure Rust recovered from (a tool error shown to
+as its cause (`Unwrap()`), so `errors.Is(err, yourErr)` and `errors.As` reach it. A failure Rust recovered from (a tool error shown to
 the model, a retried step) is never attached. A failed `Stream` handler ends the run with code `stream_handler_failed`
-and its error as `Cause`.
+and its error as the cause.
 
 A failed host callback goes to Rust as the report `{type, message, code?, details?}` (`native.Report`): a plain Go
 error gives its type name and `Error()` text; an `ish` typed error gives its catalogue code and details, so a tool that
-returns `ish.NewApprovalRequiredError(message, details)` pauses the run exactly as a Rust approval does. Every typed error
-has a `New<Type>Error(message, details)` constructor; `Error()` is the message as Rust (or the constructor) gave it.
+returns `ish.NewApprovalRequiredError(message, details, cause)` pauses the run exactly as a Rust approval does. Every typed error
+has a `New<Type>Error(message, details, cause)` constructor; `Error()` is the message as Rust (or the constructor) gave it.
 
 JSON numbers stay exact: untyped values (`any`, connector records) decode as `json.Number`, and a NaN or infinite
 float is written as a bare `NaN`/`Infinity` token for Rust to reject with `invalid_argument`.
@@ -227,14 +228,14 @@ status, err := server.Status()
 if err != nil {
 	panic(err)
 }
-fmt.Println(server.Url, status.Running, status.UptimeDuration())
+fmt.Println(server.Url, status.Running, status.UptimeSeconds)
 ```
 
 ## Other surfaces
 
 | Surface | What it is |
 |---|---|
-| Operations | One typed method per operation on `Client` (`client.ContextSet(...)`), generated handle types, and `Client.Invoke(op, payload)` for untyped calls. `ish.AllOperations` lists every operation. |
+| Operations | One typed method per operation on `Client` (`client.ContextSet(...)`), generated handle types, and `Client.Invoke(op, payload)` for untyped calls. |
 | Host classes | Generated from `sdks/c/abi/facades.json`: `ContextStore`, `MemoryStore`, `PersistenceStore`, `EvaluationClient`, `Sandbox`, `HttpServerPolicy`, `DataPlanePolicy`, `PermissionsManager`, `DocumentIndex`, `SkillCatalog`, `DecisionsClient`, `ApprovalResumeSession`, `ControlPlaneServer`, `DurableWorkflow`, `RunnerCheckpointStore`, `ProgressiveContext`, `BoundedMailbox`, `ContextOffloader`, `PromptCache`, `RemoteAgent`, `GuardrailChecker`, `CycleDetector`, `ObjectTable`, `BlobTable`, `Scratchpad`, `SecretMasker`, `SecurityClient`, `EventBus`, `DurableMailbox`, `AGUIStream`, `AGUIEvent`, `AgentsMdMemory`, `BM25Index`, `Plan`, `ContextCompactor`, `AsyncJobStore`, `PromptAssembler`, `SubagentSupport`, `WebTools`, `CodeEvaluator`, `TransactionalSideEffect`, `ToolDefinitions`, `MetricsInterceptor`, `OTelInterceptor`, `McpClient`, `McpToolSet`, `ModelProviders`. |
 | Durable workflows | `DurableWorkflow` (steps, host steps, graph builder, `Run` with `ctx` cancellation and opt-in `RaiseOnPendingApproval`), `WorkflowGraphBuilder`, `Condition*` helpers, `Client.WorkflowGraphRunHandlers`. |
 | Storage connectors | `StorageConnector` with `Client.OpenStorageConnector` (or `Client.PersistenceOpenConnector` with a `Handlers` table). |
@@ -249,7 +250,7 @@ fmt.Println(server.Url, status.Running, status.UptimeDuration())
 
 The lookup is the same in every ISH SDK:
 
-1. the path passed to `ish.Open(path)`, loaded as given;
+1. the path passed to `ish.NewClient(path)`, loaded as given;
 2. the `ISH_NATIVE_LIBRARY` environment variable, which must name an existing file;
 3. the bare library name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
 

@@ -20,7 +20,9 @@ def test_import_loads_no_library_and_the_client_takes_an_explicit_path():
     library = _native.locate()
     env = {**os.environ, "ISH_NATIVE_LIBRARY": "/nonexistent/libish_core"}
     out = subprocess.run([sys.executable, "-c", _SCRIPT, library], env=env, capture_output=True, text=True, check=True)
-    assert out.stdout.split() == ["1"]
+    from ish._native import ABI_MAJOR
+
+    assert out.stdout.split() == [str(ABI_MAJOR)]
 
 
 def test_import_without_any_library_succeeds():

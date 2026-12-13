@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) stream_handler_failed (crates/ish-core/schemas/error-codes.json). The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: &lt;message&gt;'; the run was cancelled because of it. */
+/** The failure of error code(s) stream_handler_failed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: &lt;message&gt;'; the run was cancelled because of it. */
 public final class StreamHandlerFailedException extends IshException {
   private static final long serialVersionUID = 1L;
 

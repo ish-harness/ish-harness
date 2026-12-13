@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -35,7 +36,7 @@ final class Leftovers {
   }
 
   /** A scripted host model: the responses in order, then {"content": "done"}; every request is kept in seen. */
-  static IshClient.HostModelProvider script(List<JsonNode> seen, JsonNode... responses) {
+  static JsonModels.Handler script(List<JsonNode> seen, JsonNode... responses) {
     AtomicInteger calls = new AtomicInteger();
     return request -> {
       seen.add(request);
@@ -52,15 +53,15 @@ final class Leftovers {
 
   /** agent_workflows: tool lookup and workflow publish; the model calls the workflow, an after_tool metrics observer counts it. */
   static JsonNode workflows(IshClient ish) {
-    try (MetricsInterceptor metrics = new MetricsInterceptor(ish.ops())) {
+    try (MetricsInterceptor metrics = new MetricsInterceptor(ish)) {
       LifecycleObserver observer = metrics.observer(MetricsObserverRequest.builder().events(List.of(MetricsObserverRequestEventsItem.AFTER_TOOL)).build());
       List<JsonNode> seen = new CopyOnWriteArrayList<>();
       ArrayNode calls = JSON.createArrayNode();
       var request = new IshClient.AgentRequest("publish the report")
-          .addTool(IshClient.AgentTool.of("lookup", "Look a value up", parameters(), arguments -> served(calls, "lookup", arguments)))
-          .addWorkflow(IshClient.AgentTool.of("publish", "Publish a report", parameters(), arguments -> served(calls, "publish", arguments)))
+          .addTool(new IshClient.Tool("lookup").description("Look a value up").parameters(parameters()).execute(arguments -> served(calls, "lookup", arguments)))
+          .addWorkflow(new IshClient.Tool("publish").description("Publish a report").parameters(parameters()).execute(arguments -> served(calls, "publish", arguments)))
           .lifecycleObservers(List.of(observer))
-          .modelProvider(script(seen, toolCall("publish", "q3"), JSON.createObjectNode().put("content", "published")));
+          .modelProvider(JsonModels.json(script(seen, toolCall("publish", "q3"), JSON.createObjectNode().put("content", "published"))));
       JsonNode result = ish.run(request);
       ObjectNode out = JSON.createObjectNode();
       out.set("content", result.path("content"));
@@ -70,9 +71,9 @@ final class Leftovers {
       String duplicate = null;
       try {
         ish.run(new IshClient.AgentRequest("go")
-            .addTool(IshClient.AgentTool.of("publish", "a tool", parameters(), arguments -> "publish:ok"))
-            .addWorkflow(IshClient.AgentTool.of("publish", "a workflow", parameters(), arguments -> "publish:ok"))
-            .modelProvider(script(new ArrayList<>())));
+            .addTool(new IshClient.Tool("publish").description("a tool").parameters(parameters()).execute(arguments -> "publish:ok"))
+            .addWorkflow(new IshClient.Tool("publish").description("a workflow").parameters(parameters()).execute(arguments -> "publish:ok"))
+            .modelProvider(JsonModels.json(script(new ArrayList<>()))));
       } catch (IshException error) {
         duplicate = error.getMessage();
       }
@@ -91,19 +92,20 @@ final class Leftovers {
 
   /** agent_resume_claim: the agent's resume claim and reconciliation on its persistence store. */
   static JsonNode resumeClaim(IshClient ish) throws Exception {
-    try (io.github.ishharness.PersistenceStore store = new io.github.ishharness.PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().mode(PersistenceCreateRequestMode.MEMORY).build())) {
+    try (io.github.ishharness.PersistenceStore store = new io.github.ishharness.PersistenceStore(ish, PersistenceCreateRequest.builder().mode(PersistenceCreateRequestMode.MEMORY).build())) {
       String handle = store.handle();
       ObjectNode payload = JSON.createObjectNode().put("snapshot_id", "snap_claim").put("trace_id", "tr_claim")
           .put("status", "pending_approval").put("step_index", 0).put("history_json", "[]")
           .put("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]");
       ObjectNode save = JSON.createObjectNode().put("handle", handle).put("snapshot_id", "snap_claim");
       save.set("payload", payload);
-      ish.invoke(OpNames.PERSISTENCE_SNAPSHOT_SAVE, save);
-      try (Agent agent = new Agent(ish, new IshClient.AgentRequest("go").persistenceHandle(handle))) {
+      ish.invoke("persistence.snapshot.save", save);
+      {
+        Agent agent = new Agent(ish, new IshClient.AgentRequest("go").persistenceHandle(handle));
         var before = agent.getResumeClaim("snap_claim");
-        String session = ish.invoke(OpNames.APPROVAL_RESUME_SESSION_BEGIN,
+        String session = ish.invoke("approval.resume.session.begin",
             JSON.createObjectNode().put("persistence_handle", handle).put("snapshot_id", "snap_claim")).path("handle").asText();
-        ish.ops().closeHandle(session);
+        ish.invoke("handle.close", Map.of("handle", session));
         var during = agent.getResumeClaim("snap_claim");
         boolean reconciled = agent.reconcileResume("snap_claim", "retry", true, true);
         var after = agent.getResumeClaim("snap_claim");
@@ -140,21 +142,22 @@ final class Leftovers {
     TreeSet<String> actions = new TreeSet<>();
     ArrayNode events = JSON.createArrayNode();
     var request = new IshClient.AgentRequest("go").sanitizeLiteralArguments(true)
-        .addTool(IshClient.AgentTool.of("echo", "Echo a value", parameters(), args -> {
+        .addTool(new IshClient.Tool("echo").description("Echo a value").parameters(parameters()).execute(args -> {
           synchronized (arguments) {
             arguments.add(args.path("value"));
           }
           return "echo:ok";
         }))
-        .modelProvider(script(new ArrayList<>(), toolCall("echo", "password=hunter2"), JSON.createObjectNode().put("content", "done")));
-    Consumer<JsonNode> onEvent = event -> events.add(event.path("event_type"));
+        .modelProvider(JsonModels.json(script(new ArrayList<>(), toolCall("echo", "password=hunter2"), JSON.createObjectNode().put("content", "done"))));
+    IshClient.EventConsumer onEvent = event -> events.add(event.eventType());
     JsonNode result;
     if (async) {
       result = ish.streamWithPolicyAsync(request, onEvent, (IshClient.PolicyEvaluator) policy ->
           java.util.concurrent.CompletableFuture.completedFuture(redact(actions, policy))).get();
     } else {
-      try (var engine = new DataPlanePolicyEngine(ish, policy -> redact(actions, policy))) {
-        result = ish.streamWithPolicy(request, onEvent, engine);
+      try (var engine = new io.github.ishharness.DataPlanePolicy(ish).withEngine(policy -> redact(actions, policy))) {
+        // The run names a data policy that keeps the engine: Rust asks it.
+        result = ish.streamTo(request.dataPolicyHandle(engine.handle()), onEvent);
       }
     }
     ObjectNode out = JSON.createObjectNode();
@@ -179,11 +182,15 @@ final class Leftovers {
   static JsonNode sse(IshClient ish) throws Exception {
     List<String> sync = new ArrayList<>();
     List<String> async = new CopyOnWriteArrayList<>();
-    try (Agent agent = sseAgent(ish); var token = new IshClient.CancellationToken()) {
-      agent.streamSse("go", sync::add, token);
+    {
+      Agent agent = sseAgent(ish);
+      try (var token = new IshClient.CancellationToken()) {
+      agent.streamSseTo("go", sync::add, token);
     }
-    try (Agent agent = sseAgent(ish)) {
-      agent.streamSseAsync("go", async::add, new IshClient.CancellationToken()).toCompletableFuture().get();
+    }
+    {
+      Agent agent = sseAgent(ish);
+      agent.streamSseToAsync("go", async::add, new IshClient.CancellationToken()).toCompletableFuture().get();
     }
     List<String> first = names(sync);
     List<String> second = names(async);
@@ -200,33 +207,43 @@ final class Leftovers {
     List<List<String>> streams = new ArrayList<>();
     List<List<String>> sse = new ArrayList<>();
     List<String> events = new ArrayList<>();
-    try (Agent agent = sseAgent(ish)) {
-      agent.stream("go", (Consumer<JsonNode>) event -> events.add(event.path("event_type").asText()));
+    {
+      Agent agent = sseAgent(ish);
+      agent.streamTo("go", event -> events.add(event.eventType()));
     }
     streams.add(events);
     List<String> asyncEvents = new CopyOnWriteArrayList<>();
-    try (Agent agent = sseAgent(ish)) {
-      agent.streamAsync("go", event -> asyncEvents.add(event.path("event_type").asText())).toCompletableFuture().get();
+    {
+      Agent agent = sseAgent(ish);
+      agent.streamToAsync("go", event -> asyncEvents.add(event.eventType())).toCompletableFuture().get();
     }
     streams.add(asyncEvents);
     List<String> pulled = new ArrayList<>();
-    try (Agent agent = sseAgent(ish); var stream = agent.stream("go")) {
-      for (JsonNode event : stream) pulled.add(event.path("event_type").asText());
+    {
+      Agent agent = sseAgent(ish);
+      try (var stream = agent.stream("go")) {
+      for (StreamEvent event : stream) pulled.add(event.eventType());
+    }
     }
     streams.add(pulled);
     List<String> frames = new ArrayList<>();
-    try (Agent agent = sseAgent(ish)) {
-      agent.streamSse("go", (Consumer<String>) frames::add);
+    {
+      Agent agent = sseAgent(ish);
+      agent.streamSseTo("go", frames::add);
     }
     sse.add(names(frames));
     List<String> asyncFrames = new CopyOnWriteArrayList<>();
-    try (Agent agent = sseAgent(ish)) {
-      agent.streamSseAsync("go", asyncFrames::add).toCompletableFuture().get();
+    {
+      Agent agent = sseAgent(ish);
+      agent.streamSseToAsync("go", asyncFrames::add).toCompletableFuture().get();
     }
     sse.add(names(asyncFrames));
     List<String> pulledFrames = new ArrayList<>();
-    try (Agent agent = sseAgent(ish); var stream = agent.streamSse("go")) {
+    {
+      Agent agent = sseAgent(ish);
+      try (var stream = agent.streamSse("go")) {
       for (String frame : stream) pulledFrames.add(frame);
+    }
     }
     sse.add(names(pulledFrames));
     ObjectNode out = JSON.createObjectNode();
@@ -240,8 +257,8 @@ final class Leftovers {
   }
 
   private static Agent sseAgent(IshClient ish) {
-    return new Agent(ish, new IshClient.AgentRequest("go").addTool(IshClient.AgentTool.of("echo", "Echo a value", parameters(), arguments -> "echo:ok"))
-        .modelProvider(script(new ArrayList<>(), toolCall("echo", "x"), JSON.createObjectNode().put("content", "done"))));
+    return new Agent(ish, new IshClient.AgentRequest("go").addTool(new IshClient.Tool("echo").description("Echo a value").parameters(parameters()).execute(arguments -> "echo:ok"))
+        .modelProvider(JsonModels.json(script(new ArrayList<>(), toolCall("echo", "x"), JSON.createObjectNode().put("content", "done")))));
   }
 
   private static List<String> names(List<String> frames) {
@@ -270,8 +287,9 @@ final class Leftovers {
     ArrayNode history = JSON.createArrayNode();
     history.addObject().put("role", "user").put("content", "earlier question");
     history.addObject().put("role", "assistant").put("content", "earlier answer");
-    try (Agent agent = new Agent(ish, new IshClient.AgentRequest("unused").history(history)
-        .modelProvider(script(seen, JSON.createObjectNode().put("content", "continued"))))) {
+    {
+      Agent agent = new Agent(ish, new IshClient.AgentRequest("unused").history(history)
+        .modelProvider(JsonModels.json(script(seen, JSON.createObjectNode().put("content", "continued")))));
       JsonNode result = agent.run("and now?");
       ArrayNode saw = JSON.createArrayNode();
       if (!seen.isEmpty()) seen.get(0).path("messages").forEach(message -> {

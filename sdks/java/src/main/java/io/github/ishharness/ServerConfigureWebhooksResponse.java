@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param inFlight Webhooks in flight now.
+ * @param maxInFlight The process-level limit now in force.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerConfigureWebhooksResponse(
     @JsonProperty("in_flight") @JsonInclude(JsonInclude.Include.ALWAYS) Long inFlight,
     @JsonProperty("max_in_flight") @JsonInclude(JsonInclude.Include.ALWAYS) Long maxInFlight
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.inFlight = inFlight;
@@ -29,16 +42,35 @@ public record ServerConfigureWebhooksResponse(
     private Long inFlight;
     private Long maxInFlight;
 
+    private Builder() {}
+
+    /**
+     * Sets inFlight.
+     *
+     * @param value Webhooks in flight now.
+     * @return this builder
+     */
     public Builder inFlight(Long value) {
       this.inFlight = value;
       return this;
     }
 
+    /**
+     * Sets maxInFlight.
+     *
+     * @param value The process-level limit now in force.
+     * @return this builder
+     */
     public Builder maxInFlight(Long value) {
       this.maxInFlight = value;
       return this;
     }
 
+    /**
+     * Builds the ServerConfigureWebhooksResponse.
+     *
+     * @return the value
+     */
     public ServerConfigureWebhooksResponse build() {
       return new ServerConfigureWebhooksResponse(inFlight, maxInFlight);
     }

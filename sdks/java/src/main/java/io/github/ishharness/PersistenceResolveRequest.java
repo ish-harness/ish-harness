@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param capacity the capacity member (optional)
+ * @param handle An existing persistence handle, returned as it is (no store is opened). Not with path.
+ * @param mode Unknown strings fall back to DiskSync
+ * @param overflowPolicy Unknown strings fall back to Reject
+ * @param path A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused.
+ * @param sqliteBusyTimeoutMs SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
+ * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+ */
 public record PersistenceResolveRequest(
     @JsonProperty("capacity") @JsonInclude(JsonInclude.Include.NON_NULL) Long capacity,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
@@ -15,18 +25,20 @@ public record PersistenceResolveRequest(
     @JsonProperty("sqlite_busy_timeout_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Long sqliteBusyTimeoutMs,
     @JsonProperty("sqlite_synchronous") @JsonInclude(JsonInclude.Include.NON_NULL) String sqliteSynchronous
 ) {
-  /** {@code sqliteBusyTimeoutMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration sqliteBusyTimeoutDuration() {
-    return sqliteBusyTimeoutMs == null ? null : java.time.Duration.ofMillis(sqliteBusyTimeoutMs);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.capacity = capacity;
@@ -49,47 +61,90 @@ public record PersistenceResolveRequest(
     private Long sqliteBusyTimeoutMs;
     private String sqliteSynchronous;
 
+    private Builder() {}
+
+    /**
+     * Sets capacity.
+     *
+     * @param value the capacity member (optional)
+     * @return this builder
+     */
     public Builder capacity(Long value) {
       this.capacity = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value An existing persistence handle, returned as it is (no store is opened). Not with path.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets mode.
+     *
+     * @param value Unknown strings fall back to DiskSync
+     * @return this builder
+     */
     public Builder mode(PersistenceResolveRequestMode value) {
       this.mode = value;
       return this;
     }
 
+    /**
+     * Sets overflowPolicy.
+     *
+     * @param value Unknown strings fall back to Reject
+     * @return this builder
+     */
     public Builder overflowPolicy(PersistenceResolveRequestOverflowPolicy value) {
       this.overflowPolicy = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused.
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Sets sqliteBusyTimeoutMs.
+     *
+     * @param value SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
+     * @return this builder
+     */
     public Builder sqliteBusyTimeoutMs(Long value) {
       this.sqliteBusyTimeoutMs = value;
       return this;
     }
 
+    /**
+     * Sets sqliteSynchronous.
+     *
+     * @param value SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+     * @return this builder
+     */
     public Builder sqliteSynchronous(String value) {
       this.sqliteSynchronous = value;
       return this;
     }
 
-    /** Sets {@code sqliteBusyTimeoutMs} from a Duration. */
-    public Builder sqliteBusyTimeoutDuration(java.time.Duration value) {
-      this.sqliteBusyTimeoutMs = value == null ? null : value.toMillis();
-      return this;
-    }
-
+    /**
+     * Builds the PersistenceResolveRequest.
+     *
+     * @return the value
+     */
     public PersistenceResolveRequest build() {
       return new PersistenceResolveRequest(capacity, handle, mode, overflowPolicy, path, sqliteBusyTimeoutMs, sqliteSynchronous);
     }

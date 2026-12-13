@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param capabilities the capabilities member
+ * @param profile the profile member
+ */
 public record SandboxAssessRequest(
     @JsonProperty("capabilities") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> capabilities,
     @JsonProperty("profile") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> profile
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.capabilities = capabilities;
@@ -28,16 +41,35 @@ public record SandboxAssessRequest(
     private Map<String, Object> capabilities = Map.of();
     private Map<String, Object> profile = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets capabilities.
+     *
+     * @param value the capabilities member
+     * @return this builder
+     */
     public Builder capabilities(Map<String, Object> value) {
       this.capabilities = value;
       return this;
     }
 
+    /**
+     * Sets profile.
+     *
+     * @param value the profile member
+     * @return this builder
+     */
     public Builder profile(Map<String, Object> value) {
       this.profile = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxAssessRequest.
+     *
+     * @return the value
+     */
     public SandboxAssessRequest build() {
       return new SandboxAssessRequest(capabilities, profile);
     }

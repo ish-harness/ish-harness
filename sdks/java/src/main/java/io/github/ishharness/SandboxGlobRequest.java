@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Sandbox handle from sandbox.create
+ * @param path the path member (optional)
+ * @param pattern the pattern member (optional)
+ */
 public record SandboxGlobRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("path") @JsonInclude(JsonInclude.Include.NON_NULL) String path,
     @JsonProperty("pattern") @JsonInclude(JsonInclude.Include.NON_NULL) String pattern
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record SandboxGlobRequest(
     private String path;
     private String pattern;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Sandbox handle from sandbox.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value the path member (optional)
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Sets pattern.
+     *
+     * @param value the pattern member (optional)
+     * @return this builder
+     */
     public Builder pattern(String value) {
       this.pattern = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxGlobRequest.
+     *
+     * @return the value
+     */
     public SandboxGlobRequest build() {
       return new SandboxGlobRequest(handle, path, pattern);
     }

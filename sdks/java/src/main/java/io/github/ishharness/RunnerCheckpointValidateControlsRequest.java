@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param checkpointRunId the checkpoint_run_id member (optional)
+ * @param executionFingerprint the execution_fingerprint member (optional)
+ * @param resumeCheckpoint the resume_checkpoint member (optional)
+ */
 public record RunnerCheckpointValidateControlsRequest(
     @JsonProperty("checkpoint_run_id") @JsonInclude(JsonInclude.Include.NON_NULL) String checkpointRunId,
     @JsonProperty("execution_fingerprint") @JsonInclude(JsonInclude.Include.NON_NULL) String executionFingerprint,
     @JsonProperty("resume_checkpoint") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean resumeCheckpoint
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.checkpointRunId = checkpointRunId;
@@ -31,21 +45,46 @@ public record RunnerCheckpointValidateControlsRequest(
     private String executionFingerprint;
     private Boolean resumeCheckpoint;
 
+    private Builder() {}
+
+    /**
+     * Sets checkpointRunId.
+     *
+     * @param value the checkpoint_run_id member (optional)
+     * @return this builder
+     */
     public Builder checkpointRunId(String value) {
       this.checkpointRunId = value;
       return this;
     }
 
+    /**
+     * Sets executionFingerprint.
+     *
+     * @param value the execution_fingerprint member (optional)
+     * @return this builder
+     */
     public Builder executionFingerprint(String value) {
       this.executionFingerprint = value;
       return this;
     }
 
+    /**
+     * Sets resumeCheckpoint.
+     *
+     * @param value the resume_checkpoint member (optional)
+     * @return this builder
+     */
     public Builder resumeCheckpoint(Boolean value) {
       this.resumeCheckpoint = value;
       return this;
     }
 
+    /**
+     * Builds the RunnerCheckpointValidateControlsRequest.
+     *
+     * @return the value
+     */
     public RunnerCheckpointValidateControlsRequest build() {
       return new RunnerCheckpointValidateControlsRequest(checkpointRunId, executionFingerprint, resumeCheckpoint);
     }

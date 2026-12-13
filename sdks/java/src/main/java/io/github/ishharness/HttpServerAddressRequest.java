@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Server handle from ish_ffi_http_server_open.
+ */
 public record HttpServerAddressRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -25,11 +37,24 @@ public record HttpServerAddressRequest(
   public static final class Builder {
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Server handle from ish_ffi_http_server_open.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Builds the HttpServerAddressRequest.
+     *
+     * @return the value
+     */
     public HttpServerAddressRequest build() {
       return new HttpServerAddressRequest(handle);
     }

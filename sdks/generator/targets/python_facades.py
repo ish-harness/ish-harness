@@ -12,7 +12,7 @@ The same semantics as the Go, C# and Java facade emitters (see the spec's `rules
   * `uses_handle`: a facade carrying another kind's handle: the borrowing constructor (`with_<owner>` when the kind is
     created too) never releases it, `from_handle` and the creating constructor own it;
   * `constructor_fields` are constructor arguments (read-only properties) filled into every request that leaves them
-    unset; `request_defaults` are set once with `with_defaults(...)`;
+    unset; `request_defaults` are set once through the constructor's `defaults` (a <Facade>Defaults);
   * `callback_methods` are coroutines running the host-callback entry point with the host step callback; cancelling the
     awaiting task (asyncio, the Python cancellation primitive) cancels Rust's token;
   * `graph`: the facade is also the graph builder; `validate()` and the coroutine `run()` (with the opt-in
@@ -206,17 +206,33 @@ def _step(fn: Any, named: bool) -> Any:
 # glue:end
 
 
-def _graph_handlers(steps: dict, fallback: Any) -> dict:
-    """Inline node callbacks by handler name, plus the fallback serving every other name."""
-    handlers = {name: _step(fn, False) for name, fn in steps.items()}
-    if fallback is not None:
-        handlers["*"] = _step(fallback, True)
-    return handlers
+def _step_table(handlers: Any, fallback: Any, missing: str) -> dict:
+    """The completion handlers serving step requests by handler name, falling back to fallback (name, input)."""
+
+    def call(name: str, input: Any) -> Any:
+        fn = handlers.get(name) if handlers else None
+        if fn is not None:
+            return fn(input)
+        if fallback is not None:
+            return fallback(name, input)
+        raise RuntimeError(missing.replace("<name>", name))
+
+    return {"*": _step(call, True)}
 
 
-def _registered(steps: dict, fallback: Any) -> Any:
-    """Without a fallback Rust fails before running a step no inline callback serves."""
-    return list(steps) if fallback is None else None
+def _graph_handlers(steps: dict) -> dict:
+    """The node callbacks by handler name (the node id)."""
+    return {name: _step(fn, False) for name, fn in steps.items()}
+
+
+@dataclass
+class WorkflowStepOptions:
+    """Options of a workflow step node (Rust's WorkflowStepOptions); a field left None is not sent."""
+
+    max_visits: int | None = None
+    requires_approval: bool | None = None
+    compensate: str | None = None
+    output_key: str | None = None
 
 
 async def _run_entry(entry: str, payload: dict, handlers: dict) -> Any:
@@ -256,11 +272,9 @@ def _run_host_op_blocking(call: str, op: str, payload: dict, handlers: dict) -> 
 
 def _bound_tools(specs: list) -> list:
     """Rust tool specs: an operation-backed spec as a host Tool that runs it through Rust, any other spec as it is."""
-    from ._ish_core import _descriptor_tool, _operation_tool_call
     from .primitives.base import Tool
 
-    call = _operation_tool_call(_kernel.call)
-    return [_descriptor_tool(Tool, spec, call) if spec.get("operation") else spec for spec in specs]
+    return [Tool.from_descriptors([spec])[0] if spec.get("operation") else spec for spec in specs]
 
 '''
 
@@ -277,12 +291,27 @@ class Emitter:
         self.lines += [("    " * depth + ln) if ln else "" for ln in lines]
 
     @staticmethod
-    def sig(required, optional, lead=("self",), extra_pos=(), extra_kw=()):
+    def sig(required, optional, lead=("self",), extra_pos=(), extra_kw=(), extra=False):
+        """`extra`: the request keeps unknown members (an open schema), so `**extra` passes them through."""
         parts = list(lead) + [ident(p) for p in required] + list(extra_pos)
         kw = [f"{ident(p)}=None" for p in optional] + list(extra_kw)
         if kw:
             parts += ["*"] + kw
+        if extra:
+            parts.append("**extra")
         return ", ".join(parts)
+
+    @staticmethod
+    def open_schema(schema):
+        """True when a request schema keeps members it does not name (every SDK's request type has `extra` then)."""
+        return schema.get("additionalProperties", True) is not False
+
+    def payload_x(self, fields, schema, params=True):
+        """The request payload, with `**extra` merged when the schema is open and the call takes request members."""
+        text = self.payload(fields)
+        if not self.open_schema(schema) or not params:
+            return text
+        return text[:-1] + (", " if fields else "") + "**extra}"
 
     @staticmethod
     def payload(fields):
@@ -306,18 +335,22 @@ class Emitter:
     def free(self, schema, hf, fixed, cf):
         """(required parameters, optional parameters) of a request: constructor fields become optional parameters."""
         req, opt = Model.params(schema, {hf, *fixed})
-        return [p for p in req if p not in cf], [p for p in req if p in cf] + opt
+        # a `fixed` field stays a member of the request type in every SDK: it is accepted and the method's fixed value is sent;
+        # a method with no other free field takes no request at all (Go, C# and Java), so its fixed field is no parameter either
+        free = [p for p in req if p not in cf] + [p for p in req if p in cf] + opt
+        return [p for p in req if p not in cf], [p for p in req if p in cf] + opt + (
+            [p for p in fixed if p in schema.get("properties", {})] if free else [])
 
     def setup(self, cls, f, k, uk, cfields, graph):
         """The private initialiser every constructor shares."""
-        args = ["self"] + (["handle", "owned"] if (k or uk) else []) + [f"{ident(p)}" for p, _ in cfields]
-        body = []
+        args = ["self", "client"] + (["handle", "owned"] if (k or uk) else []) + [f"{ident(p)}" for p, _ in cfields]
+        body = ["self._client = client"]
         if k or uk:
             # `_handle` is the attribute the SDK's own runtime helpers read a Rust handle from
-            body += ["self.handle = self._handle = handle", "self._owned, self._closed = owned, False"]
+            body += ["self._handle = handle", "self._owned, self._closed = owned, False"]
         body += [f"self._{p} = {ident(p)}" for p, _ in cfields]
         for prop in f.get("constructor_response_properties", {}):
-            body.append(f"self.{ident(prop)} = None")
+            body.append(f"self._{ident(prop)} = None")
         if f.get("request_defaults"):
             body.append("self._defaults = {}")
         if graph:
@@ -341,7 +374,15 @@ class Emitter:
             kind = f["uses_handle"]["kind"]
             doc.append(f"It carries a Rust {kind} handle, filled into every request that takes one; a {cls} borrowing a "
                        f"{m.owner[kind]}'s handle never releases it, one that created or was given its handle releases it on close().")
+        if defaults:
+            self.lines += ["", "", "@dataclasses.dataclass", f"class {cls}Defaults:",
+                           f'    """Request fields a {cls} fills in when a request leaves them unset."""', ""]
+            self.lines += [f"    {ident(d)}: Any = None" for d in defaults]
         self.lines += ["", "", f"class {cls}:", f'    """{" ".join(doc)}"""', ""]
+        if k or uk:
+            self.emit("#: The Rust handle id this facade fills into its requests.", "handle: str", "")
+        for prop in out:
+            self.emit(f"#: The {prop!r} the creating operation returned.", f"{ident(prop)}: Any", "")
         self.setup(cls, f, k, uk, cfields, graph)
         cpos = [ident(p) for p, r in cfields if r]
         ckw = [f"{ident(p)}=None" for p, r in cfields if not r]
@@ -351,22 +392,23 @@ class Emitter:
             op = k["creator"]
             schema = m.request(op)
             hfields = f.get("constructor_handle_fields", {})
-            req, opt = Model.params(schema, set(hfields))
+            req, opt = Model.params(schema, set())  # the handle field (a string) is a parameter; the owner facade fills it
+            req, opt = [p for p in req if p not in hfields], [p for p in req if p in hfields] + opt
             sig = ", ".join(["self", *cpos, *ckw, *[ident(p) for p in req]]
-                            + (["*", *[f"{ident(p)}=None" for p in opt], *[f"{ident(kd)}=None" for kd in hfields.values()]]
-                               if opt or hfields else []))
-            fields = [(p, f"_handle_of({ident(hfields[p])})" if p in hfields else ident(p))
+                            + ["*", "client=None", *[f"{ident(p)}=None" for p in opt], *[f"{ident(kd)}=None" for kd in hfields.values()]]
+                            + (["**extra"] if self.open_schema(schema) and (req or opt) else []))
+            fields = [(p, f"_fill(_handle_of({ident(hfields[p])}), {ident(p)})" if p in hfields else ident(p))
                       for p in schema.get("properties", {})]
             self.emit(f"def __init__({sig}):",
                       f'    """Calls Rust operation {op} and owns the returned handle."""',
-                      f"    data = _call({op_const(op)}, {self.payload(fields)})",
-                      f"    self._setup(data['handle'], True{cargs_tail})")
+                      f"    data = _call({op_const(op)}, {self.payload_x(fields, schema, bool(req or opt))})",
+                      f"    self._setup(client, data['handle'], True{cargs_tail})")
             for prop, field in out.items():
-                self.emit(f"    self.{ident(prop)} = data.get({field!r})")
+                self.emit(f"    self._{ident(prop)} = data.get({field!r})")
             self.emit("")
-            self.emit("@classmethod", f"def from_handle(cls, handle{', ' + ', '.join(cpos + ckw) if cfields else ''}):",
+            self.emit("@classmethod", f"def from_handle(cls, handle{', ' + ', '.join(cpos + ckw) if cfields else ''}, client=None):",
                       f'    """Wraps a Rust {f["handle_kind"]} handle the host already holds; close() releases it."""',
-                      "    facade = cls.__new__(cls)", f"    facade._setup(handle, True{cargs_tail})", "    return facade", "")
+                      "    facade = cls.__new__(cls)", f"    facade._setup(client, handle, True{cargs_tail})", "    return facade", "")
             self.emit("def close(self):", f'    """Releases the Rust handle (operation {k["close"]}) once."""',
                       f"    _close(self, {op_const(k['close'])}, {k['request_field']!r})", "")
         elif uk:
@@ -377,36 +419,48 @@ class Emitter:
                 schema = m.request(op)
                 req, opt = Model.params(schema, set())
                 sig = ", ".join(["self", *cpos, *[ident(p) for p in req], *ckw]
-                                + (["*", *[f"{ident(p)}=None" for p in opt]] if opt else []))
+                                + ["*", "client=None", *[f"{ident(p)}=None" for p in opt], f"{ident(kind)}=None"]
+                                + (["**extra"] if self.open_schema(schema) and (req or opt) else []))
                 fields = [(p, ident(p)) for p in schema.get("properties", {})]
                 self.emit(f"def __init__({sig}):",
-                          f'    """Calls Rust operation {op} for a new {kind} handle the facade owns: close() releases it."""',
-                          f"    data = _call({op_const(op)}, {self.payload(fields)})",
-                          f"    self._setup(data['handle'], True{cargs_tail})", "")
-                self.emit("@classmethod", f"def with_{snake(oc)}(cls, owner{', ' + ', '.join(cpos + ckw) if cfields else ''}):",
-                          f'    """Borrows the {oc}\'s handle; close() leaves it open (the {oc} owns it)."""',
-                          "    facade = cls.__new__(cls)", f"    facade._setup(owner.handle, False{cargs_tail})", "    return facade", "")
+                          f'    """Calls Rust operation {op} for a new {kind} handle the facade owns (close() releases it), or, with the {ident(kind)} argument, borrows that {oc}\'s handle (close() leaves it open)."""',
+                          f"    if {ident(kind)} is not None:",
+                          f"        self._setup({ident(kind)}._client, {ident(kind)}.handle, False{cargs_tail})",
+                          "        return",
+                          f"    data = _call({op_const(op)}, {self.payload_x(fields, schema, bool(req or opt))})",
+                          f"    self._setup(client, data['handle'], True{cargs_tail})", "")
             else:
-                self.emit(f"def __init__(self, owner{', ' + ', '.join(cpos + ckw) if cfields else ''}):",
+                self.emit(f"def __init__(self, {ident(kind)}{', ' + ', '.join(cpos + ckw) if cfields else ''}):",
                           f'    """Borrows the {oc}\'s handle; close() leaves it open (the {oc} owns it)."""',
-                          f"    self._setup(owner.handle, False{cargs_tail})", "")
-            self.emit("@classmethod", f"def from_handle(cls, handle{', ' + ', '.join(cpos + ckw) if cfields else ''}):",
+                          f"    self._setup({ident(kind)}._client, {ident(kind)}.handle, False{cargs_tail})", "")
+            self.emit("@classmethod", f"def from_handle(cls, handle{', ' + ', '.join(cpos + ckw) if cfields else ''}, client=None):",
                       f'    """Wraps a Rust {kind} handle the host already holds; close() releases it."""',
-                      "    facade = cls.__new__(cls)", f"    facade._setup(handle, True{cargs_tail})", "    return facade", "")
+                      "    facade = cls.__new__(cls)", f"    facade._setup(client, handle, True{cargs_tail})", "    return facade", "")
             self.emit("def close(self):",
                       f'    """Releases an owned handle (operation {uk["close"]}) once; a borrowed handle is left open."""',
                       f"    _close(self, {op_const(uk['close'])}, {uk['request_field']!r})", "")
         else:
-            self.emit(f"def __init__({', '.join(['self', *cpos, *ckw])}):",
-                      '    """The facade; it holds no Rust handle."""', f"    self._setup({cargs})", "")
             if defaults:
-                self.emit("@classmethod", f"def with_defaults(cls, *, {', '.join(f'{ident(d)}=None' for d in defaults)}):",
-                          '    """The facade with request fields it fills in when a request leaves them unset."""',
-                          "    facade = cls()",
-                          f"    facade._defaults = _given({self.payload([(d, ident(d)) for d in defaults])})",
-                          "    return facade", "")
+                self.emit(f"def __init__({', '.join(['self', *cpos, *ckw, *([] if ckw else ['*']), 'client=None', f'defaults: {cls}Defaults | None = None'])}):",
+                          f'    """The facade; it holds no Rust handle. `defaults` ({cls}Defaults) are request fields it fills in when a',
+                          '    request leaves them unset."""', f"    self._setup(client{cargs_tail})",
+                          "    self._defaults = _given(dict(vars(defaults))) if defaults is not None else {}", "")
+            else:
+                self.emit(f"def __init__({', '.join(['self', *cpos, *ckw, *([] if ckw else ['*']), 'client=None'])}):",
+                          '    """The facade; it holds no Rust handle."""', f"    self._setup(client{cargs_tail})", "")
         if k or uk:
             self.emit("def __enter__(self):", "    return self", "", "def __exit__(self, *exc):", "    self.close()", "")
+            self.emit("@property", "def handle(self) -> str:", '    """The Rust handle id this facade sends."""', "    return self._handle", "")
+        if f.get("host_engine"):
+            engine = f["host_engine"]
+            self.emit(f"def with_engine(self, engine: Callable[..., Any]):",
+                      f'    """Installs the host {engine} engine (a function of the handler arguments, or a coroutine function): Rust keeps it',
+                      '    on this handle (ish_ffi_host_callback_open) and the engine methods ask it when they are given no handler. Returns self."""',
+                      f"    _ish_core._host_callback_open({{'owner': self.handle, 'handler': {engine!r}}}, {{{engine!r}: _step(engine, False)}})",
+                      "    return self", "")
+        for prop in out:
+            self.emit("@property", f"def {ident(prop)}(self):", f'    """The {prop!r} the creating operation returned (None for a facade wrapping a handle)."""',
+                      f"    return self._{ident(prop)}", "")
         for p, _ in cfields:
             self.emit("@property", f"def {ident(p)}(self):", f'    """The {p!r} request field given to the constructor."""',
                       f"    return self._{p}", "")
@@ -430,7 +484,7 @@ class Emitter:
             req, opt = [p for p in req if p != "registered_handlers"], [p for p in opt if p != "registered_handlers"]
             fields = [(p, v) for p, v in self.request_fields(f, props, hf, fixed, cf, defaults) if p != "registered_handlers"]
             ret = "" if res == "*" else f".get({res!r})"
-            sig = self.sig(req, opt, extra_kw=tuple(f'{ident(h)}=None' for h in handlers))
+            sig = self.sig(req, opt, extra_kw=tuple(f'{ident(h)}: Callable[..., Any] | None=None' for h in handlers))
             served = self.payload([(h, ident(h)) for h in handlers])
             self.emit(f"def {meth['name']}({sig}):",
                       f'    """Runs Rust operation {op} through ish_ffi_call_with_handlers, blocking; '
@@ -443,7 +497,7 @@ class Emitter:
                       '    task reaches Rust\'s cancellation token."""',
                       f"    return {self.typed(op, res, f'(await _run_host_op({op_const(op)}, {self.payload(fields)}, {served})){ret}')}", "")
             return
-        call = f"_call({op_const(op)}, {self.payload(self.request_fields(f, props, hf, fixed, cf, defaults))})"
+        call = f"_call({op_const(op)}, {self.payload_x(self.request_fields(f, props, hf, fixed, cf, defaults), schema, bool(req or opt))})"
         if res is None:
             body, what = [call], "returns nothing"
         elif res == "*":
@@ -457,7 +511,7 @@ class Emitter:
             what = "returns its 'tools' field, each operation tool bound to run through Rust"
         else:
             body, what = [f"return {self.typed(op, res, f'{call}.get({res!r})')}"], f"returns its {res!r} field"
-        self.emit(f"def {meth['name']}({self.sig(req, opt)}):", f'    """Calls Rust operation {op}; {what}."""',
+        self.emit(f"def {meth['name']}({self.sig(req, opt, extra=self.open_schema(schema) and bool(req or opt))}):", f'    """Calls Rust operation {op}; {what}."""',
                   *["    " + b for b in body], "")
         if "cancellation_token" in props and res not in (None, "tools"):
             # An operation that takes a Rust cancellation token (a wait) also gets an awaitable form, as TypeScript's
@@ -491,12 +545,11 @@ class Emitter:
         if reserved:
             # facades.json `reserved`: one optional function per reserved name; the registered field names what is served
             reg, by = entry["dispatch"]["registered_field"], entry["dispatch"]["by"]
-            req, opt = [p for p in req if p != reg], [p for p in opt if p != reg]
             fields = [(p, v) for p, v in fields if p != reg]
             served = self.payload([(r, ident(r.removeprefix("__ish_"))) for r in reserved])
-            sig = self.sig(req, opt, extra_pos=('execute',), extra_kw=tuple(ident(r.removeprefix('__ish_')) + '=None' for r in reserved))
+            sig = self.sig(req, opt, extra_pos=('execute: Callable[[Any], Any]',), extra_kw=tuple(ident(r.removeprefix('__ish_')) + '=None' for r in reserved))
             prep = [f"    reserved = {{name: fn for name, fn in {served}.items() if fn is not None}}",
-                    f"    payload = {{**{self.payload(fields)}, {reg!r}: [{ident(by)}, *reserved]}}",
+                    f"    payload = {{**{self.payload(fields)}, {reg!r}: {ident(reg)} if {ident(reg)} is not None else [{ident(by)}, *reserved]}}",
                     "    handlers = {'*': _step(execute, False), **{name: _step(fn, False) for name, fn in reserved.items()}}"]
             self.emit(f"def {cm['name']}({sig}):",
                       f'    """Runs {cm["entry"]} with the facade\'s handle, blocking; execute(input) serves the callback and '
@@ -509,7 +562,7 @@ class Emitter:
                       "    task reaches Rust's cancellation token; a failure of a callback is re-raised.\"\"\"", *prep,
                       f"    return (await _run_entry({cm['entry']!r}, payload, handlers)){ret}", "")
             return
-        sig = self.sig(req, opt, extra_pos=('execute',))
+        sig = self.sig(req, opt, extra_pos=('execute: Callable[[Any], Any]',))
         self.emit(f"def {cm['name']}({sig}):",
                   f'    """Runs {cm["entry"]} with the facade\'s handle, blocking; execute(input) serves the step and answers',
                   '    synchronously; a failure of execute fails the step and is re-raised."""',
@@ -524,49 +577,40 @@ class Emitter:
         state = self.m.graph_state_field(f)
         schema = self.m.entries[g["run"]]["request_schema"]
         props = schema.get("properties", {})
-        node = "self._graph['nodes'].append({'id': step_id, 'kind': %r, 'handler': self._handler(step_id, handler), **options})"
+        cb = "handler: Callable[[Any], Any], options: WorkflowStepOptions | None = None"
         self.emit(
             "def raise_on_pending_approval(self, enabled):",
             '    """Sets run()\'s raise_on_pending_approval: Rust then fails a run paused for approval with code',
             '    approval_required (ApprovalRequiredError); unset, Rust\'s default returns the paused response."""',
             "    self._raise_on_pending_approval = enabled", "    return self", "",
-            "def _handler(self, step_id, handler):",
-            '    """A handler name served by run()\'s fallback, or the node\'s own callback registered under the node id."""',
-            "    if isinstance(handler, str):", "        return handler", "    self._steps[step_id] = handler", "    return step_id", "",
+            "def _node(self, id, kind, handler, options, **fields):",
+            '    """Appends a node served by handler (a function or coroutine function of the input), registered under the node id."""',
+            "    if not callable(handler):", "        raise TypeError('handler must be a function of the step input')",
+            "    self._steps[id] = handler",
+            "    self._graph['nodes'].append({**_given(dataclasses.asdict(options) if options else {}), **fields, 'id': id, 'kind': kind, 'handler': id})",
+            "    return self", "",
             "def entry(self, step_id):", '    """Sets the entry node."""', "    self._graph['entry'] = step_id", "    return self", "",
-            "def add_step(self, step_id, handler, **options):",
-            '    """Appends a step node; handler is a handler name (served by run()\'s fallback) or the node\'s callback(input).',
-            '    options are node fields (requires_approval, compensate, retries, ...)."""',
-            "    " + node % "step", "    return self", "",
-            "def add_node(self, step_id, handler, **options):", '    """add_step."""',
-            "    return self.add_step(step_id, handler, **options)", "",
-            "def add_join_step(self, step_id, handler, **options):",
+            f"def add_step(self, id, {cb}):",
+            '    """Appends a step node served by handler(input) (a function or coroutine function), registered under the node id."""',
+            "    return self._node(id, 'step', handler, options)", "",
+            f"def add_join_step(self, id, {cb}):",
             '    """Appends a join step node: Rust runs it once every incoming parallel branch has finished."""',
-            "    return self.add_step(step_id, handler, join=True, **options)", "",
-            "def add_join_node(self, step_id, handler, **options):", '    """add_join_step."""',
-            "    return self.add_join_step(step_id, handler, **options)", "",
-            "def add_map_step(self, step_id, handler, items_path, output_key, max_concurrency=None, **options):",
+            "    return self._node(id, 'step', handler, options, join=True)", "",
+            "def add_map_step(self, id, handler: Callable[[Any], Any], items_path, output_key, max_concurrency=None, "
+            "options: WorkflowStepOptions | None = None):",
             '    """Appends a map_fan_out node over the list at items_path, collecting results under output_key."""',
-            "    options.update({'items_path': items_path, 'output_key': output_key, 'max_concurrency': max_concurrency})",
-            "    " + node % "map_fan_out".replace("**options", "**options"), "    return self", "",
-            "def add_map_node(self, step_id, handler, items_path, output_key, max_concurrency=None, **options):",
-            '    """add_map_step."""',
-            "    return self.add_map_step(step_id, handler, items_path, output_key, max_concurrency, **options)", "",
-            "def add_edge(self, source, target):", '    """Adds an edge source -> target."""',
-            "    self._graph['edges'].setdefault(source, []).append(target)", "    return self", "",
-            "def add_parallel(self, source, *targets):", '    """Adds parallel edges source -> targets."""',
-            "    self._graph['parallel_edges'][source] = list(targets)", "    return self", "",
-            "def add_parallel_edges(self, source, *targets):", '    """add_parallel."""',
-            "    return self.add_parallel(source, *targets)", "",
-            "def add_conditional(self, source, branches, default):",
-            '    """Routes from source to the first branch whose condition holds (evaluated by Rust), else default."""',
-            "    self._graph['conditional_edges'][source] = {'branches': list(branches), 'default': default}", "    return self", "",
-            "def add_conditional_edges(self, source, branches, default):", '    """add_conditional."""',
-            "    return self.add_conditional(source, branches, default)", "",
+            "    return self._node(id, 'map_fan_out', handler, options, items_path=items_path, output_key=output_key,",
+            "                      max_concurrency=max_concurrency)", "",
+            "def add_edge(self, from_, to):", '    """Adds an edge from_ -> to."""',
+            "    self._graph['edges'].setdefault(from_, []).append(to)", "    return self", "",
+            "def add_parallel(self, from_, *targets):", '    """Adds parallel edges from_ -> targets."""',
+            "    self._graph['parallel_edges'][from_] = list(targets)", "    return self", "",
+            "def add_conditional(self, from_, branches, default_to):",
+            '    """Routes from from_ to the first branch whose condition holds (evaluated by Rust), else default_to."""',
+            "    self._graph['conditional_edges'][from_] = {'branches': list(branches), 'default': default_to}", "    return self", "",
             "def set_reducer(self, field, reducer):", '    """Sets how Rust merges a state field written by several steps."""',
             "    self._graph['reducers'][field] = reducer", "    return self", "",
             "def max_steps(self, value):", '    """Caps the number of steps Rust runs."""', "    self._graph['max_steps'] = value", "    return self", "",
-            "def with_max_steps(self, value):", '    """max_steps."""', "    return self.max_steps(value)", "",
             "def compensate_on_failure(self, enabled):",
             '    """Asks Rust to run the compensation handlers of completed steps when the run fails."""',
             "    self._graph['compensate_on_failure'] = enabled", "    return self", "",
@@ -586,26 +630,27 @@ class Emitter:
             elif p in cf:
                 fields.append((p, f"self._{p}"))
             elif p == "registered_handlers":
-                fields.append((p, "_registered(self._steps, fallback)"))
+                fields.append((p, "list(self._steps)"))
             elif p == "raise_on_pending_approval":
                 fields.append((p, "self._raise_on_pending_approval"))
         self.emit(
-            f"def run(self, {ident(state)}, fallback=None):",
-            f'    """Runs the graph through {g["run"]} with the facade\'s handle, blocking: inline step callbacks serve their',
-            "    nodes and fallback(name, input) (may be None) serves handler names, each answering synchronously; without a",
-            "    fallback Rust fails before running a step nobody serves. A run paused for approval returns its response unless",
+            f"def run(self, {ident(state)}):",
+            f'    """Runs the graph through {g["run"]} with the facade\'s handle, blocking: each node\'s callback serves it,',
+            "    answering synchronously. A run paused for approval returns its response unless",
             '    raise_on_pending_approval(True) is set; then Rust fails it with ApprovalRequiredError."""',
-            f"    return _run_entry_blocking({self.cls_name + '.run'!r}, {g['run']!r}, {self.payload(fields)}, _graph_handlers(self._steps, fallback))", "",
-            f"async def run_async(self, {ident(state)}, fallback=None):",
+            f"    return _run_entry_blocking({self.cls_name + '.run'!r}, {g['run']!r}, {self.payload(fields)}, _graph_handlers(self._steps))", "",
+            f"async def run_async(self, {ident(state)}):",
             '    """run() for a coroutine caller: callbacks may be coroutine functions and may run concurrently. Cancelling the',
             '    awaiting task reaches Rust\'s cancellation token."""',
-            f"    return await _run_entry({g['run']!r}, {self.payload(fields)}, _graph_handlers(self._steps, fallback))", "")
+            f"    return await _run_entry({g['run']!r}, {self.payload(fields)}, _graph_handlers(self._steps))", "")
 
     def render(self) -> str:
         self.lines = [BANNER, '"""Facade classes generated from sdks/c/abi/facades.json (see sdks/generator/targets/python_facades.py)."""',
-                      "", "from __future__ import annotations", "", "import inspect", "import json", "from typing import Any", "",
-                      "from . import _ish_core, _kernel, dto", "from ._ops_gen import Op", "", "__all__ = ["]
-        self.lines += [f"    {cls!r}," for cls, _ in self.m.classes()] + ["]"]
+                      "", "from __future__ import annotations", "", "import dataclasses", "import inspect", "import json", "from dataclasses import dataclass", "from typing import Any, Callable", "",
+                      "from typing import TYPE_CHECKING", "", "from . import _ish_core, _kernel, dto", "from ._ops_gen import Op", "",
+                      "if TYPE_CHECKING:", "    from .client import IshClient", "", "__all__ = ["]
+        self.lines += [f"    {name!r}," for cls, f in self.m.classes()
+                       for name in ([cls] + ([f"{cls}Defaults"] if f.get("request_defaults") else []))] + ["]"]
         self.lines += HELPERS.rstrip("\n").split("\n")
         for cls, f in self.m.classes():
             self.cls(cls, f)
@@ -618,7 +663,7 @@ class Emitter:
         if gb is None:
             return
         name, members, kinds, optional, required = gb
-        self.lines[self.lines.index("]")] = f"    {name!r},\n]"
+        self.lines[self.lines.index("]")] = f"    {name!r},\n    'WorkflowStepOptions',\n]"
         L = ["", "", f"class {name}:", f'    """Assembles a workflow graph definition (the run request\'s graph). Every method only records data; Rust',
              '    validates, routes and runs the graph."""', "", "    def __init__(self):", "        self._graph = {}", "",
              "    def build(self):", '        """The assembled graph definition (a deep copy)."""', "        return json.loads(json.dumps(self._graph))"]
@@ -634,14 +679,11 @@ class Emitter:
                       f"        self._graph.setdefault({prop!r}, {{}})[key] = value", "        return self"]
             else:
                 L += ["", f"    def {member}(self, value):", f'        """Sets {prop}."""', f"        self._graph[{prop!r}] = value", "        return self"]
-        opts = ", ".join(f"{o}=None" for o in optional)
         for kprop, value in kinds:
-            args = ", ".join(required)
             fields = ", ".join([f"{r!r}: {r}" for r in required] + [f"{kprop!r}: {value!r}"])
-            L += ["", f"    def add_{value}(self, {args}, *, {opts}):", f'        """Appends a {value} node; an option left None is not sent."""',
-                  f"        node = {{{fields}}}",
-                  "        node.update({key: value for key, value in {" + ", ".join(f"{o!r}: {o}" for o in optional) + "}.items() if value is not None})",
-                  "        return self.add_node(node)"]
+            L += ["", f"    def add_{value}(self, {', '.join(required)}):",
+                  f'        """Appends a {value} node (add_node sets its optional members)."""',
+                  f"        return self.add_node({{{fields}}})"]
         self.lines += L
 
 

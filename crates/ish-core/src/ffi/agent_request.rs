@@ -9,6 +9,7 @@ pub(super) fn dispatch(
 ) -> Option<Result<Value, String>> {
     Some(match operation {
         "agent.request.plan" => plan_agent_request(args, registry),
+        "agent.request.compose" => compose_agent_request(args, registry),
         _ => return None,
     })
 }
@@ -430,6 +431,99 @@ pub(super) fn plan_agent_request(
     Ok(planned)
 }
 
+/// Builds the one wire request used by every public agent call form.
+///
+/// `request` is the canonical `agent.run` request. `planner` contains only
+/// host-adapter metadata that cannot be part of the portable request (for
+/// example host callback descriptors or prompt previews). Planner fields win
+/// when both objects contain a key. Rust applies `agent.request.plan`, folds
+/// workflow descriptors into the final tool list, and publishes the callback
+/// registration order alongside the ready-to-run request.
+fn compose_agent_request(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Result<Value, String> {
+    let request = args
+        .get("request")
+        .and_then(Value::as_object)
+        .ok_or_else(|| super::invalid_argument("agent.request.compose requires object request"))?;
+    let planner = match args.get("planner") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(value)) => Some(value),
+        Some(_) => {
+            return Err(super::invalid_argument(
+                "agent.request.compose planner must be an object",
+            ))
+        }
+    };
+
+    let mut planning = request.clone();
+    if let Some(planner) = planner {
+        planning.extend(planner.clone());
+    }
+    // Every binding needs this order to build its host callback table. It is
+    // a Rust result, not an SDK-specific registration policy.
+    planning.insert("order_host_tools".into(), Value::Bool(true));
+    let planned = plan_agent_request(&Value::Object(planning), registry)?;
+
+    let mut composed = request.clone();
+    composed.insert("system_prompt".into(), planned["system_prompt"].clone());
+    // Split planned tools back into wire `tools` and wire `workflows` (stripping the
+    // planner's internal `entity_type`) so handing `composed` directly to `agent.run`
+    // is idempotent and preserves workflow lifecycle identity.
+    let mut model_tools = Vec::new();
+    let mut workflow_tools = Vec::new();
+    for tool in planned["tools"].as_array().into_iter().flatten() {
+        if tool.get("entity_type").and_then(Value::as_str) == Some(WORKFLOW_ENTITY) {
+            let mut item = tool.clone();
+            if let Some(object) = item.as_object_mut() {
+                object.remove("entity_type");
+            }
+            workflow_tools.push(item);
+        } else {
+            model_tools.push(tool.clone());
+        }
+    }
+    composed.insert("tools".into(), Value::Array(model_tools));
+    if workflow_tools.is_empty() {
+        composed.remove("workflows");
+    } else {
+        composed.insert("workflows".into(), Value::Array(workflow_tools));
+    }
+    composed.insert("subagents".into(), planned["subagents"].clone());
+    if let Some(order) = planned.get("host_tool_order").and_then(Value::as_array) {
+        if let Some(existing) = request.get("registered_tools").and_then(Value::as_array) {
+            let allowed: HashSet<&str> = existing.iter().filter_map(Value::as_str).collect();
+            let mut ordered: Vec<Value> = order
+                .iter()
+                .filter(|item| item.as_str().is_some_and(|name| allowed.contains(name)))
+                .cloned()
+                .collect();
+            let seen: HashSet<String> = ordered
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            for item in existing {
+                if let Some(name) = item.as_str() {
+                    if !seen.contains(name) {
+                        ordered.push(Value::String(name.to_string()));
+                    }
+                }
+            }
+            composed.insert("registered_tools".into(), Value::Array(ordered));
+        } else {
+            composed.insert("registered_tools".into(), Value::Array(order.clone()));
+        }
+    }
+
+    Ok(json!({
+        "request": composed,
+        "host_subagent_names": planned["host_subagent_names"],
+        "context_tool_names": planned["context_tool_names"],
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,6 +565,55 @@ mod tests {
         );
         assert!(plan_agent_request(&json!({"workflows": "publish"}), &registry).is_err());
         assert!(plan_agent_request(&json!({"workflows": ["publish"]}), &registry).is_err());
+    }
+
+    #[test]
+    fn compose_produces_one_ready_request_for_every_agent_call_form() {
+        let composed = compose_agent_request(
+            &json!({
+                "request": {
+                    "user_prompt": "ship it",
+                    "temperature": 0.25,
+                    "tools": [{"name": "lookup", "description": "Look up"}],
+                    "workflows": [{"name": "publish", "description": "Publish"}]
+                },
+                "planner": {
+                    "host_subagents": [{"name": "reviewer", "description": "Review"}]
+                }
+            }),
+            &registry(),
+        )
+        .unwrap();
+        let request = &composed["request"];
+        assert_eq!(request["user_prompt"], "ship it");
+        assert_eq!(request["temperature"], 0.25);
+        assert_eq!(request["registered_tools"], json!(["lookup", "publish"]));
+        let tools = request["tools"].as_array().unwrap();
+        assert_eq!(tools[0]["name"], "lookup");
+        assert_eq!(tools[1]["name"], "task");
+        let workflows = request["workflows"].as_array().unwrap();
+        assert_eq!(workflows.len(), 1);
+        assert_eq!(workflows[0]["name"], "publish");
+        assert!(workflows[0].get("entity_type").is_none());
+        assert_eq!(composed["host_subagent_names"], json!(["reviewer"]));
+        // Handing the composed request to `agent.run` (`plan_agent_request`) preserves workflow entity_type.
+        let replanned = plan_agent_request(request, &registry()).unwrap();
+        let replanned_tools = replanned["tools"].as_array().unwrap();
+        assert!(replanned_tools
+            .iter()
+            .any(|tool| tool["name"] == "publish" && tool["entity_type"] == WORKFLOW_ENTITY));
+    }
+
+    #[test]
+    fn compose_rejects_non_object_request_and_planner() {
+        assert!(compose_agent_request(&json!({"request": []}), &registry())
+            .unwrap_err()
+            .contains("requires object request"));
+        assert!(
+            compose_agent_request(&json!({"request": {}, "planner": []}), &registry())
+                .unwrap_err()
+                .contains("planner must be an object")
+        );
     }
 
     #[test]

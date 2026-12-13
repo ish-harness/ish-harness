@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param cancelled the cancelled member (optional)
+ * @param error the error member (optional)
+ * @param handle the handle member
+ * @param jobId the job_id member
+ * @param result the result member (optional)
+ */
 public record AsyncJobsCallbackResultRequest(
     @JsonProperty("cancelled") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean cancelled,
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
@@ -13,12 +21,20 @@ public record AsyncJobsCallbackResultRequest(
     @JsonProperty("job_id") @JsonInclude(JsonInclude.Include.ALWAYS) String jobId,
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.NON_NULL) String result
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.cancelled = cancelled;
@@ -37,31 +53,68 @@ public record AsyncJobsCallbackResultRequest(
     private String jobId = "";
     private String result;
 
+    private Builder() {}
+
+    /**
+     * Sets cancelled.
+     *
+     * @param value the cancelled member (optional)
+     * @return this builder
+     */
     public Builder cancelled(Boolean value) {
       this.cancelled = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets jobId.
+     *
+     * @param value the job_id member
+     * @return this builder
+     */
     public Builder jobId(String value) {
       this.jobId = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member (optional)
+     * @return this builder
+     */
     public Builder result(String value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsCallbackResultRequest.
+     *
+     * @return the value
+     */
     public AsyncJobsCallbackResultRequest build() {
       return new AsyncJobsCallbackResultRequest(cancelled, error, handle, jobId, result);
     }

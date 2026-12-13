@@ -1,0 +1,302 @@
+@@BANNER@@
+
+package ish
+
+// The stream classes of an agent run: StreamEvent, AgentStream and SseStream (blocking pull), AsyncStream with its
+// AsyncAgentStream and AsyncSseStream (asynchronous pull). Rust owns the run, its events and the stream's state
+// (agent.stream.open/advance/event/result/close, server.stream_record); these classes only forward to it, in each
+// language's iteration protocol.
+
+import (
+	"errors"
+	"iter"
+	"runtime"
+
+	"github.com/ish-harness/ish-harness/sdks/go/native"
+)
+
+// StreamEvent is one event of an agent run, as Rust emits it.
+type StreamEvent struct {
+	EventType  string  `json:"event_type"`
+	Data       any     `json:"data"`
+	EventId    *string `json:"event_id,omitzero"`
+	Sequence   *int64  `json:"sequence,omitzero"`
+	SessionId  *string `json:"session_id,omitzero"`
+	ToolCallId *string `json:"tool_call_id,omitzero"`
+	TraceId    *string `json:"trace_id,omitzero"`
+}
+
+// ToSse is the Server-Sent Events frame Rust builds for the event (server.stream_record), on the process-wide native
+// library.
+func (e StreamEvent) ToSse() (string, error) {
+	c, err := processClient()
+	if err != nil {
+		return "", err
+	}
+	return c.sseFrame(e)
+}
+
+// streamEventOf reads one event of Rust's agent stream.
+func streamEventOf(item map[string]any) (StreamEvent, error) {
+	var e StreamEvent
+	raw, err := encodeJSON(item)
+	if err != nil {
+		return e, err
+	}
+	return e, decodeJSON(raw, &e)
+}
+
+// streamResult reads agent.stream.result of stream handle: nil while the run goes on and after an early stop; the run's
+// failure is the operation's error.
+func (c *Client) streamResult(handle string) (*AgentRunResponse, error) {
+	out, err := c.AgentStreamResult(AgentStreamResultRequest{Stream: handle})
+	if err != nil || out.Result == nil {
+		return nil, err
+	}
+	raw, err := encodeJSON(out.Result)
+	return decodeRun(raw, err)
+}
+
+// releaseStream closes the Rust handle of a stream object once it is collected.
+func releaseStream[T any](c *Client, owner *T, handle string) {
+	if handle != "" {
+		runtime.AddCleanup(owner, func(handle string) { _ = c.closeHandle(handle) }, handle)
+	}
+}
+
+// AsyncStream is the asynchronous pull stream of a run, over a Rust agent stream (agent.stream.*): each call runs on its
+// own goroutine. Rust keeps the stream's state; this object holds only its handle (and setup, the error that kept the
+// stream from opening). Close stops the stream early: the run is cancelled and that cancellation is not an error.
+type AsyncStream[T any] struct {
+	c      *Client
+	handle string
+	setup  error
+	item   func(map[string]any) (T, error)
+}
+
+func newAsyncStream[T any](c *Client, handle string, setup error, item func(map[string]any) (T, error)) *AsyncStream[T] {
+	s := &AsyncStream[T]{c: c, handle: handle, setup: setup, item: item}
+	releaseStream(c, s, handle)
+	return s
+}
+
+// Next is the future of the next item (agent.stream.advance; nil after the last one).
+func (s *AsyncStream[T]) Next() *Future[*T] {
+	return Go(func() (*T, error) {
+		if s.setup != nil {
+			return nil, nil
+		}
+		advanced, err := s.c.AgentStreamAdvance(AgentStreamAdvanceRequest{Stream: s.handle})
+		if err != nil || advanced.Event == nil {
+			return nil, err
+		}
+		item, err := s.item(advanced.Event)
+		return &item, err
+	})
+}
+
+// Items is the channel of the stream's items; it is closed after the last one.
+func (s *AsyncStream[T]) Items() <-chan T {
+	items := make(chan T)
+	Go(func() (any, error) {
+		defer close(items)
+		for item, _ := s.Next().Wait(); item != nil; item, _ = s.Next().Wait() {
+			items <- *item
+		}
+		return nil, nil
+	})
+	return items
+}
+
+// Result is the future of the run's result (agent.stream.result): nil while the run goes on and after an early stop.
+func (s *AsyncStream[T]) Result() *Future[*AgentRunResponse] {
+	return Go(func() (*AgentRunResponse, error) {
+		if s.setup != nil {
+			return nil, s.setup
+		}
+		return s.c.streamResult(s.handle)
+	})
+}
+
+// Close stops the stream early (agent.stream.close) and waits for the run; it returns the run's failure (an early stop's
+// cancellation is not one).
+func (s *AsyncStream[T]) Close() error {
+	if s.setup != nil {
+		return s.setup
+	}
+	if _, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle}); err != nil {
+		return err
+	}
+	_, err := s.c.streamResult(s.handle)
+	return err
+}
+
+// AgentStream is the pull stream of one agent run, over a Rust agent stream (agent.stream.*): the run started when the
+// stream was opened, with the same request and entry point as Run plus the stream handle, and Rust holds it until the
+// first Next. Events are Rust's JSON as is. Read it to the end, or stop early with Close or Fail. Rust keeps the stream's
+// state; this object holds only its handle (and setup, the error that kept the stream from opening).
+type AgentStream struct {
+	c      *Client
+	handle string
+	setup  error
+}
+
+func newAgentStream(c *Client, handle string, setup error) *AgentStream {
+	s := &AgentStream{c: c, handle: handle, setup: setup}
+	releaseStream(c, s, handle)
+	return s
+}
+
+// Next waits for the next event (agent.stream.advance) and reports whether there is one. At the end of the stream it
+// returns false; Err then reports the run's failure.
+func (s *AgentStream) Next() bool {
+	if s.setup != nil {
+		return false
+	}
+	advanced, err := s.c.AgentStreamAdvance(AgentStreamAdvanceRequest{Stream: s.handle})
+	return err == nil && advanced.Event != nil
+}
+
+// Event returns the event of the last successful Next (agent.stream.event).
+func (s *AgentStream) Event() StreamEvent {
+	current, err := s.c.AgentStreamEvent(AgentStreamEventRequest{Stream: s.handle})
+	if err != nil {
+		return StreamEvent{}
+	}
+	event, _ := streamEventOf(current.Event)
+	return event
+}
+
+// Err returns the run's failure once the stream ended (nil while it runs, after a successful run and after an early stop).
+func (s *AgentStream) Err() error {
+	_, err := s.Result()
+	return err
+}
+
+// Result returns the run's response and failure once the stream ended (agent.stream.result; nil before the end and after
+// an early stop).
+func (s *AgentStream) Result() (*AgentRunResponse, error) {
+	if s.setup != nil {
+		return nil, s.setup
+	}
+	return s.c.streamResult(s.handle)
+}
+
+// All is the range form: breaking out of the loop closes the stream (see Close); check Err afterwards.
+func (s *AgentStream) All() iter.Seq[StreamEvent] {
+	return func(yield func(StreamEvent) bool) {
+		for s.Next() {
+			if !yield(s.Event()) {
+				_ = s.Close()
+				return
+			}
+		}
+	}
+}
+
+// Close stops the stream early (agent.stream.close): Rust cancels the run, and Close waits until it has ended. The
+// cancellation this causes is not an error; any other failure of the run is returned. After the end it returns Err.
+func (s *AgentStream) Close() error {
+	if s.setup != nil {
+		return s.setup
+	}
+	if _, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle}); err != nil {
+		return err
+	}
+	return s.Err()
+}
+
+// Fail stops the stream because its consumer failed with cause: Rust ends the run with stream_handler_failed, and Fail
+// returns that error (*StreamHandlerFailedError) with cause as its Cause. A run that had already ended returns its own
+// result: nil after a success (then cause is returned).
+func (s *AgentStream) Fail(cause error) error {
+	if s.setup != nil {
+		return s.setup
+	}
+	var failure AgentStreamCloseRequestFailure
+	_ = decodeJSON([]byte(native.Report(cause)), &failure)
+	if _, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle, Failure: &failure}); err != nil {
+		return err
+	}
+	err := s.Err()
+	var failed *Error
+	if errors.As(err, &failed) {
+		failed.cause = cause
+	}
+	if err == nil {
+		return cause
+	}
+	return err
+}
+
+// sseFrame is the Server-Sent Events frame Rust builds for a stream event (server.stream_record).
+func (c *Client) sseFrame(event StreamEvent) (string, error) {
+	data, err := toMap(event)
+	if err != nil {
+		return "", err
+	}
+	source := ServerStreamRecordRequestEventSourceStreamEvent
+	record, err := c.ServerStreamRecord(ServerStreamRecordRequest{
+		Format: ServerStreamRecordRequestFormatSse, EventSource: &source, Data: data,
+	})
+	if err != nil {
+		return "", err
+	}
+	return record.Record, nil
+}
+
+// sseFrameOf is the Server-Sent Events frame of one event of Rust's agent stream.
+func (c *Client) sseFrameOf(item map[string]any) (string, error) {
+	event, err := streamEventOf(item)
+	if err != nil {
+		return "", err
+	}
+	return c.sseFrame(event)
+}
+
+// SseStream is the pull stream of an agent run's SSE frames (see StreamSSE), over its AgentStream.
+type SseStream struct {
+	c *Client
+	s *AgentStream
+}
+
+// Next waits for the next frame and reports whether there is one (AgentStream.Next). At the end Err reports the run's
+// failure.
+func (f *SseStream) Next() bool { return f.s.Next() }
+
+// Frame returns the frame of the last successful Next: Rust's server.stream_record of the current event.
+func (f *SseStream) Frame() string {
+	frame, _ := f.c.sseFrame(f.s.Event())
+	return frame
+}
+
+// Err returns the run's failure once the stream ended.
+func (f *SseStream) Err() error { return f.s.Err() }
+
+// Result returns the run's response and failure once the stream ended.
+func (f *SseStream) Result() (*AgentRunResponse, error) { return f.s.Result() }
+
+// All is the range form: breaking out of the loop closes the stream (see Close); check Err afterwards.
+func (f *SseStream) All() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for f.Next() {
+			if !yield(f.Frame()) {
+				_ = f.Close()
+				return
+			}
+		}
+	}
+}
+
+// Close stops the stream early, as AgentStream.Close.
+func (f *SseStream) Close() error { return f.s.Close() }
+
+// AsyncAgentStream is the asynchronous pull stream of an agent run's events (see AgentStream).
+type AsyncAgentStream struct {
+	*AsyncStream[StreamEvent]
+}
+
+// AsyncSseStream is the asynchronous pull stream of an agent run's Server-Sent Events frames (see SseStream).
+type AsyncSseStream struct {
+	*AsyncStream[string]
+}

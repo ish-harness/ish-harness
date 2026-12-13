@@ -65,7 +65,7 @@ public static class RestoredBehaviourTests
     public static void FleetRegistersASubagentWhileRunning()
     {
         using var client = new IshClient();
-        using var fleet = new AsyncDelegationFleet(client, new Dictionary<string, Func<CancellationToken, string, ValueTask<string>>>
+        using var fleet = new AsyncDelegationFleet(new Dictionary<string, AsyncSubagentHandler>
         {
             ["first"] = (_, text) => ValueTask.FromResult("first:" + text),
         });

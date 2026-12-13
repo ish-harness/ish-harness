@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param cycle the cycle member
+ * @param record_ Present only when a cycle was detected.
+ * @param repeatedCalls the repeated_calls member
+ * @param extra members the schema does not name
+ */
 public record CycleDetectorRecordEventResponse(
     @JsonProperty("cycle") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean cycle,
     @JsonProperty("record") @JsonInclude(JsonInclude.Include.ALWAYS) CycleDetectorRecordEventResponseRecord record_,
     @JsonProperty("repeated_calls") @JsonInclude(JsonInclude.Include.ALWAYS) Long repeatedCalls,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.cycle = cycle;
@@ -40,26 +59,57 @@ public record CycleDetectorRecordEventResponse(
     private Long repeatedCalls;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets cycle.
+     *
+     * @param value the cycle member
+     * @return this builder
+     */
     public Builder cycle(Boolean value) {
       this.cycle = value;
       return this;
     }
 
+    /**
+     * Sets record_.
+     *
+     * @param value Present only when a cycle was detected.
+     * @return this builder
+     */
     public Builder record_(CycleDetectorRecordEventResponseRecord value) {
       this.record_ = value;
       return this;
     }
 
+    /**
+     * Sets repeatedCalls.
+     *
+     * @param value the repeated_calls member
+     * @return this builder
+     */
     public Builder repeatedCalls(Long value) {
       this.repeatedCalls = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the CycleDetectorRecordEventResponse.
+     *
+     * @return the value
+     */
     public CycleDetectorRecordEventResponse build() {
       return new CycleDetectorRecordEventResponse(cycle, record_, repeatedCalls, extra);
     }

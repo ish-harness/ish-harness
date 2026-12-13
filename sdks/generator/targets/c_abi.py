@@ -275,7 +275,12 @@ def render_header(rust: dict) -> str:
         types += _comment(item.doc) + _signature(f"typedef {_decl(ret, '(*' + item.name + ')')}", _params(ct, item))
     for name in ct.used_structs:
         types += _comment(rust["structs"][name].doc) + [f"typedef struct {name} {name};"]
-    return "\n".join([BANNER, "#ifndef ISH_CORE_H", "#define ISH_CORE_H", "", "#include <stdint.h>", "",
+    # The ABI this header describes, from the literal ish_ffi_abi_version returns: a client compares the loaded library's
+    # version with these instead of a number of its own.
+    macros = ["/* ABI version of this header: a library is compatible when its major equals ISH_ABI_VERSION_MAJOR and its",
+              " * minor is at least ISH_ABI_VERSION_MINOR (ish_ffi_abi_version() returns major << 16 | minor). */",
+              f"#define ISH_ABI_VERSION_MAJOR {version >> 16}u", f"#define ISH_ABI_VERSION_MINOR {version & 0xFFFF}u", ""]
+    return "\n".join([BANNER, "#ifndef ISH_CORE_H", "#define ISH_CORE_H", "", "#include <stdint.h>", ""] + macros + [
                       "#ifdef __cplusplus", 'extern "C" {', "#endif", ""] + types + [""] + body
                      + ["", "#ifdef __cplusplus", "}", "#endif", "#endif", ""])
 

@@ -16,7 +16,7 @@ final class AGUIEvent {
   private final double timestamp;
 
   AGUIEvent(IshClient client, String eventType, JsonNode data) {
-    timestamp = J.translate(() -> J.node(client.ops().aguiEventValidate(
+    timestamp = J.translate(() -> J.node(client.aguiEventValidate(
         J.req(AguiEventValidateRequest.class, "event_type", eventType, "data", data)))).path("timestamp").asDouble();
   }
 
@@ -41,7 +41,7 @@ final class AgentProtocols {
     }
 
     A2ARouter(IshClient client, Integer maxMessages, Long maxBytes) {
-      router = J.translate(() -> new io.github.ishharness.A2ARouter(client.ops(), J.req(A2aCreateRequest.class, "max_messages", maxMessages, "max_bytes", maxBytes)));
+      router = J.translate(() -> new io.github.ishharness.A2ARouter(client, maxMessages == null ? null : maxMessages.longValue(), maxBytes));
     }
 
     void registerEndpoint(String name, java.util.function.Function<JsonNode, CompletionStage<JsonNode>> handler) {
@@ -54,15 +54,14 @@ final class AgentProtocols {
     /** Rust creates and routes; a dispatched message is answered by the endpoint, otherwise Rust's route answer is the result. */
     CompletionStage<JsonNode> request(String sender, String recipient, String action, Object payload) {
       return CompletableFuture.completedFuture(J.translate(() -> {
-        Map<String, Object> message = IshJson.MAPPER.convertValue(router.createMessage(
-            J.req(A2aMessageCreateRequest.class, "sender", sender, "recipient", recipient, "action", action, "payload", payload)).message(), Map.class);
+        Map<String, Object> message = router.createMessage(sender, recipient, action, payload, null);
         A2aMessageSendResponse sent = router.send(message);
         return sent.status() == A2aMessageSendResponseStatus.DISPATCHED ? J.node(sent.result()) : J.node(sent);
       }));
     }
 
     List<JsonNode> history(String correlationId, Integer limit) {
-      return EventBus.list(J.translate(() -> J.node(router.history(J.req(A2aHistoryRequest.class, "correlation_id", correlationId, "limit", limit)))).path("messages"));
+      return EventBus.list(J.translate(() -> J.node(router.history(correlationId, limit == null ? null : limit.longValue()))));
     }
 
     @Override
@@ -76,7 +75,8 @@ final class AgentProtocols {
     private final io.github.ishharness.ACPServer server;
 
     ACPServer(IshClient client, java.util.function.Function<String, CompletionStage<String>> runAgent) {
-      server = J.translate(() -> new io.github.ishharness.ACPServer(client.ops(), (prompt, session) -> runAgent.apply(prompt).toCompletableFuture().join()));
+      server = J.translate(() -> new io.github.ishharness.ACPServer(client));
+      server.setRunner((prompt, session) -> runAgent.apply(prompt).toCompletableFuture().join());
     }
 
     CompletionStage<JsonNode> handleMessage(String line) {
@@ -106,7 +106,7 @@ final class McpServer {
   private final io.github.ishharness.McpServer server;
 
   McpServer(IshClient client, List<Tool> tools, List<?> resources, List<?> templates, List<?> prompts, String name, String version, Object a, Object b) {
-    server = new io.github.ishharness.McpServer(client.ops(), name, version);
+    server = new io.github.ishharness.McpServer(client, name, version);
     for (Tool tool : tools) {
       Map<String, Object> item = new LinkedHashMap<>();
       item.put("name", tool.name());
@@ -123,25 +123,27 @@ final class McpServer {
 }
 
 final class McpTransportClient implements AutoCloseable {
-  private final McpTransportHandle handle;
+  private final IshClient client;
+  private final String handle;
   private boolean closed;
 
-  private McpTransportClient(McpTransportHandle handle) {
+  private McpTransportClient(IshClient client, String handle) {
+    this.client = client;
     this.handle = handle;
   }
 
   static McpTransportClient stdio(IshClient client, List<String> command, Object ignoredEnvironment, Object ignoredDirectory, Double timeout) {
-    return new McpTransportClient(J.translate(() -> client.ops().mcpTransportStartStdioHandle(
-        J.req(McpTransportStartStdioRequest.class, "command", command, "timeout", timeout))));
+    return new McpTransportClient(client, J.translate(() -> client.mcpTransportStartStdio(
+        J.req(McpTransportStartStdioRequest.class, "command", command, "timeout", timeout))).handle());
   }
 
   static McpTransportClient http(IshClient client, String url, Map<String, String> headers, Double timeout) {
-    return new McpTransportClient(J.translate(() -> client.ops().mcpTransportStartHttpHandle(
-        J.req(McpTransportStartHttpRequest.class, "url", url, "headers", headers, "timeout", timeout))));
+    return new McpTransportClient(client, J.translate(() -> client.mcpTransportStartHttp(
+        J.req(McpTransportStartHttpRequest.class, "url", url, "headers", headers, "timeout", timeout))).handle());
   }
 
   private JsonNode call(String action, Object params) {
-    return J.translate(() -> J.node(handle.call(J.req(McpTransportCallRequest.class, "action", action, "params", params))));
+    return J.translate(() -> J.node(client.mcpTransportCall(J.req(McpTransportCallRequest.class, "handle", handle, "action", action, "params", params))));
   }
 
   List<JsonNode> listTools() {
@@ -160,14 +162,14 @@ final class McpTransportClient implements AutoCloseable {
   }
 
   void notify(String method, JsonNode params) {
-    J.translate(() -> handle.notify_(J.req(McpTransportNotifyRequest.class, "method", method, "params", params)));
+    J.translate(() -> client.mcpTransportNotify(J.req(McpTransportNotifyRequest.class, "handle", handle, "method", method, "params", params)));
   }
 
   @Override
   public void close() {
     if (closed) return;
     closed = true;
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }
 
@@ -181,7 +183,7 @@ final class ProtocolHostProbes {
   private ProtocolHostProbes() {}
 
   static Map<String, Object> run(IshClient client) throws Exception {
-    var server = new io.github.ishharness.McpServer(client.ops());
+    var server = new io.github.ishharness.McpServer(client);
     for (String description : List.of("first", "second")) {
       server.addTool(Map.of("name", "dup", "description", description, "inputSchema", Map.of("type", "object")), args -> description);
     }
@@ -191,14 +193,21 @@ final class ProtocolHostProbes {
     listed.path("result").path("tools").forEach(tool -> descriptions.add(tool.path("description").asText()));
     var output = new java.io.ByteArrayOutputStream();
     long handled = server.serveStdio(new java.io.ByteArrayInputStream(STDIO_INPUT.getBytes(java.nio.charset.StandardCharsets.UTF_8)), output);
+    var asyncOutput = new java.io.ByteArrayOutputStream();
+    long asyncHandled = server.serveStdioAsync(new java.io.ByteArrayInputStream(STDIO_INPUT.getBytes(java.nio.charset.StandardCharsets.UTF_8)), asyncOutput).get();
     List<Object> responses = new ArrayList<>();
     for (String line : output.toString(java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
-      if (!line.isEmpty()) responses.add(IshJson.MAPPER.readTree(line));
+      if (!line.isEmpty()) responses.add(J.JSON.readTree(line));
+    }
+    List<Object> asyncResponses = new ArrayList<>();
+    for (String line : asyncOutput.toString(java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+      if (!line.isEmpty()) asyncResponses.add(J.JSON.readTree(line));
     }
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("mcp_duplicate_tools", Map.of("listed", descriptions, "called", called.path("result").path("content").get(0).path("text").asText()));
     out.put("mcp_stdio", Map.of("handled", handled, "responses", responses));
-    try (var router = new io.github.ishharness.A2ARouter(client.ops())) {
+    out.put("mcp_stdio_async", Map.of("handled", asyncHandled, "responses", asyncResponses));
+    try (var router = new io.github.ishharness.A2ARouter(client)) {
       router.registerEndpoint("worker", args -> "received: " + ((Map<?, ?>) args.get("payload")).get("task"));
       out.put("a2a_send_response", J.node(router.request("client", "worker", "delegate", Map.of("task", "review"))));
     }

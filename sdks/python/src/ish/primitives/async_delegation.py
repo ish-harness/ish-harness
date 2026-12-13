@@ -4,23 +4,9 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable, Literal, Optional
 from ish import _ish_core
-from ish.abi import abi_invoke
+from ish.functions import abi_invoke
 from .base import Tool
 from .types import _BaseTypeMixin
-
-
-@dataclass(slots=True)
-class AsyncJob(_BaseTypeMixin):
-    job_id: str
-    subagent_name: str
-    prompt: str
-    started_at: float
-    status: Literal["running", "completed", "failed", "cancelled", "interrupted"] = (
-        "running"
-    )
-    result: Optional[str] = None
-    error: Optional[str] = None
-    completed_at: Optional[float] = None
 
 
 # glue:begin _job_handler
@@ -43,15 +29,25 @@ class AsyncDelegationFleet:
     subagent callbacks, which run as tasks on the event loop that created the fleet."""
 
     # glue:begin AsyncDelegationFleet.__init__
-    def __init__(self, subagents: Optional[dict[str, Callable[[str], Any]]] = None, persistence_path: Optional[str] = None, max_concurrency: Optional[int] = None, sqlite_synchronous: Optional[str] = None):
+    def __init__(self, subagents: Optional[dict[str, Callable[[str], Any]]] = None, database_path: Optional[str] = None, max_concurrency: Optional[int] = None, sqlite_synchronous: Optional[str] = None):
         self._handlers = {name: _job_handler(callback) for name, callback in (subagents or {}).items()}
-        opened = _ish_core._async_fleet_open({"subagents": list(self._handlers), "db_path": persistence_path, "max_concurrency": max_concurrency, "sqlite_synchronous": sqlite_synchronous}, self._handlers)
-        self._handle, self.store_handle, self._closed = opened["handle"], opened["store_handle"], False
+        opened = _ish_core._async_fleet_open({"subagents": list(self._handlers), "db_path": database_path, "max_concurrency": max_concurrency, "sqlite_synchronous": sqlite_synchronous}, self._handlers)
+        self._handle, self._store_handle, self._closed = opened["handle"], opened["store_handle"], False
     # glue:end
 
+    @property
+    def handle(self) -> str:
+        """The Rust fleet handle."""
+        return self._handle
+
+    @property
+    def store_handle(self) -> str:
+        """The fleet's job store handle, usable with the async_jobs.* operations until close."""
+        return self._store_handle
+
     # glue:begin AsyncDelegationFleet.register_subagent
-    def register_subagent(self, name: str, callback: Callable[[str], Any]) -> None:
-        previous, self._handlers[name] = self._handlers.get(name), _job_handler(callback)
+    def register_subagent(self, name: str, handler: Callable[[str], Any]) -> None:
+        previous, self._handlers[name] = self._handlers.get(name), _job_handler(handler)
         try:
             abi_invoke(Op.AsyncFleetRegisterSubagent, {"handle": self._handle, "name": name})
         except BaseException:
@@ -61,7 +57,7 @@ class AsyncDelegationFleet:
 
     def get_tools(self) -> list[Tool]:
         definitions = abi_invoke(Op.AsyncFleetToolDefinitions, {"handle": self._handle})["tools"]
-        return _ish_core._descriptor_tools(Tool, definitions, _ish_core._operation_tool_call(abi_invoke))
+        return Tool.from_descriptors(definitions)
 
     def launch(self, subagent_name: str, prompt: str) -> dict[str, Any]:
         """Start a job for a registered subagent; Rust's {job, text}."""
@@ -77,22 +73,29 @@ class AsyncDelegationFleet:
     def list(self) -> list[dict[str, Any]]:
         return abi_invoke(Op.AsyncFleetList, {"handle": self._handle})["jobs"]
 
-    async def drain(self, timeout_seconds: Optional[float] = None) -> dict[str, Any]:
+    def drain(self, timeout_seconds: Optional[float] = None) -> dict[str, Any]:
+        """Wait until no job runs or `timeout_seconds` (Rust's default when None) elapsed: {idle, running}."""
+        return abi_invoke(Op.AsyncFleetDrain, _ish_core._drop({"handle": self._handle, "timeout_seconds": timeout_seconds}))
+
+    async def drain_async(self, timeout_seconds: Optional[float] = None) -> dict[str, Any]:
         """Wait until no job runs or `timeout_seconds` (Rust's default when None) elapsed: {idle, running}."""
         return await _ish_core._in_thread(abi_invoke, Op.AsyncFleetDrain, _ish_core._drop({"handle": self._handle, "timeout_seconds": timeout_seconds}))
 
     # glue:begin AsyncDelegationFleet.close
-    async def close(self) -> None:
-        if not self._closed:
-            await _ish_core._in_thread(abi_invoke, Op.AsyncFleetClose, {"handle": self._handle})
-            self._closed = True
+    def close(self) -> None:
+        if not self._closed: abi_invoke(Op.AsyncFleetClose, {"handle": self._handle}); self._closed = True
+    # glue:end
+
+    # glue:begin AsyncDelegationFleet.close_async
+    async def close_async(self) -> None:
+        if not self._closed: await _ish_core._in_thread(abi_invoke, Op.AsyncFleetClose, {"handle": self._handle}); self._closed = True
     # glue:end
 
     async def __aenter__(self) -> 'AsyncDelegationFleet':
         return self
 
     async def __aexit__(self, *_: Any) -> None:
-        await self.close()
+        await self.close_async()
 
 
 from ish.facades import AsyncJobStore

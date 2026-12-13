@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param id the id member
+ * @param result the result member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalSuiteResponseCasesItem(
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) String id,
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> result
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.id = id;
@@ -29,16 +42,35 @@ public record EvalSuiteResponseCasesItem(
     private String id = "";
     private Map<String, Object> result = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member
+     * @return this builder
+     */
     public Builder result(Map<String, Object> value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Builds the EvalSuiteResponseCasesItem.
+     *
+     * @return the value
+     */
     public EvalSuiteResponseCasesItem build() {
       return new EvalSuiteResponseCasesItem(id, result);
     }

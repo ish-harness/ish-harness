@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param traceContext Header-shaped context: traceparent and optional tracestate; other keys are rejected.
+ */
 public record TraceContextParseHeadersRequest(
     @JsonProperty("trace_context") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> traceContext
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.traceContext = traceContext;
@@ -25,11 +37,24 @@ public record TraceContextParseHeadersRequest(
   public static final class Builder {
     private Map<String, Object> traceContext = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets traceContext.
+     *
+     * @param value Header-shaped context: traceparent and optional tracestate; other keys are rejected.
+     * @return this builder
+     */
     public Builder traceContext(Map<String, Object> value) {
       this.traceContext = value;
       return this;
     }
 
+    /**
+     * Builds the TraceContextParseHeadersRequest.
+     *
+     * @return the value
+     */
     public TraceContextParseHeadersRequest build() {
       return new TraceContextParseHeadersRequest(traceContext);
     }

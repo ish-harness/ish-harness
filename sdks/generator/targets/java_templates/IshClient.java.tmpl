@@ -17,12 +17,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/** A loaded ISH core plus the host-side agent-run adapter. {@link #ops()} is the typed generated client; this class adds
+/** A loaded ISH core: one typed method per Rust operation (blocking and asynchronous) plus the host-side agent-run adapter, which adds
  * what applications write against: an {@link AgentRequest} builder whose tools carry host executors and whose subagents carry
  * host handlers, run and stream (synchronous and asynchronous) and cancellation. Rust plans the request, schedules tools and
  * decides; the adapter answers the callbacks Rust makes (the registered tools, the reserved host-subagent callback, stream
  * events, policy decisions, lifecycle hooks, the host model). */
-public final class IshClient extends AgentCalls implements AutoCloseable {
+public final class IshClient implements AutoCloseable {
   static final ObjectMapper JSON = new ObjectMapper();
   /** The reserved tool-callback name of one host-subagent invocation (host-callbacks.json, entry_point_families.agent_run). */
   static final String HOST_SUBAGENT = "@@HOST_SUBAGENT@@";
@@ -35,80 +35,12 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
   /** The agent request member naming a Rust pull stream (agent.stream.open) the run streams into. */
   private static final String STREAM_FIELD = "@@STREAM_FIELD@@";
   /** The reserved request names of @@RUN_ENTRY@@'s handler bits 1, 2 and 4 (ish.h): policy decision, lifecycle, host model. */
-  private static final List<String> HANDLER_NAMES = List.of("__ish_policy_decision", "__ish_lifecycle", "__ish_model", "__ish_tool_stage", "__ish_draft_model");
-  /** The delegation Rust handed to the host subagent running on this thread, forwarded by nested requests. */
-  private static final ThreadLocal<JsonNode> AMBIENT_DELEGATION = new ThreadLocal<>();
-
-  /** Restores the delegation in effect before {@link #withDelegation}; close it on the thread that opened it. */
-  public interface DelegationScope extends AutoCloseable {
-    @Override
-    void close();
+  private static final List<String> HANDLER_NAMES = List.of("__ish_policy_decision", "__ish_lifecycle", "__ish_model", "__ish_tool_stage", "__ish_draft_model", "__ish_event");
+  // The client a facade calls through: a facade's own ops() names the client it borrows, this one is the client itself.
+  IshClient ops() {
+    return this;
   }
 
-  /** Runs on this thread with delegation (Rust's delegation object) until the scope closes: agent requests built here
-   * forward it to Rust, which enforces the depth and cycle rules. Host subagent calls set it for their body. */
-  public static DelegationScope withDelegation(JsonNode delegation) {
-    JsonNode previous = AMBIENT_DELEGATION.get();
-    if (delegation == null) AMBIENT_DELEGATION.remove();
-    else AMBIENT_DELEGATION.set(delegation.deepCopy());
-    return () -> {
-      if (previous == null) AMBIENT_DELEGATION.remove();
-      else AMBIENT_DELEGATION.set(previous);
-    };
-  }
-
-  /** The delegation in effect on this thread (set by a host subagent call or {@link #withDelegation}), or null. */
-  public static JsonNode delegationFromContext() {
-    JsonNode delegation = AMBIENT_DELEGATION.get();
-    return delegation == null ? null : delegation.deepCopy();
-  }
-  private final Ops ops;
-
-  /** Loads the library at path. */
-  public IshClient(Path library) {
-    this(new Ops(library == null ? null : library.toString()));
-  }
-
-  /** Wraps an already loaded client; closing this client closes it. */
-  public IshClient(Ops ops) {
-    this.ops = Objects.requireNonNull(ops, "ops");
-  }
-
-  /** Loads the library found through ISH_NATIVE_LIBRARY, java.library.path or the jar's bundled native/&lt;os-arch&gt;/ resource. */
-  public static IshClient load() {
-    return new IshClient(new Ops());
-  }
-
-  /** The typed generated client this adapter is built on. */
-  public Ops ops() {
-    return ops;
-  }
-
-  /** Calls any operation by name and returns the envelope's data. */
-  public JsonNode invoke(String operation, JsonNode payload) {
-    return ops.invoke(Objects.requireNonNull(operation, "operation"), payload == null ? JSON.createObjectNode() : payload);
-  }
-
-  /** The Rust ABI schema catalog, or one operation's schema. */
-  public JsonNode schema(String operation) {
-    ObjectNode request = JSON.createObjectNode();
-    if (operation != null) request.put("operation", operation);
-    return invoke(OpNames.@@SCHEMA_CONST@@, request);
-  }
-
-  /** Validates a payload against the Rust-published schema of an operation. */
-  public JsonNode validate(String operation, JsonNode payload) {
-    Objects.requireNonNull(operation, "operation");
-    Objects.requireNonNull(payload, "payload");
-    ObjectNode request = JSON.createObjectNode().put("operation", operation);
-    request.set("payload", payload);
-    return invoke(OpNames.@@VALIDATE_CONST@@, request);
-  }
-
-  @Override
-  public void close() {
-    ops.close();
-  }
 
   // ----------------------------------------------------------------------------------------------------- handlers
 
@@ -136,80 +68,130 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
     CompletionStage<?> invoke(JsonNode arguments, CancellationToken cancellationToken) throws Exception;
   }
 
-  /** Host-language child agent used by {@link AgentSubagent#hostExecute}. arguments is the host-subagent invocation Rust
-   * publishes (subagent_name, prompt, context, prepared_prompt, source_data, delegation). */
+  /** Host-language child agent: serves one task (and its optional context, null when absent) Rust delegates to it. The delegation
+   * of the call is ambient while the handler runs, and a nested run forwards it. */
   @FunctionalInterface
   public interface HostSubagentHandler {
-    Object invoke(JsonNode arguments, CancellationToken cancellationToken) throws Exception;
+    Object invoke(String task, String context, CancellationToken cancellationToken) throws Exception;
   }
 
-  /** An asynchronous host child agent used by {@link AgentSubagent#hostExecuteAsync}. */
+  /** An asynchronous host child agent. */
   @FunctionalInterface
   public interface AsyncHostSubagentHandler {
-    CompletionStage<?> invoke(JsonNode arguments, CancellationToken cancellationToken) throws Exception;
+    CompletionStage<?> invoke(String task, String context, CancellationToken cancellationToken) throws Exception;
   }
 
   /** A host policy callback for Rust's policy decision requests: returns a Boolean, a decision object {allowed, reason,
-   * sanitized_payload}, or a CompletionStage of either (awaited by asynchronous calls; a blocking call refuses one still pending
-   * with Rust's async_handler_in_sync_call). */
+   * sanitized_payload}, or a CompletionStage of either. */
   @FunctionalInterface
   public interface PolicyEvaluator {
     Object evaluate(JsonNode request) throws Exception;
+
+    @FunctionalInterface
+    interface Async extends PolicyEvaluator {
+      @Override
+      CompletionStage<?> evaluate(JsonNode request) throws Exception;
+    }
   }
 
-  /** Host model provider: receives messages, tools, output schema and model options from Rust and returns a model response. */
+  /** A host lifecycle hook: returns an updated context JsonNode, null for no change, or a CompletionStage of either. */
   @FunctionalInterface
-  public interface HostModelProvider {
-    Object generate(JsonNode request) throws Exception;
+  public interface LifecycleHook {
+    Object apply(JsonNode request) throws Exception;
+
+    @FunctionalInterface
+    interface Async extends LifecycleHook {
+      @Override
+      CompletionStage<?> apply(JsonNode request) throws Exception;
+    }
   }
 
-  /** A host model provider that receives the run's cancellation token (null when the run has none): when the run is cancelled
-   * while the request is pending, Rust stops waiting and the token reports the cancellation. */
+  /** An event consumer for streamTo/streamToAsync/streamWithPolicy/streamWithPolicyAsync. */
   @FunctionalInterface
-  public interface CancellableHostModelProvider {
-    Object generate(JsonNode request, CancellationToken cancellationToken) throws Exception;
+  public interface EventConsumer {
+    void accept(StreamEvent event) throws Exception;
+
+    @FunctionalInterface
+    interface Async extends EventConsumer {
+      CompletionStage<?> acceptAsync(StreamEvent event) throws Exception;
+
+      @Override
+      default void accept(StreamEvent event) throws Exception {
+        throw new UnsupportedOperationException("async event consumer");
+      }
+    }
   }
 
-  /** A host model provider that completes asynchronously (see AgentRequest.modelProviderAsync). */
+  /** An SSE frame consumer for streamSseTo/streamSseToAsync. */
   @FunctionalInterface
-  public interface AsyncHostModelProvider {
-    CompletionStage<?> generate(JsonNode request) throws Exception;
+  public interface FrameConsumer {
+    void accept(String frame) throws Exception;
+
+    @FunctionalInterface
+    interface Async extends FrameConsumer {
+      CompletionStage<?> acceptAsync(String frame) throws Exception;
+
+      @Override
+      default void accept(String frame) throws Exception {
+        throw new UnsupportedOperationException("async frame consumer");
+      }
+    }
+  }
+
+  /** A persistence hook: receives the {@link HostPersistenceRequest} Rust sent (times: Unix seconds). A thrown exception is the
+   * hook's failure. */
+  @FunctionalInterface
+  public interface PersistenceHook {
+    void handle(HostPersistenceRequest request) throws Exception;
+
+    /** A hook that completes asynchronously. */
+    @FunctionalInterface
+    interface Async {
+      CompletionStage<Void> handle(HostPersistenceRequest request) throws Exception;
+    }
+
+    /** Adapts an asynchronous hook: a blocking run refuses a stage still pending with async_handler_in_sync_call (IshClient.awaitStage). */
+    static PersistenceHook async(Async hook) {
+      Objects.requireNonNull(hook, "hook");
+      return request -> awaitStage(hook.handle(request), null);
+    }
+  }
+
+  /** The get_session_history hook: the session's earlier chat messages (a JSON array of {role, content, ...}), or null for none; the run continues them. */
+  @FunctionalInterface
+  public interface SessionHistoryHook {
+    JsonNode handle(HostPersistenceRequest request) throws Exception;
+
+    /** A hook that completes asynchronously. */
+    @FunctionalInterface
+    interface Async {
+      CompletionStage<JsonNode> handle(HostPersistenceRequest request) throws Exception;
+    }
+
+    /** Adapts an asynchronous hook (see {@link PersistenceHook#async}). */
+    static SessionHistoryHook async(Async hook) {
+      Objects.requireNonNull(hook, "hook");
+      return request -> (JsonNode) awaitStage(hook.handle(request), null);
+    }
   }
 
   /** The run's host persistence object: Rust decides when each hook runs, span ids, order and fatal failures; the adapter calls
-   * these with Rust's fields (times: Unix seconds). Only the hooks the class overrides are declared. */
-  public interface HostPersistence {
-    default void startTrace(String traceId, String agentName, String inputPrompt, double startTime) throws Exception {}
-
-    /** The session's earlier chat messages (a JSON array of {role, content, ...}), or null for none; the run continues them. */
-    default JsonNode getSessionHistory(String sessionId) throws Exception { return null; }
-
-    default void logSpan(String traceId, String spanId, String parentSpanId, String entityType, String entityName, JsonNode inputPayload, JsonNode outputPayload) throws Exception {}
-
-    /** A completed run sends outputResponse, endTime and durationMs; a cancelled stream sends error and status "cancelled". */
-    default void endTrace(String traceId, String outputResponse, Double endTime, Double durationMs, String error, String status) throws Exception {}
-
-    default void saveSessionMessage(String sessionId, String role, String content, JsonNode toolCalls, String toolCallId, String name) throws Exception {}
-  }
-
-  /** HostPersistence whose hooks complete asynchronously (attached with AgentRequest.hostPersistenceAsync); only the hooks the
-   * class overrides are declared. */
-  public interface AsyncHostPersistence {
-    default CompletionStage<Void> startTrace(String traceId, String agentName, String inputPrompt, double startTime) throws Exception { return CompletableFuture.completedFuture(null); }
-
-    default CompletionStage<JsonNode> getSessionHistory(String sessionId) throws Exception { return CompletableFuture.completedFuture(null); }
-
-    default CompletionStage<Void> logSpan(String traceId, String spanId, String parentSpanId, String entityType, String entityName, JsonNode inputPayload, JsonNode outputPayload) throws Exception { return CompletableFuture.completedFuture(null); }
-
-    default CompletionStage<Void> endTrace(String traceId, String outputResponse, Double endTime, Double durationMs, String error, String status) throws Exception { return CompletableFuture.completedFuture(null); }
-
-    default CompletionStage<Void> saveSessionMessage(String sessionId, String role, String content, JsonNode toolCalls, String toolCallId, String name) throws Exception { return CompletableFuture.completedFuture(null); }
-  }
+   * the hooks with the {@link HostPersistenceRequest} Rust sent. A null hook is not implemented and is never declared to Rust (an
+   * object with none is refused). Each hook is a blocking function, or an asynchronous one wrapped with
+   * {@link PersistenceHook#async} / {@link SessionHistoryHook#async}.
+   *
+   * @param startTrace starts a trace, or null
+   * @param getSessionHistory reads a session's history, or null
+   * @param logSpan records a span, or null
+   * @param endTrace ends a trace, or null
+   * @param saveSessionMessage saves a session message, or null */
+  public record HostPersistence(PersistenceHook startTrace, SessionHistoryHook getSessionHistory, PersistenceHook logSpan,
+      PersistenceHook endTrace, PersistenceHook saveSessionMessage) {}
 
   /** Executes a durable workflow step on the host; the token is cancelled when the step is. */
   @FunctionalInterface
   public interface HostStepExecutor {
-    CompletionStage<JsonNode> execute(JsonNode input, WorkflowStepCancellationToken cancellation);
+    CompletionStage<JsonNode> execute(JsonNode input, CancellationToken cancellation);
   }
 
   @FunctionalInterface
@@ -243,9 +225,15 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
       signal.cancel();
     }
 
-    /** Runs listener on cancellation (at once when already cancelled). */
-    void onCancel(Runnable listener) {
-      signal.register(listener);
+    /** Runs listener on cancellation (at once when already cancelled). Closing the result unregisters it. */
+    AutoCloseable onCancel(Runnable listener) {
+      Runnable unregister = signal.register(listener);
+      return unregister::run;
+    }
+
+    /** Throws a CancellationException when cancelled; call it between units of work in a step. */
+    public void throwIfCancelled() {
+      if (isCancelled()) throw new java.util.concurrent.CancellationException("The call was cancelled");
     }
 
     public boolean isCancelled() {
@@ -292,40 +280,74 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
 
   // Every run goes through Rust's completion entry point @@RUN_ENTRY@@: each host callback is a request served on its own
   // thread under its own token (Rust's `__ish_cancel` cancels it and interrupts the thread), and the call returns only after
-  // Rust stopped. A stream is the same run with a Rust pull-stream handle.
-  JsonNode run(AgentRequest request, CancellationToken cancellationToken, PolicyDecider policy, String streamHandle) {
+  // Rust stopped. A stream is the same run with a Rust pull-stream handle; with onEvent, Rust hands it each stream event
+  // ("__ish_event", one at a time) and a failing onEvent ends the run with stream_handler_failed, whose cause is its error.
+  JsonNode run(AgentRequest request, CancellationToken cancellationToken, PolicyDecider policy, String streamHandle, Consumer<StreamEvent> onEvent) {
     Objects.requireNonNull(request, "request");
     CancellationToken token = cancellationToken == null ? new CancellationToken() : cancellationToken;
-    ObjectNode payload = request.toJson();
-    if (streamHandle != null) payload.put(STREAM_FIELD, streamHandle);
-    Map<String, Callbacks.Handler> handlers = request.handlers(policy, token, !Boolean.TRUE.equals(ASYNC_CALL.get()));
+    ObjectNode raw = request.toJson();
+    if (streamHandle != null) raw.put(STREAM_FIELD, streamHandle);
+    ObjectNode payload = (ObjectNode) invoke(OpNames.AGENT_REQUEST_COMPOSE, JSON.createObjectNode().set("request", raw)).path("request");
+    PolicyDecider effectivePolicy = policy != null ? policy : request.policyDecider(token);
+    boolean async = Boolean.TRUE.equals(ASYNC_CALL.get());
+    Map<String, Callbacks.Handler> handlers = request.handlers(effectivePolicy, token, !async);
+    if (onEvent != null) handlers.put(HANDLER_NAMES.get(5), (name, args, call) -> {
+      ASYNC_CALL.set(async);
+      try {
+        onEvent.accept(StreamEvent.of(IshJson.parse(args)));
+        return "null";
+      } finally {
+        ASYNC_CALL.remove();
+      }
+    });
     int mask = 0;
     for (int bit = 0; bit < HANDLER_NAMES.size(); bit++) if (handlers.containsKey(HANDLER_NAMES.get(bit))) mask |= 1 << bit;
-    return ops.agentRunCompletionV2(payload, handlers, mask, token.signal);
+    return agentRunCompletionV2(payload, handlers, mask, token.signal);
   }
 
-  @Override
   JsonNode call(AgentRequest request, CancellationToken token, PolicyDecider policy) {
-    return run(request, token, policy, null);
+    return run(request, token, policy, null, null);
   }
 
-  @Override
+  JsonNode push(AgentRequest request, CancellationToken token, PolicyDecider policy, Consumer<StreamEvent> onEvent) {
+    return run(request, token, policy, null, Objects.requireNonNull(onEvent, "onEvent"));
+  }
+
+  // Opens a Rust agent stream and starts the run on it on a thread of its own; Rust holds the run until the first advance
+  // and records its outcome on the stream.
   AgentStream open(AgentRequest request, CancellationToken token, PolicyDecider policy, boolean async) {
-    return new AgentStream(request, token, policy, async);
+    Objects.requireNonNull(request, "request");
+    String handle = @@STREAM_OPEN@@(@@STREAM_OPEN_REQ@@.builder().build()).stream();
+    Thread.ofPlatform().daemon().start(() -> {
+      ASYNC_CALL.set(async);
+      try {
+        run(request, token, policy, handle, null);
+      } catch (Throwable ignored) {
+        // the run's outcome is recorded on the stream
+      }
+    });
+    return new AgentStream(handle);
   }
 
-  static JsonNode push(AgentStream stream, Consumer<JsonNode> onEvent) {
-    Objects.requireNonNull(onEvent, "onEvent");
-    try (stream) {
-      while (stream.hasNext()) {
-        JsonNode event = stream.next();
-        try {
-          onEvent.accept(event);
-        } catch (RuntimeException | Error failure) {
-          stream.fail(failure);
-        }
+  private static final class RunFuture<T> extends CompletableFuture<T> {
+    private final CancellationToken token;
+    private final CompletableFuture<T> work;
+
+    RunFuture(CancellationToken token, CompletableFuture<T> work) {
+      this.token = token;
+      this.work = work;
+    }
+
+    @Override
+    public boolean cancel(boolean mayInterruptIfRunning) {
+      if (!isDone()) token.signal.cancel();
+      work.handle((value, error) -> null).join();
+      try {
+        join();
+      } catch (RuntimeException ended) {
+        return true;
       }
-      return stream.result();
+      return false;
     }
   }
 
@@ -333,19 +355,7 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
    * has ended; the future then completes with the run's outcome (CancelledException, code stream_cancelled, for a cancelled run). */
   static <T> CompletableFuture<T> background(CancellationToken token, java.util.function.Supplier<T> body) {
     CompletableFuture<T> work = new CompletableFuture<>();
-    CompletableFuture<T> out = new CompletableFuture<>() {
-      @Override
-      public boolean cancel(boolean mayInterruptIfRunning) {
-        if (!isDone()) token.signal.cancel();
-        work.handle((value, error) -> null).join();
-        try {
-          join();
-        } catch (RuntimeException ended) {
-          return true;
-        }
-        return false;
-      }
-    };
+    CompletableFuture<T> out = new RunFuture<>(token, work);
     work.whenComplete((value, error) -> {
       if (error == null) out.complete(value);
       else out.completeExceptionally(unwrap(error));
@@ -361,111 +371,94 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
     return out;
   }
 
-  /** A streamed run: a lazy, single-use pull iterator over Rust's agent stream (agent.stream.open / next / close). */
-  public final class AgentStream implements Iterator<JsonNode>, Iterable<JsonNode>, AutoCloseable {
-    private final AgentRequest request;
-    private final CancellationToken token;
-    private final PolicyDecider policy;
-    private final ArrayDeque<JsonNode> buffered = new ArrayDeque<>();
-    private String handle;
-    private CompletableFuture<JsonNode> running;
-    private boolean done;
-    private boolean finished;
-    private JsonNode result;
-    private final boolean async;
+  private static final java.lang.ref.Cleaner STREAMS = java.lang.ref.Cleaner.create();
 
-    AgentStream(AgentRequest request, CancellationToken token, PolicyDecider policy, boolean async) {
-      this.async = async;
-      this.request = Objects.requireNonNull(request, "request");
-      this.token = token;
-      this.policy = policy;
+  /** A streamed run, over a Rust agent stream (agent.stream.*): the run started when the stream was opened and Rust holds it
+   * until the first {@link #next()}. Rust keeps the stream's state; this object holds only its handle, released once it is
+   * collected. {@link #next()} advances to the next {@link StreamEvent} (false at the end, when {@link #err()} is the run's
+   * failure); it is also an {@link Iterable} of the events, which throws that failure at the end. */
+  public final class AgentStream implements Iterable<StreamEvent>, AutoCloseable {
+    private final String handle;
+
+    AgentStream(String handle) {
+      this.handle = handle;
+      IshClient client = IshClient.this;
+      STREAMS.register(this, () -> client.closeHandle(handle));
     }
 
+    /** The events as an iterator: it ends at the end of the stream and throws the run's failure there. */
     @Override
-    public Iterator<JsonNode> iterator() {
-      return this;
-    }
+    public Iterator<StreamEvent> iterator() {
+      return new Iterator<>() {
+        private boolean peeked;
 
-    // Opens the Rust stream and starts the run in the background; Rust holds the run until the first pull.
-    private void start() {
-      if (handle != null) return;
-      handle = ops.@@STREAM_OPEN@@(@@STREAM_OPEN_REQ@@.builder().build()).stream();
-      String stream = handle;
-      running = new CompletableFuture<>();
-      Thread.ofPlatform().daemon().start(() -> {
-        ASYNC_CALL.set(async);
-        try {
-          running.complete(run(request, token, policy, stream));
-        } catch (Throwable error) {
-          running.completeExceptionally(error);
+        @Override
+        public boolean hasNext() {
+          if (peeked) return true;
+          if (AgentStream.this.next()) return peeked = true;
+          result();
+          return false;
         }
-      });
+
+        @Override
+        public StreamEvent next() {
+          if (!hasNext()) throw new NoSuchElementException("the agent stream has ended");
+          peeked = false;
+          return event();
+        }
+      };
     }
 
-    @Override
-    public boolean hasNext() {
-      if (finished) return false;
-      start();
-      while (buffered.isEmpty() && !done) {
-        var page = ops.@@STREAM_NEXT@@(@@STREAM_NEXT_REQ@@.builder().stream(handle).build());
-        page.events().forEach(event -> buffered.add(IshJson.MAPPER.valueToTree(event)));
-        done = page.done();
+    /** agent.stream.advance: the next event as Rust's JSON, or null at the end of the stream. */
+    JsonNode advance() {
+      Map<String, Object> event = @@STREAM_ADVANCE@@(@@STREAM_ADVANCE_REQ@@.builder().stream(handle).build()).event();
+      return event == null ? null : IshJson.MAPPER.valueToTree(event);
+    }
+
+    /** Waits for the next event and reports whether there is one; at the end it returns false and {@link #err()} is the run's failure. */
+    public boolean next() {
+      return advance() != null;
+    }
+
+    /** The event of the last successful {@link #next()} (agent.stream.event). */
+    public StreamEvent event() {
+      return StreamEvent.of(IshJson.MAPPER.valueToTree(@@STREAM_EVENT@@(@@STREAM_EVENT_REQ@@.builder().stream(handle).build()).event()));
+    }
+
+    /** The run's failure once the stream ended (null while it runs, after a successful run and after an early stop). */
+    public RuntimeException err() {
+      try {
+        result();
+        return null;
+      } catch (RuntimeException failure) {
+        return failure;
       }
-      if (!buffered.isEmpty()) return true;
-      finish(false);
-      return false;
     }
 
-    @Override
-    public JsonNode next() {
-      if (!hasNext()) throw new NoSuchElementException("the agent stream has ended");
-      return buffered.poll();
-    }
-
-    /** The run result, once the stream has ended (null before). */
+    /** The run result once the stream has ended (agent.stream.result; null before and after an early stop); the run's failure is thrown. */
     public JsonNode result() {
-      return result;
+      Map<String, Object> result = @@STREAM_RESULT@@(@@STREAM_RESULT_REQ@@.builder().stream(handle).build()).result();
+      return result == null ? null : IshJson.MAPPER.valueToTree(result);
     }
 
-    /** Stops the run early: closes the Rust stream (Rust cancels the run), drains it and waits for the run to end. The
-     * resulting cancellation is not thrown. */
+    /** Stops the run early (agent.stream.close; Rust cancels the run) and waits for it to end. The resulting cancellation is
+     * not thrown. */
     @Override
     public void close() {
-      if (finished || handle == null) {
-        finished = true;
-        return;
-      }
-      ops.@@STREAM_CLOSE@@(@@STREAM_CLOSE_REQ@@.builder().stream(handle).build());
-      finish(true);
+      @@STREAM_CLOSE@@(@@STREAM_CLOSE_REQ@@.builder().stream(handle).build());
+      result();
     }
 
-    // A consumer failure: close with that failure (Rust ends the run with stream_handler_failed) and throw it as the cause.
-    void fail(Throwable failure) {
-      if (finished) throw failure instanceof RuntimeException runtime ? runtime : new IshException(IshJson.message(failure), failure);
-      ops.@@STREAM_CLOSE@@(@@STREAM_CLOSE_REQ@@.builder().stream(handle).failure(@@STREAM_FAILURE@@.builder()
-          .type(failure.getClass().getSimpleName()).message(IshJson.message(failure)).build()).build());
-      try {
-        finish(true);
-      } catch (StreamHandlerFailedException stopped) {
-        throw new StreamHandlerFailedException(stopped.getMessage(), stopped.details(), failure);
-      }
-      throw new StreamHandlerFailedException(IshJson.message(failure), null, failure);
-    }
-
-    private void finish(boolean early) {
-      finished = true;
-      try {
-        while (early && !done) done = ops.@@STREAM_NEXT@@(@@STREAM_NEXT_REQ@@.builder().stream(handle).build()).done();
-        buffered.clear();
-        result = running.join();
-      } catch (CompletionException error) {
-        Throwable cause = unwrap(error);
-        if (early && cause instanceof CancelledException) return;
-        if (cause instanceof RuntimeException runtime) throw runtime;
-        throw error;
-      } finally {
-        ops.closeHandle(handle);
-      }
+    /** Stops the stream because its consumer failed with {@code cause}: Rust ends the run with stream_handler_failed, and the
+     * returned exception is that error (a {@link StreamHandlerFailedException}) with {@code cause} as its cause. A run that
+     * had already ended returns its own failure, or {@code cause} itself (as a runtime exception) after a success. */
+    public RuntimeException fail(Throwable cause) {
+      @@STREAM_CLOSE@@(@@STREAM_CLOSE_REQ@@.builder().stream(handle).failure(@@STREAM_FAILURE@@.builder()
+          .type(cause.getClass().getSimpleName()).message(IshJson.message(cause)).build()).build());
+      RuntimeException failure = err();
+      if (failure instanceof StreamHandlerFailedException stopped) return new StreamHandlerFailedException(stopped.getMessage(), stopped.details(), cause);
+      if (failure != null) return failure;
+      return cause instanceof RuntimeException runtime ? runtime : new IshException(IshJson.message(cause), cause);
     }
   }
 
@@ -478,61 +471,47 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
     return input -> JSON.valueToTree(settle(policy.evaluate(input), token));
   }
 
-  static PolicyDecider decider(DataPlanePolicyEngine policy, CancellationToken token) {
-    Objects.requireNonNull(policy, "policy");
-    return input -> policy.evaluateHostCallback(input, token);
-  }
-
   /** A host callback's value: as is, or the value of the CompletionStage it returned (see {@link #awaitStage}). */
   static Object settle(Object value, CancellationToken token) throws Exception {
     return value instanceof CompletionStage<?> stage ? awaitStage(stage, token) : value;
   }
 
-
-  // ------------------------------------------------------------------------------------------- workflow host step
-
-  /** Runs one durable callback step with an awaitable host executor under Rust's replay, approval, retry and persistence rules.
-   * Cancelling the token cancels the Rust step and the executor's stage. */
-  public CompletionStage<WorkflowCallbackStepRunResponse> runWorkflowStepAsync(WorkflowCallbackStepRunRequest request, HostStepExecutor execute,
-      WorkflowStepCancellationToken cancellation) {
-    Objects.requireNonNull(request, "request");
-    Objects.requireNonNull(execute, "execute");
-    Objects.requireNonNull(cancellation, "cancellation");
-    return CompletableFuture.supplyAsync(() -> {
-      CancellationToken nativeToken = newCancellationToken();
-      AutoCloseable subscription = cancellation.onCancel(nativeToken::cancel);
-      try {
-        return ops.workflowCallbackStepRun(request, Map.of("*", (name, args, served) -> {
-          // The executor's token: cancelled with the caller's or when Rust abandons this request.
-          WorkflowStepCancellationToken attempt = new WorkflowStepCancellationToken();
-          AutoCloseable link = cancellation.onCancel(attempt::cancel);
-          Runnable unlink = served.register(attempt::cancel);
-          try {
-            attempt.throwIfCancelled();
-            CompletionStage<JsonNode> stage = execute.execute(IshJson.parse(args), attempt);
-            if (stage == null) return "null";
-            CompletableFuture<JsonNode> pending = stage.toCompletableFuture();
-            attempt.onCancel(() -> pending.cancel(true));
-            return IshJson.text(pending.get());
-          } catch (ExecutionException error) {
-            throw error.getCause() instanceof Exception cause ? cause : error;
-          } finally {
-            unlink.run();
-            link.close();
-          }
-        }), nativeToken.signal);
-      } catch (RuntimeException error) {
-        throw new CompletionException(unwrap(error));
-      } finally {
-        try {
-          subscription.close();
-        } catch (Exception ignored) {
-          // nothing to release
-        }
-        nativeToken.close();
-      }
-    });
+  static Consumer<StreamEvent> events(EventConsumer onEvent, CancellationToken token) {
+    Objects.requireNonNull(onEvent, "onEvent");
+    if (onEvent instanceof EventConsumer.Async async) return event -> awaitConsumer(() -> async.acceptAsync(event), token);
+    return event -> invokeConsumer(() -> { onEvent.accept(event); return null; });
   }
+
+  static Consumer<String> frames(FrameConsumer onFrame, CancellationToken token) {
+    Objects.requireNonNull(onFrame, "onFrame");
+    if (onFrame instanceof FrameConsumer.Async async) return frame -> awaitConsumer(() -> async.acceptAsync(frame), token);
+    return frame -> invokeConsumer(() -> { onFrame.accept(frame); return null; });
+  }
+
+  private static void invokeConsumer(java.util.concurrent.Callable<Void> call) {
+    try {
+      call.call();
+    } catch (RuntimeException error) {
+      throw error;
+    } catch (Exception error) {
+      throw new IshException(IshJson.message(error), null, error);
+    }
+  }
+
+  private static void awaitConsumer(java.util.concurrent.Callable<CompletionStage<?>> call, CancellationToken token) {
+    boolean blocking = !Boolean.TRUE.equals(ASYNC_CALL.get());
+    BLOCKING_HANDLER.set(blocking);
+    try {
+      awaitStage(call.call(), token);
+    } catch (RuntimeException error) {
+      throw error;
+    } catch (Exception error) {
+      throw new IshException(IshJson.message(error), null, error);
+    } finally {
+      BLOCKING_HANDLER.remove();
+    }
+  }
+
 
   static Throwable unwrap(Throwable error) {
     Throwable cause = error;
@@ -542,166 +521,21 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
 
   // ------------------------------------------------------------------------------------------------- request types
 
-  /** Per-tool metadata, sent under the names the Rust schema uses. */
-  public static final class AgentToolOptions {
-    private final Map<String, Object> values = new LinkedHashMap<>();
+@@TOOL_CLASS@@
 
-    public AgentToolOptions readOnly(boolean enabled) { values.put("read_only", enabled); return this; }
-    public AgentToolOptions returnDirect(boolean enabled) { values.put("return_direct", enabled); return this; }
-    public AgentToolOptions exposedToModel(boolean enabled) { values.put("exposed_to_model", enabled); return this; }
-    public AgentToolOptions requiresApproval(boolean enabled) { values.put("requires_approval", enabled); return this; }
-    /** Requires the named skill to be active before Rust exposes or executes the tool. */
-    public AgentToolOptions requiresSkill(String skillName) { values.put("requires_skill", skillName); return this; }
-    /** Binds the Rust catalog handle used to evaluate the skill requirement. */
-    public AgentToolOptions skillCatalogHandle(String handle) { values.put("skill_catalog_handle", handle); return this; }
-    public AgentToolOptions secretInputs(List<String> paths) { values.put("secret_inputs", List.copyOf(Objects.requireNonNull(paths, "paths"))); return this; }
-    public AgentToolOptions rawHandles(boolean enabled) { values.put("raw_handles", enabled); return this; }
-    public AgentToolOptions parallelSafe(boolean enabled) { values.put("parallel_safe", enabled); return this; }
-    public AgentToolOptions mutates(boolean enabled) { values.put("mutates", enabled); return this; }
-    public AgentToolOptions unfoldable(boolean enabled) { values.put("unfoldable", enabled); return this; }
-    public AgentToolOptions unfoldStrategy(String strategy) { values.put("unfold_strategy", Objects.requireNonNull(strategy, "strategy")); return this; }
+@@SUBAGENT_CLASSES@@
 
-    Map<String, Object> toMap() {
-      return Map.copyOf(values);
-    }
-  }
-
-  /** A host tool or workflow as a value: its declaration and its handler, registered with {@link AgentRequest#addTool(AgentTool)},
-   * {@link AgentRequest#addTools(Collection)}, {@link AgentRequest#addWorkflow(AgentTool)} or {@link AgentRequest#addWorkflows(Collection)}. */
-  public static final class AgentTool {
-    final String name;
-    final String description;
-    final JsonNode parameters;
-    final CancellableToolHandler handler;
-    final Map<String, Object> metadata;
-
-    private AgentTool(String name, String description, JsonNode parameters, CancellableToolHandler handler, Map<String, Object> metadata) {
-      this.name = Objects.requireNonNull(name, "name");
-      this.description = description;
-      this.parameters = parameters;
-      this.handler = Objects.requireNonNull(handler, "handler");
-      this.metadata = metadata;
-    }
-
-    public static AgentTool of(String name, String description, JsonNode parameters, ToolHandler handler) {
-      Objects.requireNonNull(handler, "handler");
-      return new AgentTool(name, description, parameters, (arguments, token) -> handler.invoke(arguments), Map.of());
-    }
-
-    public static AgentTool of(String name, String description, JsonNode parameters, CancellableToolHandler handler) {
-      return new AgentTool(name, description, parameters, handler, Map.of());
-    }
-
-    /** A tool backed by a CompletionStage-returning function (see {@link IshClient#awaitStage}). */
-    public static AgentTool ofAsync(String name, String description, JsonNode parameters, AsyncToolHandler handler) {
-      Objects.requireNonNull(handler, "handler");
-      return new AgentTool(name, description, parameters, (arguments, token) -> awaitStage(handler.invoke(arguments), token), Map.of());
-    }
-
-    public static AgentTool ofAsync(String name, String description, JsonNode parameters, CancellableAsyncToolHandler handler) {
-      Objects.requireNonNull(handler, "handler");
-      return new AgentTool(name, description, parameters, (arguments, token) -> awaitStage(handler.invoke(arguments, token), token), Map.of());
-    }
-
-    /** A copy with per-tool metadata. */
-    public AgentTool options(AgentToolOptions options) {
-      return new AgentTool(name, description, parameters, handler, Objects.requireNonNull(options, "options").toMap());
-    }
-
-    public String name() {
-      return name;
-    }
-  }
-
-  /** A tool whose operation executes inside Rust. */
-  public static final class AgentOperationTool {
-    private final ObjectNode value = JSON.createObjectNode();
-
-    public AgentOperationTool(String name, String operation) {
-      value.put("name", name);
-      value.put("operation", operation);
-    }
-
-    public AgentOperationTool description(String description) { value.put("description", Objects.requireNonNull(description, "description")); return this; }
-    public AgentOperationTool parameters(JsonNode parameters) { return put("parameters", parameters); }
-    public AgentOperationTool resultTextField(String field) { value.put("result_text_field", Objects.requireNonNull(field, "field")); return this; }
-    public AgentOperationTool basePayload(JsonNode payload) { return put("base_payload", payload); }
-
-    public AgentOperationTool options(AgentToolOptions options) {
-      Objects.requireNonNull(options, "options").toMap().forEach((key, item) -> value.set(key, JSON.valueToTree(item)));
-      return this;
-    }
-
-    public ObjectNode toJson() {
-      return value.deepCopy();
-    }
-
-    private AgentOperationTool put(String field, JsonNode item) {
-      value.set(field, Objects.requireNonNull(item, field).deepCopy());
-      return this;
-    }
-  }
-
-  /** A child agent, run by Rust (portable) or by a host handler ({@link #hostExecute}). */
-  public static final class AgentSubagent {
-    private final ObjectNode value = JSON.createObjectNode();
-    private HostSubagentHandler hostExecute;
-    private Boolean requiresApproval;
-
-    public AgentSubagent(String name) {
-      this(name, "");
-    }
-
-    public AgentSubagent(String name, String instructions) {
-      value.put("name", Objects.requireNonNull(name, "name"));
-      value.put("instructions", Objects.requireNonNull(instructions, "instructions"));
-    }
-
-    public AgentSubagent description(String description) { value.put("description", description); return this; }
-    /** A child-specific provider/model configuration object; omission inherits the parent. */
-    public AgentSubagent model(JsonNode config) { value.set("model", Objects.requireNonNull(config, "config").deepCopy()); return this; }
-    public AgentSubagent model(@@MODEL_TYPE@@ config) { value.set("model", JSON.valueToTree(Objects.requireNonNull(config, "config"))); return this; }
-    public AgentSubagent tools(Collection<String> names) { value.set("tools", JSON.valueToTree(names)); return this; }
-    public AgentSubagent maxTurns(int count) { value.put("max_turns", count); return this; }
-    public AgentSubagent maxDepth(int count) { value.put("max_depth", count); return this; }
-    public AgentSubagent passByReference(boolean enabled) { value.put("pass_by_reference", enabled); return this; }
-    /** Returns this child's result directly when it is the only configured child. */
-    public AgentSubagent returnDirect(boolean enabled) { value.put("return_direct", enabled); return this; }
-    /** Executes this child through a host callback instead of the Rust child runner. */
-    public AgentSubagent hostExecute(HostSubagentHandler callback) { hostExecute = Objects.requireNonNull(callback, "callback"); return this; }
-    /** Executes this child through an asynchronous host callback (its stage is awaited by asynchronous calls and refused while
-     * pending by blocking ones, see {@link IshClient#awaitStage}). */
-    public AgentSubagent hostExecuteAsync(AsyncHostSubagentHandler callback) {
-      Objects.requireNonNull(callback, "callback");
-      hostExecute = (arguments, token) -> awaitStage(callback.invoke(arguments, token), token);
-      return this;
-    }
-    /** Requires approval before the host callback runs. */
-    public AgentSubagent requiresApproval(boolean enabled) { requiresApproval = enabled; return this; }
-
-    public AgentSubagent subagents(Collection<AgentSubagent> children) {
-      ArrayNode values = JSON.createArrayNode();
-      children.forEach(child -> values.add(child.toJson()));
-      value.set("subagents", values);
-      return this;
-    }
-
-    public ObjectNode toJson() {
-      return value.deepCopy();
-    }
-  }
-
-  /** The `agent.run` request, built with host executors for tools and subagents. toJson is the raw payload. */
-  public static final class AgentRequest implements AutoCloseable {
+  /** The `agent.run` request, built with host executors for tools and subagents. */
+  public static final class AgentRequest {
     private final ObjectNode payload = JSON.createObjectNode();
     /** The tool table: host tool (and workflow) name to executor, in registration order. */
     private final Map<String, CancellableToolHandler> tools = new LinkedHashMap<>();
-    private final List<AgentSubagent> hostSubagents = new ArrayList<>();
-    private Function<JsonNode, JsonNode> lifecycleHook;
-    private Function<JsonNode, ? extends CompletionStage<JsonNode>> asyncLifecycleHook;
-    private CancellableHostModelProvider modelProvider;
-    private CancellableHostModelProvider draftModelProvider;
+    private final List<HostSubagent> hostSubagents = new ArrayList<>();
+    private LifecycleHook lifecycleHook;
+    private HostModelProvider modelProvider;
+    private HostModelProvider draftModelProvider;
     private HostPersistence persistence;
+    private PolicyEvaluator policyEngine;
 
     public AgentRequest(String model, String systemPrompt, String userPrompt) {
       payload.putObject("model").put("name", Objects.requireNonNull(model, "model"));
@@ -714,83 +548,58 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
       payload.put("user_prompt", Objects.requireNonNull(userPrompt, "userPrompt"));
     }
 
-    /** Registers lifecycle hooks; return an updated context or null for no change. */
-    public AgentRequest lifecycle(Function<JsonNode, JsonNode> callback) {
+    /** A request with the given agent.run fields set (a field left null is omitted: Rust owns the default); the host
+     * callbacks and the tool, workflow and subagent registrations are added with the methods below. */
+    public AgentRequest(AgentRunRequest fields) {
+      payload.setAll((ObjectNode) JSON.valueToTree(Objects.requireNonNull(fields, "fields")));
+    }
+
+    /** A copy of another request: its fields, host callbacks and registrations (the other request is left unchanged). */
+    public AgentRequest(AgentRequest fields) {
+      overlay(Objects.requireNonNull(fields, "fields"));
+    }
+
+    /** Registers a lifecycle hook (sync or LifecycleHook.Async); return an updated context or null for no change. */
+    public AgentRequest lifecycle(LifecycleHook callback) {
       lifecycleHook = Objects.requireNonNull(callback, "callback");
-      asyncLifecycleHook = null;
       return this;
     }
 
-    /** Registers an awaitable lifecycle hook. */
-    public AgentRequest lifecycleAsync(Function<JsonNode, ? extends CompletionStage<JsonNode>> callback) {
-      asyncLifecycleHook = Objects.requireNonNull(callback, "callback");
-      lifecycleHook = null;
-      return this;
-    }
-
-    /** Provides the model from the host while Rust keeps orchestrating the agent. */
-    public AgentRequest modelProvider(HostModelProvider callback) {
-      Objects.requireNonNull(callback, "callback");
-      modelProvider = (request, token) -> callback.generate(request);
-      return this;
-    }
-
-    /** modelProvider with a provider that receives the run's cancellation token. */
-    public AgentRequest modelProvider(CancellableHostModelProvider callback) {
-      modelProvider = Objects.requireNonNull(callback, "callback");
+    /** Serves the model from the host, instead of a Rust-side provider; the provider's options are the run's model. */
+    public AgentRequest modelProvider(HostModelProvider provider) {
+      modelProvider = Objects.requireNonNull(provider, "provider");
+      if (provider.options() != null) payload.set("model", JSON.valueToTree(provider.options()));
       return this;
     }
 
     /** Attaches a host persistence object (host_persistence: the hooks it implements). Not combinable with persistenceHandle. */
     public AgentRequest hostPersistence(HostPersistence value) {
-      return attach(Objects.requireNonNull(value, "value"), value, HostPersistence.class);
+      return attach(Objects.requireNonNull(value, "value"));
     }
 
-    /** hostPersistence with hooks that complete asynchronously (each stage is awaited, see {@link IshClient#awaitStage}). */
-    public AgentRequest hostPersistenceAsync(AsyncHostPersistence value) {
-      Objects.requireNonNull(value, "value");
-      return attach(new HostPersistence() {
-        @Override public void startTrace(String t, String a, String p, double s) throws Exception { awaitStage(value.startTrace(t, a, p, s), null); }
-        @Override public JsonNode getSessionHistory(String s) throws Exception { return (JsonNode) awaitStage(value.getSessionHistory(s), null); }
-        @Override public void logSpan(String t, String s, String p, String et, String en, JsonNode i, JsonNode o) throws Exception { awaitStage(value.logSpan(t, s, p, et, en, i, o), null); }
-        @Override public void endTrace(String t, String o, Double e, Double d, String x, String st) throws Exception { awaitStage(value.endTrace(t, o, e, d, x, st), null); }
-        @Override public void saveSessionMessage(String s, String r, String c, JsonNode tc, String id, String n) throws Exception { awaitStage(value.saveSessionMessage(s, r, c, tc, id, n), null); }
-      }, value, AsyncHostPersistence.class);
+    /** Attaches a host policy engine (sync or PolicyEvaluator.Async) to the request. */
+    public AgentRequest policyEngine(PolicyEvaluator policy) {
+      policyEngine = Objects.requireNonNull(policy, "policy");
+      return this;
     }
 
-    private AgentRequest attach(HostPersistence served, Object value, Class<?> base) {
+    private AgentRequest attach(HostPersistence served) {
       persistence = served;
-      Set<String> own = new HashSet<>(); for (var m : value.getClass().getMethods()) if (m.getDeclaringClass() != base && m.getDeclaringClass() != Object.class) own.add(m.getName());
-      payload.set(PERSISTENCE_FIELD, JSON.createObjectNode().set("hooks", JSON.valueToTree(Map.of("start_trace", "startTrace", "get_session_history", "getSessionHistory", "log_span", "logSpan", "end_trace", "endTrace", "save_session_message", "saveSessionMessage").entrySet().stream().filter(e -> own.contains(e.getValue())).map(Map.Entry::getKey).sorted().toList())));
+      List<String> hooks = new ArrayList<>();
+      if (served.endTrace() != null) hooks.add("end_trace");
+      if (served.getSessionHistory() != null) hooks.add("get_session_history");
+      if (served.logSpan() != null) hooks.add("log_span");
+      if (served.saveSessionMessage() != null) hooks.add("save_session_message");
+      if (served.startTrace() != null) hooks.add("start_trace");
+      payload.set(PERSISTENCE_FIELD, JSON.createObjectNode().set("hooks", JSON.valueToTree(hooks)));
       return this;
     }
 
-    /** modelProvider with an asynchronous provider: the Rust thread waits for the stage; a failed stage fails the model call with
-     * its cause. */
-    public AgentRequest modelProviderAsync(AsyncHostModelProvider callback) {
-      Objects.requireNonNull(callback, "callback");
-      modelProvider = (request, token) -> awaitStage(callback.generate(request), token);
-      return this;
-    }
-
-    /** Serves the speculative-decoding draft model from the host (speculative_draft_model {"host": true}, Rust's
-     * __ish_draft_model callback); the provider answers like a host model provider. */
-    public AgentRequest draftModelProvider(HostModelProvider callback) {
-      Objects.requireNonNull(callback, "callback");
-      return draftModelProvider((request, token) -> callback.generate(request));
-    }
-
-    /** draftModelProvider with a provider that receives the callback's cancellation token. */
-    public AgentRequest draftModelProvider(CancellableHostModelProvider callback) {
-      draftModelProvider = Objects.requireNonNull(callback, "callback");
+    /** Serves the speculative-decoding draft model from the host (speculative_draft_model {"host": true}). */
+    public AgentRequest draftModelProvider(HostModelProvider provider) {
+      draftModelProvider = Objects.requireNonNull(provider, "provider");
       payload.putObject("speculative_draft_model").put("host", true);
       return this;
-    }
-
-    /** draftModelProvider with an asynchronous provider (its stage is awaited, see {@link IshClient#awaitStage}). */
-    public AgentRequest draftModelProviderAsync(AsyncHostModelProvider callback) {
-      Objects.requireNonNull(callback, "callback");
-      return draftModelProvider((request, token) -> awaitStage(callback.generate(request), token));
     }
 
     /** Sets the whole model configuration, as {@link ModelProviders} builds it. */
@@ -799,34 +608,41 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
       return this;
     }
 
-    /** Ordered provider fallback run by Rust. */
-    public AgentRequest modelCascade(ModelCascade cascade) {
-      payload.set("model", Objects.requireNonNull(cascade, "cascade").toJson());
+    /** Sets the whole model configuration from a JSON node. */
+    public AgentRequest model(JsonNode config) {
+      payload.set("model", Objects.requireNonNull(config, "config").deepCopy());
       return this;
     }
 
+    /** Sets the model by name: Rust resolves the provider configuration from it (agent.run). */
+    public AgentRequest model(String name) {
+      return model(JSON.getNodeFactory().textNode(Objects.requireNonNull(name, "name")));
+    }
+
     /** Attaches Rust-backed context; Rust mounts its Blackboard tools and prompt block. */
-    public AgentRequest context(RustHandle context) {
+    public AgentRequest context(ContextStore context) {
       payload.put("context_handle", Objects.requireNonNull(context, "context").handle());
       return this;
     }
 
-    /** Sets the context-offload limits. */
-    public AgentRequest contextOffload(int maxBytes, String directory, int previewChars) {
-      Objects.requireNonNull(directory, "directory");
-      payload.set("context_offload", JSON.valueToTree(Map.of("max_bytes", maxBytes, "offload_dir", directory, "preview_chars", previewChars)));
-      return this;
+    /** Sets tools (alias of addTools). */
+    public AgentRequest tools(Collection<Tool> tools) {
+      return addTools(tools);
     }
 
-    /** Sets request members by wire name. */
-    public AgentRequest options(Map<String, ?> values) {
+    /** Sets workflows (alias of addWorkflows). */
+    public AgentRequest workflows(Collection<Tool> workflows) {
+      return addWorkflows(workflows);
+    }
+
+    /** Sets subagents (alias of addSubagents). */
+    public AgentRequest subagents(Collection<?> subagents) {
+      return addSubagents(subagents);
+    }
+
+    /** Sets open-schema request members by wire name. */
+    public AgentRequest extra(Map<String, ?> values) {
       values.forEach((key, value) -> payload.set(key, JSON.valueToTree(value)));
-      return this;
-    }
-
-    /** Sets members of the model object by wire name. */
-    public AgentRequest modelOptions(Map<String, ?> values) {
-      values.forEach((key, value) -> payload.withObject("model").set(key, JSON.valueToTree(value)));
       return this;
     }
 
@@ -834,136 +650,124 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
     // ------------------------------------------------------------------------------------------------ registration
 
     /** Registers one host tool. */
-    public AgentRequest addTool(AgentTool tool) {
+    public AgentRequest addTool(Tool tool) {
       return register("tools", Objects.requireNonNull(tool, "tool"));
     }
 
-    /** Registers each tool in order, as {@link #addTool(AgentTool)} does. */
-    public AgentRequest addTools(Collection<AgentTool> tools) {
+    /** Registers each tool in order, as {@link #addTool(Tool)} does. */
+    public AgentRequest addTools(Collection<Tool> tools) {
       Objects.requireNonNull(tools, "tools").forEach(this::addTool);
       return this;
     }
 
     /** Registers one agent-callable workflow: a host tool sent in the request's workflows (not tools). Rust lists it to the
      * model like a tool and reports its lifecycle events with entity type workflow; a workflow may not share a tool's name. */
-    public AgentRequest addWorkflow(AgentTool workflow) {
+    public AgentRequest addWorkflow(Tool workflow) {
       return register("workflows", Objects.requireNonNull(workflow, "workflow"));
     }
 
-    /** Registers each workflow in order, as {@link #addWorkflow(AgentTool)} does. */
-    public AgentRequest addWorkflows(Collection<AgentTool> workflows) {
+    /** Registers one workflow, a host function served as a {@link Workflow}. */
+    public AgentRequest addWorkflow(Workflow workflow) {
+      return addWorkflow(Objects.requireNonNull(workflow, "workflow").toTool());
+    }
+
+    /** Registers each workflow in order, as {@link #addWorkflow(Tool)} does. */
+    public AgentRequest addWorkflows(Collection<Tool> workflows) {
       Objects.requireNonNull(workflows, "workflows").forEach(this::addWorkflow);
       return this;
     }
 
-    /** Registers one child agent: run by Rust (portable), or served over the reserved host-subagent callback when it has a
-     * host handler. */
-    public AgentRequest addSubagent(AgentSubagent subagent) {
-      Objects.requireNonNull(subagent, "subagent");
-      if (subagent.hostExecute == null) payload.withArray("subagents").add(subagent.toJson());
-      else hostSubagents.add(subagent);
+    /** Registers one portable child agent, which Rust runs. */
+    public AgentRequest addSubagent(SubagentDefinition subagent) {
+      payload.withArray("subagents").add(Objects.requireNonNull(subagent, "subagent").toDict());
       return this;
     }
 
-    /** Registers each child agent in order, as {@link #addSubagent(AgentSubagent)} does. */
-    public AgentRequest addSubagents(Collection<AgentSubagent> subagents) {
-      Objects.requireNonNull(subagents, "subagents").forEach(this::addSubagent);
+    /** Registers one host child agent, served over the reserved host-subagent callback. */
+    public AgentRequest addSubagent(HostSubagent subagent) {
+      hostSubagents.add(Objects.requireNonNull(subagent, "subagent"));
       return this;
     }
 
-    private AgentRequest register(String field, AgentTool tool) {
-      return register(field, tool.name, tool.description, tool.parameters, tool.handler, tool.metadata);
+    /** Registers one host function (or agent) as a child agent, as {@link #addSubagent(HostSubagent)} does. */
+    public AgentRequest addSubagent(Subagent subagent) {
+      return addSubagent(Objects.requireNonNull(subagent, "subagent").host());
     }
 
-    /** Declares a host tool or workflow in field and serves it from the host callback table by name. */
-    private AgentRequest register(String field, String name, String description, JsonNode parameters, CancellableToolHandler handler, Map<String, ?> metadata) {
-      Objects.requireNonNull(name, "name");
-      ObjectNode tool = JSON.createObjectNode().put("name", name);
-      if (description != null) tool.put("description", description);
-      if (parameters != null) tool.set("parameters", parameters.deepCopy());
-      metadata.forEach((key, value) -> tool.set(key, JSON.valueToTree(value)));
-      payload.withArray(field).add(tool);
-      tools.put(name, handler);
+    /** Registers each child agent (a SubagentDefinition, HostSubagent or Subagent) in order. */
+    public AgentRequest addSubagents(Collection<?> subagents) {
+      for (Object subagent : Objects.requireNonNull(subagents, "subagents")) {
+        if (subagent instanceof SubagentDefinition definition) addSubagent(definition);
+        else if (subagent instanceof HostSubagent host) addSubagent(host);
+        else if (subagent instanceof Subagent served) addSubagent(served);
+        else throw new IllegalArgumentException("a subagent is a SubagentDefinition, HostSubagent or Subagent, not " + (subagent == null ? "null" : subagent.getClass().getSimpleName()));
+      }
       return this;
     }
 
-    /** A tool Rust runs itself through an operation. */
-    public AgentRequest operationTool(String name, String operation, String description, JsonNode parameters) {
-      return operationTool(name, operation, description, parameters, Map.of(), Map.of());
-    }
-
-    public AgentRequest operationTool(String name, String operation, String description, JsonNode parameters, Map<String, ?> basePayload, Map<String, ?> metadata) {
-      Objects.requireNonNull(name, "name");
-      Objects.requireNonNull(operation, "operation");
-      ObjectNode tool = JSON.createObjectNode().put("name", name).put("operation", operation);
-      if (description != null) tool.put("description", description);
-      if (parameters != null) tool.set("parameters", parameters.deepCopy());
-      if (!basePayload.isEmpty()) tool.set("base_payload", JSON.valueToTree(basePayload));
-      metadata.forEach((key, value) -> tool.set(key, JSON.valueToTree(value)));
-      payload.withArray("tools").add(tool);
+    private AgentRequest register(String field, Tool tool) {
+      payload.withArray(field).add(tool.toJson());
+      if (tool.handler() != null) tools.put(tool.name(), tool.handler());
       return this;
-    }
-
-    public AgentRequest operationTool(String name, String operation, String description, JsonNode parameters, Map<String, ?> basePayload, AgentToolOptions options) {
-      return operationTool(name, operation, description, parameters, basePayload, Objects.requireNonNull(options, "options").toMap());
-    }
-
-    /** Adds a complete Rust-generated tool descriptor as is. */
-    public AgentRequest operationTool(JsonNode descriptor) {
-      payload.withArray("tools").add(Objects.requireNonNull(descriptor, "descriptor").deepCopy());
-      return this;
-    }
-
-    public AgentRequest operationTool(AgentOperationTool descriptor) {
-      return operationTool(Objects.requireNonNull(descriptor, "descriptor").toJson());
     }
 
     // -------------------------------------------------------------------------------------------------- payload
 
-    /** The raw payload Rust plans from. It declares the host tools in registered_tools and the host subagents in host_subagents,
-     * and forwards the delegation of the host subagent running on this thread to a nested run. */
-    public ObjectNode toJson() {
+    ObjectNode toJson() {
       ObjectNode result = payload.deepCopy();
       if (!hostSubagents.isEmpty()) {
         ArrayNode declared = result.putArray(DECLARED_FIELD);
-        for (AgentSubagent child : hostSubagents) {
-          ObjectNode entry = declared.addObject().put("name", child.value.get("name").asText());
-          for (String key : List.of("description", "return_direct")) if (child.value.has(key)) entry.set(key, child.value.get(key).deepCopy());
-          if (child.requiresApproval != null) entry.put("requires_approval", child.requiresApproval);
-        }
+        for (HostSubagent child : hostSubagents) declared.add(child.descriptor());
       }
       ArrayNode registered = result.putArray(REGISTERED_FIELD);
       tools.keySet().forEach(registered::add);
-      JsonNode ambient = AMBIENT_DELEGATION.get();
+      JsonNode ambient = AgentDelegation.ambient();
       if (!result.has("delegation") && ambient != null) result.set("delegation", ambient.deepCopy());
       return result;
     }
 
-    /** A copy with another user prompt; the original request is left unchanged. */
-    AgentRequest withUserPrompt(String prompt) {
-      AgentRequest copy = new AgentRequest(prompt);
-      copy.payload.setAll(payload.deepCopy());
-      copy.payload.put("user_prompt", prompt);
-      copy.tools.putAll(tools);
-      copy.hostSubagents.addAll(hostSubagents);
-      copy.lifecycleHook = lifecycleHook;
-      copy.asyncLifecycleHook = asyncLifecycleHook;
-      copy.modelProvider = modelProvider;
-      copy.persistence = persistence;
+    /** An empty request: no member set. */
+    AgentRequest() {}
+
+    /** A copy of the request members set (no host callbacks or registrations). */
+    ObjectNode members() {
+      return payload.deepCopy();
+    }
+
+    /** A copy of this request. */
+    AgentRequest copy() {
+      AgentRequest copy = new AgentRequest();
+      copy.overlay(this);
       return copy;
     }
 
-    /** Same as {@link #toJson()}; Rust plans the request, so the client is not needed. */
-    public ObjectNode toJson(IshClient client) {
-      Objects.requireNonNull(client, "client");
-      return toJson();
+    /** Lays the members, host callbacks and registrations of another request over this one. */
+    void overlay(AgentRequest top) {
+      payload.setAll(top.payload.deepCopy());
+      tools.putAll(top.tools);
+      hostSubagents.addAll(top.hostSubagents);
+      if (top.lifecycleHook != null) lifecycleHook = top.lifecycleHook;
+      if (top.modelProvider != null) modelProvider = top.modelProvider;
+      if (top.draftModelProvider != null) draftModelProvider = top.draftModelProvider;
+      if (top.persistence != null) persistence = top.persistence;
+      if (top.policyEngine != null) policyEngine = top.policyEngine;
+    }
+
+    /** A copy with another user prompt; the original request is left unchanged. */
+    AgentRequest withUserPrompt(String prompt) {
+      AgentRequest copy = copy();
+      copy.payload.put("user_prompt", Objects.requireNonNull(prompt, "prompt"));
+      return copy;
+    }
+
+    PolicyDecider policyDecider(CancellationToken token) {
+      return policyEngine == null ? null : decider(policyEngine, token);
     }
 
     private PolicyDecider lifecycleHook() {
-      if (lifecycleHook != null) return lifecycleHook::apply;
-      if (asyncLifecycleHook == null) return null;
-      var callback = asyncLifecycleHook;
-      return request -> (JsonNode) awaitStage(callback.apply(request), null);
+      if (lifecycleHook == null) return null;
+      var callback = lifecycleHook;
+      return request -> (JsonNode) settle(callback.apply(request), null);
     }
 
     /** The completion-mode handlers of this run, by request name: "*" serves tools (and the reserved host-subagent and
@@ -976,10 +780,10 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
       if (hook != null) handlers.put(HANDLER_NAMES.get(1), (name, args, request) -> IshJson.text(hook.decide(IshJson.parse(args))));
       if (modelProvider != null)
         handlers.put(HANDLER_NAMES.get(2), (name, args, request) -> IshJson.text(served(token, request,
-            call -> Objects.requireNonNull(modelProvider.generate(IshJson.parse(args), call), "host model response"))));
+            call -> Objects.requireNonNull(settle(modelProvider.serve(IshJson.parse(args), call), call), "host model response"))));
       if (draftModelProvider != null)
         handlers.put(HANDLER_NAMES.get(4), (name, args, request) -> IshJson.text(served(token, request,
-            call -> Objects.requireNonNull(draftModelProvider.generate(IshJson.parse(args), call), "host draft model response"))));
+            call -> Objects.requireNonNull(settle(draftModelProvider.serve(IshJson.parse(args), call), call), "host draft model response"))));
       if (policy != null) handlers.put(HANDLER_NAMES.get(0), (name, args, request) -> IshJson.text(policy.decide(IshJson.parse(args))));
       // Each callback is served in the call's mode: a blocking call refuses pending stages (awaitStage).
       handlers.replaceAll((name, handler) -> (requestName, args, request) -> {
@@ -1031,16 +835,21 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
     /** Calls the persistence method named by the hook with the fields Rust sent; only get_session_history has a result. */
     private Object invokePersistence(JsonNode a) throws Exception {
       if (persistence == null) throw new IllegalArgumentException("no host persistence object is attached");
-      String hook = a.path("hook").asText("");
-      if (hook.equals("get_session_history")) return persistence.getSessionHistory(text(a, "session_id"));
-      switch (hook) {
-        case "start_trace" -> persistence.startTrace(text(a, "trace_id"), text(a, "agent_name"), text(a, "input_prompt"), a.path("start_time").asDouble());
-        case "log_span" -> persistence.logSpan(text(a, "trace_id"), text(a, "span_id"), text(a, "parent_span_id"), text(a, "entity_type"), text(a, "entity_name"), node(a, "input_payload"), node(a, "output_payload"));
-        case "end_trace" -> persistence.endTrace(text(a, "trace_id"), text(a, "output_response"), number(a, "end_time"), number(a, "duration_ms"), text(a, "error"), text(a, "status"));
-        case "save_session_message" -> persistence.saveSessionMessage(text(a, "session_id"), text(a, "role"), text(a, "content"), node(a, "tool_calls"), text(a, "tool_call_id"), text(a, "name"));
-        default -> throw new IllegalArgumentException("unknown host persistence hook '" + hook + "'");
+      HostPersistenceRequest request = JSON.treeToValue(a, HostPersistenceRequest.class);
+      switch (request.hook()) {
+        case GET_SESSION_HISTORY -> { return implemented(persistence.getSessionHistory(), request).handle(request); }
+        case START_TRACE -> implemented(persistence.startTrace(), request).handle(request);
+        case LOG_SPAN -> implemented(persistence.logSpan(), request).handle(request);
+        case END_TRACE -> implemented(persistence.endTrace(), request).handle(request);
+        case SAVE_SESSION_MESSAGE -> implemented(persistence.saveSessionMessage(), request).handle(request);
+        default -> throw new IllegalArgumentException("unknown host persistence hook '" + a.path("hook").asText("") + "'");
       }
       return null;
+    }
+
+    private static <H> H implemented(H hook, HostPersistenceRequest request) {
+      if (hook == null) throw new IllegalArgumentException("host persistence does not implement " + request.hook().value());
+      return hook;
     }
 
     private static JsonNode node(JsonNode arguments, String key) { return arguments.hasNonNull(key) ? arguments.get(key) : null; }
@@ -1049,16 +858,15 @@ public final class IshClient extends AgentCalls implements AutoCloseable {
 
     private Object invokeHostSubagent(JsonNode arguments, CancellationToken token) throws Exception {
       String name = arguments.path(SELECTED_BY).asText("");
-      AgentSubagent child = hostSubagents.stream().filter(item -> item.value.path("name").asText().equals(name)).findFirst()
+      HostSubagent child = hostSubagents.stream().filter(item -> item.name().equals(name)).findFirst()
           .orElseThrow(() -> new IllegalArgumentException("host subagent '" + name + "' is not registered"));
       JsonNode delegation = arguments.path("delegation");
-      try (DelegationScope scope = withDelegation(delegation.isObject() ? delegation : AMBIENT_DELEGATION.get())) {
-        return child.hostExecute.invoke(arguments, token);
+      try (AgentDelegation.DelegationScope scope = AgentDelegation.withDelegation(delegation.isObject() ? delegation : AgentDelegation.ambient())) {
+        return child.serve(arguments, token);
       }
     }
-
-    /** This request owns no native or host resources. */
-    @Override
-    public void close() {}
   }
+@@CLIENT_FORMS@@
+
+@@OPS_BODY@@
 }

@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param catalogPageSize Items per catalog list page; omitted/null keeps the Rust default (100).
+ * @param instructions the instructions member (optional)
+ * @param prompts the prompts member (optional)
+ * @param request JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response.
+ * @param resourceTemplates Static MCP resource templates with uriTemplate, name, and optional description and mimeType.
+ * @param resources the resources member (optional)
+ * @param serverName the server_name member (optional)
+ * @param serverVersion the server_version member (optional)
+ * @param tools the tools member (optional)
+ */
 public record McpServerDispatchRequest(
     @JsonProperty("catalog_page_size") @JsonInclude(JsonInclude.Include.NON_NULL) Long catalogPageSize,
     @JsonProperty("instructions") @JsonInclude(JsonInclude.Include.NON_NULL) String instructions,
@@ -17,12 +29,20 @@ public record McpServerDispatchRequest(
     @JsonProperty("server_version") @JsonInclude(JsonInclude.Include.NON_NULL) String serverVersion,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.catalogPageSize = catalogPageSize;
@@ -49,51 +69,112 @@ public record McpServerDispatchRequest(
     private String serverVersion;
     private List<Map<String, Object>> tools;
 
+    private Builder() {}
+
+    /**
+     * Sets catalogPageSize.
+     *
+     * @param value Items per catalog list page; omitted/null keeps the Rust default (100).
+     * @return this builder
+     */
     public Builder catalogPageSize(Long value) {
       this.catalogPageSize = value;
       return this;
     }
 
+    /**
+     * Sets instructions.
+     *
+     * @param value the instructions member (optional)
+     * @return this builder
+     */
     public Builder instructions(String value) {
       this.instructions = value;
       return this;
     }
 
+    /**
+     * Sets prompts.
+     *
+     * @param value the prompts member (optional)
+     * @return this builder
+     */
     public Builder prompts(List<Map<String, Object>> value) {
       this.prompts = value;
       return this;
     }
 
+    /**
+     * Sets request.
+     *
+     * @param value JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response.
+     * @return this builder
+     */
     public Builder request(Object value) {
       this.request = value;
       return this;
     }
 
+    /**
+     * Sets resourceTemplates.
+     *
+     * @param value Static MCP resource templates with uriTemplate, name, and optional description and mimeType.
+     * @return this builder
+     */
     public Builder resourceTemplates(List<Map<String, Object>> value) {
       this.resourceTemplates = value;
       return this;
     }
 
+    /**
+     * Sets resources.
+     *
+     * @param value the resources member (optional)
+     * @return this builder
+     */
     public Builder resources(List<Map<String, Object>> value) {
       this.resources = value;
       return this;
     }
 
+    /**
+     * Sets serverName.
+     *
+     * @param value the server_name member (optional)
+     * @return this builder
+     */
     public Builder serverName(String value) {
       this.serverName = value;
       return this;
     }
 
+    /**
+     * Sets serverVersion.
+     *
+     * @param value the server_version member (optional)
+     * @return this builder
+     */
     public Builder serverVersion(String value) {
       this.serverVersion = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value the tools member (optional)
+     * @return this builder
+     */
     public Builder tools(List<Map<String, Object>> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the McpServerDispatchRequest.
+     *
+     * @return the value
+     */
     public McpServerDispatchRequest build() {
       return new McpServerDispatchRequest(catalogPageSize, instructions, prompts, request, resourceTemplates, resources, serverName, serverVersion, tools);
     }

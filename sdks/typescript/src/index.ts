@@ -4,20 +4,22 @@ import { ABI_MINOR, nativeAddon, type NativeAgentAddon } from "./generated/nativ
 import { ABI_MAJOR } from "./generated/library.js";
 import { envelope, install, kernel as loadKernel, report, type Handlers } from "./kernel.js";
 import {
-  delegationFromContext,
+  AsyncStream,
+  ambientDelegation,
+  enterDelegation,
   hostPersistenceTool,
   hostSubagentTool,
+  hostModels,
   runAsync,
   runSync,
-  pullStream,
-  streamAsync,
-  streamEvents,
-  streamSync,
+  pumpStream,
+  streamEventOf,
   type PlannedRun,
   type RunOptions,
 } from "./glue/agent.js";
 import {
   parseJson,
+  jsonAnswer,
   storageConnectorDispatch,
   storageInteger,
   stringifyJson,
@@ -26,7 +28,6 @@ import {
 } from "./glue/storage.js";
 import {
   holdEventLoop,
-  mapItems,
   serveHttpAgent,
   wireKeys,
 } from "./glue/server.js";
@@ -36,18 +37,47 @@ import {
   callHostOperation,
   callHostOperationSync,
   given,
+  keepHostHandler,
   stdioReader,
   stdioWriter,
-  type HostHandler,
-  type HostHandlers,
 } from "./glue/host.js";
 import type * as ops from "./generated/ops.js";
-export * from "./generated/ops.js"; // ops.ts declares types only
-export type { HostHandler, HostHandlers } from "./glue/host.js";
-export { delegationFromContext, withDelegation } from "./glue/agent.js";
+export * from "./generated/ops.js"; // ops.ts declares types (and the shorthand constructors of value types)
 import { graphStepCallback, hostStepCallback } from "./glue/workflow.js";
 import { Buffer } from "node:buffer";
 import type { Readable, Writable } from "node:stream";
+
+/** One named host handler of a call: it receives the JSON object Rust passes and answers with a JSON value or a promise of
+ * one; the signal aborts when Rust abandons the request. */
+export type HostHandler = (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>;
+
+/** The handler table of one call: one host handler per name Rust dispatches to (registered_handlers). Rust keeps the
+ * table's ordered names (host.handlers.add checks each name); the table keeps the handler behind each name. */
+export class HostHandlers {
+  /** The handler behind each name (the calls of this module read it; `add` registers). */
+  private readonly served: Map<string, HostHandler>;
+  private registered: string[];
+
+  /** An empty table, or a table of the handlers of `other` (another table, entries or a record). */
+  constructor(other?: HostHandlers | Iterable<readonly [string, HostHandler]> | Record<string, HostHandler>) {
+    this.served = new Map(other === undefined ? undefined : other instanceof HostHandlers ? other.served
+      : Symbol.iterator in other ? (other as Iterable<readonly [string, HostHandler]>) : Object.entries(other));
+    this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { names: [...this.served.keys()] }).table;
+  }
+
+  /** The table's handler names, in order, as Rust keeps them (the registered_handlers of a call). */
+  get names(): readonly string[] {
+    return this.registered;
+  }
+
+  /** Registers `handler` (blocking, or answering with a promise) under `name`; Rust checks the name (host.handlers.add). */
+  add(name: string, handler: HostHandler): this {
+    this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { table: this.registered, names: [name] }).table;
+    this.served.set(name, handler);
+    return this;
+  }
+}
+
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue =
@@ -65,38 +95,54 @@ export type StorageJsonValue = JsonPrimitive | bigint | StorageJsonValue[] | { [
 export type StorageJsonObject = { [key: string]: StorageJsonValue | undefined };
 
 /**
- * Thread-safe host record store; putIf must compare revisions atomically. Implement query (the host filters, orders
- * and limits) or scan (every record of a collection; Rust filters, orders and limits); query is used when present.
+ * Thread-safe host record store; putIf must compare revisions atomically. Rust filters, orders and limits what scan returns unless the connector also implements the Querier.
  */
 export interface StorageConnector {
-  get(collection: string, key: string): StorageJsonObject | null | Promise<StorageJsonObject | null>;
-  put(collection: string, key: string, record: StorageJsonObject): void | Promise<void>;
-  putIf(collection: string, key: string, record: StorageJsonObject, expectedRevision?: StorageInteger): boolean | Promise<boolean>;
-  query?(collection: string, filters: StorageJsonObject, orderBy?: string, descending?: boolean, limit?: StorageInteger): StorageJsonObject[] | Promise<StorageJsonObject[]>;
-  scan?(collection: string): StorageJsonObject[] | Promise<StorageJsonObject[]>;
-  delete(collection: string, key: string): boolean | Promise<boolean>;
+  get(collection: string, key: string): StorageJsonObject | null;
+  put(collection: string, key: string, record: StorageJsonObject): void;
+  putIf(collection: string, key: string, record: StorageJsonObject, expectedRevision?: StorageInteger): boolean;
+  scan(collection: string): StorageJsonObject[];
+  delete(collection: string, key: string): boolean;
+}
+
+/**
+ * Optional connector capability: the host filters, orders and limits (query pushdown).
+ */
+export interface StorageQuerier {
+  query(collection: string, filters: StorageJsonObject, orderBy?: string, descending?: boolean, limit?: StorageInteger): StorageJsonObject[];
+}
+
+/**
+ * Thread-safe host record store (promise-returning methods); putIf must compare revisions atomically. Rust filters, orders and limits what scan returns unless the connector also implements the Querier.
+ */
+export interface AsyncStorageConnector {
+  getAsync(collection: string, key: string): Promise<StorageJsonObject | null>;
+  putAsync(collection: string, key: string, record: StorageJsonObject): Promise<void>;
+  putIfAsync(collection: string, key: string, record: StorageJsonObject, expectedRevision?: StorageInteger): Promise<boolean>;
+  scanAsync(collection: string): Promise<StorageJsonObject[]>;
+  deleteAsync(collection: string, key: string): Promise<boolean>;
+}
+
+/**
+ * Optional connector capability: the host filters, orders and limits (query pushdown).
+ */
+export interface AsyncStorageQuerier {
+  queryAsync(collection: string, filters: StorageJsonObject, orderBy?: string, descending?: boolean, limit?: StorageInteger): Promise<StorageJsonObject[]>;
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export interface AbiValidation extends JsonObject {
-  operation: string;
-  schema_available: boolean;
-  valid: boolean;
-  errors: JsonValue[];
-}
-
-/** An error envelope's `code` and `details` (crates/ish-core/schemas/error-codes.json) with Rust's message; `cause` is
+/** An error envelope's `code` and `details` (sdks/generator/surface/surface.json + error-codes.json) with Rust's message; `cause` is
  * the host error of the failed callback the envelope names (details.callback_id). Each code throws its typed
  * subclass; an envelope without a catalogued code throws IshError. */
 export class IshError extends Error {
   declare code?: string;
   declare details?: JsonValue;
 
-  constructor(message: string, code?: string, details?: JsonValue, options?: ErrorOptions) {
-    super(message, options);
+  constructor(message: string, code?: string, details?: JsonValue, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = new.target.name;
     if (code !== undefined) this.code = code;
     if (details !== undefined) this.details = details;
@@ -122,8 +168,8 @@ export class ApprovalRequiredError extends IshError {
   declare readonly code: "approval_required";
 
   /** An error of this type raised by host code (Rust reads its code, "approval_required", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "approval_required", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "approval_required", details, cause);
   }
 
   /** details.kind */
@@ -160,8 +206,8 @@ export class BudgetExceededError extends IshError {
   declare readonly code: "budget_exceeded";
 
   /** An error of this type raised by host code (Rust reads its code, "budget_exceeded", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "budget_exceeded", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "budget_exceeded", details, cause);
   }
 
   /** details.kind */
@@ -183,8 +229,8 @@ export class GuardrailViolationError extends IshError {
   declare readonly code: "guardrail_violation";
 
   /** An error of this type raised by host code (Rust reads its code, "guardrail_violation", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "guardrail_violation", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "guardrail_violation", details, cause);
   }
 
   /** details.kind */
@@ -195,6 +241,9 @@ export class GuardrailViolationError extends IshError {
 
   /** details.violation_type */
   get violationType(): string | undefined { return errorDetail(this.details, "violation_type") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -203,12 +252,15 @@ export class GuardrailConfigurationError extends IshError {
   declare readonly code: "guardrail_configuration";
 
   /** An error of this type raised by host code (Rust reads its code, "guardrail_configuration", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "guardrail_configuration", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "guardrail_configuration", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -217,12 +269,15 @@ export class CostConfigurationError extends IshError {
   declare readonly code: "cost_configuration";
 
   /** An error of this type raised by host code (Rust reads its code, "cost_configuration", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "cost_configuration", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "cost_configuration", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -231,12 +286,15 @@ export class StructuredOutputConfigurationError extends IshError {
   declare readonly code: "structured_output_configuration";
 
   /** An error of this type raised by host code (Rust reads its code, "structured_output_configuration", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "structured_output_configuration", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "structured_output_configuration", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -245,12 +303,15 @@ export class SessionPersistenceError extends IshError {
   declare readonly code: "session_history";
 
   /** An error of this type raised by host code (Rust reads its code, "session_history", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "session_history", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "session_history", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -259,12 +320,15 @@ export class TraceError extends IshError {
   declare readonly code: "trace_error";
 
   /** An error of this type raised by host code (Rust reads its code, "trace_error", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "trace_error", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "trace_error", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -273,12 +337,15 @@ export class ToolExecutionError extends IshError {
   declare readonly code: "tool_execution";
 
   /** An error of this type raised by host code (Rust reads its code, "tool_execution", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "tool_execution", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "tool_execution", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -287,8 +354,8 @@ export class ToolDispatchError extends IshError {
   declare readonly code: "tool_dispatch_error";
 
   /** An error of this type raised by host code (Rust reads its code, "tool_dispatch_error", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "tool_dispatch_error", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "tool_dispatch_error", details, cause);
   }
 
   /** details.kind */
@@ -316,8 +383,8 @@ export class ModelUsageError extends IshError {
   declare readonly code: "model_usage_error";
 
   /** An error of this type raised by host code (Rust reads its code, "model_usage_error", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "model_usage_error", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "model_usage_error", details, cause);
   }
 
   /** details.kind */
@@ -325,6 +392,9 @@ export class ModelUsageError extends IshError {
 
   /** details.reason */
   get reason(): string | undefined { return errorDetail(this.details, "reason") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -333,12 +403,15 @@ export class ModelFailureError extends IshError {
   declare readonly code: "model_failure";
 
   /** An error of this type raised by host code (Rust reads its code, "model_failure", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "model_failure", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "model_failure", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -347,8 +420,8 @@ export class CheckpointError extends IshError {
   declare readonly code: "checkpoint_error";
 
   /** An error of this type raised by host code (Rust reads its code, "checkpoint_error", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "checkpoint_error", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "checkpoint_error", details, cause);
   }
 
   /** details.kind */
@@ -356,6 +429,9 @@ export class CheckpointError extends IshError {
 
   /** details.reason */
   get reason(): string | undefined { return errorDetail(this.details, "reason") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -364,8 +440,8 @@ export class RecursionDepthExceededError extends IshError {
   declare readonly code: "subagent_depth_exceeded";
 
   /** An error of this type raised by host code (Rust reads its code, "subagent_depth_exceeded", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "subagent_depth_exceeded", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "subagent_depth_exceeded", details, cause);
   }
 
   /** details.depth */
@@ -384,8 +460,8 @@ export class CircularDelegationError extends IshError {
   declare readonly code: "subagent_cycle";
 
   /** An error of this type raised by host code (Rust reads its code, "subagent_cycle", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "subagent_cycle", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "subagent_cycle", details, cause);
   }
 
   /** details.depth */
@@ -407,8 +483,8 @@ export class InvalidDelegationError extends IshError {
   declare readonly code: "invalid_delegation";
 
   /** An error of this type raised by host code (Rust reads its code, "invalid_delegation", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "invalid_delegation", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "invalid_delegation", details, cause);
   }
 
   /** details.depth */
@@ -427,8 +503,8 @@ export class DataPlanePolicyViolationError extends IshError {
   declare readonly code: "host_handle_access_denied" | "data_plane_policy_violation";
 
   /** An error of this type raised by host code (Rust reads its code, "host_handle_access_denied", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "host_handle_access_denied", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "host_handle_access_denied", details, cause);
   }
 
   /** details.kind */
@@ -451,6 +527,9 @@ export class DataPlanePolicyViolationError extends IshError {
 
   /** details.error_class */
   get errorClass(): string | undefined { return errorDetail(this.details, "error_class") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -459,8 +538,8 @@ export class MissingHandleError extends IshError {
   declare readonly code: "source_register_missing" | "missing_handle";
 
   /** An error of this type raised by host code (Rust reads its code, "source_register_missing", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "source_register_missing", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "source_register_missing", details, cause);
   }
 
   /** details.kind */
@@ -477,6 +556,9 @@ export class MissingHandleError extends IshError {
 
   /** details.error_class */
   get errorClass(): string | undefined { return errorDetail(this.details, "error_class") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -485,8 +567,8 @@ export class AmbiguityError extends IshError {
   declare readonly code: "source_register_ambiguous_local" | "source_register_ambiguous_inherited" | "ambiguity";
 
   /** An error of this type raised by host code (Rust reads its code, "source_register_ambiguous_local", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "source_register_ambiguous_local", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "source_register_ambiguous_local", details, cause);
   }
 
   /** details.kind */
@@ -503,6 +585,9 @@ export class AmbiguityError extends IshError {
 
   /** details.error_class */
   get errorClass(): string | undefined { return errorDetail(this.details, "error_class") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -511,8 +596,8 @@ export class DataPlanePolicyError extends IshError {
   declare readonly code: "source_register_policy_error";
 
   /** An error of this type raised by host code (Rust reads its code, "source_register_policy_error", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "source_register_policy_error", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "source_register_policy_error", details, cause);
   }
 
   /** details.kind */
@@ -520,6 +605,9 @@ export class DataPlanePolicyError extends IshError {
 
   /** details.resolution */
   get resolution(): string | undefined { return errorDetail(this.details, "resolution") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -528,8 +616,8 @@ export class SecurityPolicyError extends IshError {
   declare readonly code: "security_policy_violation";
 
   /** An error of this type raised by host code (Rust reads its code, "security_policy_violation", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "security_policy_violation", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "security_policy_violation", details, cause);
   }
 
   /** details.kind */
@@ -543,6 +631,9 @@ export class SecurityPolicyError extends IshError {
 
   /** details.marker */
   get marker(): string | undefined { return errorDetail(this.details, "marker") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -551,8 +642,8 @@ export class CancelledError extends IshError {
   declare readonly code: "stream_cancelled";
 
   /** An error of this type raised by host code (Rust reads its code, "stream_cancelled", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "stream_cancelled", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "stream_cancelled", details, cause);
   }
 }
 
@@ -562,8 +653,8 @@ export class HandlerTimeoutError extends IshError {
   declare readonly code: "handler_timeout";
 
   /** An error of this type raised by host code (Rust reads its code, "handler_timeout", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "handler_timeout", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "handler_timeout", details, cause);
   }
 }
 
@@ -573,8 +664,8 @@ export class AsyncHandlerInSyncCallError extends IshError {
   declare readonly code: "async_handler_in_sync_call";
 
   /** An error of this type raised by host code (Rust reads its code, "async_handler_in_sync_call", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "async_handler_in_sync_call", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "async_handler_in_sync_call", details, cause);
   }
 }
 
@@ -584,8 +675,8 @@ export class BlockingCallInAsyncContextError extends IshError {
   declare readonly code: "blocking_call_in_async_context";
 
   /** An error of this type raised by host code (Rust reads its code, "blocking_call_in_async_context", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "blocking_call_in_async_context", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "blocking_call_in_async_context", details, cause);
   }
 
   /** details.call */
@@ -598,8 +689,8 @@ export class StreamHandlerFailedError extends IshError {
   declare readonly code: "stream_handler_failed";
 
   /** An error of this type raised by host code (Rust reads its code, "stream_handler_failed", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "stream_handler_failed", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "stream_handler_failed", details, cause);
   }
 }
 
@@ -609,9 +700,12 @@ export class HostCallbackFailedError extends IshError {
   declare readonly code: "host_callback_failed";
 
   /** An error of this type raised by host code (Rust reads its code, "host_callback_failed", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "host_callback_failed", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "host_callback_failed", details, cause);
   }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -620,8 +714,8 @@ export class HostCallbackNotRegisteredError extends IshError {
   declare readonly code: "host_callback_not_registered";
 
   /** An error of this type raised by host code (Rust reads its code, "host_callback_not_registered", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "host_callback_not_registered", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "host_callback_not_registered", details, cause);
   }
 }
 
@@ -631,8 +725,8 @@ export class StatusLookupNotProvidedError extends IshError {
   declare readonly code: "status_lookup_not_provided";
 
   /** An error of this type raised by host code (Rust reads its code, "status_lookup_not_provided", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "status_lookup_not_provided", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "status_lookup_not_provided", details, cause);
   }
 }
 
@@ -642,8 +736,8 @@ export class McpCatalogError extends IshError {
   declare readonly code: "catalog_page_limit" | "catalog_cursor_repeated";
 
   /** An error of this type raised by host code (Rust reads its code, "catalog_page_limit", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "catalog_page_limit", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "catalog_page_limit", details, cause);
   }
 }
 
@@ -653,12 +747,15 @@ export class LifecycleHookFailedError extends IshError {
   declare readonly code: "lifecycle_hook_failed";
 
   /** An error of this type raised by host code (Rust reads its code, "lifecycle_hook_failed", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "lifecycle_hook_failed", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "lifecycle_hook_failed", details, cause);
   }
 
   /** details.kind */
   get kind(): string | undefined { return errorDetail(this.details, "kind") as string | undefined; }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -667,8 +764,8 @@ export class ManualReconciliationRequiredError extends IshError {
   declare readonly code: "manual_reconciliation_required";
 
   /** An error of this type raised by host code (Rust reads its code, "manual_reconciliation_required", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "manual_reconciliation_required", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "manual_reconciliation_required", details, cause);
   }
 }
 
@@ -678,8 +775,8 @@ export class InvalidArgumentError extends IshError {
   declare readonly code: "invalid_argument";
 
   /** An error of this type raised by host code (Rust reads its code, "invalid_argument", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "invalid_argument", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "invalid_argument", details, cause);
   }
 }
 
@@ -689,9 +786,12 @@ export class InvalidTypeError extends IshError {
   declare readonly code: "invalid_type";
 
   /** An error of this type raised by host code (Rust reads its code, "invalid_type", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "invalid_type", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "invalid_type", details, cause);
   }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -700,8 +800,8 @@ export class RevisionConflictError extends IshError {
   declare readonly code: "revision_conflict";
 
   /** An error of this type raised by host code (Rust reads its code, "revision_conflict", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "revision_conflict", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "revision_conflict", details, cause);
   }
 }
 
@@ -711,8 +811,8 @@ export class BlobNotFoundError extends IshError {
   declare readonly code: "blob_not_found";
 
   /** An error of this type raised by host code (Rust reads its code, "blob_not_found", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "blob_not_found", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "blob_not_found", details, cause);
   }
 }
 
@@ -722,9 +822,12 @@ export class ContextKeyNotFoundError extends IshError {
   declare readonly code: "context_key_not_found";
 
   /** An error of this type raised by host code (Rust reads its code, "context_key_not_found", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "context_key_not_found", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "context_key_not_found", details, cause);
   }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -733,9 +836,12 @@ export class FileNotFoundError extends IshError {
   declare readonly code: "file_not_found";
 
   /** An error of this type raised by host code (Rust reads its code, "file_not_found", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "file_not_found", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "file_not_found", details, cause);
   }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -744,9 +850,12 @@ export class PermissionDeniedError extends IshError {
   declare readonly code: "permission_denied";
 
   /** An error of this type raised by host code (Rust reads its code, "permission_denied", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "permission_denied", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "permission_denied", details, cause);
   }
+
+  /** details.message */
+  get detailMessage(): string | undefined { return errorDetail(this.details, "message") as string | undefined; }
 }
 
 
@@ -755,8 +864,8 @@ export class UnimplementedError extends IshError {
   declare readonly code: "not_implemented";
 
   /** An error of this type raised by host code (Rust reads its code, "not_implemented", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "not_implemented", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "not_implemented", details, cause);
   }
 }
 
@@ -766,14 +875,14 @@ export class FeatureDisabledError extends IshError {
   declare readonly code: "feature_disabled";
 
   /** An error of this type raised by host code (Rust reads its code, "feature_disabled", and details). */
-  constructor(message: string, details: JsonObject = {}, options?: ErrorOptions) {
-    super(message, "feature_disabled", details, options);
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "feature_disabled", details, cause);
   }
 }
 
 
 /** The typed error class of each code of crates/ish-core/schemas/error-codes.json. */
-const ERROR_TYPES: Record<string, new (message: string, details: JsonObject, options?: ErrorOptions) => IshError> = {
+const ERROR_TYPES: Record<string, new (message: string, details: JsonObject, cause?: unknown) => IshError> = {
   "approval_required": ApprovalRequiredError,
   "budget_exceeded": BudgetExceededError,
   "guardrail_violation": GuardrailViolationError,
@@ -825,159 +934,415 @@ const ERROR_TYPES: Record<string, new (message: string, details: JsonObject, opt
 /** The exception of a failed envelope: the typed error of its code with Rust's message, code and details (IshError
  * without a catalogued code); `cause` is the host error the envelope names. */
 function ishError(failure: { error?: string | undefined; code?: string | undefined; details?: unknown }, cause: unknown): Error {
-  const options = cause === undefined ? undefined : { cause };
   const type = failure.code === undefined ? undefined : ERROR_TYPES[failure.code];
   const details = failure.details as JsonValue | undefined;
-  if (!type) return new IshError(failure.error as string, failure.code, details, options);
+  if (!type) return new IshError(failure.error as string, failure.code, details, cause);
   const object = details !== null && typeof details === "object" && !Array.isArray(details) ? details : {};
-  return Object.assign(new type(failure.error as string, object, options), { code: failure.code });
+  return Object.assign(new type(failure.error as string, object, cause), { code: failure.code });
 }
 install({ errors: ishError, base: IshError, parse: parseJson, stringify: stringifyJson });
 
-export interface StreamEvent {
-  event_type: string;
-  data: JsonValue;
-  event_id?: string;
-  trace_id?: string;
-  session_id?: string;
-  sequence?: number;
-  tool_call_id?: string;
+/** One event of an agent run, as Rust emits it. */
+export class StreamEvent {
+  declare event_type: string;
+  declare data: JsonValue;
+  declare event_id?: string;
+  declare sequence?: number;
+  declare session_id?: string;
+  declare tool_call_id?: string;
+  declare trace_id?: string;
+
+  /** The Server-Sent Events frame Rust builds for the event (server.stream_record). */
+  toSse(): string {
+    return sseRecord(this);
+  }
 }
 
-export interface NativeOptions {
-  /** Path to libish_core, loaded as given; only the first client in a process loads it (a later path naming another file fails). Without one: ISH_NATIVE_LIBRARY (an existing file), the packaged native/ library, then the system loader. */
-  libraryPath?: string;
+/** A stream's Rust handle is released (handle.close) when its object is collected. */
+const releasedStreams = new FinalizationRegistry<string>((handle) => {
+  try {
+    invokeRustOperation(Op.HandleClose, { handle });
+  } catch {
+    // the library is gone
+  }
+});
+
+/** `error` with `cause` as its cause, or `cause` when there is no error (AgentStream.fail). */
+function withCause(error: unknown, cause: unknown): unknown {
+  return error === undefined ? cause : Object.defineProperty(error as object, "cause", { value: cause, configurable: true });
 }
 
-export interface ModelProviderFields {
-  provider?: "openai_chat" | "openai_responses" | "anthropic" | "gemini";
-  base_url?: string;
-  api_key?: string;
-  temperature?: number;
-  timeout?: number;
-  max_output_tokens?: number;
-  retry_attempts?: number;
-  connect_timeout?: number;
-  retry_backoff_base?: number;
-  retry_backoff_max?: number;
-  sse_max_line_bytes?: number;
-  reasoning_effort?: string;
-  store?: boolean;
-  extra_headers?: JsonObject | null;
-  extra_body?: JsonObject | null;
-  stream_options_include_usage?: boolean | null;
-  anthropic_prompt_caching?: boolean;
-  prompt_cost_per_million_tokens?: number | null;
-  completion_cost_per_million_tokens?: number | null;
-  cached_prompt_cost_per_million_tokens?: number | null;
-  cache_write_cost_per_million_tokens?: number | null;
-  cost_rate_provenance?: JsonObject | null;
-  [key: string]: JsonValue | ModelProviderConfig[] | undefined;
+let openAgentStream!: (stream: string, pump: Iterator<unknown>) => AgentStream;
+let openSseStream!: (events: AgentStream) => SseStream;
+let openAsyncAgentStream!: (stream: string) => AsyncAgentStream;
+let openAsyncSseStream!: (events: AsyncAgentStream) => AsyncSseStream;
+
+/**
+ * The pull stream of one agent run, over a Rust agent stream (agent.stream.*): the run starts at the first next(), through
+ * a Rust pump that serves its host callbacks on this thread. `next()` advances to the next StreamEvent (false at the end,
+ * when `err()` is the run's failure); the stream is also an Iterable of its events, which throws that failure at the end and
+ * closes the stream when the loop is left early. Rust keeps the stream's state; this object holds only its handle.
+ */
+export class AgentStream implements Iterable<StreamEvent> {
+  static {
+    openAgentStream = (stream, pump) => new AgentStream(stream, pump);
+  }
+
+  private constructor(private readonly stream: string, private readonly pump: Iterator<unknown>) {
+    releasedStreams.register(this, stream);
+  }
+
+  /** Waits for the next event and reports whether there is one: one step of the run's Rust pump, which makes the event the stream's current one (as agent.stream.advance). */
+  next(): boolean {
+    return this.pump.next().done !== true;
+  }
+
+  /** The event of the last successful next() (agent.stream.event). */
+  event(): StreamEvent {
+    return streamEventOf(invokeRustOperation<{ event: JsonObject }>(Op.AgentStreamEvent, { stream: this.stream }).event);
+  }
+
+  /** The run's failure once the stream ended (undefined while it runs and after a successful run or an early stop). */
+  err(): unknown {
+    try {
+      invokeRustOperation(Op.AgentStreamResult, { stream: this.stream });
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  }
+
+  /** The run's result once the stream ended (agent.stream.result; undefined before and after an early stop); the run's failure is thrown. */
+  result(): AgentResult | undefined {
+    return invokeRustOperation<{ result: AgentResult | null }>(Op.AgentStreamResult, { stream: this.stream }).result ?? undefined;
+  }
+
+  /** Stops the run early (agent.stream.close: Rust cancels it), runs its pump to the end and waits for it; the cancellation this causes is not an error, another failure of the run is thrown. */
+  close(): void {
+    invokeRustOperation(Op.AgentStreamClose, { stream: this.stream });
+    while (this.next());
+    this.result();
+  }
+
+  /**
+   * Stops the stream because its consumer failed with `cause`: Rust ends the run with stream_handler_failed, and the returned
+   * error is that error with `cause` as its cause. A run that had already ended returns its own failure, or `cause` after a success.
+   */
+  fail(cause: unknown): unknown {
+    invokeRustOperation(Op.AgentStreamClose, { stream: this.stream, failure: parseJson(report(cause)) as JsonObject });
+    while (this.next());
+    return withCause(this.err(), cause);
+  }
+
+  *[Symbol.iterator](): Iterator<StreamEvent> {
+    let ended = false;
+    try {
+      while (this.next()) yield this.event();
+      ended = true;
+    } finally {
+      if (!ended) this.close();
+    }
+    this.result();
+  }
 }
 
-export interface ModelOptions extends ModelProviderFields {
-  name?: string;
-  providers?: ModelProviderConfig[];
+/** The pull stream of an agent run's Server-Sent Events frames, over its AgentStream; same protocol over strings. */
+export class SseStream implements Iterable<string> {
+  static {
+    openSseStream = (events) => new SseStream(events);
+  }
+
+  private constructor(private readonly events: AgentStream) {}
+
+  /** Waits for the next frame and reports whether there is one (AgentStream.next). */
+  next(): boolean {
+    return this.events.next();
+  }
+
+  /** The frame of the last successful next(): Rust's server.stream_record of the current event. */
+  frame(): string {
+    return sseRecord(this.events.event());
+  }
+
+  /** The run's failure once the stream ended. */
+  err(): unknown {
+    return this.events.err();
+  }
+
+  /** The run's result once the stream ended; the run's failure is thrown. */
+  result(): AgentResult | undefined {
+    return this.events.result();
+  }
+
+  /** Stops the stream early, as AgentStream.close(). */
+  close(): void {
+    this.events.close();
+  }
+
+  *[Symbol.iterator](): Iterator<string> {
+    let ended = false;
+    try {
+      while (this.next()) yield this.frame();
+      ended = true;
+    } finally {
+      if (!ended) this.close();
+    }
+    this.result();
+  }
 }
 
-/** Common request delivered to a host-defined model by the Rust agent loop. */
-export interface HostModelRequest {
-  messages: Array<{
-    role: string;
-    content?: string | null;
-    name?: string | null;
-    tool_call_id?: string | null;
-    tool_calls?: Array<{ id: string; name: string; arguments: JsonValue }>;
-  }>;
-  tools: JsonValue[];
-  output_schema?: JsonValue;
-  options: JsonValue;
+export { AsyncStream } from "./glue/agent.js";
+
+let openAsyncSseOver!: (stream: string) => AsyncSseStream;
+
+/** An agent stream's events pulled asynchronously, each operation off the event loop (see AsyncStream); Rust keeps the
+ * stream's state, this object holds only its handle. */
+export class AsyncAgentStream extends AsyncStream<StreamEvent> {
+  static {
+    openAsyncAgentStream = (stream) => new AsyncAgentStream(stream);
+    openAsyncSseStream = (events) => openAsyncSseOver(events.stream);
+  }
+
+  private constructor(private readonly stream: string) {
+    super();
+    releasedStreams.register(this, stream);
+  }
+
+  /** The next event (agent.stream.advance), or undefined when the stream has ended. */
+  async next(): Promise<StreamEvent | undefined> {
+    const { event } = await invokeRustOperationAsync<{ event: JsonObject | null }>(Op.AgentStreamAdvance, { stream: this.stream });
+    return event === null ? undefined : streamEventOf(event);
+  }
+
+  /** The run's result once the stream has ended (agent.stream.result; undefined before and after an early stop), or rejects with the run's failure. */
+  async result(): Promise<AgentResult | undefined> {
+    return (await invokeRustOperationAsync<{ result: AgentResult | null }>(Op.AgentStreamResult, { stream: this.stream })).result ?? undefined;
+  }
+
+  /** Stops the run early (agent.stream.close) and waits for it; the cancellation this causes is not an error. */
+  async close(): Promise<void> {
+    await invokeRustOperationAsync(Op.AgentStreamClose, { stream: this.stream });
+    await this.result();
+  }
 }
 
-/** A language-hosted model implementation. Agent orchestration remains in Rust. */
-export interface HostModelProvider {
-  options?: ModelOptions;
-  /** `signal` aborts when the run is cancelled or Rust abandons this request; providers may ignore it. */
-  generate(
-    request: HostModelRequest,
-    signal?: AbortSignal,
-  ): HostModelResponse | Promise<HostModelResponse>;
+/** An agent stream's Server-Sent Events frames pulled asynchronously (see AsyncStream); Rust keeps the stream's state,
+ * this object holds only its handle. */
+export class AsyncSseStream extends AsyncStream<string> {
+  static {
+    openAsyncSseOver = (stream) => new AsyncSseStream(stream);
+  }
+
+  private constructor(private readonly stream: string) {
+    super();
+    releasedStreams.register(this, stream);
+  }
+
+  /** The next frame (agent.stream.advance, then Rust's server.stream_record of the event), or undefined at the end. */
+  async next(): Promise<string | undefined> {
+    const { event } = await invokeRustOperationAsync<{ event: JsonObject | null }>(Op.AgentStreamAdvance, { stream: this.stream });
+    return event === null ? undefined : sseRecord(streamEventOf(event));
+  }
+
+  /** The run's result, as AsyncAgentStream.result() (agent.stream.result). */
+  async result(): Promise<AgentResult | undefined> {
+    return (await invokeRustOperationAsync<{ result: AgentResult | null }>(Op.AgentStreamResult, { stream: this.stream })).result ?? undefined;
+  }
+
+  /** Stops the run early, as AsyncAgentStream.close() (agent.stream.close). */
+  async close(): Promise<void> {
+    await invokeRustOperationAsync(Op.AgentStreamClose, { stream: this.stream });
+    await this.result();
+  }
 }
 
-/** JSON response contract returned by a host-defined model implementation. */
-export interface HostModelResponse {
-  content?: string | null;
-  tool_calls?: Array<{ id: string; name: string; arguments: JsonValue }>;
-  prompt_tokens?: number;
-  cached_prompt_tokens?: number;
-  cache_write_tokens?: number;
-  completion_tokens?: number;
-  reasoning_tokens?: number;
-  total_tokens?: number;
-  latency_ms?: number;
-  provider?: string;
-  model?: string;
-  estimated_cost_usd?: number | null;
-  cost_rate_provenance?: JsonObject;
+
+let openModelChunks!: (request: bigint | number | string) => ModelChunks;
+
+/** The partial output of a streaming model request: send passes each chunk of the answer to Rust as it is produced. A model receives one for a streaming request and none otherwise. */
+export class ModelChunks {
+  /** The id of Rust's streaming model request. */
+  private readonly request: bigint | number | string;
+
+  static {
+    openModelChunks = (request) => new ModelChunks(request);
+  }
+
+  private constructor(request: bigint | number | string) {
+    this.request = request;
+  }
+
+  /** Passes the next chunk of the answer to Rust. */
+  send(text: string): void {
+    loadNativeAgentAddon().callbackChunk(this.request, text);
+  }
 }
 
-/** Typed provider entry consumed by the Rust ordered-fallback model cascade. */
-export interface ModelProviderConfig extends ModelProviderFields {
-  model: string;
+/** A message-based model of the host (blocking): the conversation and the run's tools in, the model's response out; chunks takes the partial output of a streaming request. */
+export interface ModelProvider {
+  generate(messages: ops.ChatMessage[], tools: JsonObject[], chunks?: ModelChunks, signal?: AbortSignal): ops.ModelResponse;
 }
+
+/** The asynchronous form of ModelProvider: it answers with the future of the response. */
+export interface AsyncModelProvider {
+  generateAsync(messages: ops.ChatMessage[], tools: JsonObject[], chunks?: ModelChunks, signal?: AbortSignal): Promise<ops.ModelResponse>;
+}
+
+/** The host model handler of a HostModelProvider: Rust's complete model request in, its response out (directly, or as a
+ * promise); `signal` aborts when the run is cancelled or Rust abandons the request. */
+export type HostModelHandler = (request: ops.HostModelRequest, signal?: AbortSignal) => ops.ModelResponse | Promise<ops.ModelResponse>;
+
+/** A model the host serves for a run (model_provider, draft_model_provider): Rust keeps orchestrating the run and sends each model request to it. */
+export class HostModelProvider {
+  /** The model configuration of the run. */
+  readonly options?: ops.ModelConfig;
+
+  /** A provider answering each model request with `generate` (blocking, or answering with a promise). */
+  constructor(generate: HostModelHandler, options?: ops.ModelConfig) {
+    if (typeof generate !== "function") throw new TypeError("generate must be a function");
+    if (options !== undefined) this.options = options;
+    hostModels.set(this, (request, signal) => generate(request, signal));
+  }
+
+  /** A provider answering each model request with a message-based model: its generate (or generateAsync) receives the
+   * messages, the tools and, on a streaming request, the ModelChunks. */
+  static of(provider: ModelProvider | AsyncModelProvider, options?: ops.ModelConfig): HostModelProvider {
+    const generateAsync = (provider as AsyncModelProvider).generateAsync, generate = (provider as ModelProvider).generate;
+    if (typeof generateAsync !== "function" && typeof generate !== "function") throw new TypeError("provider must implement generate or generateAsync");
+    const model = new HostModelProvider(() => {
+      throw new TypeError("unreachable");
+    }, options);
+    hostModels.set(model, (request, signal, chunkRequest) => {
+      const chunks = chunkRequest === undefined ? undefined : openModelChunks(chunkRequest);
+      const tools = request.tools as JsonObject[];
+      return typeof generateAsync === "function"
+        ? generateAsync.call(provider, request.messages, tools, chunks, signal)
+        : generate.call(provider, request.messages, tools, chunks, signal);
+    });
+    return model;
+  }
+}
+
 
 /** Ordered provider fallback; request execution and fallback policy are Rust-owned. */
 export class ModelCascade {
-  readonly providers: readonly ModelProviderConfig[];
+  readonly providers: readonly ops.ModelConfigProvidersItem[];
+  private readonly modelConfig: ops.ModelConfig;
 
-  constructor(providers: readonly (ModelOptions | ModelProviderConfig)[]) {
-    const normalized = invokeRustOperation<{ providers: ModelProviderConfig[] }>(
-      Op.ModelCascadeNormalize, { providers: providers as JsonObject[] },
+  constructor(providers: readonly ops.ModelConfig[]) {
+    const normalized = invokeRustOperation<{ providers: ops.ModelConfigProvidersItem[] }>(
+      Op.ModelCascadeNormalize, { providers: providers as unknown as JsonObject[] },
     );
     this.providers = normalized.providers;
+    this.modelConfig = { providers: normalized.providers };
   }
 
-  toModelOptions(): ModelOptions {
-    return { providers: this.providers.map((provider) => ({ ...provider })) };
+  toModelConfig(): ops.ModelConfig {
+    return this.modelConfig;
   }
 }
 
-export interface ToolDefinition {
-  name: string;
+/** One tool or workflow of an agent run: Rust's tool descriptor plus an optional host executor. */
+export class Tool {
+  name!: string;
   description?: string;
   parameters?: JsonObject;
   /** Rust operation to execute inside the shared runner, when applicable. */
   operation?: string;
-  /** Return this string property from a Rust operation as the tool result. */
-  result_text_field?: string;
   /** Fixed Rust-operation payload merged with model-provided arguments. */
   base_payload?: JsonObject;
   /** Dotted payload field that receives the model's arguments (default: merged into base_payload). */
   arguments_field?: string;
+  /** Return this string property from a Rust operation as the tool result. */
+  result_text_field?: string;
   /** JSON Schema of the tool's structured result, when it declares one. */
   output_schema?: JsonObject;
-  /** Host callback; Rust-generated descriptors may use it to route an operation
-   * through the IshClient that owns the operation's handles. */
-  /** The signal aborts when the run is cancelled or Rust abandons the call (a read-only, unstaged tool of a
-   * cancelled run); a mutating or staged tool is awaited, so it should finish or fail on its own. */
-  execute?: (
-    arguments_: JsonValue,
-    signal?: AbortSignal,
-  ) => unknown | Promise<unknown>;
-  read_only?: boolean;
-  return_direct?: boolean;
+  /** The lifecycle entity type Rust reports for the tool. */
+  entity_type?: string;
   exposed_to_model?: boolean;
-  requires_approval?: boolean;
-  secret_inputs?: string[];
-  raw_handles?: boolean;
-  parallel_safe?: boolean;
   mutates?: boolean;
-  unfoldable?: boolean;
-  unfold_strategy?: "zip" | "cartesian_product";
+  parallel_safe?: boolean;
+  read_only?: boolean;
+  raw_handles?: boolean;
+  requires_approval?: boolean;
   /** Skill name that must be active before Rust exposes or executes this tool. */
   requires_skill?: string;
+  return_direct?: boolean;
+  secret_inputs?: string[];
   /** Rust catalog handle that owns this tool's skill activation state. */
   skill_catalog_handle?: string;
+  staged?: boolean;
+  unfold_strategy?: "zip" | "cartesian_product";
+  unfoldable?: boolean;
+  /** The host function that runs the tool. The signal aborts when the run is cancelled or Rust abandons the call (a read-only,
+   * unstaged tool of a cancelled run); a mutating or staged tool is awaited, so it should finish or fail on its own. */
+  execute?: (arguments_: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>;
+  /** Open-schema members, sent as they are. */
+  [extra: string]: unknown;
+
+  constructor(options: {
+    name: string;
+    description?: string;
+    parameters?: JsonObject;
+    operation?: string;
+    base_payload?: JsonObject;
+    arguments_field?: string;
+    result_text_field?: string;
+    output_schema?: JsonObject;
+    entity_type?: string;
+    exposed_to_model?: boolean;
+    mutates?: boolean;
+    parallel_safe?: boolean;
+    read_only?: boolean;
+    raw_handles?: boolean;
+    requires_approval?: boolean;
+    requires_skill?: string;
+    return_direct?: boolean;
+    secret_inputs?: string[];
+    skill_catalog_handle?: string;
+    staged?: boolean;
+    unfold_strategy?: "zip" | "cartesian_product";
+    unfoldable?: boolean;
+    execute?: (arguments_: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>;
+    [extra: string]: unknown;
+  }) {
+    Object.assign(this, options);
+  }
+
+  /** Rust tool descriptors (as a generated response returns them) as tools without executors. */
+  static fromDescriptors(descriptors: JsonObject[]): Tool[] {
+    return invokeRustOperation<{ tools: JsonObject[] }>(Op.ToolFromDescriptors, { descriptors }).tools.map((descriptor) => new Tool(descriptor as { name: string }));
+  }
+
+  /** The tool in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool). */
+  toOpenaiTool(minify = true): ops.ToolOpenaiToolResponseTool {
+    return invokeRustOperation<{ tool: ops.ToolOpenaiToolResponseTool }>(Op.ToolOpenaiTool, { name: this.name, ...(this.description === undefined ? {} : { description: this.description }), ...(this.parameters === undefined ? {} : { parameters_schema: this.parameters }), minify }).tool;
+  }
+
+  /** Whether the tool accepts a secret at the argument path (Rust tool.accepts_secret_path). */
+  acceptsSecretAtPath(path: string): boolean {
+    return invokeRustOperation<{ accepted: boolean }>(Op.ToolAcceptsSecretPath, { path, ...(this.parameters === undefined ? {} : { schema: this.parameters }), ...(this.secret_inputs === undefined ? {} : { secret_input_paths: this.secret_inputs }) }).accepted;
+  }
+}
+
+/** The model-facing facts every host primitive states: a name, a description and a parameter schema. */
+export class BasePrimitive {
+  name!: string;
+  description?: string | undefined;
+  parameters?: JsonObject | undefined;
+  private readonly primitive: { execute?: unknown | undefined; entity_type?: string | undefined; requires_approval?: boolean | undefined};
+
+  constructor(options: { execute?: unknown | undefined; name?: string | undefined; description?: string | undefined; entity_type?: string | undefined; requires_approval?: boolean | undefined; parameters?: JsonObject | undefined} = {}) {
+    this.name = options.name as string;
+    this.description = options.description;
+    this.parameters = options.parameters;
+    this.primitive = { execute: options.execute, entity_type: options.entity_type, requires_approval: options.requires_approval };
+  }
+
+  /** The primitive in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool). */
+  toOpenaiTool(minify = true): ops.ToolOpenaiToolResponseTool {
+    return invokeRustOperation<{ tool: ops.ToolOpenaiToolResponseTool }>(Op.ToolOpenaiTool, { name: this.name, ...(this.description === undefined ? {} : { description: this.description }), ...(this.parameters === undefined ? {} : { parameters_schema: this.parameters }), minify }).tool;
+  }
 }
 
 export type HostSubagentHandler = (
@@ -1008,12 +1373,12 @@ export class HostSubagent {
     this.requiresApproval = options.requiresApproval;
   }
 
-  toToolDefinition(): ToolDefinition {
-    const { tool } = invokeRustOperation<{ tool: ToolDefinition }>(Op.SubagentTaskSchema, {
+  toTool(): Tool {
+    const { tool } = invokeRustOperation<{ tool: Tool }>(Op.SubagentTaskSchema, {
       standalone: true,
       host_subagents: [hostSubagentDescriptor(this)],
     });
-    return {
+    return new Tool({
       ...tool,
       execute: (arguments_, signal) => {
         const { prompt, context } = invokeRustOperation<{ prompt: string; context: string | null }>(
@@ -1022,7 +1387,7 @@ export class HostSubagent {
         );
         return this.execute(prompt, context ?? undefined, signal);
       },
-    };
+    });
   }
 
   invokeTask(task: string, context?: string, signal?: AbortSignal): unknown | Promise<unknown> {
@@ -1047,198 +1412,173 @@ async function invokeRustOperationAsync<T>(operation: string, payload: Record<st
 }
 
 /** Portable child-agent definition executed by the Rust runner. */
-export interface SubagentDefinition {
-  name: string;
-  description?: string;
-  instructions?: string;
-  /** Optional provider/model configuration; omitted means inherit the parent model. */
-  model?: ModelOptions | ops.ModelConfig | JsonObject;
+export class SubagentDefinition extends BasePrimitive {
+  instructions?: string | undefined;
   /** Names of parent tools the child may use; omitted means inherit all tools except `task`. */
-  tools?: string[];
-  max_turns?: number;
-  max_depth?: number;
-  pass_by_reference?: boolean;
+  tools?: string[] | undefined;
+  max_turns?: number | undefined;
+  max_depth?: number | undefined;
+  pass_by_reference?: boolean | undefined;
+  subagents: SubagentDefinition[];
+  /** Optional provider/model configuration; omitted means inherit the parent model. */
+  model?: ops.ModelConfig | JsonObject | undefined;
   /** Return the child result directly when it is the only configured child. */
-  return_direct?: boolean;
-  subagents?: Array<SubagentDefinition | HostSubagent>;
+  return_direct: boolean;
+
+  constructor(options: { name: string; instructions?: string | undefined; description?: string | undefined; tools?: string[] | undefined; max_turns?: number | undefined; max_depth?: number | undefined; pass_by_reference?: boolean | undefined; subagents?: SubagentDefinition[] | undefined; model?: ops.ModelConfig | JsonObject | undefined; return_direct?: boolean | undefined}) {
+    super({ name: options.name, description: options.description, entity_type: "subagent" });
+    this.instructions = options.instructions;
+    this.tools = options.tools;
+    this.max_turns = options.max_turns;
+    this.max_depth = options.max_depth;
+    this.pass_by_reference = options.pass_by_reference;
+    this.subagents = [...(options.subagents ?? [])];
+    this.model = options.model;
+    this.return_direct = options.return_direct ?? false;
+  }
+
+  /** The definition as Rust's agent.run `subagents` item (Rust subagent.definition.normalize: unset members are left out). */
+  toDict(): JsonObject {
+    const definition = { name: this.name, description: this.description, instructions: this.instructions, tools: this.tools, max_turns: this.max_turns, max_depth: this.max_depth,
+      pass_by_reference: this.pass_by_reference, model: this.model, return_direct: this.return_direct, subagents: this.subagents.map((child) => child.toDict()) };
+    return invokeRustOperation<{ definition: JsonObject }>(Op.SubagentDefinitionNormalize, { definition: definition as unknown as JsonObject }).definition;
+  }
+}
+
+const subagentHosts = new WeakMap<Subagent, HostSubagent>();
+
+/** A host function, or an agent, that serves a `task` call; it is registered with an agent like a HostSubagent. */
+export class Subagent extends BasePrimitive {
+  constructor(options: { execute?: HostSubagentHandler | undefined; agent_instance?: Agent | undefined; name?: string | undefined; description?: string | undefined; requires_approval?: boolean | undefined; return_direct?: boolean | undefined; parameters?: JsonObject | undefined} = {}) {
+    const agent = options.agent_instance;
+    const name = options.name ?? options.execute?.name;
+    super({ execute: options.execute ?? agent, name, description: options.description, entity_type: "subagent", requires_approval: options.requires_approval, parameters: options.parameters });
+    const execute: HostSubagentHandler = agent === undefined ? (options.execute as HostSubagentHandler) : async (task, _context, signal) => (await agent.runAsync(task, signal)).content;
+    subagentHosts.set(this, new HostSubagent({ name: name as string, description: options.description ?? "", execute, returnDirect: options.return_direct ?? false, requiresApproval: options.requires_approval ?? false }));
+  }
+}
+
+const workflowParts = new WeakMap<Workflow, { descriptor: JsonObject; execute: (arguments_: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown> }>();
+
+/** A host function the model can call as a workflow: it is registered with an agent as a workflow Tool is. */
+export class Workflow extends BasePrimitive {
+  constructor(options: { execute: (arguments_: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>; name?: string | undefined; description?: string | undefined; requires_approval?: boolean | undefined; return_direct?: boolean | undefined; parameters?: JsonObject | undefined}) {
+    const name = options.name ?? options.execute.name;
+    super({ execute: options.execute, name, description: options.description, entity_type: "workflow", requires_approval: options.requires_approval, parameters: options.parameters });
+    const descriptor = { name, description: options.description, entity_type: "workflow", parameters: options.parameters, requires_approval: options.requires_approval, return_direct: options.return_direct };
+    workflowParts.set(this, { descriptor: descriptor as JsonObject, execute: options.execute });
+  }
+
+  /** The workflow as the Tool an agent registers: Rust's tool.from_descriptors reads its descriptor. */
+  toTool(): Tool {
+    const { descriptor, execute } = workflowParts.get(this)!;
+    const [tool] = invokeRustOperation<{ tools: JsonObject[] }>(Op.ToolFromDescriptors, { descriptors: [descriptor] }).tools;
+    return new Tool({ ...(tool as { name: string }), execute });
+  }
+}
+
+/** The workflow Tool an agent registers for a Workflow (other entries are returned as they are). */
+function workflowEntry(workflow: Tool | JsonObject | Workflow): Tool | JsonObject {
+  return workflow instanceof Workflow ? workflow.toTool() : workflow;
 }
 
 /**
- * The options of one agent run: every agent.run request field, typed from Rust's schema (`ops.AgentRunRequest`, the
- * generated request the Go, C# and Java SDKs take), except the fields the options below fill from host objects: `agent_name`
- * (`name`), `system_prompt` (planned by Rust from `instructions`), `user_prompt` (the prompt argument), `model`, `tools`,
- * `workflows`, `subagents`, `speculative_draft_model`, `skill_catalog_handle` (`skill_catalog`), `context_handle` (`context`),
- * `host_persistence` (`persistence`), and `host_subagents` and `registered_tools` (from `subagents` and `tools`).
- * An omitted option is not sent: Rust applies its default.
+ * One agent.run request, the same fields in every SDK: every Rust agent.run field (`ops.AgentRunRequest`), plus the
+ * host parts (`context`, `model_provider`, `draft_model_provider`, `host_persistence`, `lifecycle`, `policy_engine`,
+ * and host entries in `tools`, `workflows`, `subagents`). Host providers must use `model_provider` /
+ * `draft_model_provider` / `host_persistence` (one way only).
  */
-export interface AgentOptions
+export interface AgentRequest
   extends Omit<
     { [K in keyof ops.AgentRunRequest as string extends K ? never : K]: ops.AgentRunRequest[K] },
-    | "agent_name"
-    | "system_prompt"
-    | "user_prompt"
-    | "model"
-    | "tools"
-    | "workflows"
-    | "subagents"
-    | "speculative_draft_model"
-    | "skill_catalog_handle"
-    | "context_handle"
-    | "host_persistence"
-    | "host_subagents"
-    | "registered_tools"
+    "model" | "speculative_draft_model" | "tools" | "workflows" | "subagents" | "host_persistence"
   > {
-  name?: string;
-  /** Attach Rust-backed context and mount its shared Blackboard tools. */
+  [field: string]: unknown;
+  model?: string | ops.ModelConfig | ModelCascade | null;
+  speculative_draft_model?: string | ops.ModelConfig | null;
   context?: ContextStore;
-  /** Draft model of one speculative read-only tool prefetch: Rust's model configuration, or a HostModelProvider (its
-   * `generate` serves the draft model's calls, Rust's `__ish_draft_model` host handler). */
-  speculative_draft_model?: ModelOptions | ops.ModelConfig | HostModelProvider;
-  model?: string | ModelOptions | ops.ModelConfig | ModelCascade | HostModelProvider;
-  tools?: ToolDefinition[];
-  /** Agent-callable workflows: host tool definitions sent in wire `workflows` (never in `tools`); Rust plans them after
-   * the tools and reports each call's lifecycle events with entity_type `workflow`. */
-  workflows?: ToolDefinition[];
-  /** Rust skill catalog whose activation state gates tools marked with requires_skill. */
-  skill_catalog?: SkillCatalog;
-  subagents?: Array<SubagentDefinition | HostSubagent>;
-  /** Shared Rust lifecycle hook. Awaitable for lifecycle events; model_chunk is a non-blocking notification. Return a replacement context to apply mutations. */
+  model_provider?: HostModelProvider;
+  draft_model_provider?: HostModelProvider;
+  host_persistence?: HostPersistence;
   lifecycle?: (
-    request: LifecycleRequest,
-  ) => LifecycleContext | void | Promise<LifecycleContext | void>;
-  /** Host policy callback of the run (every form; a blocking run rejects a pending promise); decision and sanitization
-   * results are normalized in Rust. */
+    request: ops.LifecycleRequest,
+  ) => ops.LifecycleContext | void | Promise<ops.LifecycleContext | void>;
   policy_engine?: DataPlanePolicyEngine;
-  /** Host persistence object: Rust calls the hooks it implements (traces, spans, session history). Not with persistence_handle. */
-  persistence?: HostPersistence;
+  tools?: Array<Tool | JsonObject>;
+  workflows?: Array<Tool | JsonObject | Workflow>;
+  subagents?: Array<SubagentDefinition | HostSubagent | Subagent>;
 }
 
-/**
- * A client-level agent.run request (every IshClient agent call): Rust's request JSON (ops.AgentRunRequest), except
- * that a `tools` or `workflows` entry may be a host ToolDefinition (its `execute` serves the calls; the name is added to
- * `registered_tools`), a `subagents` entry a HostSubagent, `model` and `speculative_draft_model` a HostModelProvider
- * (its `generate` serves the calls; a model's `options` are sent as `model`), and `lifecycle`, `policy_engine` and
- * `persistence` the run's host hooks, as the Agent options of the same names. Every other field is sent unchanged.
- */
-export type AgentRunInput = JsonObject | AgentRequestFields;
+/** An agent.run request for IshClient and Agent: Rust's request fields and host objects, with registration methods. */
+export class AgentRequest {
+  declare tools?: Array<Tool | JsonObject>;
+  declare workflows?: Array<Tool | JsonObject | Workflow>;
+  declare subagents?: Array<SubagentDefinition | HostSubagent | Subagent>;
 
-/** The fields of an AgentRequest (see AgentRunInput). */
-export interface AgentRequestFields {
-  [field: string]: unknown;
-  tools?: Array<ToolDefinition | JsonObject>;
-  workflows?: Array<ToolDefinition | JsonObject>;
-  subagents?: Array<SubagentDefinition | HostSubagent>;
-  model?: HostModelProvider | JsonValue;
-  speculative_draft_model?: HostModelProvider | JsonValue;
-  lifecycle?: AgentOptions["lifecycle"];
-  policy_engine?: DataPlanePolicyEngine;
-  persistence?: HostPersistence;
-}
-
-/** An agent.run request for the client's agent calls: Rust's request fields and host objects (AgentRunInput), with the
- * registration methods of Agent. */
-export class AgentRequest implements AgentRequestFields {
-  [field: string]: unknown;
-  declare tools?: Array<ToolDefinition | JsonObject>;
-  declare workflows?: Array<ToolDefinition | JsonObject>;
-  declare subagents?: Array<SubagentDefinition | HostSubagent>;
-
-  constructor(fields: AgentRunInput = {}) {
+  constructor(fields: Partial<AgentRequest> = {}) {
     Object.assign(this, fields);
   }
 
   /** Adds one host tool (or a Rust tool descriptor) to `tools`. */
-  addTool(tool: ToolDefinition | JsonObject): this {
+  addTool(tool: Tool | JsonObject): this {
     return this.addTools([tool]);
   }
 
   /** Adds host tools (or Rust tool descriptors) to `tools`. */
-  addTools(tools: Array<ToolDefinition | JsonObject>): this {
+  addTools(tools: Array<Tool | JsonObject>): this {
     this.tools = [...(this.tools ?? []), ...tools];
     return this;
   }
 
   /** Adds one agent-callable workflow to `workflows`. */
-  addWorkflow(workflow: ToolDefinition | JsonObject): this {
+  addWorkflow(workflow: Tool | JsonObject | Workflow): this {
     return this.addWorkflows([workflow]);
   }
 
   /** Adds agent-callable workflows to `workflows`. */
-  addWorkflows(workflows: Array<ToolDefinition | JsonObject>): this {
-    this.workflows = [...(this.workflows ?? []), ...workflows];
+  addWorkflows(workflows: Array<Tool | JsonObject | Workflow>): this {
+    this.workflows = [...(this.workflows ?? []), ...workflows.map(workflowEntry)];
     return this;
   }
 
   /** Adds one subagent (a portable definition or a HostSubagent) to `subagents`. */
-  addSubagent(subagent: SubagentDefinition | HostSubagent): this {
+  addSubagent(subagent: SubagentDefinition | HostSubagent | Subagent): this {
     return this.addSubagents([subagent]);
   }
 
   /** Adds subagents (portable definitions or HostSubagents) to `subagents`. */
-  addSubagents(subagents: Array<SubagentDefinition | HostSubagent>): this {
+  addSubagents(subagents: Array<SubagentDefinition | HostSubagent | Subagent>): this {
     this.subagents = [...(this.subagents ?? []), ...subagents];
     return this;
   }
 }
 
 /**
- * Fields of one host persistence hook call, as Rust sends them (snake_case wire names; times are seconds since the
- * Unix epoch). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id.
- * log_span: trace_id, span_id, parent_span_id, entity_type, entity_name, input_payload, output_payload.
- * end_trace: trace_id, end_time, duration_ms and output_response, or error and status "cancelled".
- * save_session_message: session_id, role, content, tool_calls, tool_call_id, name.
- */
-export type HostPersistenceFields = JsonObject;
-
-/**
- * A host persistence object (AgentOptions.persistence). Implement any subset of the hooks; Rust decides when each
- * runs, the span ids, the ordering and which failures are fatal. Each hook receives one fields object. An object that
+ * A host persistence object (AgentOptions.host_persistence); each hook is a function or an async function. Implement any subset of the hooks; Rust
+ * decides when each runs, the span ids, the ordering and which failures are fatal. Each hook receives the
+ * `HostPersistenceRequest` Rust sent (snake_case wire names; times are seconds since the Unix epoch). An object that
  * implements none of them is refused by Rust (invalid_argument), as in every SDK.
  */
 export interface HostPersistence {
-  startTrace?(fields: HostPersistenceFields): unknown;
-  /** The prior messages of the session (or null): the run continues them before the request's history. */
-  getSessionHistory?(fields: HostPersistenceFields): JsonObject[] | null | Promise<JsonObject[] | null>;
-  logSpan?(fields: HostPersistenceFields): unknown;
-  endTrace?(fields: HostPersistenceFields): unknown;
-  saveSessionMessage?(fields: HostPersistenceFields): unknown;
+  /** start_trace: trace_id, agent_name, input_prompt, start_time. */
+  startTrace?: (request: ops.HostPersistenceRequest) => void | Promise<void>;
+  /** get_session_history: session_id. The prior messages of the session (or null): the run continues them before the request's history. */
+  getSessionHistory?: (request: ops.HostPersistenceRequest) => JsonObject[] | null | Promise<JsonObject[] | null>;
+  /** log_span: trace_id, span_id, parent_span_id, entity_type, entity_name, input_payload, output_payload. */
+  logSpan?: (request: ops.HostPersistenceRequest) => void | Promise<void>;
+  /** end_trace: trace_id, end_time, duration_ms and output_response, or error and status "cancelled". */
+  endTrace?: (request: ops.HostPersistenceRequest) => void | Promise<void>;
+  /** save_session_message: session_id, role, content, tool_calls, tool_call_id, name. */
+  saveSessionMessage?: (request: ops.HostPersistenceRequest) => void | Promise<void>;
 }
 
-
-export interface LifecycleRequest {
-  event:
-    | "before_model"
-    | "after_model"
-    | "model_error"
-    | "model_chunk"
-    | "before_tool"
-    | "after_tool"
-    | "tool_error";
-  context: LifecycleContext;
-  chunk?: string | null;
-}
 
 export type LifecycleObserver = {
   kind: "metrics" | "otel_exporter";
   handle: string;
-  events?: LifecycleRequest["event"][];
-  entity_types?: LifecycleContext["entity_type"][];
+  events?: ops.LifecycleRequest["event"][];
+  entity_types?: ops.LifecycleContext["entity_type"][];
 };
-
-export interface LifecycleContext {
-  trace_id: string;
-  entity_type: "agent" | "model" | "tool" | "subagent" | "workflow";
-  entity_name: string;
-  span_id: string;
-  parent_span_id?: string | null;
-  input_payload?: JsonValue | null;
-  output_payload?: JsonValue | null;
-  error?: string | null;
-  started_at_unix_ms: number;
-  ended_at_unix_ms?: number | null;
-  duration_ms?: number | null;
-  metadata: JsonValue;
-}
 
 export interface AgentResult extends JsonObject {
   trace_id: string;
@@ -1251,18 +1591,11 @@ export interface AgentResult extends JsonObject {
   completion_tokens: number;
   total_cost_usd: number;
   model_usages: JsonValue[];
+  cost_is_estimate?: boolean;
+  cost_estimate_complete?: boolean;
+  reasoning_tokens?: number;
+  verification?: JsonObject;
 }
-
-export interface ApprovalRequestAction extends JsonObject {
-  id: string;
-  name: string;
-  arguments: JsonObject;
-}
-
-export type SideEffectCapabilityTier =
-  | "StableIdempotency"
-  | "StatusLookup"
-  | "Neither";
 
 /** The envelope's data; its error is thrown as an IshError with `code` and `details`. */
 function parseEnvelope<T>(json: string): T {
@@ -1273,7 +1606,8 @@ function parseEnvelope<T>(json: string): T {
 export class IshClient {
   private readonly versionNative: () => number;
 
-  constructor(options: NativeOptions = {}) {
+  /** options.libraryPath: path to libish_core, loaded as given; only the first client in a process loads it (a later path naming another file fails). Without one: ISH_NATIVE_LIBRARY (an existing file), the packaged native/ library, then the system loader. */
+  constructor(options: { libraryPath?: string } = {}) {
     loadKernel(options.libraryPath);
     this.versionNative = () => loadNativeAgentAddon().abiVersion();
   }
@@ -1297,20 +1631,9 @@ export class IshClient {
     return parseEnvelope<T>(raw);
   }
 
-  /** Read the Rust ABI schema catalog, optionally for one operation. */
-  schema<T = JsonObject>(operation?: string): T {
-    return this.invoke<T>(
-      Op.AbiSchema,
-      operation === undefined ? {} : { operation },
-    );
-  }
-
-  /** Validate an operation payload against its Rust-published schema. */
-  validate(operation: string, payload: JsonValue): AbiValidation {
-    return this.invoke<AbiValidation>(Op.AbiValidate, {
-      operation,
-      payload,
-    });
+  /** Invoke any operation asynchronously off the event loop. */
+  async invokeAsync<T = JsonValue>(operation: string, payload: StorageJsonObject = {}): Promise<T> {
+    return invokeRustOperationAsync<T>(operation, payload as unknown as JsonObject);
   }
 
   /** Create a native cancellation token: pass it to a blocking call (run, stream, streamTo, ...) and cancel it from
@@ -1320,7 +1643,7 @@ export class IshClient {
   }
 
   /** Request cancellation from another Node worker/thread while a blocking call holding `token` runs. */
-  cancel(token: bigint): void {
+  cancelCancellationToken(token: bigint): void {
     loadNativeAgentAddon().cancelCancellationToken(token);
   }
 
@@ -1332,83 +1655,82 @@ export class IshClient {
   /** One client-level agent call: `request` is Rust's agent.run request (an AgentRequest or its plain fields), whose host
    * tools, workflows, subagents, model, draft model, persistence and lifecycle are served by this SDK; `policy` overrides
    * its policy_engine. */
-  private agentCall(request: AgentRunInput, policy?: DataPlanePolicyEngine): AgentCall {
-    const { lifecycle, policy_engine: engine } = request as Pick<AgentOptions, "lifecycle" | "policy_engine">;
-    return new AgentCall(() => hostedRequest(request), { lifecycle, policy_engine: policy ?? engine });
+  private agentCall(request: Partial<AgentRequest>, policy?: DataPlanePolicyEngine): AgentCall {
+    return new AgentCall(() => composeAgentRequest(request), { lifecycle: request.lifecycle, policy_engine: policy ?? request.policy_engine });
   }
 
   /** One agent.run, blocking: its host callbacks run on this thread (a callback returning a promise ends the run with
    * AsyncHandlerInSyncCallError). `token` (createCancellationToken) cancels it from another thread. */
-  run(request: AgentRunInput, token?: bigint): AgentResult {
+  run(request: Partial<AgentRequest>, token?: bigint): AgentResult {
     return this.agentCall(request).run(token);
   }
 
   /** The same run as `run`, asynchronous: host callbacks run on the event loop and may return promises; `signal` cancels it. */
-  runAsync(request: AgentRunInput, signal?: AbortSignal): Promise<JsonObject> {
+  runAsync(request: Partial<AgentRequest>, signal?: AbortSignal): Promise<JsonObject> {
     return this.agentCall(request).runAsync(signal);
   }
 
   /** The run's events, blocking: an iterable over Rust's pull stream (the run starts at the first iteration; leaving it
    * early closes the stream). `token` cancels it. */
-  stream(request: AgentRunInput, token?: bigint): Iterable<StreamEvent> {
+  stream(request: Partial<AgentRequest>, token?: bigint): AgentStream {
     return this.agentCall(request).stream(token);
   }
 
   /** The run's events as an async iterable over Rust's pull stream; `signal` cancels it, and so does leaving early. */
-  streamAsync(request: AgentRunInput, signal?: AbortSignal): AsyncIterable<StreamEvent> {
+  streamAsync(request: Partial<AgentRequest>, signal?: AbortSignal): AsyncAgentStream {
     return this.agentCall(request).streamAsync(signal);
   }
 
   /** The run's events pushed to onEvent, blocking; returns the run's result. A failing onEvent stops the run: its error is
    * the cause of the run's StreamHandlerFailedError. `token` cancels it. */
-  streamTo(request: AgentRunInput, onEvent: (event: StreamEvent) => void, token?: bigint): JsonObject {
+  streamTo(request: Partial<AgentRequest>, onEvent: (event: StreamEvent) => void | Promise<void>, token?: bigint): JsonObject {
     return this.agentCall(request).streamTo(onEvent, token);
   }
 
   /** The run's events pushed to onEvent, asynchronously (host callbacks may return promises); resolves with the result. */
-  streamToAsync(request: AgentRunInput, onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<JsonObject> {
+  streamToAsync(request: Partial<AgentRequest>, onEvent: (event: StreamEvent) => void | Promise<void>, signal?: AbortSignal): Promise<JsonObject> {
     return this.agentCall(request).streamToAsync(onEvent, signal);
   }
 
   /** `stream` as Rust's Server-Sent Events frames (server.stream_record), blocking. */
-  streamSse(request: AgentRunInput, token?: bigint): Iterable<string> {
+  streamSse(request: Partial<AgentRequest>, token?: bigint): SseStream {
     return this.agentCall(request).streamSse(token);
   }
 
   /** `streamAsync` as Rust's Server-Sent Events frames. */
-  streamSseAsync(request: AgentRunInput, signal?: AbortSignal): AsyncIterable<string> {
+  streamSseAsync(request: Partial<AgentRequest>, signal?: AbortSignal): AsyncSseStream {
     return this.agentCall(request).streamSseAsync(signal);
   }
 
   /** `streamTo` with each event as its Server-Sent Events frame. */
-  streamSseTo(request: AgentRunInput, onFrame: (frame: string) => void, token?: bigint): JsonObject {
+  streamSseTo(request: Partial<AgentRequest>, onFrame: (frame: string) => void | Promise<void>, token?: bigint): JsonObject {
     return this.agentCall(request).streamSseTo(onFrame, token);
   }
 
   /** `streamToAsync` with each event as its Server-Sent Events frame. */
-  streamSseToAsync(request: AgentRunInput, onFrame: (frame: string) => void, signal?: AbortSignal): Promise<JsonObject> {
+  streamSseToAsync(request: Partial<AgentRequest>, onFrame: (frame: string) => void | Promise<void>, signal?: AbortSignal): Promise<JsonObject> {
     return this.agentCall(request).streamSseToAsync(onFrame, signal);
   }
 
   /** `run` with a host policy callback (Rust's policy requests; Rust validates and applies its decisions). A policy
    * returning a promise ends this blocking run with AsyncHandlerInSyncCallError; callback errors fail closed. */
-  runWithPolicy(request: AgentRunInput, policy: DataPlanePolicyEngine, token?: bigint): JsonObject {
+  runWithPolicy(request: Partial<AgentRequest>, policy: DataPlanePolicyEngine, token?: bigint): JsonObject {
     return this.agentCall(request, policy).run(token);
   }
 
   /** `runAsync` with a host policy callback, which may answer asynchronously. */
-  runWithPolicyAsync(request: AgentRunInput, policy: DataPlanePolicyEngine, signal?: AbortSignal): Promise<JsonObject> {
+  runWithPolicyAsync(request: Partial<AgentRequest>, policy: DataPlanePolicyEngine, signal?: AbortSignal): Promise<JsonObject> {
     return this.agentCall(request, policy).runAsync(signal);
   }
 
   /** `streamTo` with a host policy callback. */
-  streamWithPolicy(request: AgentRunInput, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,
+  streamWithPolicy(request: Partial<AgentRequest>, onEvent: (event: StreamEvent) => void | Promise<void>, policy: DataPlanePolicyEngine,
     token?: bigint): JsonObject {
     return this.agentCall(request, policy).streamTo(onEvent, token);
   }
 
   /** `streamToAsync` with a host policy callback, which may answer asynchronously. */
-  streamWithPolicyAsync(request: AgentRunInput, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,
+  streamWithPolicyAsync(request: Partial<AgentRequest>, onEvent: (event: StreamEvent) => void | Promise<void>, policy: DataPlanePolicyEngine,
     signal?: AbortSignal): Promise<JsonObject> {
     return this.agentCall(request, policy).streamToAsync(onEvent, signal);
   }
@@ -1432,13 +1754,13 @@ export class IshClient {
    * serve its steps by handler name and `fallback` every other name, on this thread (a pending promise ends the run
    * with AsyncHandlerInSyncCallError), and so are the requests of the client's host storage connector the request's
    * `handle` names. `token` cancels the run. The run's response. */
-  workflowGraphRunHandlers(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown, token?: bigint): JsonObject {
+  workflowGraphRunHandlers(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown | Promise<unknown>>, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>, token?: bigint): JsonObject {
     return parseJson(loadNativeAgentAddon().runWorkflowGraphSync(stringifyJson({ registered_handlers: fallback === undefined ? Object.keys(handlers) : undefined, ...request }),
       graphStepCallback(new Map(Object.entries(handlers)), fallback), token, connectorRoute(this, request["handle"]))) as JsonObject;
   }
 
   /** `workflowGraphRunHandlers`, asynchronously: a handler may return a Promise; the signal cancels the run in Rust. */
-  async workflowGraphRunHandlersAsync(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown,
+  async workflowGraphRunHandlersAsync(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown | Promise<unknown>>, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>,
     signal?: AbortSignal): Promise<JsonObject> {
     return parseJson(await loadNativeAgentAddon().runWorkflowGraphJson(stringifyJson({ registered_handlers: fallback === undefined ? Object.keys(handlers) : undefined, ...request }),
       graphStepCallback(new Map(Object.entries(handlers)), fallback), signal)) as JsonObject;
@@ -1448,61 +1770,202 @@ export class IshClient {
    * serve its steps by handler name and `fallback` every other name, on this thread (a pending promise ends the run
    * with AsyncHandlerInSyncCallError), and so are the requests of the client's host storage connector the request's
    * `handle` names. `token` cancels the run. The run's response. */
-  workflowSequenceRunHandlers(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown, token?: bigint): JsonObject {
+  workflowSequenceRunHandlers(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown | Promise<unknown>>, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>, token?: bigint): JsonObject {
     return parseJson(loadNativeAgentAddon().runWorkflowSequenceSync(stringifyJson(request),
       graphStepCallback(new Map(Object.entries(handlers)), fallback), token, connectorRoute(this, request["handle"]))) as JsonObject;
   }
 
   /** `workflowSequenceRunHandlers`, asynchronously: a handler may return a Promise; the signal cancels the run in Rust. */
-  async workflowSequenceRunHandlersAsync(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown>, fallback?: (stepName: string, input: JsonObject) => unknown,
+  async workflowSequenceRunHandlersAsync(request: JsonObject, handlers: Record<string, (input: JsonObject) => unknown | Promise<unknown>>, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>,
     signal?: AbortSignal): Promise<JsonObject> {
     return parseJson(await loadNativeAgentAddon().runWorkflowSequenceJson(stringifyJson(request),
       graphStepCallback(new Map(Object.entries(handlers)), fallback), signal)) as JsonObject;
   }
 
+  /** Runs one durable callback step; `execute` receives the step input (a pending promise ends the call with AsyncHandlerInSyncCallError).
+   * `token` cancels the call. The response. */
+  workflowCallbackStepRunHandler(request: JsonObject, execute: (input: JsonObject) => unknown | Promise<unknown>, token?: bigint): JsonObject {
+    return parseJson(loadNativeAgentAddon().runWorkflowCallbackStepSync(stringifyJson(request), graphStepCallback(new Map(), (_name, input) => execute(input)), token, connectorRoute(this, request["handle"]))) as JsonObject;
+  }
+
+  /** `workflowCallbackStepRunHandler`, asynchronously: `execute` may return a Promise; the signal cancels the call in Rust. */
+  async workflowCallbackStepRunHandlerAsync(request: JsonObject, execute: (input: JsonObject) => unknown | Promise<unknown>, signal?: AbortSignal): Promise<JsonObject> {
+    return parseJson(await loadNativeAgentAddon().runWorkflowCallbackStepJson(stringifyJson(request), graphStepCallback(new Map(), (_name, input) => execute(input)), signal)) as JsonObject;
+  }
+
+  /** The callback serving `handlers` by the handler name of each request (a completion entry point's host handlers). */
+  private static hostTable(handlers: HostHandlers): (json: string, abandoned?: AbortSignal) => string | Promise<string> {
+    return (json, abandoned) => ((call) => jsonAnswer(handlers['served'].get(call.name)!(call.arguments, abandoned)))(parseJson(json) as { name: string; arguments: JsonObject });
+  }
+
+  /** Runs a workflow graph; `handlers` serve its requests by handler name, on this thread (a pending promise ends the call with
+   * AsyncHandlerInSyncCallError), as do the requests of the client's host storage connector the request's `handle` names.
+   * `token` cancels the call. The response. */
+  workflowGraphRun(request: JsonObject, handlers: HostHandlers, token?: bigint): JsonObject {
+    return parseJson(loadNativeAgentAddon().runWorkflowGraphSync(stringifyJson(request), IshClient.hostTable(handlers), token, connectorRoute(this, request["handle"]))) as JsonObject;
+  }
+
+  /** `workflowGraphRun`, asynchronously: a handler may return a Promise; the signal cancels the call in Rust. */
+  async workflowGraphRunAsync(request: JsonObject, handlers: HostHandlers, signal?: AbortSignal): Promise<JsonObject> {
+    return parseJson(await loadNativeAgentAddon().runWorkflowGraphJson(stringifyJson(request), IshClient.hostTable(handlers), signal)) as JsonObject;
+  }
+
+  /** Runs a workflow sequence; `handlers` serve its requests by handler name, on this thread (a pending promise ends the call with
+   * AsyncHandlerInSyncCallError), as do the requests of the client's host storage connector the request's `handle` names.
+   * `token` cancels the call. The response. */
+  workflowSequenceRun(request: JsonObject, handlers: HostHandlers, token?: bigint): JsonObject {
+    return parseJson(loadNativeAgentAddon().runWorkflowSequenceSync(stringifyJson(request), IshClient.hostTable(handlers), token, connectorRoute(this, request["handle"]))) as JsonObject;
+  }
+
+  /** `workflowSequenceRun`, asynchronously: a handler may return a Promise; the signal cancels the call in Rust. */
+  async workflowSequenceRunAsync(request: JsonObject, handlers: HostHandlers, signal?: AbortSignal): Promise<JsonObject> {
+    return parseJson(await loadNativeAgentAddon().runWorkflowSequenceJson(stringifyJson(request), IshClient.hostTable(handlers), signal)) as JsonObject;
+  }
+
+  /** Runs one durable callback step; `handlers` serve its requests by handler name, on this thread (a pending promise ends the call with
+   * AsyncHandlerInSyncCallError), as do the requests of the client's host storage connector the request's `handle` names.
+   * `token` cancels the call. The response. */
+  workflowCallbackStepRun(request: JsonObject, handlers: HostHandlers, token?: bigint): JsonObject {
+    return parseJson(loadNativeAgentAddon().runWorkflowCallbackStepSync(stringifyJson(request), IshClient.hostTable(handlers), token, connectorRoute(this, request["handle"]))) as JsonObject;
+  }
+
+  /** `workflowCallbackStepRun`, asynchronously: a handler may return a Promise; the signal cancels the call in Rust. */
+  async workflowCallbackStepRunAsync(request: JsonObject, handlers: HostHandlers, signal?: AbortSignal): Promise<JsonObject> {
+    return parseJson(await loadNativeAgentAddon().runWorkflowCallbackStepJson(stringifyJson(request), IshClient.hostTable(handlers), signal)) as JsonObject;
+  }
+
+  /** Runs a transactional side effect; `handlers` serve its requests by handler name, on this thread (a pending promise ends the call with
+   * AsyncHandlerInSyncCallError), as do the requests of the client's host storage connector the request's `handle` names.
+   * `token` cancels the call. The response. */
+  transactionalSideEffectRun(request: JsonObject, handlers: HostHandlers, token?: bigint): JsonObject {
+    return parseJson(loadNativeAgentAddon().runTransactionalSideEffectSync(stringifyJson(request), IshClient.hostTable(handlers), token, connectorRoute(this, request["handle"]))) as JsonObject;
+  }
+
+  /** `transactionalSideEffectRun`, asynchronously: a handler may return a Promise; the signal cancels the call in Rust. */
+  async transactionalSideEffectRunAsync(request: JsonObject, handlers: HostHandlers, signal?: AbortSignal): Promise<JsonObject> {
+    return parseJson(await loadNativeAgentAddon().runTransactionalSideEffectJson(stringifyJson(request), IshClient.hostTable(handlers), signal)) as JsonObject;
+  }
+
+  /** Opens a Rust persistence handle over a host storage connector (query pushdown when it also implements StorageQuerier,
+   * unless options.scanMode is set, else scan mode); the returned PersistenceStore owns it. */
+  openStorageConnector(connector: StorageConnector | AsyncStorageConnector, options: {
+    mode?: "Memory" | "DiskSync" | "Tiered"; capacity?: number; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; scanMode?: boolean;
+    workflowAdapter?: boolean;
+  } = {}): PersistenceStore {
+    const scanMode = options.scanMode ?? !(["query", "queryAsync"].some((name) => typeof (connector as unknown as Record<string, unknown>)[name] === "function"));
+    const dispatch = storageConnectorDispatch(connector);
+    // A blocking call gets a pending result back and Rust ends it with async_handler_in_sync_call.
+    const syncCallback = (request: string) => dispatch(request) as string;
+    const asyncCallback = async (request: string) => await dispatch(request);
+    const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({
+      ...(scanMode ? { scan_mode: true } : {}),
+      mode: options.mode,
+      capacity: options.capacity,
+      overflow_policy: options.overflowPolicy,
+      workflow_adapter: options.workflowAdapter,
+    }), asyncCallback);
+    registerStorageCallback(this, handle, syncCallback);
+    return PersistenceStore.fromHandle(this, handle);
+  }
+
+  /** Opens a Rust persistence handle whose durable workflow step storage is served by the host store; the returned PersistenceStore owns it. */
+  openWorkflowStepStore(steps: WorkflowStepStore | AsyncWorkflowStepStore): PersistenceStore {
+    const dispatch = workflowAdapterDispatch(steps);
+    const syncCallback = (request: string) => dispatch(request) as string;
+    const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({ workflow_adapter: true }),
+      async (request: string) => await dispatch(request));
+    registerStorageCallback(this, handle, syncCallback);
+    return PersistenceStore.fromHandle(this, handle);
+  }
+
   /** Calls Rust operation Op.A2aClear. */
   a2aClear(request: ops.A2aClearRequest): ops.A2aClearResponse {
-    return this.invoke<ops.A2aClearResponse>(Op.A2aClear, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aClearResponse>(Op.A2aClear, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aClear off the event loop. */
+  a2aClearAsync(request: ops.A2aClearRequest): Promise<ops.A2aClearResponse> {
+    return invokeRustOperationAsync<ops.A2aClearResponse>(Op.A2aClear, { ...request });
   }
 
   /** Calls Rust operation Op.A2aCreate. */
   a2aCreate(request?: ops.A2aCreateRequest): ops.A2aCreateResponse {
-    return this.invoke<ops.A2aCreateResponse>(Op.A2aCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aCreateResponse>(Op.A2aCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aCreate off the event loop. */
+  a2aCreateAsync(request?: ops.A2aCreateRequest): Promise<ops.A2aCreateResponse> {
+    return invokeRustOperationAsync<ops.A2aCreateResponse>(Op.A2aCreate, { ...request });
   }
 
   /** Calls Rust operation Op.A2aEndpointRegister. */
   a2aEndpointRegister(request: ops.A2aEndpointRegisterRequest): ops.A2aEndpointRegisterResponse {
-    return this.invoke<ops.A2aEndpointRegisterResponse>(Op.A2aEndpointRegister, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aEndpointRegisterResponse>(Op.A2aEndpointRegister, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aEndpointRegister off the event loop. */
+  a2aEndpointRegisterAsync(request: ops.A2aEndpointRegisterRequest): Promise<ops.A2aEndpointRegisterResponse> {
+    return invokeRustOperationAsync<ops.A2aEndpointRegisterResponse>(Op.A2aEndpointRegister, { ...request });
   }
 
   /** Calls Rust operation Op.A2aEndpointUnregister. */
   a2aEndpointUnregister(request: ops.A2aEndpointUnregisterRequest): ops.A2aEndpointUnregisterResponse {
-    return this.invoke<ops.A2aEndpointUnregisterResponse>(Op.A2aEndpointUnregister, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aEndpointUnregisterResponse>(Op.A2aEndpointUnregister, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aEndpointUnregister off the event loop. */
+  a2aEndpointUnregisterAsync(request: ops.A2aEndpointUnregisterRequest): Promise<ops.A2aEndpointUnregisterResponse> {
+    return invokeRustOperationAsync<ops.A2aEndpointUnregisterResponse>(Op.A2aEndpointUnregister, { ...request });
   }
 
   /** Calls Rust operation Op.A2aHistory. */
   a2aHistory(request: ops.A2aHistoryRequest): ops.A2aHistoryResponse {
-    return this.invoke<ops.A2aHistoryResponse>(Op.A2aHistory, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aHistoryResponse>(Op.A2aHistory, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aHistory off the event loop. */
+  a2aHistoryAsync(request: ops.A2aHistoryRequest): Promise<ops.A2aHistoryResponse> {
+    return invokeRustOperationAsync<ops.A2aHistoryResponse>(Op.A2aHistory, { ...request });
   }
 
   /** Calls Rust operation Op.A2aLimits. */
   a2aLimits(request?: ops.A2aLimitsRequest): ops.A2aLimitsResponse {
-    return this.invoke<ops.A2aLimitsResponse>(Op.A2aLimits, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aLimitsResponse>(Op.A2aLimits, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aLimits off the event loop. */
+  a2aLimitsAsync(request?: ops.A2aLimitsRequest): Promise<ops.A2aLimitsResponse> {
+    return invokeRustOperationAsync<ops.A2aLimitsResponse>(Op.A2aLimits, { ...request });
   }
 
   /** Calls Rust operation Op.A2aMessageAppend. */
   a2aMessageAppend(request: ops.A2aMessageAppendRequest): ops.A2aMessageAppendResponse {
-    return this.invoke<ops.A2aMessageAppendResponse>(Op.A2aMessageAppend, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aMessageAppendResponse>(Op.A2aMessageAppend, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aMessageAppend off the event loop. */
+  a2aMessageAppendAsync(request: ops.A2aMessageAppendRequest): Promise<ops.A2aMessageAppendResponse> {
+    return invokeRustOperationAsync<ops.A2aMessageAppendResponse>(Op.A2aMessageAppend, { ...request });
   }
 
   /** Calls Rust operation Op.A2aMessageCreate. */
   a2aMessageCreate(request: ops.A2aMessageCreateRequest): ops.A2aMessageCreateResponse {
-    return this.invoke<ops.A2aMessageCreateResponse>(Op.A2aMessageCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aMessageCreateResponse>(Op.A2aMessageCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aMessageCreate off the event loop. */
+  a2aMessageCreateAsync(request: ops.A2aMessageCreateRequest): Promise<ops.A2aMessageCreateResponse> {
+    return invokeRustOperationAsync<ops.A2aMessageCreateResponse>(Op.A2aMessageCreate, { ...request });
   }
 
   /** Calls Rust operation Op.A2aMessageRoute. */
   a2aMessageRoute(request: ops.A2aMessageRouteRequest): ops.A2aMessageRouteResponse {
-    return this.invoke<ops.A2aMessageRouteResponse>(Op.A2aMessageRoute, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aMessageRouteResponse>(Op.A2aMessageRoute, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aMessageRoute off the event loop. */
+  a2aMessageRouteAsync(request: ops.A2aMessageRouteRequest): Promise<ops.A2aMessageRouteResponse> {
+    return invokeRustOperationAsync<ops.A2aMessageRouteResponse>(Op.A2aMessageRoute, { ...request });
   }
 
   /** Calls Rust operation Op.A2aMessageSend with the host handlers Rust dispatches to (ish_ffi_call_with_handlers),
@@ -1518,32 +1981,62 @@ export class IshClient {
 
   /** Calls Rust operation Op.A2aStats. */
   a2aStats(request: ops.A2aStatsRequest): ops.A2aStatsResponse {
-    return this.invoke<ops.A2aStatsResponse>(Op.A2aStats, { ...request } as StorageJsonObject);
+    return this.invoke<ops.A2aStatsResponse>(Op.A2aStats, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.A2aStats off the event loop. */
+  a2aStatsAsync(request: ops.A2aStatsRequest): Promise<ops.A2aStatsResponse> {
+    return invokeRustOperationAsync<ops.A2aStatsResponse>(Op.A2aStats, { ...request });
   }
 
   /** Calls Rust operation Op.AbiSchema. */
   abiSchema(request?: ops.AbiSchemaRequest): ops.AbiSchemaResponse {
-    return this.invoke<ops.AbiSchemaResponse>(Op.AbiSchema, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AbiSchemaResponse>(Op.AbiSchema, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AbiSchema off the event loop. */
+  abiSchemaAsync(request?: ops.AbiSchemaRequest): Promise<ops.AbiSchemaResponse> {
+    return invokeRustOperationAsync<ops.AbiSchemaResponse>(Op.AbiSchema, { ...request });
   }
 
   /** Calls Rust operation Op.AbiValidate. */
-  abiValidate(request: ops.AbiValidateRequest): ops.AbiValidateResponse {
-    return this.invoke<ops.AbiValidateResponse>(Op.AbiValidate, { ...request } as StorageJsonObject);
+  abiValidate(request: ops.AbiValidateRequest): ops.AbiValidation {
+    return this.invoke<ops.AbiValidation>(Op.AbiValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AbiValidate off the event loop. */
+  abiValidateAsync(request: ops.AbiValidateRequest): Promise<ops.AbiValidation> {
+    return invokeRustOperationAsync<ops.AbiValidation>(Op.AbiValidate, { ...request });
   }
 
   /** Calls Rust operation Op.AcpCompleteTurn. */
   acpCompleteTurn(request: ops.AcpCompleteTurnRequest): ops.AcpCompleteTurnResponse {
-    return this.invoke<ops.AcpCompleteTurnResponse>(Op.AcpCompleteTurn, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AcpCompleteTurnResponse>(Op.AcpCompleteTurn, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AcpCompleteTurn off the event loop. */
+  acpCompleteTurnAsync(request: ops.AcpCompleteTurnRequest): Promise<ops.AcpCompleteTurnResponse> {
+    return invokeRustOperationAsync<ops.AcpCompleteTurnResponse>(Op.AcpCompleteTurn, { ...request });
   }
 
   /** Calls Rust operation Op.AcpCreate. */
   acpCreate(request?: ops.AcpCreateRequest): ops.AcpCreateResponse {
-    return this.invoke<ops.AcpCreateResponse>(Op.AcpCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AcpCreateResponse>(Op.AcpCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AcpCreate off the event loop. */
+  acpCreateAsync(request?: ops.AcpCreateRequest): Promise<ops.AcpCreateResponse> {
+    return invokeRustOperationAsync<ops.AcpCreateResponse>(Op.AcpCreate, { ...request });
   }
 
   /** Calls Rust operation Op.AcpHandleRpc. */
   acpHandleRpc(request: ops.AcpHandleRpcRequest): ops.AcpHandleRpcResponse {
-    return this.invoke<ops.AcpHandleRpcResponse>(Op.AcpHandleRpc, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AcpHandleRpcResponse>(Op.AcpHandleRpc, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AcpHandleRpc off the event loop. */
+  acpHandleRpcAsync(request: ops.AcpHandleRpcRequest): Promise<ops.AcpHandleRpcResponse> {
+    return invokeRustOperationAsync<ops.AcpHandleRpcResponse>(Op.AcpHandleRpc, { ...request });
   }
 
   /** Calls Rust operation Op.AcpServeRpc with the host handlers Rust dispatches to (ish_ffi_call_with_handlers),
@@ -1559,682 +2052,1392 @@ export class IshClient {
 
   /** Calls Rust operation Op.AcpSessionStatus. */
   acpSessionStatus(request: ops.AcpSessionStatusRequest): ops.AcpSessionStatusResponse {
-    return this.invoke<ops.AcpSessionStatusResponse>(Op.AcpSessionStatus, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AcpSessionStatusResponse>(Op.AcpSessionStatus, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AcpSessionStatus off the event loop. */
+  acpSessionStatusAsync(request: ops.AcpSessionStatusRequest): Promise<ops.AcpSessionStatusResponse> {
+    return invokeRustOperationAsync<ops.AcpSessionStatusResponse>(Op.AcpSessionStatus, { ...request });
   }
 
   /** Calls Rust operation Op.AgentHostRunnerPrepare. */
   agentHostRunnerPrepare(request?: ops.AgentHostRunnerPrepareRequest): ops.AgentHostRunnerPrepareResponse {
-    return this.invoke<ops.AgentHostRunnerPrepareResponse>(Op.AgentHostRunnerPrepare, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentHostRunnerPrepareResponse>(Op.AgentHostRunnerPrepare, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentHostRunnerPrepare off the event loop. */
+  agentHostRunnerPrepareAsync(request?: ops.AgentHostRunnerPrepareRequest): Promise<ops.AgentHostRunnerPrepareResponse> {
+    return invokeRustOperationAsync<ops.AgentHostRunnerPrepareResponse>(Op.AgentHostRunnerPrepare, { ...request });
   }
 
   /** Calls Rust operation Op.AgentOptionsValidate. */
   agentOptionsValidate(request: ops.AgentOptionsValidateRequest): ops.AgentOptionsValidateResponse {
-    return this.invoke<ops.AgentOptionsValidateResponse>(Op.AgentOptionsValidate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentOptionsValidateResponse>(Op.AgentOptionsValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentOptionsValidate off the event loop. */
+  agentOptionsValidateAsync(request: ops.AgentOptionsValidateRequest): Promise<ops.AgentOptionsValidateResponse> {
+    return invokeRustOperationAsync<ops.AgentOptionsValidateResponse>(Op.AgentOptionsValidate, { ...request });
+  }
+
+  /** Calls Rust operation Op.AgentRequestCompose. */
+  agentRequestCompose(request: ops.AgentRequestComposeRequest): ops.AgentRequestComposeResponse {
+    return this.invoke<ops.AgentRequestComposeResponse>(Op.AgentRequestCompose, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentRequestCompose off the event loop. */
+  agentRequestComposeAsync(request: ops.AgentRequestComposeRequest): Promise<ops.AgentRequestComposeResponse> {
+    return invokeRustOperationAsync<ops.AgentRequestComposeResponse>(Op.AgentRequestCompose, { ...request });
   }
 
   /** Calls Rust operation Op.AgentRequestPlan. */
   agentRequestPlan(request?: ops.AgentRequestPlanRequest): ops.AgentRequestPlanResponse {
-    return this.invoke<ops.AgentRequestPlanResponse>(Op.AgentRequestPlan, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentRequestPlanResponse>(Op.AgentRequestPlan, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentRequestPlan off the event loop. */
+  agentRequestPlanAsync(request?: ops.AgentRequestPlanRequest): Promise<ops.AgentRequestPlanResponse> {
+    return invokeRustOperationAsync<ops.AgentRequestPlanResponse>(Op.AgentRequestPlan, { ...request });
   }
 
   /** Calls Rust operation Op.AgentResumePlan. */
   agentResumePlan(request: ops.AgentResumePlanRequest): ops.AgentResumePlanResponse {
-    return this.invoke<ops.AgentResumePlanResponse>(Op.AgentResumePlan, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentResumePlanResponse>(Op.AgentResumePlan, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentResumePlan off the event loop. */
+  agentResumePlanAsync(request: ops.AgentResumePlanRequest): Promise<ops.AgentResumePlanResponse> {
+    return invokeRustOperationAsync<ops.AgentResumePlanResponse>(Op.AgentResumePlan, { ...request });
   }
 
   /** Calls Rust operation Op.AgentRun. */
   agentRun(request?: ops.AgentRunRequest): ops.AgentRunResponse {
-    return this.invoke<ops.AgentRunResponse>(Op.AgentRun, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentRunResponse>(Op.AgentRun, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentRun off the event loop. */
+  agentRunAsync(request?: ops.AgentRunRequest): Promise<ops.AgentRunResponse> {
+    return invokeRustOperationAsync<ops.AgentRunResponse>(Op.AgentRun, { ...request });
+  }
+
+  /** Calls Rust operation Op.AgentStreamAdvance. */
+  agentStreamAdvance(request: ops.AgentStreamAdvanceRequest): ops.AgentStreamAdvanceResponse {
+    return this.invoke<ops.AgentStreamAdvanceResponse>(Op.AgentStreamAdvance, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentStreamAdvance off the event loop. */
+  agentStreamAdvanceAsync(request: ops.AgentStreamAdvanceRequest): Promise<ops.AgentStreamAdvanceResponse> {
+    return invokeRustOperationAsync<ops.AgentStreamAdvanceResponse>(Op.AgentStreamAdvance, { ...request });
   }
 
   /** Calls Rust operation Op.AgentStreamClose. */
   agentStreamClose(request: ops.AgentStreamCloseRequest): ops.AgentStreamCloseResponse {
-    return this.invoke<ops.AgentStreamCloseResponse>(Op.AgentStreamClose, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentStreamCloseResponse>(Op.AgentStreamClose, { ...request } as unknown as StorageJsonObject);
   }
 
-  /** Calls Rust operation Op.AgentStreamNext. */
-  agentStreamNext(request: ops.AgentStreamNextRequest): ops.AgentStreamNextResponse {
-    return this.invoke<ops.AgentStreamNextResponse>(Op.AgentStreamNext, { ...request } as StorageJsonObject);
+  /** Calls Rust operation Op.AgentStreamClose off the event loop. */
+  agentStreamCloseAsync(request: ops.AgentStreamCloseRequest): Promise<ops.AgentStreamCloseResponse> {
+    return invokeRustOperationAsync<ops.AgentStreamCloseResponse>(Op.AgentStreamClose, { ...request });
+  }
+
+  /** Calls Rust operation Op.AgentStreamEvent. */
+  agentStreamEvent(request: ops.AgentStreamEventRequest): ops.AgentStreamEventResponse {
+    return this.invoke<ops.AgentStreamEventResponse>(Op.AgentStreamEvent, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentStreamEvent off the event loop. */
+  agentStreamEventAsync(request: ops.AgentStreamEventRequest): Promise<ops.AgentStreamEventResponse> {
+    return invokeRustOperationAsync<ops.AgentStreamEventResponse>(Op.AgentStreamEvent, { ...request });
   }
 
   /** Calls Rust operation Op.AgentStreamOpen. */
   agentStreamOpen(request?: ops.AgentStreamOpenRequest): ops.AgentStreamOpenResponse {
-    return this.invoke<ops.AgentStreamOpenResponse>(Op.AgentStreamOpen, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentStreamOpenResponse>(Op.AgentStreamOpen, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentStreamOpen off the event loop. */
+  agentStreamOpenAsync(request?: ops.AgentStreamOpenRequest): Promise<ops.AgentStreamOpenResponse> {
+    return invokeRustOperationAsync<ops.AgentStreamOpenResponse>(Op.AgentStreamOpen, { ...request });
+  }
+
+  /** Calls Rust operation Op.AgentStreamResult. */
+  agentStreamResult(request: ops.AgentStreamResultRequest): ops.AgentStreamResultResponse {
+    return this.invoke<ops.AgentStreamResultResponse>(Op.AgentStreamResult, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentStreamResult off the event loop. */
+  agentStreamResultAsync(request: ops.AgentStreamResultRequest): Promise<ops.AgentStreamResultResponse> {
+    return invokeRustOperationAsync<ops.AgentStreamResultResponse>(Op.AgentStreamResult, { ...request });
   }
 
   /** Calls Rust operation Op.AgentsMdAppend. */
   agentsMdAppend(request: ops.AgentsMdAppendRequest): ops.AgentsMdAppendResponse {
-    return this.invoke<ops.AgentsMdAppendResponse>(Op.AgentsMdAppend, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentsMdAppendResponse>(Op.AgentsMdAppend, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentsMdAppend off the event loop. */
+  agentsMdAppendAsync(request: ops.AgentsMdAppendRequest): Promise<ops.AgentsMdAppendResponse> {
+    return invokeRustOperationAsync<ops.AgentsMdAppendResponse>(Op.AgentsMdAppend, { ...request });
   }
 
   /** Calls Rust operation Op.AgentsMdAppendPitfall. */
   agentsMdAppendPitfall(request: ops.AgentsMdAppendPitfallRequest): ops.AgentsMdAppendPitfallResponse {
-    return this.invoke<ops.AgentsMdAppendPitfallResponse>(Op.AgentsMdAppendPitfall, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentsMdAppendPitfallResponse>(Op.AgentsMdAppendPitfall, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentsMdAppendPitfall off the event loop. */
+  agentsMdAppendPitfallAsync(request: ops.AgentsMdAppendPitfallRequest): Promise<ops.AgentsMdAppendPitfallResponse> {
+    return invokeRustOperationAsync<ops.AgentsMdAppendPitfallResponse>(Op.AgentsMdAppendPitfall, { ...request });
   }
 
   /** Calls Rust operation Op.AgentsMdCreate. */
   agentsMdCreate(request?: ops.AgentsMdCreateRequest): ops.AgentsMdCreateResponse {
-    return this.invoke<ops.AgentsMdCreateResponse>(Op.AgentsMdCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentsMdCreateResponse>(Op.AgentsMdCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentsMdCreate off the event loop. */
+  agentsMdCreateAsync(request?: ops.AgentsMdCreateRequest): Promise<ops.AgentsMdCreateResponse> {
+    return invokeRustOperationAsync<ops.AgentsMdCreateResponse>(Op.AgentsMdCreate, { ...request });
   }
 
   /** Calls Rust operation Op.AgentsMdLoad. */
   agentsMdLoad(request: ops.AgentsMdLoadRequest): ops.AgentsMdLoadResponse {
-    return this.invoke<ops.AgentsMdLoadResponse>(Op.AgentsMdLoad, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AgentsMdLoadResponse>(Op.AgentsMdLoad, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentsMdLoad off the event loop. */
+  agentsMdLoadAsync(request: ops.AgentsMdLoadRequest): Promise<ops.AgentsMdLoadResponse> {
+    return invokeRustOperationAsync<ops.AgentsMdLoadResponse>(Op.AgentsMdLoad, { ...request });
   }
 
   /** Calls Rust operation Op.AguiEventSse. */
   aguiEventSse(request: ops.AguiEventSseRequest): ops.AguiEventSseResponse {
-    return this.invoke<ops.AguiEventSseResponse>(Op.AguiEventSse, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AguiEventSseResponse>(Op.AguiEventSse, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AguiEventSse off the event loop. */
+  aguiEventSseAsync(request: ops.AguiEventSseRequest): Promise<ops.AguiEventSseResponse> {
+    return invokeRustOperationAsync<ops.AguiEventSseResponse>(Op.AguiEventSse, { ...request });
   }
 
   /** Calls Rust operation Op.AguiEventValidate. */
   aguiEventValidate(request: ops.AguiEventValidateRequest): ops.AguiEventValidateResponse {
-    return this.invoke<ops.AguiEventValidateResponse>(Op.AguiEventValidate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AguiEventValidateResponse>(Op.AguiEventValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AguiEventValidate off the event loop. */
+  aguiEventValidateAsync(request: ops.AguiEventValidateRequest): Promise<ops.AguiEventValidateResponse> {
+    return invokeRustOperationAsync<ops.AguiEventValidateResponse>(Op.AguiEventValidate, { ...request });
   }
 
   /** Calls Rust operation Op.AguiStreamClose. */
   aguiStreamClose(request: ops.AguiStreamCloseRequest): ops.AguiStreamCloseResponse {
-    return this.invoke<ops.AguiStreamCloseResponse>(Op.AguiStreamClose, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AguiStreamCloseResponse>(Op.AguiStreamClose, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AguiStreamClose off the event loop. */
+  aguiStreamCloseAsync(request: ops.AguiStreamCloseRequest): Promise<ops.AguiStreamCloseResponse> {
+    return invokeRustOperationAsync<ops.AguiStreamCloseResponse>(Op.AguiStreamClose, { ...request });
   }
 
   /** Calls Rust operation Op.AguiStreamCreate. */
   aguiStreamCreate(request?: ops.AguiStreamCreateRequest): ops.AguiStreamCreateResponse {
-    return this.invoke<ops.AguiStreamCreateResponse>(Op.AguiStreamCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AguiStreamCreateResponse>(Op.AguiStreamCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AguiStreamCreate off the event loop. */
+  aguiStreamCreateAsync(request?: ops.AguiStreamCreateRequest): Promise<ops.AguiStreamCreateResponse> {
+    return invokeRustOperationAsync<ops.AguiStreamCreateResponse>(Op.AguiStreamCreate, { ...request });
   }
 
   /** Calls Rust operation Op.AguiStreamEmit. */
   aguiStreamEmit(request: ops.AguiStreamEmitRequest): ops.AguiStreamEmitResponse {
-    return this.invoke<ops.AguiStreamEmitResponse>(Op.AguiStreamEmit, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AguiStreamEmitResponse>(Op.AguiStreamEmit, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AguiStreamEmit off the event loop. */
+  aguiStreamEmitAsync(request: ops.AguiStreamEmitRequest): Promise<ops.AguiStreamEmitResponse> {
+    return invokeRustOperationAsync<ops.AguiStreamEmitResponse>(Op.AguiStreamEmit, { ...request });
   }
 
   /** Calls Rust operation Op.AguiStreamReceive. */
   aguiStreamReceive(request: ops.AguiStreamReceiveRequest): ops.AguiStreamReceiveResponse {
-    return this.invoke<ops.AguiStreamReceiveResponse>(Op.AguiStreamReceive, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AguiStreamReceiveResponse>(Op.AguiStreamReceive, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AguiStreamReceive off the event loop. */
+  aguiStreamReceiveAsync(request: ops.AguiStreamReceiveRequest): Promise<ops.AguiStreamReceiveResponse> {
+    return invokeRustOperationAsync<ops.AguiStreamReceiveResponse>(Op.AguiStreamReceive, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalActionsIndex. */
   approvalActionsIndex(request: ops.ApprovalActionsIndexRequest): ops.ApprovalActionsIndexResponse {
-    return this.invoke<ops.ApprovalActionsIndexResponse>(Op.ApprovalActionsIndex, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalActionsIndexResponse>(Op.ApprovalActionsIndex, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalActionsIndex off the event loop. */
+  approvalActionsIndexAsync(request: ops.ApprovalActionsIndexRequest): Promise<ops.ApprovalActionsIndexResponse> {
+    return invokeRustOperationAsync<ops.ApprovalActionsIndexResponse>(Op.ApprovalActionsIndex, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalActionsValidate. */
   approvalActionsValidate(request: ops.ApprovalActionsValidateRequest): ops.ApprovalActionsValidateResponse {
-    return this.invoke<ops.ApprovalActionsValidateResponse>(Op.ApprovalActionsValidate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalActionsValidateResponse>(Op.ApprovalActionsValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalActionsValidate off the event loop. */
+  approvalActionsValidateAsync(request: ops.ApprovalActionsValidateRequest): Promise<ops.ApprovalActionsValidateResponse> {
+    return invokeRustOperationAsync<ops.ApprovalActionsValidateResponse>(Op.ApprovalActionsValidate, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeBegin. */
   approvalResumeBegin(request: ops.ApprovalResumeBeginRequest): ops.ApprovalResumeBeginResponse {
-    return this.invoke<ops.ApprovalResumeBeginResponse>(Op.ApprovalResumeBegin, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeBeginResponse>(Op.ApprovalResumeBegin, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeBegin off the event loop. */
+  approvalResumeBeginAsync(request: ops.ApprovalResumeBeginRequest): Promise<ops.ApprovalResumeBeginResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeBeginResponse>(Op.ApprovalResumeBegin, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeFinish. */
   approvalResumeFinish(request: ops.ApprovalResumeFinishRequest): ops.ApprovalResumeFinishResponse {
-    return this.invoke<ops.ApprovalResumeFinishResponse>(Op.ApprovalResumeFinish, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeFinishResponse>(Op.ApprovalResumeFinish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeFinish off the event loop. */
+  approvalResumeFinishAsync(request: ops.ApprovalResumeFinishRequest): Promise<ops.ApprovalResumeFinishResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeFinishResponse>(Op.ApprovalResumeFinish, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeHistory. */
   approvalResumeHistory(request: ops.ApprovalResumeHistoryRequest): ops.ApprovalResumeHistoryResponse {
-    return this.invoke<ops.ApprovalResumeHistoryResponse>(Op.ApprovalResumeHistory, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeHistoryResponse>(Op.ApprovalResumeHistory, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeHistory off the event loop. */
+  approvalResumeHistoryAsync(request: ops.ApprovalResumeHistoryRequest): Promise<ops.ApprovalResumeHistoryResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeHistoryResponse>(Op.ApprovalResumeHistory, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeInspect. */
   approvalResumeInspect(request: ops.ApprovalResumeInspectRequest): ops.ApprovalResumeInspectResponse {
-    return this.invoke<ops.ApprovalResumeInspectResponse>(Op.ApprovalResumeInspect, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeInspectResponse>(Op.ApprovalResumeInspect, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeInspect off the event loop. */
+  approvalResumeInspectAsync(request: ops.ApprovalResumeInspectRequest): Promise<ops.ApprovalResumeInspectResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeInspectResponse>(Op.ApprovalResumeInspect, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumePersistReapproval. */
   approvalResumePersistReapproval(request: ops.ApprovalResumePersistReapprovalRequest): ops.ApprovalResumePersistReapprovalResponse {
-    return this.invoke<ops.ApprovalResumePersistReapprovalResponse>(Op.ApprovalResumePersistReapproval, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumePersistReapprovalResponse>(Op.ApprovalResumePersistReapproval, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumePersistReapproval off the event loop. */
+  approvalResumePersistReapprovalAsync(request: ops.ApprovalResumePersistReapprovalRequest): Promise<ops.ApprovalResumePersistReapprovalResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumePersistReapprovalResponse>(Op.ApprovalResumePersistReapproval, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSaveProgress. */
   approvalResumeSaveProgress(request: ops.ApprovalResumeSaveProgressRequest): ops.ApprovalResumeSaveProgressResponse {
-    return this.invoke<ops.ApprovalResumeSaveProgressResponse>(Op.ApprovalResumeSaveProgress, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSaveProgressResponse>(Op.ApprovalResumeSaveProgress, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSaveProgress off the event loop. */
+  approvalResumeSaveProgressAsync(request: ops.ApprovalResumeSaveProgressRequest): Promise<ops.ApprovalResumeSaveProgressResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSaveProgressResponse>(Op.ApprovalResumeSaveProgress, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSessionBegin. */
   approvalResumeSessionBegin(request: ops.ApprovalResumeSessionBeginRequest): ops.ApprovalResumeSessionBeginResponse {
-    return this.invoke<ops.ApprovalResumeSessionBeginResponse>(Op.ApprovalResumeSessionBegin, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSessionBeginResponse>(Op.ApprovalResumeSessionBegin, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSessionBegin off the event loop. */
+  approvalResumeSessionBeginAsync(request: ops.ApprovalResumeSessionBeginRequest): Promise<ops.ApprovalResumeSessionBeginResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSessionBeginResponse>(Op.ApprovalResumeSessionBegin, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSessionFinish. */
   approvalResumeSessionFinish(request: ops.ApprovalResumeSessionFinishRequest): ops.ApprovalResumeSessionFinishResponse {
-    return this.invoke<ops.ApprovalResumeSessionFinishResponse>(Op.ApprovalResumeSessionFinish, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSessionFinishResponse>(Op.ApprovalResumeSessionFinish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSessionFinish off the event loop. */
+  approvalResumeSessionFinishAsync(request: ops.ApprovalResumeSessionFinishRequest): Promise<ops.ApprovalResumeSessionFinishResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSessionFinishResponse>(Op.ApprovalResumeSessionFinish, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSessionInspect. */
   approvalResumeSessionInspect(request: ops.ApprovalResumeSessionInspectRequest): ops.ApprovalResumeSessionInspectResponse {
-    return this.invoke<ops.ApprovalResumeSessionInspectResponse>(Op.ApprovalResumeSessionInspect, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSessionInspectResponse>(Op.ApprovalResumeSessionInspect, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSessionInspect off the event loop. */
+  approvalResumeSessionInspectAsync(request: ops.ApprovalResumeSessionInspectRequest): Promise<ops.ApprovalResumeSessionInspectResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSessionInspectResponse>(Op.ApprovalResumeSessionInspect, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSessionSaveProgress. */
   approvalResumeSessionSaveProgress(request: ops.ApprovalResumeSessionSaveProgressRequest): ops.ApprovalResumeSessionSaveProgressResponse {
-    return this.invoke<ops.ApprovalResumeSessionSaveProgressResponse>(Op.ApprovalResumeSessionSaveProgress, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSessionSaveProgressResponse>(Op.ApprovalResumeSessionSaveProgress, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSessionSaveProgress off the event loop. */
+  approvalResumeSessionSaveProgressAsync(request: ops.ApprovalResumeSessionSaveProgressRequest): Promise<ops.ApprovalResumeSessionSaveProgressResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSessionSaveProgressResponse>(Op.ApprovalResumeSessionSaveProgress, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSessionSettle. */
   approvalResumeSessionSettle(request: ops.ApprovalResumeSessionSettleRequest): ops.ApprovalResumeSessionSettleResponse {
-    return this.invoke<ops.ApprovalResumeSessionSettleResponse>(Op.ApprovalResumeSessionSettle, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSessionSettleResponse>(Op.ApprovalResumeSessionSettle, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSessionSettle off the event loop. */
+  approvalResumeSessionSettleAsync(request: ops.ApprovalResumeSessionSettleRequest): Promise<ops.ApprovalResumeSessionSettleResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSessionSettleResponse>(Op.ApprovalResumeSessionSettle, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSessionState. */
   approvalResumeSessionState(request: ops.ApprovalResumeSessionStateRequest): ops.ApprovalResumeSessionStateResponse {
-    return this.invoke<ops.ApprovalResumeSessionStateResponse>(Op.ApprovalResumeSessionState, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSessionStateResponse>(Op.ApprovalResumeSessionState, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSessionState off the event loop. */
+  approvalResumeSessionStateAsync(request: ops.ApprovalResumeSessionStateRequest): Promise<ops.ApprovalResumeSessionStateResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSessionStateResponse>(Op.ApprovalResumeSessionState, { ...request });
   }
 
   /** Calls Rust operation Op.ApprovalResumeSettle. */
   approvalResumeSettle(request: ops.ApprovalResumeSettleRequest): ops.ApprovalResumeSettleResponse {
-    return this.invoke<ops.ApprovalResumeSettleResponse>(Op.ApprovalResumeSettle, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ApprovalResumeSettleResponse>(Op.ApprovalResumeSettle, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ApprovalResumeSettle off the event loop. */
+  approvalResumeSettleAsync(request: ops.ApprovalResumeSettleRequest): Promise<ops.ApprovalResumeSettleResponse> {
+    return invokeRustOperationAsync<ops.ApprovalResumeSettleResponse>(Op.ApprovalResumeSettle, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetCancel. */
   asyncFleetCancel(request: ops.AsyncFleetCancelRequest): ops.AsyncFleetCancelResponse {
-    return this.invoke<ops.AsyncFleetCancelResponse>(Op.AsyncFleetCancel, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetCancelResponse>(Op.AsyncFleetCancel, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetCancel off the event loop. */
+  asyncFleetCancelAsync(request: ops.AsyncFleetCancelRequest): Promise<ops.AsyncFleetCancelResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetCancelResponse>(Op.AsyncFleetCancel, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetClose. */
   asyncFleetClose(request: ops.AsyncFleetCloseRequest): ops.AsyncFleetCloseResponse {
-    return this.invoke<ops.AsyncFleetCloseResponse>(Op.AsyncFleetClose, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetCloseResponse>(Op.AsyncFleetClose, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetClose off the event loop. */
+  asyncFleetCloseAsync(request: ops.AsyncFleetCloseRequest): Promise<ops.AsyncFleetCloseResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetCloseResponse>(Op.AsyncFleetClose, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetDrain. */
   asyncFleetDrain(request: ops.AsyncFleetDrainRequest): ops.AsyncFleetDrainResponse {
-    return this.invoke<ops.AsyncFleetDrainResponse>(Op.AsyncFleetDrain, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetDrainResponse>(Op.AsyncFleetDrain, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetDrain off the event loop. */
+  asyncFleetDrainAsync(request: ops.AsyncFleetDrainRequest): Promise<ops.AsyncFleetDrainResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetDrainResponse>(Op.AsyncFleetDrain, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetGet. */
   asyncFleetGet(request: ops.AsyncFleetGetRequest): ops.AsyncFleetGetResponse {
-    return this.invoke<ops.AsyncFleetGetResponse>(Op.AsyncFleetGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetGetResponse>(Op.AsyncFleetGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetGet off the event loop. */
+  asyncFleetGetAsync(request: ops.AsyncFleetGetRequest): Promise<ops.AsyncFleetGetResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetGetResponse>(Op.AsyncFleetGet, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetLaunch. */
   asyncFleetLaunch(request: ops.AsyncFleetLaunchRequest): ops.AsyncFleetLaunchResponse {
-    return this.invoke<ops.AsyncFleetLaunchResponse>(Op.AsyncFleetLaunch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetLaunchResponse>(Op.AsyncFleetLaunch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetLaunch off the event loop. */
+  asyncFleetLaunchAsync(request: ops.AsyncFleetLaunchRequest): Promise<ops.AsyncFleetLaunchResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetLaunchResponse>(Op.AsyncFleetLaunch, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetList. */
   asyncFleetList(request: ops.AsyncFleetListRequest): ops.AsyncFleetListResponse {
-    return this.invoke<ops.AsyncFleetListResponse>(Op.AsyncFleetList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetListResponse>(Op.AsyncFleetList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetList off the event loop. */
+  asyncFleetListAsync(request: ops.AsyncFleetListRequest): Promise<ops.AsyncFleetListResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetListResponse>(Op.AsyncFleetList, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetRegisterSubagent. */
   asyncFleetRegisterSubagent(request: ops.AsyncFleetRegisterSubagentRequest): ops.AsyncFleetRegisterSubagentResponse {
-    return this.invoke<ops.AsyncFleetRegisterSubagentResponse>(Op.AsyncFleetRegisterSubagent, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetRegisterSubagentResponse>(Op.AsyncFleetRegisterSubagent, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetRegisterSubagent off the event loop. */
+  asyncFleetRegisterSubagentAsync(request: ops.AsyncFleetRegisterSubagentRequest): Promise<ops.AsyncFleetRegisterSubagentResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetRegisterSubagentResponse>(Op.AsyncFleetRegisterSubagent, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetToolAction. */
   asyncFleetToolAction(request: ops.AsyncFleetToolActionRequest): ops.AsyncFleetToolActionResponse {
-    return this.invoke<ops.AsyncFleetToolActionResponse>(Op.AsyncFleetToolAction, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetToolActionResponse>(Op.AsyncFleetToolAction, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetToolAction off the event loop. */
+  asyncFleetToolActionAsync(request: ops.AsyncFleetToolActionRequest): Promise<ops.AsyncFleetToolActionResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetToolActionResponse>(Op.AsyncFleetToolAction, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncFleetToolDefinitions. */
   asyncFleetToolDefinitions(request: ops.AsyncFleetToolDefinitionsRequest): ops.AsyncFleetToolDefinitionsResponse {
-    return this.invoke<ops.AsyncFleetToolDefinitionsResponse>(Op.AsyncFleetToolDefinitions, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncFleetToolDefinitionsResponse>(Op.AsyncFleetToolDefinitions, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncFleetToolDefinitions off the event loop. */
+  asyncFleetToolDefinitionsAsync(request: ops.AsyncFleetToolDefinitionsRequest): Promise<ops.AsyncFleetToolDefinitionsResponse> {
+    return invokeRustOperationAsync<ops.AsyncFleetToolDefinitionsResponse>(Op.AsyncFleetToolDefinitions, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobFormat. */
   asyncJobFormat(request: ops.AsyncJobFormatRequest): ops.AsyncJobFormatResponse {
-    return this.invoke<ops.AsyncJobFormatResponse>(Op.AsyncJobFormat, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobFormatResponse>(Op.AsyncJobFormat, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobFormat off the event loop. */
+  asyncJobFormatAsync(request: ops.AsyncJobFormatRequest): Promise<ops.AsyncJobFormatResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobFormatResponse>(Op.AsyncJobFormat, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobToolDefinitions. */
   asyncJobToolDefinitions(request?: ops.AsyncJobToolDefinitionsRequest): ops.AsyncJobToolDefinitionsResponse {
-    return this.invoke<ops.AsyncJobToolDefinitionsResponse>(Op.AsyncJobToolDefinitions, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobToolDefinitionsResponse>(Op.AsyncJobToolDefinitions, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobToolDefinitions off the event loop. */
+  asyncJobToolDefinitionsAsync(request?: ops.AsyncJobToolDefinitionsRequest): Promise<ops.AsyncJobToolDefinitionsResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobToolDefinitionsResponse>(Op.AsyncJobToolDefinitions, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsCallbackResult. */
   asyncJobsCallbackResult(request: ops.AsyncJobsCallbackResultRequest): ops.AsyncJobsCallbackResultResponse {
-    return this.invoke<ops.AsyncJobsCallbackResultResponse>(Op.AsyncJobsCallbackResult, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsCallbackResultResponse>(Op.AsyncJobsCallbackResult, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsCallbackResult off the event loop. */
+  asyncJobsCallbackResultAsync(request: ops.AsyncJobsCallbackResultRequest): Promise<ops.AsyncJobsCallbackResultResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsCallbackResultResponse>(Op.AsyncJobsCallbackResult, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsCancel. */
   asyncJobsCancel(request: ops.AsyncJobsCancelRequest): ops.AsyncJobsCancelResponse {
-    return this.invoke<ops.AsyncJobsCancelResponse>(Op.AsyncJobsCancel, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsCancelResponse>(Op.AsyncJobsCancel, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsCancel off the event loop. */
+  asyncJobsCancelAsync(request: ops.AsyncJobsCancelRequest): Promise<ops.AsyncJobsCancelResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsCancelResponse>(Op.AsyncJobsCancel, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsCancelClaimed. */
   asyncJobsCancelClaimed(request: ops.AsyncJobsCancelClaimedRequest): ops.AsyncJobsCancelClaimedResponse {
-    return this.invoke<ops.AsyncJobsCancelClaimedResponse>(Op.AsyncJobsCancelClaimed, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsCancelClaimedResponse>(Op.AsyncJobsCancelClaimed, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsCancelClaimed off the event loop. */
+  asyncJobsCancelClaimedAsync(request: ops.AsyncJobsCancelClaimedRequest): Promise<ops.AsyncJobsCancelClaimedResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsCancelClaimedResponse>(Op.AsyncJobsCancelClaimed, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsClaim. */
   asyncJobsClaim(request: ops.AsyncJobsClaimRequest): ops.AsyncJobsClaimResponse {
-    return this.invoke<ops.AsyncJobsClaimResponse>(Op.AsyncJobsClaim, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsClaimResponse>(Op.AsyncJobsClaim, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsClaim off the event loop. */
+  asyncJobsClaimAsync(request: ops.AsyncJobsClaimRequest): Promise<ops.AsyncJobsClaimResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsClaimResponse>(Op.AsyncJobsClaim, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsComplete. */
   asyncJobsComplete(request: ops.AsyncJobsCompleteRequest): ops.AsyncJobsCompleteResponse {
-    return this.invoke<ops.AsyncJobsCompleteResponse>(Op.AsyncJobsComplete, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsCompleteResponse>(Op.AsyncJobsComplete, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsComplete off the event loop. */
+  asyncJobsCompleteAsync(request: ops.AsyncJobsCompleteRequest): Promise<ops.AsyncJobsCompleteResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsCompleteResponse>(Op.AsyncJobsComplete, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsCompleteClaimed. */
   asyncJobsCompleteClaimed(request: ops.AsyncJobsCompleteClaimedRequest): ops.AsyncJobsCompleteClaimedResponse {
-    return this.invoke<ops.AsyncJobsCompleteClaimedResponse>(Op.AsyncJobsCompleteClaimed, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsCompleteClaimedResponse>(Op.AsyncJobsCompleteClaimed, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsCompleteClaimed off the event loop. */
+  asyncJobsCompleteClaimedAsync(request: ops.AsyncJobsCompleteClaimedRequest): Promise<ops.AsyncJobsCompleteClaimedResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsCompleteClaimedResponse>(Op.AsyncJobsCompleteClaimed, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsCreate. */
   asyncJobsCreate(request?: ops.AsyncJobsCreateRequest): ops.AsyncJobsCreateResponse {
-    return this.invoke<ops.AsyncJobsCreateResponse>(Op.AsyncJobsCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsCreateResponse>(Op.AsyncJobsCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsCreate off the event loop. */
+  asyncJobsCreateAsync(request?: ops.AsyncJobsCreateRequest): Promise<ops.AsyncJobsCreateResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsCreateResponse>(Op.AsyncJobsCreate, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsFail. */
   asyncJobsFail(request: ops.AsyncJobsFailRequest): ops.AsyncJobsFailResponse {
-    return this.invoke<ops.AsyncJobsFailResponse>(Op.AsyncJobsFail, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsFailResponse>(Op.AsyncJobsFail, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsFail off the event loop. */
+  asyncJobsFailAsync(request: ops.AsyncJobsFailRequest): Promise<ops.AsyncJobsFailResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsFailResponse>(Op.AsyncJobsFail, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsFailClaimed. */
   asyncJobsFailClaimed(request: ops.AsyncJobsFailClaimedRequest): ops.AsyncJobsFailClaimedResponse {
-    return this.invoke<ops.AsyncJobsFailClaimedResponse>(Op.AsyncJobsFailClaimed, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsFailClaimedResponse>(Op.AsyncJobsFailClaimed, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsFailClaimed off the event loop. */
+  asyncJobsFailClaimedAsync(request: ops.AsyncJobsFailClaimedRequest): Promise<ops.AsyncJobsFailClaimedResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsFailClaimedResponse>(Op.AsyncJobsFailClaimed, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsGet. */
   asyncJobsGet(request: ops.AsyncJobsGetRequest): ops.AsyncJobsGetResponse {
-    return this.invoke<ops.AsyncJobsGetResponse>(Op.AsyncJobsGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsGetResponse>(Op.AsyncJobsGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsGet off the event loop. */
+  asyncJobsGetAsync(request: ops.AsyncJobsGetRequest): Promise<ops.AsyncJobsGetResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsGetResponse>(Op.AsyncJobsGet, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsLaunch. */
   asyncJobsLaunch(request: ops.AsyncJobsLaunchRequest): ops.AsyncJobsLaunchResponse {
-    return this.invoke<ops.AsyncJobsLaunchResponse>(Op.AsyncJobsLaunch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsLaunchResponse>(Op.AsyncJobsLaunch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsLaunch off the event loop. */
+  asyncJobsLaunchAsync(request: ops.AsyncJobsLaunchRequest): Promise<ops.AsyncJobsLaunchResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsLaunchResponse>(Op.AsyncJobsLaunch, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsList. */
   asyncJobsList(request: ops.AsyncJobsListRequest): ops.AsyncJobsListResponse {
-    return this.invoke<ops.AsyncJobsListResponse>(Op.AsyncJobsList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsListResponse>(Op.AsyncJobsList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsList off the event loop. */
+  asyncJobsListAsync(request: ops.AsyncJobsListRequest): Promise<ops.AsyncJobsListResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsListResponse>(Op.AsyncJobsList, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsReconcile. */
   asyncJobsReconcile(request: ops.AsyncJobsReconcileRequest): ops.AsyncJobsReconcileResponse {
-    return this.invoke<ops.AsyncJobsReconcileResponse>(Op.AsyncJobsReconcile, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsReconcileResponse>(Op.AsyncJobsReconcile, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsReconcile off the event loop. */
+  asyncJobsReconcileAsync(request: ops.AsyncJobsReconcileRequest): Promise<ops.AsyncJobsReconcileResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsReconcileResponse>(Op.AsyncJobsReconcile, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsRelease. */
   asyncJobsRelease(request: ops.AsyncJobsReleaseRequest): ops.AsyncJobsReleaseResponse {
-    return this.invoke<ops.AsyncJobsReleaseResponse>(Op.AsyncJobsRelease, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsReleaseResponse>(Op.AsyncJobsRelease, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsRelease off the event loop. */
+  asyncJobsReleaseAsync(request: ops.AsyncJobsReleaseRequest): Promise<ops.AsyncJobsReleaseResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsReleaseResponse>(Op.AsyncJobsRelease, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsRenew. */
   asyncJobsRenew(request: ops.AsyncJobsRenewRequest): ops.AsyncJobsRenewResponse {
-    return this.invoke<ops.AsyncJobsRenewResponse>(Op.AsyncJobsRenew, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsRenewResponse>(Op.AsyncJobsRenew, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsRenew off the event loop. */
+  asyncJobsRenewAsync(request: ops.AsyncJobsRenewRequest): Promise<ops.AsyncJobsRenewResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsRenewResponse>(Op.AsyncJobsRenew, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsToolAction. */
   asyncJobsToolAction(request: ops.AsyncJobsToolActionRequest): ops.AsyncJobsToolActionResponse {
-    return this.invoke<ops.AsyncJobsToolActionResponse>(Op.AsyncJobsToolAction, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsToolActionResponse>(Op.AsyncJobsToolAction, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsToolAction off the event loop. */
+  asyncJobsToolActionAsync(request: ops.AsyncJobsToolActionRequest): Promise<ops.AsyncJobsToolActionResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsToolActionResponse>(Op.AsyncJobsToolAction, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsUpdate. */
   asyncJobsUpdate(request: ops.AsyncJobsUpdateRequest): ops.AsyncJobsUpdateResponse {
-    return this.invoke<ops.AsyncJobsUpdateResponse>(Op.AsyncJobsUpdate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsUpdateResponse>(Op.AsyncJobsUpdate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsUpdate off the event loop. */
+  asyncJobsUpdateAsync(request: ops.AsyncJobsUpdateRequest): Promise<ops.AsyncJobsUpdateResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsUpdateResponse>(Op.AsyncJobsUpdate, { ...request });
   }
 
   /** Calls Rust operation Op.AsyncJobsUpdateClaimed. */
   asyncJobsUpdateClaimed(request: ops.AsyncJobsUpdateClaimedRequest): ops.AsyncJobsUpdateClaimedResponse {
-    return this.invoke<ops.AsyncJobsUpdateClaimedResponse>(Op.AsyncJobsUpdateClaimed, { ...request } as StorageJsonObject);
+    return this.invoke<ops.AsyncJobsUpdateClaimedResponse>(Op.AsyncJobsUpdateClaimed, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AsyncJobsUpdateClaimed off the event loop. */
+  asyncJobsUpdateClaimedAsync(request: ops.AsyncJobsUpdateClaimedRequest): Promise<ops.AsyncJobsUpdateClaimedResponse> {
+    return invokeRustOperationAsync<ops.AsyncJobsUpdateClaimedResponse>(Op.AsyncJobsUpdateClaimed, { ...request });
   }
 
   /** Calls Rust operation Op.Bm25Add. */
   bm25Add(request: ops.Bm25AddRequest): ops.Bm25AddResponse {
-    return this.invoke<ops.Bm25AddResponse>(Op.Bm25Add, { ...request } as StorageJsonObject);
+    return this.invoke<ops.Bm25AddResponse>(Op.Bm25Add, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.Bm25Add off the event loop. */
+  bm25AddAsync(request: ops.Bm25AddRequest): Promise<ops.Bm25AddResponse> {
+    return invokeRustOperationAsync<ops.Bm25AddResponse>(Op.Bm25Add, { ...request });
   }
 
   /** Calls Rust operation Op.Bm25Create. */
   bm25Create(request?: ops.Bm25CreateRequest): ops.Bm25CreateResponse {
-    return this.invoke<ops.Bm25CreateResponse>(Op.Bm25Create, { ...request } as StorageJsonObject);
+    return this.invoke<ops.Bm25CreateResponse>(Op.Bm25Create, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.Bm25Create off the event loop. */
+  bm25CreateAsync(request?: ops.Bm25CreateRequest): Promise<ops.Bm25CreateResponse> {
+    return invokeRustOperationAsync<ops.Bm25CreateResponse>(Op.Bm25Create, { ...request });
   }
 
   /** Calls Rust operation Op.Bm25NumDocs. */
   bm25NumDocs(request: ops.Bm25NumDocsRequest): ops.Bm25NumDocsResponse {
-    return this.invoke<ops.Bm25NumDocsResponse>(Op.Bm25NumDocs, { ...request } as StorageJsonObject);
+    return this.invoke<ops.Bm25NumDocsResponse>(Op.Bm25NumDocs, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.Bm25NumDocs off the event loop. */
+  bm25NumDocsAsync(request: ops.Bm25NumDocsRequest): Promise<ops.Bm25NumDocsResponse> {
+    return invokeRustOperationAsync<ops.Bm25NumDocsResponse>(Op.Bm25NumDocs, { ...request });
   }
 
   /** Calls Rust operation Op.Bm25Search. */
   bm25Search(request: ops.Bm25SearchRequest): ops.Bm25SearchResponse {
-    return this.invoke<ops.Bm25SearchResponse>(Op.Bm25Search, { ...request } as StorageJsonObject);
+    return this.invoke<ops.Bm25SearchResponse>(Op.Bm25Search, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.Bm25Search off the event loop. */
+  bm25SearchAsync(request: ops.Bm25SearchRequest): Promise<ops.Bm25SearchResponse> {
+    return invokeRustOperationAsync<ops.Bm25SearchResponse>(Op.Bm25Search, { ...request });
   }
 
   /** Calls Rust operation Op.Bm25Tokenize. */
   bm25Tokenize(request: ops.Bm25TokenizeRequest): ops.Bm25TokenizeResponse {
-    return this.invoke<ops.Bm25TokenizeResponse>(Op.Bm25Tokenize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.Bm25TokenizeResponse>(Op.Bm25Tokenize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.Bm25Tokenize off the event loop. */
+  bm25TokenizeAsync(request: ops.Bm25TokenizeRequest): Promise<ops.Bm25TokenizeResponse> {
+    return invokeRustOperationAsync<ops.Bm25TokenizeResponse>(Op.Bm25Tokenize, { ...request });
   }
 
   /** Calls Rust operation Op.ContextAgentTools. */
   contextAgentTools(request: ops.ContextAgentToolsRequest): ops.ContextAgentToolsResponse {
-    return this.invoke<ops.ContextAgentToolsResponse>(Op.ContextAgentTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextAgentToolsResponse>(Op.ContextAgentTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextAgentTools off the event loop. */
+  contextAgentToolsAsync(request: ops.ContextAgentToolsRequest): Promise<ops.ContextAgentToolsResponse> {
+    return invokeRustOperationAsync<ops.ContextAgentToolsResponse>(Op.ContextAgentTools, { ...request });
   }
 
   /** Calls Rust operation Op.ContextAppend. */
   contextAppend(request: ops.ContextAppendRequest): ops.ContextAppendResponse {
-    return this.invoke<ops.ContextAppendResponse>(Op.ContextAppend, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextAppendResponse>(Op.ContextAppend, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextAppend off the event loop. */
+  contextAppendAsync(request: ops.ContextAppendRequest): Promise<ops.ContextAppendResponse> {
+    return invokeRustOperationAsync<ops.ContextAppendResponse>(Op.ContextAppend, { ...request });
   }
 
   /** Calls Rust operation Op.ContextBlackboardAction. */
   contextBlackboardAction(request: ops.ContextBlackboardActionRequest): ops.ContextBlackboardActionResponse {
-    return this.invoke<ops.ContextBlackboardActionResponse>(Op.ContextBlackboardAction, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextBlackboardActionResponse>(Op.ContextBlackboardAction, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextBlackboardAction off the event loop. */
+  contextBlackboardActionAsync(request: ops.ContextBlackboardActionRequest): Promise<ops.ContextBlackboardActionResponse> {
+    return invokeRustOperationAsync<ops.ContextBlackboardActionResponse>(Op.ContextBlackboardAction, { ...request });
   }
 
   /** Calls Rust operation Op.ContextCheckStoragePath. */
   contextCheckStoragePath(request: ops.ContextCheckStoragePathRequest): ops.ContextCheckStoragePathResponse {
-    return this.invoke<ops.ContextCheckStoragePathResponse>(Op.ContextCheckStoragePath, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextCheckStoragePathResponse>(Op.ContextCheckStoragePath, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextCheckStoragePath off the event loop. */
+  contextCheckStoragePathAsync(request: ops.ContextCheckStoragePathRequest): Promise<ops.ContextCheckStoragePathResponse> {
+    return invokeRustOperationAsync<ops.ContextCheckStoragePathResponse>(Op.ContextCheckStoragePath, { ...request });
   }
 
   /** Calls Rust operation Op.ContextClear. */
   contextClear(request: ops.ContextClearRequest): ops.ContextClearResponse {
-    return this.invoke<ops.ContextClearResponse>(Op.ContextClear, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextClearResponse>(Op.ContextClear, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextClear off the event loop. */
+  contextClearAsync(request: ops.ContextClearRequest): Promise<ops.ContextClearResponse> {
+    return invokeRustOperationAsync<ops.ContextClearResponse>(Op.ContextClear, { ...request });
   }
 
   /** Calls Rust operation Op.ContextCompactMessages. */
-  contextCompactMessages(request?: ops.ContextCompactMessagesRequest): ops.ContextCompactMessagesResponse {
-    return this.invoke<ops.ContextCompactMessagesResponse>(Op.ContextCompactMessages, { ...request } as StorageJsonObject);
+  contextCompactMessages(request?: ops.ContextCompactMessagesRequest): JsonValue {
+    return this.invoke<JsonValue>(Op.ContextCompactMessages, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextCompactMessages off the event loop. */
+  contextCompactMessagesAsync(request?: ops.ContextCompactMessagesRequest): Promise<JsonValue> {
+    return invokeRustOperationAsync<JsonValue>(Op.ContextCompactMessages, { ...request });
   }
 
   /** Calls Rust operation Op.ContextCreate. */
   contextCreate(request?: ops.ContextCreateRequest): ops.ContextCreateResponse {
-    return this.invoke<ops.ContextCreateResponse>(Op.ContextCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextCreateResponse>(Op.ContextCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextCreate off the event loop. */
+  contextCreateAsync(request?: ops.ContextCreateRequest): Promise<ops.ContextCreateResponse> {
+    return invokeRustOperationAsync<ops.ContextCreateResponse>(Op.ContextCreate, { ...request });
   }
 
   /** Calls Rust operation Op.ContextDelete. */
   contextDelete(request: ops.ContextDeleteRequest): ops.ContextDeleteResponse {
-    return this.invoke<ops.ContextDeleteResponse>(Op.ContextDelete, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextDeleteResponse>(Op.ContextDelete, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextDelete off the event loop. */
+  contextDeleteAsync(request: ops.ContextDeleteRequest): Promise<ops.ContextDeleteResponse> {
+    return invokeRustOperationAsync<ops.ContextDeleteResponse>(Op.ContextDelete, { ...request });
   }
 
   /** Calls Rust operation Op.ContextDocumentCompare. */
   contextDocumentCompare(request: ops.ContextDocumentCompareRequest): ops.ContextDocumentCompareResponse {
-    return this.invoke<ops.ContextDocumentCompareResponse>(Op.ContextDocumentCompare, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextDocumentCompareResponse>(Op.ContextDocumentCompare, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextDocumentCompare off the event loop. */
+  contextDocumentCompareAsync(request: ops.ContextDocumentCompareRequest): Promise<ops.ContextDocumentCompareResponse> {
+    return invokeRustOperationAsync<ops.ContextDocumentCompareResponse>(Op.ContextDocumentCompare, { ...request });
   }
 
   /** Calls Rust operation Op.ContextDocumentInspect. */
   contextDocumentInspect(request: ops.ContextDocumentInspectRequest): ops.ContextDocumentInspectResponse {
-    return this.invoke<ops.ContextDocumentInspectResponse>(Op.ContextDocumentInspect, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextDocumentInspectResponse>(Op.ContextDocumentInspect, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextDocumentInspect off the event loop. */
+  contextDocumentInspectAsync(request: ops.ContextDocumentInspectRequest): Promise<ops.ContextDocumentInspectResponse> {
+    return invokeRustOperationAsync<ops.ContextDocumentInspectResponse>(Op.ContextDocumentInspect, { ...request });
   }
 
   /** Calls Rust operation Op.ContextDocumentRead. */
   contextDocumentRead(request: ops.ContextDocumentReadRequest): ops.ContextDocumentReadResponse {
-    return this.invoke<ops.ContextDocumentReadResponse>(Op.ContextDocumentRead, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextDocumentReadResponse>(Op.ContextDocumentRead, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextDocumentRead off the event loop. */
+  contextDocumentReadAsync(request: ops.ContextDocumentReadRequest): Promise<ops.ContextDocumentReadResponse> {
+    return invokeRustOperationAsync<ops.ContextDocumentReadResponse>(Op.ContextDocumentRead, { ...request });
   }
 
   /** Calls Rust operation Op.ContextDocumentSearch. */
   contextDocumentSearch(request: ops.ContextDocumentSearchRequest): ops.ContextDocumentSearchResponse {
-    return this.invoke<ops.ContextDocumentSearchResponse>(Op.ContextDocumentSearch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextDocumentSearchResponse>(Op.ContextDocumentSearch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextDocumentSearch off the event loop. */
+  contextDocumentSearchAsync(request: ops.ContextDocumentSearchRequest): Promise<ops.ContextDocumentSearchResponse> {
+    return invokeRustOperationAsync<ops.ContextDocumentSearchResponse>(Op.ContextDocumentSearch, { ...request });
   }
 
   /** Calls Rust operation Op.ContextDocumentStats. */
   contextDocumentStats(request: ops.ContextDocumentStatsRequest): ops.ContextDocumentStatsResponse {
-    return this.invoke<ops.ContextDocumentStatsResponse>(Op.ContextDocumentStats, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextDocumentStatsResponse>(Op.ContextDocumentStats, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextDocumentStats off the event loop. */
+  contextDocumentStatsAsync(request: ops.ContextDocumentStatsRequest): Promise<ops.ContextDocumentStatsResponse> {
+    return invokeRustOperationAsync<ops.ContextDocumentStatsResponse>(Op.ContextDocumentStats, { ...request });
   }
 
   /** Calls Rust operation Op.ContextFileRead. */
   contextFileRead(request: ops.ContextFileReadRequest): ops.ContextFileReadResponse {
-    return this.invoke<ops.ContextFileReadResponse>(Op.ContextFileRead, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextFileReadResponse>(Op.ContextFileRead, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextFileRead off the event loop. */
+  contextFileReadAsync(request: ops.ContextFileReadRequest): Promise<ops.ContextFileReadResponse> {
+    return invokeRustOperationAsync<ops.ContextFileReadResponse>(Op.ContextFileRead, { ...request });
   }
 
   /** Calls Rust operation Op.ContextFileWrite. */
   contextFileWrite(request: ops.ContextFileWriteRequest): ops.ContextFileWriteResponse {
-    return this.invoke<ops.ContextFileWriteResponse>(Op.ContextFileWrite, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextFileWriteResponse>(Op.ContextFileWrite, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextFileWrite off the event loop. */
+  contextFileWriteAsync(request: ops.ContextFileWriteRequest): Promise<ops.ContextFileWriteResponse> {
+    return invokeRustOperationAsync<ops.ContextFileWriteResponse>(Op.ContextFileWrite, { ...request });
   }
 
   /** Calls Rust operation Op.ContextGet. */
   contextGet(request: ops.ContextGetRequest): ops.ContextGetResponse {
-    return this.invoke<ops.ContextGetResponse>(Op.ContextGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextGetResponse>(Op.ContextGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextGet off the event loop. */
+  contextGetAsync(request: ops.ContextGetRequest): Promise<ops.ContextGetResponse> {
+    return invokeRustOperationAsync<ops.ContextGetResponse>(Op.ContextGet, { ...request });
   }
 
   /** Calls Rust operation Op.ContextGrep. */
   contextGrep(request: ops.ContextGrepRequest): ops.ContextGrepResponse {
-    return this.invoke<ops.ContextGrepResponse>(Op.ContextGrep, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextGrepResponse>(Op.ContextGrep, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextGrep off the event loop. */
+  contextGrepAsync(request: ops.ContextGrepRequest): Promise<ops.ContextGrepResponse> {
+    return invokeRustOperationAsync<ops.ContextGrepResponse>(Op.ContextGrep, { ...request });
   }
 
   /** Calls Rust operation Op.ContextHas. */
   contextHas(request: ops.ContextHasRequest): ops.ContextHasResponse {
-    return this.invoke<ops.ContextHasResponse>(Op.ContextHas, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextHasResponse>(Op.ContextHas, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextHas off the event loop. */
+  contextHasAsync(request: ops.ContextHasRequest): Promise<ops.ContextHasResponse> {
+    return invokeRustOperationAsync<ops.ContextHasResponse>(Op.ContextHas, { ...request });
   }
 
   /** Calls Rust operation Op.ContextList. */
   contextList(request: ops.ContextListRequest): ops.ContextListResponse {
-    return this.invoke<ops.ContextListResponse>(Op.ContextList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextListResponse>(Op.ContextList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextList off the event loop. */
+  contextListAsync(request: ops.ContextListRequest): Promise<ops.ContextListResponse> {
+    return invokeRustOperationAsync<ops.ContextListResponse>(Op.ContextList, { ...request });
   }
 
   /** Calls Rust operation Op.ContextListFormatted. */
   contextListFormatted(request: ops.ContextListFormattedRequest): ops.ContextListFormattedResponse {
-    return this.invoke<ops.ContextListFormattedResponse>(Op.ContextListFormatted, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextListFormattedResponse>(Op.ContextListFormatted, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextListFormatted off the event loop. */
+  contextListFormattedAsync(request: ops.ContextListFormattedRequest): Promise<ops.ContextListFormattedResponse> {
+    return invokeRustOperationAsync<ops.ContextListFormattedResponse>(Op.ContextListFormatted, { ...request });
   }
 
   /** Calls Rust operation Op.ContextOffloadOutput. */
   contextOffloadOutput(request: ops.ContextOffloadOutputRequest): ops.ContextOffloadOutputResponse {
-    return this.invoke<ops.ContextOffloadOutputResponse>(Op.ContextOffloadOutput, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextOffloadOutputResponse>(Op.ContextOffloadOutput, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextOffloadOutput off the event loop. */
+  contextOffloadOutputAsync(request: ops.ContextOffloadOutputRequest): Promise<ops.ContextOffloadOutputResponse> {
+    return invokeRustOperationAsync<ops.ContextOffloadOutputResponse>(Op.ContextOffloadOutput, { ...request });
   }
 
   /** Calls Rust operation Op.ContextPatch. */
   contextPatch(request: ops.ContextPatchRequest): ops.ContextPatchResponse {
-    return this.invoke<ops.ContextPatchResponse>(Op.ContextPatch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextPatchResponse>(Op.ContextPatch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextPatch off the event loop. */
+  contextPatchAsync(request: ops.ContextPatchRequest): Promise<ops.ContextPatchResponse> {
+    return invokeRustOperationAsync<ops.ContextPatchResponse>(Op.ContextPatch, { ...request });
   }
 
   /** Calls Rust operation Op.ContextProject. */
   contextProject(request: ops.ContextProjectRequest): ops.ContextProjectResponse {
-    return this.invoke<ops.ContextProjectResponse>(Op.ContextProject, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextProjectResponse>(Op.ContextProject, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextProject off the event loop. */
+  contextProjectAsync(request: ops.ContextProjectRequest): Promise<ops.ContextProjectResponse> {
+    return invokeRustOperationAsync<ops.ContextProjectResponse>(Op.ContextProject, { ...request });
   }
 
   /** Calls Rust operation Op.ContextPrompt. */
   contextPrompt(request: ops.ContextPromptRequest): ops.ContextPromptResponse {
-    return this.invoke<ops.ContextPromptResponse>(Op.ContextPrompt, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextPromptResponse>(Op.ContextPrompt, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextPrompt off the event loop. */
+  contextPromptAsync(request: ops.ContextPromptRequest): Promise<ops.ContextPromptResponse> {
+    return invokeRustOperationAsync<ops.ContextPromptResponse>(Op.ContextPrompt, { ...request });
   }
 
   /** Calls Rust operation Op.ContextPromptProjection. */
   contextPromptProjection(request: ops.ContextPromptProjectionRequest): ops.ContextPromptProjectionResponse {
-    return this.invoke<ops.ContextPromptProjectionResponse>(Op.ContextPromptProjection, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextPromptProjectionResponse>(Op.ContextPromptProjection, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextPromptProjection off the event loop. */
+  contextPromptProjectionAsync(request: ops.ContextPromptProjectionRequest): Promise<ops.ContextPromptProjectionResponse> {
+    return invokeRustOperationAsync<ops.ContextPromptProjectionResponse>(Op.ContextPromptProjection, { ...request });
   }
 
   /** Calls Rust operation Op.ContextReadBytes. */
   contextReadBytes(request: ops.ContextReadBytesRequest): ops.ContextReadBytesResponse {
-    return this.invoke<ops.ContextReadBytesResponse>(Op.ContextReadBytes, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextReadBytesResponse>(Op.ContextReadBytes, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextReadBytes off the event loop. */
+  contextReadBytesAsync(request: ops.ContextReadBytesRequest): Promise<ops.ContextReadBytesResponse> {
+    return invokeRustOperationAsync<ops.ContextReadBytesResponse>(Op.ContextReadBytes, { ...request });
   }
 
   /** Calls Rust operation Op.ContextReadFormatted. */
   contextReadFormatted(request: ops.ContextReadFormattedRequest): ops.ContextReadFormattedResponse {
-    return this.invoke<ops.ContextReadFormattedResponse>(Op.ContextReadFormatted, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextReadFormattedResponse>(Op.ContextReadFormatted, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextReadFormatted off the event loop. */
+  contextReadFormattedAsync(request: ops.ContextReadFormattedRequest): Promise<ops.ContextReadFormattedResponse> {
+    return invokeRustOperationAsync<ops.ContextReadFormattedResponse>(Op.ContextReadFormatted, { ...request });
   }
 
   /** Calls Rust operation Op.ContextReadLines. */
   contextReadLines(request: ops.ContextReadLinesRequest): ops.ContextReadLinesResponse {
-    return this.invoke<ops.ContextReadLinesResponse>(Op.ContextReadLines, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextReadLinesResponse>(Op.ContextReadLines, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextReadLines off the event loop. */
+  contextReadLinesAsync(request: ops.ContextReadLinesRequest): Promise<ops.ContextReadLinesResponse> {
+    return invokeRustOperationAsync<ops.ContextReadLinesResponse>(Op.ContextReadLines, { ...request });
   }
 
   /** Calls Rust operation Op.ContextReplaceLines. */
   contextReplaceLines(request: ops.ContextReplaceLinesRequest): ops.ContextReplaceLinesResponse {
-    return this.invoke<ops.ContextReplaceLinesResponse>(Op.ContextReplaceLines, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextReplaceLinesResponse>(Op.ContextReplaceLines, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextReplaceLines off the event loop. */
+  contextReplaceLinesAsync(request: ops.ContextReplaceLinesRequest): Promise<ops.ContextReplaceLinesResponse> {
+    return invokeRustOperationAsync<ops.ContextReplaceLinesResponse>(Op.ContextReplaceLines, { ...request });
   }
 
   /** Calls Rust operation Op.ContextSearchFormatted. */
   contextSearchFormatted(request: ops.ContextSearchFormattedRequest): ops.ContextSearchFormattedResponse {
-    return this.invoke<ops.ContextSearchFormattedResponse>(Op.ContextSearchFormatted, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextSearchFormattedResponse>(Op.ContextSearchFormatted, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextSearchFormatted off the event loop. */
+  contextSearchFormattedAsync(request: ops.ContextSearchFormattedRequest): Promise<ops.ContextSearchFormattedResponse> {
+    return invokeRustOperationAsync<ops.ContextSearchFormattedResponse>(Op.ContextSearchFormatted, { ...request });
   }
 
   /** Calls Rust operation Op.ContextSection. */
   contextSection(request: ops.ContextSectionRequest): ops.ContextSectionResponse {
-    return this.invoke<ops.ContextSectionResponse>(Op.ContextSection, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextSectionResponse>(Op.ContextSection, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextSection off the event loop. */
+  contextSectionAsync(request: ops.ContextSectionRequest): Promise<ops.ContextSectionResponse> {
+    return invokeRustOperationAsync<ops.ContextSectionResponse>(Op.ContextSection, { ...request });
   }
 
   /** Calls Rust operation Op.ContextSections. */
   contextSections(request: ops.ContextSectionsRequest): ops.ContextSectionsResponse {
-    return this.invoke<ops.ContextSectionsResponse>(Op.ContextSections, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextSectionsResponse>(Op.ContextSections, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextSections off the event loop. */
+  contextSectionsAsync(request: ops.ContextSectionsRequest): Promise<ops.ContextSectionsResponse> {
+    return invokeRustOperationAsync<ops.ContextSectionsResponse>(Op.ContextSections, { ...request });
   }
 
   /** Calls Rust operation Op.ContextSet. */
   contextSet(request: ops.ContextSetRequest): ops.ContextSetResponse {
-    return this.invoke<ops.ContextSetResponse>(Op.ContextSet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextSetResponse>(Op.ContextSet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextSet off the event loop. */
+  contextSetAsync(request: ops.ContextSetRequest): Promise<ops.ContextSetResponse> {
+    return invokeRustOperationAsync<ops.ContextSetResponse>(Op.ContextSet, { ...request });
   }
 
   /** Calls Rust operation Op.ContextStorageCreate. */
   contextStorageCreate(request: ops.ContextStorageCreateRequest): ops.ContextStorageCreateResponse {
-    return this.invoke<ops.ContextStorageCreateResponse>(Op.ContextStorageCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextStorageCreateResponse>(Op.ContextStorageCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextStorageCreate off the event loop. */
+  contextStorageCreateAsync(request: ops.ContextStorageCreateRequest): Promise<ops.ContextStorageCreateResponse> {
+    return invokeRustOperationAsync<ops.ContextStorageCreateResponse>(Op.ContextStorageCreate, { ...request });
   }
 
   /** Calls Rust operation Op.ContextToolAction. */
   contextToolAction(request: ops.ContextToolActionRequest): ops.ContextToolActionResponse {
-    return this.invoke<ops.ContextToolActionResponse>(Op.ContextToolAction, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ContextToolActionResponse>(Op.ContextToolAction, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ContextToolAction off the event loop. */
+  contextToolActionAsync(request: ops.ContextToolActionRequest): Promise<ops.ContextToolActionResponse> {
+    return invokeRustOperationAsync<ops.ContextToolActionResponse>(Op.ContextToolAction, { ...request });
   }
 
   /** Calls Rust operation Op.ControlPlaneStart. */
-  controlPlaneStart(request?: ops.ControlPlaneStartRequest): ops.ControlPlaneStartResponse {
-    return this.invoke<ops.ControlPlaneStartResponse>(Op.ControlPlaneStart, { ...request } as StorageJsonObject);
+  controlPlaneStart(request?: ops.ControlPlaneStartRequest): ops.ControlPlaneStartResult {
+    return this.invoke<ops.ControlPlaneStartResult>(Op.ControlPlaneStart, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ControlPlaneStart off the event loop. */
+  controlPlaneStartAsync(request?: ops.ControlPlaneStartRequest): Promise<ops.ControlPlaneStartResult> {
+    return invokeRustOperationAsync<ops.ControlPlaneStartResult>(Op.ControlPlaneStart, { ...request });
   }
 
   /** Calls Rust operation Op.ControlPlaneStatus. */
-  controlPlaneStatus(request: ops.ControlPlaneStatusRequest): ops.ControlPlaneStatusResponse {
-    return this.invoke<ops.ControlPlaneStatusResponse>(Op.ControlPlaneStatus, { ...request } as StorageJsonObject);
+  controlPlaneStatus(request: ops.ControlPlaneStatusRequest): ops.ControlPlaneStatus {
+    return this.invoke<ops.ControlPlaneStatus>(Op.ControlPlaneStatus, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ControlPlaneStatus off the event loop. */
+  controlPlaneStatusAsync(request: ops.ControlPlaneStatusRequest): Promise<ops.ControlPlaneStatus> {
+    return invokeRustOperationAsync<ops.ControlPlaneStatus>(Op.ControlPlaneStatus, { ...request });
   }
 
   /** Calls Rust operation Op.ControlPlaneStop. */
-  controlPlaneStop(request: ops.ControlPlaneStopRequest): ops.ControlPlaneStopResponse {
-    return this.invoke<ops.ControlPlaneStopResponse>(Op.ControlPlaneStop, { ...request } as StorageJsonObject);
+  controlPlaneStop(request: ops.ControlPlaneStopRequest): ops.ControlPlaneStopResult {
+    return this.invoke<ops.ControlPlaneStopResult>(Op.ControlPlaneStop, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ControlPlaneStop off the event loop. */
+  controlPlaneStopAsync(request: ops.ControlPlaneStopRequest): Promise<ops.ControlPlaneStopResult> {
+    return invokeRustOperationAsync<ops.ControlPlaneStopResult>(Op.ControlPlaneStop, { ...request });
   }
 
   /** Calls Rust operation Op.CryptoInfo. */
   cryptoInfo(request?: ops.CryptoInfoRequest): ops.CryptoInfoResponse {
-    return this.invoke<ops.CryptoInfoResponse>(Op.CryptoInfo, { ...request } as StorageJsonObject);
+    return this.invoke<ops.CryptoInfoResponse>(Op.CryptoInfo, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.CryptoInfo off the event loop. */
+  cryptoInfoAsync(request?: ops.CryptoInfoRequest): Promise<ops.CryptoInfoResponse> {
+    return invokeRustOperationAsync<ops.CryptoInfoResponse>(Op.CryptoInfo, { ...request });
   }
 
   /** Calls Rust operation Op.CryptoSha256. */
   cryptoSha256(request?: ops.CryptoSha256Request): ops.CryptoSha256Response {
-    return this.invoke<ops.CryptoSha256Response>(Op.CryptoSha256, { ...request } as StorageJsonObject);
+    return this.invoke<ops.CryptoSha256Response>(Op.CryptoSha256, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.CryptoSha256 off the event loop. */
+  cryptoSha256Async(request?: ops.CryptoSha256Request): Promise<ops.CryptoSha256Response> {
+    return invokeRustOperationAsync<ops.CryptoSha256Response>(Op.CryptoSha256, { ...request });
   }
 
   /** Calls Rust operation Op.CycleDetectorBeforeTool. */
   cycleDetectorBeforeTool(request?: ops.CycleDetectorBeforeToolRequest): ops.CycleDetectorBeforeToolResponse {
-    return this.invoke<ops.CycleDetectorBeforeToolResponse>(Op.CycleDetectorBeforeTool, { ...request } as StorageJsonObject);
+    return this.invoke<ops.CycleDetectorBeforeToolResponse>(Op.CycleDetectorBeforeTool, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.CycleDetectorBeforeTool off the event loop. */
+  cycleDetectorBeforeToolAsync(request?: ops.CycleDetectorBeforeToolRequest): Promise<ops.CycleDetectorBeforeToolResponse> {
+    return invokeRustOperationAsync<ops.CycleDetectorBeforeToolResponse>(Op.CycleDetectorBeforeTool, { ...request });
   }
 
   /** Calls Rust operation Op.CycleDetectorCreate. */
   cycleDetectorCreate(request?: ops.CycleDetectorCreateRequest): ops.CycleDetectorCreateResponse {
-    return this.invoke<ops.CycleDetectorCreateResponse>(Op.CycleDetectorCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.CycleDetectorCreateResponse>(Op.CycleDetectorCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.CycleDetectorCreate off the event loop. */
+  cycleDetectorCreateAsync(request?: ops.CycleDetectorCreateRequest): Promise<ops.CycleDetectorCreateResponse> {
+    return invokeRustOperationAsync<ops.CycleDetectorCreateResponse>(Op.CycleDetectorCreate, { ...request });
   }
 
   /** Calls Rust operation Op.CycleDetectorHistory. */
   cycleDetectorHistory(request: ops.CycleDetectorHistoryRequest): ops.CycleDetectorHistoryResponse {
-    return this.invoke<ops.CycleDetectorHistoryResponse>(Op.CycleDetectorHistory, { ...request } as StorageJsonObject);
+    return this.invoke<ops.CycleDetectorHistoryResponse>(Op.CycleDetectorHistory, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.CycleDetectorHistory off the event loop. */
+  cycleDetectorHistoryAsync(request: ops.CycleDetectorHistoryRequest): Promise<ops.CycleDetectorHistoryResponse> {
+    return invokeRustOperationAsync<ops.CycleDetectorHistoryResponse>(Op.CycleDetectorHistory, { ...request });
   }
 
   /** Calls Rust operation Op.CycleDetectorRecord. */
   cycleDetectorRecord(request: ops.CycleDetectorRecordRequest): ops.CycleDetectorRecordResponse {
-    return this.invoke<ops.CycleDetectorRecordResponse>(Op.CycleDetectorRecord, { ...request } as StorageJsonObject);
+    return this.invoke<ops.CycleDetectorRecordResponse>(Op.CycleDetectorRecord, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.CycleDetectorRecord off the event loop. */
+  cycleDetectorRecordAsync(request: ops.CycleDetectorRecordRequest): Promise<ops.CycleDetectorRecordResponse> {
+    return invokeRustOperationAsync<ops.CycleDetectorRecordResponse>(Op.CycleDetectorRecord, { ...request });
   }
 
   /** Calls Rust operation Op.CycleDetectorRecordEvent. */
   cycleDetectorRecordEvent(request: ops.CycleDetectorRecordEventRequest): ops.CycleDetectorRecordEventResponse {
-    return this.invoke<ops.CycleDetectorRecordEventResponse>(Op.CycleDetectorRecordEvent, { ...request } as StorageJsonObject);
+    return this.invoke<ops.CycleDetectorRecordEventResponse>(Op.CycleDetectorRecordEvent, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.CycleDetectorRecordEvent off the event loop. */
+  cycleDetectorRecordEventAsync(request: ops.CycleDetectorRecordEventRequest): Promise<ops.CycleDetectorRecordEventResponse> {
+    return invokeRustOperationAsync<ops.CycleDetectorRecordEventResponse>(Op.CycleDetectorRecordEvent, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobCacheStats. */
   dataBlobCacheStats(request: ops.DataBlobCacheStatsRequest): ops.DataBlobCacheStatsResponse {
-    return this.invoke<ops.DataBlobCacheStatsResponse>(Op.DataBlobCacheStats, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobCacheStatsResponse>(Op.DataBlobCacheStats, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobCacheStats off the event loop. */
+  dataBlobCacheStatsAsync(request: ops.DataBlobCacheStatsRequest): Promise<ops.DataBlobCacheStatsResponse> {
+    return invokeRustOperationAsync<ops.DataBlobCacheStatsResponse>(Op.DataBlobCacheStats, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobClear. */
   dataBlobClear(request: ops.DataBlobClearRequest): ops.DataBlobClearResponse {
-    return this.invoke<ops.DataBlobClearResponse>(Op.DataBlobClear, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobClearResponse>(Op.DataBlobClear, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobClear off the event loop. */
+  dataBlobClearAsync(request: ops.DataBlobClearRequest): Promise<ops.DataBlobClearResponse> {
+    return invokeRustOperationAsync<ops.DataBlobClearResponse>(Op.DataBlobClear, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobClearCache. */
   dataBlobClearCache(request: ops.DataBlobClearCacheRequest): ops.DataBlobClearCacheResponse {
-    return this.invoke<ops.DataBlobClearCacheResponse>(Op.DataBlobClearCache, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobClearCacheResponse>(Op.DataBlobClearCache, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobClearCache off the event loop. */
+  dataBlobClearCacheAsync(request: ops.DataBlobClearCacheRequest): Promise<ops.DataBlobClearCacheResponse> {
+    return invokeRustOperationAsync<ops.DataBlobClearCacheResponse>(Op.DataBlobClearCache, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobContains. */
   dataBlobContains(request: ops.DataBlobContainsRequest): ops.DataBlobContainsResponse {
-    return this.invoke<ops.DataBlobContainsResponse>(Op.DataBlobContains, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobContainsResponse>(Op.DataBlobContains, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobContains off the event loop. */
+  dataBlobContainsAsync(request: ops.DataBlobContainsRequest): Promise<ops.DataBlobContainsResponse> {
+    return invokeRustOperationAsync<ops.DataBlobContainsResponse>(Op.DataBlobContains, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobCreate. */
   dataBlobCreate(request?: ops.DataBlobCreateRequest): ops.DataBlobCreateResponse {
-    return this.invoke<ops.DataBlobCreateResponse>(Op.DataBlobCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobCreateResponse>(Op.DataBlobCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobCreate off the event loop. */
+  dataBlobCreateAsync(request?: ops.DataBlobCreateRequest): Promise<ops.DataBlobCreateResponse> {
+    return invokeRustOperationAsync<ops.DataBlobCreateResponse>(Op.DataBlobCreate, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobDelete. */
   dataBlobDelete(request: ops.DataBlobDeleteRequest): ops.DataBlobDeleteResponse {
-    return this.invoke<ops.DataBlobDeleteResponse>(Op.DataBlobDelete, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobDeleteResponse>(Op.DataBlobDelete, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobDelete off the event loop. */
+  dataBlobDeleteAsync(request: ops.DataBlobDeleteRequest): Promise<ops.DataBlobDeleteResponse> {
+    return invokeRustOperationAsync<ops.DataBlobDeleteResponse>(Op.DataBlobDelete, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobGet. */
   dataBlobGet(request: ops.DataBlobGetRequest): ops.DataBlobGetResponse {
-    return this.invoke<ops.DataBlobGetResponse>(Op.DataBlobGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobGetResponse>(Op.DataBlobGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobGet off the event loop. */
+  dataBlobGetAsync(request: ops.DataBlobGetRequest): Promise<ops.DataBlobGetResponse> {
+    return invokeRustOperationAsync<ops.DataBlobGetResponse>(Op.DataBlobGet, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobLen. */
   dataBlobLen(request: ops.DataBlobLenRequest): ops.DataBlobLenResponse {
-    return this.invoke<ops.DataBlobLenResponse>(Op.DataBlobLen, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobLenResponse>(Op.DataBlobLen, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobLen off the event loop. */
+  dataBlobLenAsync(request: ops.DataBlobLenRequest): Promise<ops.DataBlobLenResponse> {
+    return invokeRustOperationAsync<ops.DataBlobLenResponse>(Op.DataBlobLen, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobMetadata. */
   dataBlobMetadata(request: ops.DataBlobMetadataRequest): ops.DataBlobMetadataResponse {
-    return this.invoke<ops.DataBlobMetadataResponse>(Op.DataBlobMetadata, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobMetadataResponse>(Op.DataBlobMetadata, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobMetadata off the event loop. */
+  dataBlobMetadataAsync(request: ops.DataBlobMetadataRequest): Promise<ops.DataBlobMetadataResponse> {
+    return invokeRustOperationAsync<ops.DataBlobMetadataResponse>(Op.DataBlobMetadata, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobPath. */
   dataBlobPath(request: ops.DataBlobPathRequest): ops.DataBlobPathResponse {
-    return this.invoke<ops.DataBlobPathResponse>(Op.DataBlobPath, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobPathResponse>(Op.DataBlobPath, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobPath off the event loop. */
+  dataBlobPathAsync(request: ops.DataBlobPathRequest): Promise<ops.DataBlobPathResponse> {
+    return invokeRustOperationAsync<ops.DataBlobPathResponse>(Op.DataBlobPath, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobPurge. */
   dataBlobPurge(request: ops.DataBlobPurgeRequest): ops.DataBlobPurgeResponse {
-    return this.invoke<ops.DataBlobPurgeResponse>(Op.DataBlobPurge, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobPurgeResponse>(Op.DataBlobPurge, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobPurge off the event loop. */
+  dataBlobPurgeAsync(request: ops.DataBlobPurgeRequest): Promise<ops.DataBlobPurgeResponse> {
+    return invokeRustOperationAsync<ops.DataBlobPurgeResponse>(Op.DataBlobPurge, { ...request });
   }
 
   /** Calls Rust operation Op.DataBlobStore. */
   dataBlobStore(request: ops.DataBlobStoreRequest): ops.DataBlobStoreResponse {
-    return this.invoke<ops.DataBlobStoreResponse>(Op.DataBlobStore, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataBlobStoreResponse>(Op.DataBlobStore, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataBlobStore off the event loop. */
+  dataBlobStoreAsync(request: ops.DataBlobStoreRequest): Promise<ops.DataBlobStoreResponse> {
+    return invokeRustOperationAsync<ops.DataBlobStoreResponse>(Op.DataBlobStore, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectClear. */
   dataObjectClear(request: ops.DataObjectClearRequest): ops.DataObjectClearResponse {
-    return this.invoke<ops.DataObjectClearResponse>(Op.DataObjectClear, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectClearResponse>(Op.DataObjectClear, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectClear off the event loop. */
+  dataObjectClearAsync(request: ops.DataObjectClearRequest): Promise<ops.DataObjectClearResponse> {
+    return invokeRustOperationAsync<ops.DataObjectClearResponse>(Op.DataObjectClear, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectContains. */
   dataObjectContains(request: ops.DataObjectContainsRequest): ops.DataObjectContainsResponse {
-    return this.invoke<ops.DataObjectContainsResponse>(Op.DataObjectContains, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectContainsResponse>(Op.DataObjectContains, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectContains off the event loop. */
+  dataObjectContainsAsync(request: ops.DataObjectContainsRequest): Promise<ops.DataObjectContainsResponse> {
+    return invokeRustOperationAsync<ops.DataObjectContainsResponse>(Op.DataObjectContains, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectCreate. */
   dataObjectCreate(request?: ops.DataObjectCreateRequest): ops.DataObjectCreateResponse {
-    return this.invoke<ops.DataObjectCreateResponse>(Op.DataObjectCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectCreateResponse>(Op.DataObjectCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectCreate off the event loop. */
+  dataObjectCreateAsync(request?: ops.DataObjectCreateRequest): Promise<ops.DataObjectCreateResponse> {
+    return invokeRustOperationAsync<ops.DataObjectCreateResponse>(Op.DataObjectCreate, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectDelete. */
   dataObjectDelete(request: ops.DataObjectDeleteRequest): ops.DataObjectDeleteResponse {
-    return this.invoke<ops.DataObjectDeleteResponse>(Op.DataObjectDelete, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectDeleteResponse>(Op.DataObjectDelete, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectDelete off the event loop. */
+  dataObjectDeleteAsync(request: ops.DataObjectDeleteRequest): Promise<ops.DataObjectDeleteResponse> {
+    return invokeRustOperationAsync<ops.DataObjectDeleteResponse>(Op.DataObjectDelete, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectGet. */
   dataObjectGet(request: ops.DataObjectGetRequest): ops.DataObjectGetResponse {
-    return this.invoke<ops.DataObjectGetResponse>(Op.DataObjectGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectGetResponse>(Op.DataObjectGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectGet off the event loop. */
+  dataObjectGetAsync(request: ops.DataObjectGetRequest): Promise<ops.DataObjectGetResponse> {
+    return invokeRustOperationAsync<ops.DataObjectGetResponse>(Op.DataObjectGet, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectGetStr. */
   dataObjectGetStr(request: ops.DataObjectGetStrRequest): ops.DataObjectGetStrResponse {
-    return this.invoke<ops.DataObjectGetStrResponse>(Op.DataObjectGetStr, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectGetStrResponse>(Op.DataObjectGetStr, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectGetStr off the event loop. */
+  dataObjectGetStrAsync(request: ops.DataObjectGetStrRequest): Promise<ops.DataObjectGetStrResponse> {
+    return invokeRustOperationAsync<ops.DataObjectGetStrResponse>(Op.DataObjectGetStr, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectLen. */
   dataObjectLen(request: ops.DataObjectLenRequest): ops.DataObjectLenResponse {
-    return this.invoke<ops.DataObjectLenResponse>(Op.DataObjectLen, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectLenResponse>(Op.DataObjectLen, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectLen off the event loop. */
+  dataObjectLenAsync(request: ops.DataObjectLenRequest): Promise<ops.DataObjectLenResponse> {
+    return invokeRustOperationAsync<ops.DataObjectLenResponse>(Op.DataObjectLen, { ...request });
   }
 
   /** Calls Rust operation Op.DataObjectStore. */
   dataObjectStore(request: ops.DataObjectStoreRequest): ops.DataObjectStoreResponse {
-    return this.invoke<ops.DataObjectStoreResponse>(Op.DataObjectStore, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataObjectStoreResponse>(Op.DataObjectStore, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataObjectStore off the event loop. */
+  dataObjectStoreAsync(request: ops.DataObjectStoreRequest): Promise<ops.DataObjectStoreResponse> {
+    return invokeRustOperationAsync<ops.DataObjectStoreResponse>(Op.DataObjectStore, { ...request });
   }
 
   /** Calls Rust operation Op.DataPolicyCheck. */
   dataPolicyCheck(request: ops.DataPolicyCheckRequest): ops.DataPolicyCheckResponse {
-    return this.invoke<ops.DataPolicyCheckResponse>(Op.DataPolicyCheck, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataPolicyCheckResponse>(Op.DataPolicyCheck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataPolicyCheck off the event loop. */
+  dataPolicyCheckAsync(request: ops.DataPolicyCheckRequest): Promise<ops.DataPolicyCheckResponse> {
+    return invokeRustOperationAsync<ops.DataPolicyCheckResponse>(Op.DataPolicyCheck, { ...request });
   }
 
   /** Calls Rust operation Op.DataPolicyCreate. */
   dataPolicyCreate(request?: ops.DataPolicyCreateRequest): ops.DataPolicyCreateResponse {
-    return this.invoke<ops.DataPolicyCreateResponse>(Op.DataPolicyCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataPolicyCreateResponse>(Op.DataPolicyCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataPolicyCreate off the event loop. */
+  dataPolicyCreateAsync(request?: ops.DataPolicyCreateRequest): Promise<ops.DataPolicyCreateResponse> {
+    return invokeRustOperationAsync<ops.DataPolicyCreateResponse>(Op.DataPolicyCreate, { ...request });
   }
 
   /** Calls Rust operation Op.DataPolicyDescribe. */
   dataPolicyDescribe(request: ops.DataPolicyDescribeRequest): ops.DataPolicyDescribeResponse {
-    return this.invoke<ops.DataPolicyDescribeResponse>(Op.DataPolicyDescribe, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataPolicyDescribeResponse>(Op.DataPolicyDescribe, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataPolicyDescribe off the event loop. */
+  dataPolicyDescribeAsync(request: ops.DataPolicyDescribeRequest): Promise<ops.DataPolicyDescribeResponse> {
+    return invokeRustOperationAsync<ops.DataPolicyDescribeResponse>(Op.DataPolicyDescribe, { ...request });
   }
 
   /** Calls Rust operation Op.DataPolicyEngineCheck with the host handlers Rust dispatches to (ish_ffi_call_with_handlers),
@@ -2271,283 +3474,558 @@ export class IshClient {
   }
 
   /** Calls Rust operation Op.DataPolicyNormalizeCallbackResult. */
-  dataPolicyNormalizeCallbackResult(request: ops.DataPolicyNormalizeCallbackResultRequest): ops.DataPolicyNormalizeCallbackResultResponse {
-    return this.invoke<ops.DataPolicyNormalizeCallbackResultResponse>(Op.DataPolicyNormalizeCallbackResult, { ...request } as StorageJsonObject);
+  dataPolicyNormalizeCallbackResult(request: ops.DataPolicyNormalizeCallbackResultRequest): ops.PolicyDecision {
+    return this.invoke<ops.PolicyDecision>(Op.DataPolicyNormalizeCallbackResult, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataPolicyNormalizeCallbackResult off the event loop. */
+  dataPolicyNormalizeCallbackResultAsync(request: ops.DataPolicyNormalizeCallbackResultRequest): Promise<ops.PolicyDecision> {
+    return invokeRustOperationAsync<ops.PolicyDecision>(Op.DataPolicyNormalizeCallbackResult, { ...request });
   }
 
   /** Calls Rust operation Op.DataPolicyPayloadLength. */
   dataPolicyPayloadLength(request?: ops.DataPolicyPayloadLengthRequest): ops.DataPolicyPayloadLengthResponse {
-    return this.invoke<ops.DataPolicyPayloadLengthResponse>(Op.DataPolicyPayloadLength, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataPolicyPayloadLengthResponse>(Op.DataPolicyPayloadLength, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataPolicyPayloadLength off the event loop. */
+  dataPolicyPayloadLengthAsync(request?: ops.DataPolicyPayloadLengthRequest): Promise<ops.DataPolicyPayloadLengthResponse> {
+    return invokeRustOperationAsync<ops.DataPolicyPayloadLengthResponse>(Op.DataPolicyPayloadLength, { ...request });
   }
 
   /** Calls Rust operation Op.DataPolicySanitize. */
   dataPolicySanitize(request: ops.DataPolicySanitizeRequest): ops.DataPolicySanitizeResponse {
-    return this.invoke<ops.DataPolicySanitizeResponse>(Op.DataPolicySanitize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataPolicySanitizeResponse>(Op.DataPolicySanitize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataPolicySanitize off the event loop. */
+  dataPolicySanitizeAsync(request: ops.DataPolicySanitizeRequest): Promise<ops.DataPolicySanitizeResponse> {
+    return invokeRustOperationAsync<ops.DataPolicySanitizeResponse>(Op.DataPolicySanitize, { ...request });
   }
 
   /** Calls Rust operation Op.DataPolicySanitizeNested. */
   dataPolicySanitizeNested(request: ops.DataPolicySanitizeNestedRequest): ops.DataPolicySanitizeNestedResponse {
-    return this.invoke<ops.DataPolicySanitizeNestedResponse>(Op.DataPolicySanitizeNested, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DataPolicySanitizeNestedResponse>(Op.DataPolicySanitizeNested, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DataPolicySanitizeNested off the event loop. */
+  dataPolicySanitizeNestedAsync(request: ops.DataPolicySanitizeNestedRequest): Promise<ops.DataPolicySanitizeNestedResponse> {
+    return invokeRustOperationAsync<ops.DataPolicySanitizeNestedResponse>(Op.DataPolicySanitizeNested, { ...request });
   }
 
   /** Calls Rust operation Op.DocumentIndexCompare. */
   documentIndexCompare(request: ops.DocumentIndexCompareRequest): ops.DocumentIndexCompareResponse {
-    return this.invoke<ops.DocumentIndexCompareResponse>(Op.DocumentIndexCompare, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DocumentIndexCompareResponse>(Op.DocumentIndexCompare, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DocumentIndexCompare off the event loop. */
+  documentIndexCompareAsync(request: ops.DocumentIndexCompareRequest): Promise<ops.DocumentIndexCompareResponse> {
+    return invokeRustOperationAsync<ops.DocumentIndexCompareResponse>(Op.DocumentIndexCompare, { ...request });
   }
 
   /** Calls Rust operation Op.DocumentIndexCreate. */
   documentIndexCreate(request: ops.DocumentIndexCreateRequest): ops.DocumentIndexCreateResponse {
-    return this.invoke<ops.DocumentIndexCreateResponse>(Op.DocumentIndexCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DocumentIndexCreateResponse>(Op.DocumentIndexCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DocumentIndexCreate off the event loop. */
+  documentIndexCreateAsync(request: ops.DocumentIndexCreateRequest): Promise<ops.DocumentIndexCreateResponse> {
+    return invokeRustOperationAsync<ops.DocumentIndexCreateResponse>(Op.DocumentIndexCreate, { ...request });
   }
 
   /** Calls Rust operation Op.DocumentIndexInspect. */
   documentIndexInspect(request: ops.DocumentIndexInspectRequest): ops.DocumentIndexInspectResponse {
-    return this.invoke<ops.DocumentIndexInspectResponse>(Op.DocumentIndexInspect, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DocumentIndexInspectResponse>(Op.DocumentIndexInspect, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DocumentIndexInspect off the event loop. */
+  documentIndexInspectAsync(request: ops.DocumentIndexInspectRequest): Promise<ops.DocumentIndexInspectResponse> {
+    return invokeRustOperationAsync<ops.DocumentIndexInspectResponse>(Op.DocumentIndexInspect, { ...request });
   }
 
   /** Calls Rust operation Op.DocumentIndexRead. */
   documentIndexRead(request: ops.DocumentIndexReadRequest): ops.DocumentIndexReadResponse {
-    return this.invoke<ops.DocumentIndexReadResponse>(Op.DocumentIndexRead, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DocumentIndexReadResponse>(Op.DocumentIndexRead, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DocumentIndexRead off the event loop. */
+  documentIndexReadAsync(request: ops.DocumentIndexReadRequest): Promise<ops.DocumentIndexReadResponse> {
+    return invokeRustOperationAsync<ops.DocumentIndexReadResponse>(Op.DocumentIndexRead, { ...request });
   }
 
   /** Calls Rust operation Op.DocumentIndexSearch. */
   documentIndexSearch(request: ops.DocumentIndexSearchRequest): ops.DocumentIndexSearchResponse {
-    return this.invoke<ops.DocumentIndexSearchResponse>(Op.DocumentIndexSearch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DocumentIndexSearchResponse>(Op.DocumentIndexSearch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DocumentIndexSearch off the event loop. */
+  documentIndexSearchAsync(request: ops.DocumentIndexSearchRequest): Promise<ops.DocumentIndexSearchResponse> {
+    return invokeRustOperationAsync<ops.DocumentIndexSearchResponse>(Op.DocumentIndexSearch, { ...request });
   }
 
   /** Calls Rust operation Op.DocumentIndexStats. */
   documentIndexStats(request: ops.DocumentIndexStatsRequest): ops.DocumentIndexStatsResponse {
-    return this.invoke<ops.DocumentIndexStatsResponse>(Op.DocumentIndexStats, { ...request } as StorageJsonObject);
+    return this.invoke<ops.DocumentIndexStatsResponse>(Op.DocumentIndexStats, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.DocumentIndexStats off the event loop. */
+  documentIndexStatsAsync(request: ops.DocumentIndexStatsRequest): Promise<ops.DocumentIndexStatsResponse> {
+    return invokeRustOperationAsync<ops.DocumentIndexStatsResponse>(Op.DocumentIndexStats, { ...request });
   }
 
   /** Calls Rust operation Op.EnvFingerprint. */
-  envFingerprint(request?: ops.EnvFingerprintRequest): ops.EnvFingerprintResponse {
-    return this.invoke<ops.EnvFingerprintResponse>(Op.EnvFingerprint, { ...request } as StorageJsonObject);
+  envFingerprint(request?: ops.EnvFingerprintRequest): ops.EnvironmentFingerprint {
+    return this.invoke<ops.EnvironmentFingerprint>(Op.EnvFingerprint, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EnvFingerprint off the event loop. */
+  envFingerprintAsync(request?: ops.EnvFingerprintRequest): Promise<ops.EnvironmentFingerprint> {
+    return invokeRustOperationAsync<ops.EnvironmentFingerprint>(Op.EnvFingerprint, { ...request });
   }
 
   /** Calls Rust operation Op.EnvVerify. */
   envVerify(request?: ops.EnvVerifyRequest): ops.EnvVerifyResponse {
-    return this.invoke<ops.EnvVerifyResponse>(Op.EnvVerify, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EnvVerifyResponse>(Op.EnvVerify, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EnvVerify off the event loop. */
+  envVerifyAsync(request?: ops.EnvVerifyRequest): Promise<ops.EnvVerifyResponse> {
+    return invokeRustOperationAsync<ops.EnvVerifyResponse>(Op.EnvVerify, { ...request });
   }
 
   /** Calls Rust operation Op.EvalAggregate. */
   evalAggregate(request?: ops.EvalAggregateRequest): ops.EvalAggregateResponse {
-    return this.invoke<ops.EvalAggregateResponse>(Op.EvalAggregate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalAggregateResponse>(Op.EvalAggregate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalAggregate off the event loop. */
+  evalAggregateAsync(request?: ops.EvalAggregateRequest): Promise<ops.EvalAggregateResponse> {
+    return invokeRustOperationAsync<ops.EvalAggregateResponse>(Op.EvalAggregate, { ...request });
   }
 
   /** Calls Rust operation Op.EvalAggregateByTag. */
   evalAggregateByTag(request: ops.EvalAggregateByTagRequest): ops.EvalAggregateByTagResponse {
-    return this.invoke<ops.EvalAggregateByTagResponse>(Op.EvalAggregateByTag, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalAggregateByTagResponse>(Op.EvalAggregateByTag, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalAggregateByTag off the event loop. */
+  evalAggregateByTagAsync(request: ops.EvalAggregateByTagRequest): Promise<ops.EvalAggregateByTagResponse> {
+    return invokeRustOperationAsync<ops.EvalAggregateByTagResponse>(Op.EvalAggregateByTag, { ...request });
   }
 
   /** Calls Rust operation Op.EvalAssert. */
   evalAssert(request?: ops.EvalAssertRequest): ops.EvalAssertResponse {
-    return this.invoke<ops.EvalAssertResponse>(Op.EvalAssert, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalAssertResponse>(Op.EvalAssert, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalAssert off the event loop. */
+  evalAssertAsync(request?: ops.EvalAssertRequest): Promise<ops.EvalAssertResponse> {
+    return invokeRustOperationAsync<ops.EvalAssertResponse>(Op.EvalAssert, { ...request });
   }
 
   /** Calls Rust operation Op.EvalCase. */
   evalCase(request?: ops.EvalCaseRequest): ops.EvalCaseResponse {
-    return this.invoke<ops.EvalCaseResponse>(Op.EvalCase, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalCaseResponse>(Op.EvalCase, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalCase off the event loop. */
+  evalCaseAsync(request?: ops.EvalCaseRequest): Promise<ops.EvalCaseResponse> {
+    return invokeRustOperationAsync<ops.EvalCaseResponse>(Op.EvalCase, { ...request });
   }
 
   /** Calls Rust operation Op.EvalCaseId. */
   evalCaseId(request?: ops.EvalCaseIdRequest): ops.EvalCaseIdResponse {
-    return this.invoke<ops.EvalCaseIdResponse>(Op.EvalCaseId, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalCaseIdResponse>(Op.EvalCaseId, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalCaseId off the event loop. */
+  evalCaseIdAsync(request?: ops.EvalCaseIdRequest): Promise<ops.EvalCaseIdResponse> {
+    return invokeRustOperationAsync<ops.EvalCaseIdResponse>(Op.EvalCaseId, { ...request });
   }
 
   /** Calls Rust operation Op.EvalDiff. */
   evalDiff(request?: ops.EvalDiffRequest): ops.EvalDiffResponse {
-    return this.invoke<ops.EvalDiffResponse>(Op.EvalDiff, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalDiffResponse>(Op.EvalDiff, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalDiff off the event loop. */
+  evalDiffAsync(request?: ops.EvalDiffRequest): Promise<ops.EvalDiffResponse> {
+    return invokeRustOperationAsync<ops.EvalDiffResponse>(Op.EvalDiff, { ...request });
   }
 
   /** Calls Rust operation Op.EvalFormatScoreboard. */
   evalFormatScoreboard(request: ops.EvalFormatScoreboardRequest): ops.EvalFormatScoreboardResponse {
-    return this.invoke<ops.EvalFormatScoreboardResponse>(Op.EvalFormatScoreboard, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalFormatScoreboardResponse>(Op.EvalFormatScoreboard, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalFormatScoreboard off the event loop. */
+  evalFormatScoreboardAsync(request: ops.EvalFormatScoreboardRequest): Promise<ops.EvalFormatScoreboardResponse> {
+    return invokeRustOperationAsync<ops.EvalFormatScoreboardResponse>(Op.EvalFormatScoreboard, { ...request });
   }
 
   /** Calls Rust operation Op.EvalNormalizeConcurrency. */
   evalNormalizeConcurrency(request?: ops.EvalNormalizeConcurrencyRequest): ops.EvalNormalizeConcurrencyResponse {
-    return this.invoke<ops.EvalNormalizeConcurrencyResponse>(Op.EvalNormalizeConcurrency, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalNormalizeConcurrencyResponse>(Op.EvalNormalizeConcurrency, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalNormalizeConcurrency off the event loop. */
+  evalNormalizeConcurrencyAsync(request?: ops.EvalNormalizeConcurrencyRequest): Promise<ops.EvalNormalizeConcurrencyResponse> {
+    return invokeRustOperationAsync<ops.EvalNormalizeConcurrencyResponse>(Op.EvalNormalizeConcurrency, { ...request });
   }
 
   /** Calls Rust operation Op.EvalParseJsonl. */
   evalParseJsonl(request: ops.EvalParseJsonlRequest): ops.EvalParseJsonlResponse {
-    return this.invoke<ops.EvalParseJsonlResponse>(Op.EvalParseJsonl, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalParseJsonlResponse>(Op.EvalParseJsonl, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalParseJsonl off the event loop. */
+  evalParseJsonlAsync(request: ops.EvalParseJsonlRequest): Promise<ops.EvalParseJsonlResponse> {
+    return invokeRustOperationAsync<ops.EvalParseJsonlResponse>(Op.EvalParseJsonl, { ...request });
   }
 
   /** Calls Rust operation Op.EvalQualityGate. */
   evalQualityGate(request: ops.EvalQualityGateRequest): ops.EvalQualityGateResponse {
-    return this.invoke<ops.EvalQualityGateResponse>(Op.EvalQualityGate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalQualityGateResponse>(Op.EvalQualityGate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalQualityGate off the event loop. */
+  evalQualityGateAsync(request: ops.EvalQualityGateRequest): Promise<ops.EvalQualityGateResponse> {
+    return invokeRustOperationAsync<ops.EvalQualityGateResponse>(Op.EvalQualityGate, { ...request });
   }
 
   /** Calls Rust operation Op.EvalReplayArtifact. */
   evalReplayArtifact(request: ops.EvalReplayArtifactRequest): ops.EvalReplayArtifactResponse {
-    return this.invoke<ops.EvalReplayArtifactResponse>(Op.EvalReplayArtifact, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalReplayArtifactResponse>(Op.EvalReplayArtifact, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalReplayArtifact off the event loop. */
+  evalReplayArtifactAsync(request: ops.EvalReplayArtifactRequest): Promise<ops.EvalReplayArtifactResponse> {
+    return invokeRustOperationAsync<ops.EvalReplayArtifactResponse>(Op.EvalReplayArtifact, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunClaim. */
   evalRunClaim(request: ops.EvalRunClaimRequest): ops.EvalRunClaimResponse {
-    return this.invoke<ops.EvalRunClaimResponse>(Op.EvalRunClaim, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunClaimResponse>(Op.EvalRunClaim, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunClaim off the event loop. */
+  evalRunClaimAsync(request: ops.EvalRunClaimRequest): Promise<ops.EvalRunClaimResponse> {
+    return invokeRustOperationAsync<ops.EvalRunClaimResponse>(Op.EvalRunClaim, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunFinish. */
   evalRunFinish(request?: ops.EvalRunFinishRequest): ops.EvalRunFinishResponse {
-    return this.invoke<ops.EvalRunFinishResponse>(Op.EvalRunFinish, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunFinishResponse>(Op.EvalRunFinish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunFinish off the event loop. */
+  evalRunFinishAsync(request?: ops.EvalRunFinishRequest): Promise<ops.EvalRunFinishResponse> {
+    return invokeRustOperationAsync<ops.EvalRunFinishResponse>(Op.EvalRunFinish, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunGet. */
   evalRunGet(request: ops.EvalRunGetRequest): ops.EvalRunGetResponse {
-    return this.invoke<ops.EvalRunGetResponse>(Op.EvalRunGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunGetResponse>(Op.EvalRunGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunGet off the event loop. */
+  evalRunGetAsync(request: ops.EvalRunGetRequest): Promise<ops.EvalRunGetResponse> {
+    return invokeRustOperationAsync<ops.EvalRunGetResponse>(Op.EvalRunGet, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunList. */
   evalRunList(request: ops.EvalRunListRequest): ops.EvalRunListResponse {
-    return this.invoke<ops.EvalRunListResponse>(Op.EvalRunList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunListResponse>(Op.EvalRunList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunList off the event loop. */
+  evalRunListAsync(request: ops.EvalRunListRequest): Promise<ops.EvalRunListResponse> {
+    return invokeRustOperationAsync<ops.EvalRunListResponse>(Op.EvalRunList, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunPrepare. */
   evalRunPrepare(request: ops.EvalRunPrepareRequest): ops.EvalRunPrepareResponse {
-    return this.invoke<ops.EvalRunPrepareResponse>(Op.EvalRunPrepare, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunPrepareResponse>(Op.EvalRunPrepare, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunPrepare off the event loop. */
+  evalRunPrepareAsync(request: ops.EvalRunPrepareRequest): Promise<ops.EvalRunPrepareResponse> {
+    return invokeRustOperationAsync<ops.EvalRunPrepareResponse>(Op.EvalRunPrepare, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunRecordCase. */
   evalRunRecordCase(request?: ops.EvalRunRecordCaseRequest): ops.EvalRunRecordCaseResponse {
-    return this.invoke<ops.EvalRunRecordCaseResponse>(Op.EvalRunRecordCase, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunRecordCaseResponse>(Op.EvalRunRecordCase, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunRecordCase off the event loop. */
+  evalRunRecordCaseAsync(request?: ops.EvalRunRecordCaseRequest): Promise<ops.EvalRunRecordCaseResponse> {
+    return invokeRustOperationAsync<ops.EvalRunRecordCaseResponse>(Op.EvalRunRecordCase, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunRelease. */
   evalRunRelease(request: ops.EvalRunReleaseRequest): ops.EvalRunReleaseResponse {
-    return this.invoke<ops.EvalRunReleaseResponse>(Op.EvalRunRelease, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunReleaseResponse>(Op.EvalRunRelease, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunRelease off the event loop. */
+  evalRunReleaseAsync(request: ops.EvalRunReleaseRequest): Promise<ops.EvalRunReleaseResponse> {
+    return invokeRustOperationAsync<ops.EvalRunReleaseResponse>(Op.EvalRunRelease, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunSave. */
   evalRunSave(request: ops.EvalRunSaveRequest): ops.EvalRunSaveResponse {
-    return this.invoke<ops.EvalRunSaveResponse>(Op.EvalRunSave, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunSaveResponse>(Op.EvalRunSave, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunSave off the event loop. */
+  evalRunSaveAsync(request: ops.EvalRunSaveRequest): Promise<ops.EvalRunSaveResponse> {
+    return invokeRustOperationAsync<ops.EvalRunSaveResponse>(Op.EvalRunSave, { ...request });
   }
 
   /** Calls Rust operation Op.EvalRunSaveClaimed. */
   evalRunSaveClaimed(request: ops.EvalRunSaveClaimedRequest): ops.EvalRunSaveClaimedResponse {
-    return this.invoke<ops.EvalRunSaveClaimedResponse>(Op.EvalRunSaveClaimed, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalRunSaveClaimedResponse>(Op.EvalRunSaveClaimed, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalRunSaveClaimed off the event loop. */
+  evalRunSaveClaimedAsync(request: ops.EvalRunSaveClaimedRequest): Promise<ops.EvalRunSaveClaimedResponse> {
+    return invokeRustOperationAsync<ops.EvalRunSaveClaimedResponse>(Op.EvalRunSaveClaimed, { ...request });
   }
 
   /** Calls Rust operation Op.EvalSuite. */
   evalSuite(request: ops.EvalSuiteRequest): ops.EvalSuiteResponse {
-    return this.invoke<ops.EvalSuiteResponse>(Op.EvalSuite, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalSuiteResponse>(Op.EvalSuite, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalSuite off the event loop. */
+  evalSuiteAsync(request: ops.EvalSuiteRequest): Promise<ops.EvalSuiteResponse> {
+    return invokeRustOperationAsync<ops.EvalSuiteResponse>(Op.EvalSuite, { ...request });
   }
 
   /** Calls Rust operation Op.EvalValidateCases. */
   evalValidateCases(request: ops.EvalValidateCasesRequest): ops.EvalValidateCasesResponse {
-    return this.invoke<ops.EvalValidateCasesResponse>(Op.EvalValidateCases, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EvalValidateCasesResponse>(Op.EvalValidateCases, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EvalValidateCases off the event loop. */
+  evalValidateCasesAsync(request: ops.EvalValidateCasesRequest): Promise<ops.EvalValidateCasesResponse> {
+    return invokeRustOperationAsync<ops.EvalValidateCasesResponse>(Op.EvalValidateCases, { ...request });
   }
 
   /** Calls Rust operation Op.EventsAgentTools. */
   eventsAgentTools(request?: ops.EventsAgentToolsRequest): ops.EventsAgentToolsResponse {
-    return this.invoke<ops.EventsAgentToolsResponse>(Op.EventsAgentTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsAgentToolsResponse>(Op.EventsAgentTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsAgentTools off the event loop. */
+  eventsAgentToolsAsync(request?: ops.EventsAgentToolsRequest): Promise<ops.EventsAgentToolsResponse> {
+    return invokeRustOperationAsync<ops.EventsAgentToolsResponse>(Op.EventsAgentTools, { ...request });
   }
 
   /** Calls Rust operation Op.EventsClearFailures. */
   eventsClearFailures(request: ops.EventsClearFailuresRequest): ops.EventsClearFailuresResponse {
-    return this.invoke<ops.EventsClearFailuresResponse>(Op.EventsClearFailures, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsClearFailuresResponse>(Op.EventsClearFailures, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsClearFailures off the event loop. */
+  eventsClearFailuresAsync(request: ops.EventsClearFailuresRequest): Promise<ops.EventsClearFailuresResponse> {
+    return invokeRustOperationAsync<ops.EventsClearFailuresResponse>(Op.EventsClearFailures, { ...request });
   }
 
   /** Calls Rust operation Op.EventsClearHistory. */
   eventsClearHistory(request: ops.EventsClearHistoryRequest): ops.EventsClearHistoryResponse {
-    return this.invoke<ops.EventsClearHistoryResponse>(Op.EventsClearHistory, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsClearHistoryResponse>(Op.EventsClearHistory, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsClearHistory off the event loop. */
+  eventsClearHistoryAsync(request: ops.EventsClearHistoryRequest): Promise<ops.EventsClearHistoryResponse> {
+    return invokeRustOperationAsync<ops.EventsClearHistoryResponse>(Op.EventsClearHistory, { ...request });
   }
 
   /** Calls Rust operation Op.EventsCreate. */
   eventsCreate(request?: ops.EventsCreateRequest): ops.EventsCreateResponse {
-    return this.invoke<ops.EventsCreateResponse>(Op.EventsCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsCreateResponse>(Op.EventsCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsCreate off the event loop. */
+  eventsCreateAsync(request?: ops.EventsCreateRequest): Promise<ops.EventsCreateResponse> {
+    return invokeRustOperationAsync<ops.EventsCreateResponse>(Op.EventsCreate, { ...request });
   }
 
   /** Calls Rust operation Op.EventsDurableMailboxAck. */
   eventsDurableMailboxAck(request: ops.EventsDurableMailboxAckRequest): ops.EventsDurableMailboxAckResponse {
-    return this.invoke<ops.EventsDurableMailboxAckResponse>(Op.EventsDurableMailboxAck, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsDurableMailboxAckResponse>(Op.EventsDurableMailboxAck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsDurableMailboxAck off the event loop. */
+  eventsDurableMailboxAckAsync(request: ops.EventsDurableMailboxAckRequest): Promise<ops.EventsDurableMailboxAckResponse> {
+    return invokeRustOperationAsync<ops.EventsDurableMailboxAckResponse>(Op.EventsDurableMailboxAck, { ...request });
   }
 
   /** Calls Rust operation Op.EventsDurableMailboxClaim. */
   eventsDurableMailboxClaim(request: ops.EventsDurableMailboxClaimRequest): ops.EventsDurableMailboxClaimResponse {
-    return this.invoke<ops.EventsDurableMailboxClaimResponse>(Op.EventsDurableMailboxClaim, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsDurableMailboxClaimResponse>(Op.EventsDurableMailboxClaim, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsDurableMailboxClaim off the event loop. */
+  eventsDurableMailboxClaimAsync(request: ops.EventsDurableMailboxClaimRequest): Promise<ops.EventsDurableMailboxClaimResponse> {
+    return invokeRustOperationAsync<ops.EventsDurableMailboxClaimResponse>(Op.EventsDurableMailboxClaim, { ...request });
   }
 
   /** Calls Rust operation Op.EventsDurableMailboxClose. */
   eventsDurableMailboxClose(request: ops.EventsDurableMailboxCloseRequest): ops.EventsDurableMailboxCloseResponse {
-    return this.invoke<ops.EventsDurableMailboxCloseResponse>(Op.EventsDurableMailboxClose, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsDurableMailboxCloseResponse>(Op.EventsDurableMailboxClose, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsDurableMailboxClose off the event loop. */
+  eventsDurableMailboxCloseAsync(request: ops.EventsDurableMailboxCloseRequest): Promise<ops.EventsDurableMailboxCloseResponse> {
+    return invokeRustOperationAsync<ops.EventsDurableMailboxCloseResponse>(Op.EventsDurableMailboxClose, { ...request });
   }
 
   /** Calls Rust operation Op.EventsDurableMailboxOpen. */
   eventsDurableMailboxOpen(request: ops.EventsDurableMailboxOpenRequest): ops.EventsDurableMailboxOpenResponse {
-    return this.invoke<ops.EventsDurableMailboxOpenResponse>(Op.EventsDurableMailboxOpen, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsDurableMailboxOpenResponse>(Op.EventsDurableMailboxOpen, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsDurableMailboxOpen off the event loop. */
+  eventsDurableMailboxOpenAsync(request: ops.EventsDurableMailboxOpenRequest): Promise<ops.EventsDurableMailboxOpenResponse> {
+    return invokeRustOperationAsync<ops.EventsDurableMailboxOpenResponse>(Op.EventsDurableMailboxOpen, { ...request });
   }
 
   /** Calls Rust operation Op.EventsDurableMailboxPop. */
   eventsDurableMailboxPop(request: ops.EventsDurableMailboxPopRequest): ops.EventsDurableMailboxPopResponse {
-    return this.invoke<ops.EventsDurableMailboxPopResponse>(Op.EventsDurableMailboxPop, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsDurableMailboxPopResponse>(Op.EventsDurableMailboxPop, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsDurableMailboxPop off the event loop. */
+  eventsDurableMailboxPopAsync(request: ops.EventsDurableMailboxPopRequest): Promise<ops.EventsDurableMailboxPopResponse> {
+    return invokeRustOperationAsync<ops.EventsDurableMailboxPopResponse>(Op.EventsDurableMailboxPop, { ...request });
   }
 
   /** Calls Rust operation Op.EventsDurableMailboxSend. */
   eventsDurableMailboxSend(request: ops.EventsDurableMailboxSendRequest): ops.EventsDurableMailboxSendResponse {
-    return this.invoke<ops.EventsDurableMailboxSendResponse>(Op.EventsDurableMailboxSend, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsDurableMailboxSendResponse>(Op.EventsDurableMailboxSend, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsDurableMailboxSend off the event loop. */
+  eventsDurableMailboxSendAsync(request: ops.EventsDurableMailboxSendRequest): Promise<ops.EventsDurableMailboxSendResponse> {
+    return invokeRustOperationAsync<ops.EventsDurableMailboxSendResponse>(Op.EventsDurableMailboxSend, { ...request });
   }
 
   /** Calls Rust operation Op.EventsDurableMailboxStats. */
   eventsDurableMailboxStats(request: ops.EventsDurableMailboxStatsRequest): ops.EventsDurableMailboxStatsResponse {
-    return this.invoke<ops.EventsDurableMailboxStatsResponse>(Op.EventsDurableMailboxStats, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsDurableMailboxStatsResponse>(Op.EventsDurableMailboxStats, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsDurableMailboxStats off the event loop. */
+  eventsDurableMailboxStatsAsync(request: ops.EventsDurableMailboxStatsRequest): Promise<ops.EventsDurableMailboxStatsResponse> {
+    return invokeRustOperationAsync<ops.EventsDurableMailboxStatsResponse>(Op.EventsDurableMailboxStats, { ...request });
   }
 
   /** Calls Rust operation Op.EventsFailures. */
   eventsFailures(request: ops.EventsFailuresRequest): ops.EventsFailuresResponse {
-    return this.invoke<ops.EventsFailuresResponse>(Op.EventsFailures, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsFailuresResponse>(Op.EventsFailures, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsFailures off the event loop. */
+  eventsFailuresAsync(request: ops.EventsFailuresRequest): Promise<ops.EventsFailuresResponse> {
+    return invokeRustOperationAsync<ops.EventsFailuresResponse>(Op.EventsFailures, { ...request });
   }
 
   /** Calls Rust operation Op.EventsHistory. */
   eventsHistory(request: ops.EventsHistoryRequest): ops.EventsHistoryResponse {
-    return this.invoke<ops.EventsHistoryResponse>(Op.EventsHistory, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsHistoryResponse>(Op.EventsHistory, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsHistory off the event loop. */
+  eventsHistoryAsync(request: ops.EventsHistoryRequest): Promise<ops.EventsHistoryResponse> {
+    return invokeRustOperationAsync<ops.EventsHistoryResponse>(Op.EventsHistory, { ...request });
   }
 
   /** Calls Rust operation Op.EventsInbox. */
   eventsInbox(request: ops.EventsInboxRequest): ops.EventsInboxResponse {
-    return this.invoke<ops.EventsInboxResponse>(Op.EventsInbox, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsInboxResponse>(Op.EventsInbox, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsInbox off the event loop. */
+  eventsInboxAsync(request: ops.EventsInboxRequest): Promise<ops.EventsInboxResponse> {
+    return invokeRustOperationAsync<ops.EventsInboxResponse>(Op.EventsInbox, { ...request });
   }
 
   /** Calls Rust operation Op.EventsMailboxCreate. */
   eventsMailboxCreate(request?: ops.EventsMailboxCreateRequest): ops.EventsMailboxCreateResponse {
-    return this.invoke<ops.EventsMailboxCreateResponse>(Op.EventsMailboxCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsMailboxCreateResponse>(Op.EventsMailboxCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsMailboxCreate off the event loop. */
+  eventsMailboxCreateAsync(request?: ops.EventsMailboxCreateRequest): Promise<ops.EventsMailboxCreateResponse> {
+    return invokeRustOperationAsync<ops.EventsMailboxCreateResponse>(Op.EventsMailboxCreate, { ...request });
   }
 
   /** Calls Rust operation Op.EventsMailboxDeliveryGaps. */
   eventsMailboxDeliveryGaps(request: ops.EventsMailboxDeliveryGapsRequest): ops.EventsMailboxDeliveryGapsResponse {
-    return this.invoke<ops.EventsMailboxDeliveryGapsResponse>(Op.EventsMailboxDeliveryGaps, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsMailboxDeliveryGapsResponse>(Op.EventsMailboxDeliveryGaps, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsMailboxDeliveryGaps off the event loop. */
+  eventsMailboxDeliveryGapsAsync(request: ops.EventsMailboxDeliveryGapsRequest): Promise<ops.EventsMailboxDeliveryGapsResponse> {
+    return invokeRustOperationAsync<ops.EventsMailboxDeliveryGapsResponse>(Op.EventsMailboxDeliveryGaps, { ...request });
   }
 
   /** Calls Rust operation Op.EventsMailboxPop. */
   eventsMailboxPop(request: ops.EventsMailboxPopRequest): ops.EventsMailboxPopResponse {
-    return this.invoke<ops.EventsMailboxPopResponse>(Op.EventsMailboxPop, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsMailboxPopResponse>(Op.EventsMailboxPop, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsMailboxPop off the event loop. */
+  eventsMailboxPopAsync(request: ops.EventsMailboxPopRequest): Promise<ops.EventsMailboxPopResponse> {
+    return invokeRustOperationAsync<ops.EventsMailboxPopResponse>(Op.EventsMailboxPop, { ...request });
   }
 
   /** Calls Rust operation Op.EventsMailboxSend. */
   eventsMailboxSend(request: ops.EventsMailboxSendRequest): ops.EventsMailboxSendResponse {
-    return this.invoke<ops.EventsMailboxSendResponse>(Op.EventsMailboxSend, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsMailboxSendResponse>(Op.EventsMailboxSend, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsMailboxSend off the event loop. */
+  eventsMailboxSendAsync(request: ops.EventsMailboxSendRequest): Promise<ops.EventsMailboxSendResponse> {
+    return invokeRustOperationAsync<ops.EventsMailboxSendResponse>(Op.EventsMailboxSend, { ...request });
   }
 
   /** Calls Rust operation Op.EventsMailboxStats. */
   eventsMailboxStats(request: ops.EventsMailboxStatsRequest): ops.EventsMailboxStatsResponse {
-    return this.invoke<ops.EventsMailboxStatsResponse>(Op.EventsMailboxStats, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsMailboxStatsResponse>(Op.EventsMailboxStats, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsMailboxStats off the event loop. */
+  eventsMailboxStatsAsync(request: ops.EventsMailboxStatsRequest): Promise<ops.EventsMailboxStatsResponse> {
+    return invokeRustOperationAsync<ops.EventsMailboxStatsResponse>(Op.EventsMailboxStats, { ...request });
   }
 
   /** Calls Rust operation Op.EventsMailboxTelemetryTags. */
   eventsMailboxTelemetryTags(request: ops.EventsMailboxTelemetryTagsRequest): ops.EventsMailboxTelemetryTagsResponse {
-    return this.invoke<ops.EventsMailboxTelemetryTagsResponse>(Op.EventsMailboxTelemetryTags, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsMailboxTelemetryTagsResponse>(Op.EventsMailboxTelemetryTags, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsMailboxTelemetryTags off the event loop. */
+  eventsMailboxTelemetryTagsAsync(request: ops.EventsMailboxTelemetryTagsRequest): Promise<ops.EventsMailboxTelemetryTagsResponse> {
+    return invokeRustOperationAsync<ops.EventsMailboxTelemetryTagsResponse>(Op.EventsMailboxTelemetryTags, { ...request });
   }
 
   /** Calls Rust operation Op.EventsMatchesTopic. */
   eventsMatchesTopic(request: ops.EventsMatchesTopicRequest): ops.EventsMatchesTopicResponse {
-    return this.invoke<ops.EventsMatchesTopicResponse>(Op.EventsMatchesTopic, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsMatchesTopicResponse>(Op.EventsMatchesTopic, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsMatchesTopic off the event loop. */
+  eventsMatchesTopicAsync(request: ops.EventsMatchesTopicRequest): Promise<ops.EventsMatchesTopicResponse> {
+    return invokeRustOperationAsync<ops.EventsMatchesTopicResponse>(Op.EventsMatchesTopic, { ...request });
   }
 
   /** Calls Rust operation Op.EventsPoll. */
   eventsPoll(request: ops.EventsPollRequest): ops.EventsPollResponse {
-    return this.invoke<ops.EventsPollResponse>(Op.EventsPoll, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsPollResponse>(Op.EventsPoll, { ...request } as unknown as StorageJsonObject);
   }
 
   /** Calls Rust operation Op.EventsPoll off the event loop. Aborting signal cancels the native token sent as
@@ -2560,137 +4038,282 @@ export class IshClient {
 
   /** Calls Rust operation Op.EventsPublish. */
   eventsPublish(request: ops.EventsPublishRequest): ops.EventsPublishResponse {
-    return this.invoke<ops.EventsPublishResponse>(Op.EventsPublish, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsPublishResponse>(Op.EventsPublish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsPublish off the event loop. */
+  eventsPublishAsync(request: ops.EventsPublishRequest): Promise<ops.EventsPublishResponse> {
+    return invokeRustOperationAsync<ops.EventsPublishResponse>(Op.EventsPublish, { ...request });
   }
 
   /** Calls Rust operation Op.EventsPublishBatch. */
   eventsPublishBatch(request: ops.EventsPublishBatchRequest): ops.EventsPublishBatchResponse {
-    return this.invoke<ops.EventsPublishBatchResponse>(Op.EventsPublishBatch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsPublishBatchResponse>(Op.EventsPublishBatch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsPublishBatch off the event loop. */
+  eventsPublishBatchAsync(request: ops.EventsPublishBatchRequest): Promise<ops.EventsPublishBatchResponse> {
+    return invokeRustOperationAsync<ops.EventsPublishBatchResponse>(Op.EventsPublishBatch, { ...request });
   }
 
   /** Calls Rust operation Op.EventsSubscribe. */
   eventsSubscribe(request: ops.EventsSubscribeRequest): ops.EventsSubscribeResponse {
-    return this.invoke<ops.EventsSubscribeResponse>(Op.EventsSubscribe, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsSubscribeResponse>(Op.EventsSubscribe, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsSubscribe off the event loop. */
+  eventsSubscribeAsync(request: ops.EventsSubscribeRequest): Promise<ops.EventsSubscribeResponse> {
+    return invokeRustOperationAsync<ops.EventsSubscribeResponse>(Op.EventsSubscribe, { ...request });
   }
 
   /** Calls Rust operation Op.EventsToolAction. */
   eventsToolAction(request: ops.EventsToolActionRequest): ops.EventsToolActionResponse {
-    return this.invoke<ops.EventsToolActionResponse>(Op.EventsToolAction, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsToolActionResponse>(Op.EventsToolAction, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsToolAction off the event loop. */
+  eventsToolActionAsync(request: ops.EventsToolActionRequest): Promise<ops.EventsToolActionResponse> {
+    return invokeRustOperationAsync<ops.EventsToolActionResponse>(Op.EventsToolAction, { ...request });
   }
 
   /** Calls Rust operation Op.EventsUnsubscribe. */
   eventsUnsubscribe(request: ops.EventsUnsubscribeRequest): ops.EventsUnsubscribeResponse {
-    return this.invoke<ops.EventsUnsubscribeResponse>(Op.EventsUnsubscribe, { ...request } as StorageJsonObject);
+    return this.invoke<ops.EventsUnsubscribeResponse>(Op.EventsUnsubscribe, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.EventsUnsubscribe off the event loop. */
+  eventsUnsubscribeAsync(request: ops.EventsUnsubscribeRequest): Promise<ops.EventsUnsubscribeResponse> {
+    return invokeRustOperationAsync<ops.EventsUnsubscribeResponse>(Op.EventsUnsubscribe, { ...request });
   }
 
   /** Calls Rust operation Op.GuardrailCheck. */
   guardrailCheck(request: ops.GuardrailCheckRequest): ops.GuardrailCheckResponse {
-    return this.invoke<ops.GuardrailCheckResponse>(Op.GuardrailCheck, { ...request } as StorageJsonObject);
+    return this.invoke<ops.GuardrailCheckResponse>(Op.GuardrailCheck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.GuardrailCheck off the event loop. */
+  guardrailCheckAsync(request: ops.GuardrailCheckRequest): Promise<ops.GuardrailCheckResponse> {
+    return invokeRustOperationAsync<ops.GuardrailCheckResponse>(Op.GuardrailCheck, { ...request });
   }
 
   /** Calls Rust operation Op.GuardrailCheckAll. */
   guardrailCheckAll(request: ops.GuardrailCheckAllRequest): ops.GuardrailCheckAllResponse {
-    return this.invoke<ops.GuardrailCheckAllResponse>(Op.GuardrailCheckAll, { ...request } as StorageJsonObject);
+    return this.invoke<ops.GuardrailCheckAllResponse>(Op.GuardrailCheckAll, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.GuardrailCheckAll off the event loop. */
+  guardrailCheckAllAsync(request: ops.GuardrailCheckAllRequest): Promise<ops.GuardrailCheckAllResponse> {
+    return invokeRustOperationAsync<ops.GuardrailCheckAllResponse>(Op.GuardrailCheckAll, { ...request });
   }
 
   /** Calls Rust operation Op.GuardrailCreate. */
   guardrailCreate(request?: ops.GuardrailCreateRequest): ops.GuardrailCreateResponse {
-    return this.invoke<ops.GuardrailCreateResponse>(Op.GuardrailCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.GuardrailCreateResponse>(Op.GuardrailCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.GuardrailCreate off the event loop. */
+  guardrailCreateAsync(request?: ops.GuardrailCreateRequest): Promise<ops.GuardrailCreateResponse> {
+    return invokeRustOperationAsync<ops.GuardrailCreateResponse>(Op.GuardrailCreate, { ...request });
   }
 
   /** Calls Rust operation Op.HandleClose. */
   handleClose(request: ops.HandleCloseRequest): ops.HandleCloseResponse {
-    return this.invoke<ops.HandleCloseResponse>(Op.HandleClose, { ...request } as StorageJsonObject);
+    return this.invoke<ops.HandleCloseResponse>(Op.HandleClose, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HandleClose off the event loop. */
+  handleCloseAsync(request: ops.HandleCloseRequest): Promise<ops.HandleCloseResponse> {
+    return invokeRustOperationAsync<ops.HandleCloseResponse>(Op.HandleClose, { ...request });
   }
 
   /** Calls Rust operation Op.HostBlockingCallInAsyncContext. */
   hostBlockingCallInAsyncContext(request: ops.HostBlockingCallInAsyncContextRequest): ops.HostBlockingCallInAsyncContextResponse {
-    return this.invoke<ops.HostBlockingCallInAsyncContextResponse>(Op.HostBlockingCallInAsyncContext, { ...request } as StorageJsonObject);
+    return this.invoke<ops.HostBlockingCallInAsyncContextResponse>(Op.HostBlockingCallInAsyncContext, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HostBlockingCallInAsyncContext off the event loop. */
+  hostBlockingCallInAsyncContextAsync(request: ops.HostBlockingCallInAsyncContextRequest): Promise<ops.HostBlockingCallInAsyncContextResponse> {
+    return invokeRustOperationAsync<ops.HostBlockingCallInAsyncContextResponse>(Op.HostBlockingCallInAsyncContext, { ...request });
+  }
+
+  /** Calls Rust operation Op.HostHandlersAdd. */
+  hostHandlersAdd(request: ops.HostHandlersAddRequest): ops.HostHandlersAddResponse {
+    return this.invoke<ops.HostHandlersAddResponse>(Op.HostHandlersAdd, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HostHandlersAdd off the event loop. */
+  hostHandlersAddAsync(request: ops.HostHandlersAddRequest): Promise<ops.HostHandlersAddResponse> {
+    return invokeRustOperationAsync<ops.HostHandlersAddResponse>(Op.HostHandlersAdd, { ...request });
   }
 
   /** Calls Rust operation Op.HttpServerAddress. */
   httpServerAddress(request: ops.HttpServerAddressRequest): ops.HttpServerAddressResponse {
-    return this.invoke<ops.HttpServerAddressResponse>(Op.HttpServerAddress, { ...request } as StorageJsonObject);
+    return this.invoke<ops.HttpServerAddressResponse>(Op.HttpServerAddress, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HttpServerAddress off the event loop. */
+  httpServerAddressAsync(request: ops.HttpServerAddressRequest): Promise<ops.HttpServerAddressResponse> {
+    return invokeRustOperationAsync<ops.HttpServerAddressResponse>(Op.HttpServerAddress, { ...request });
   }
 
   /** Calls Rust operation Op.HttpServerStart. */
   httpServerStart(request: ops.HttpServerStartRequest): ops.HttpServerStartResponse {
-    return this.invoke<ops.HttpServerStartResponse>(Op.HttpServerStart, { ...request } as StorageJsonObject);
+    return this.invoke<ops.HttpServerStartResponse>(Op.HttpServerStart, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HttpServerStart off the event loop. */
+  httpServerStartAsync(request: ops.HttpServerStartRequest): Promise<ops.HttpServerStartResponse> {
+    return invokeRustOperationAsync<ops.HttpServerStartResponse>(Op.HttpServerStart, { ...request });
   }
 
   /** Calls Rust operation Op.HttpServerStop. */
   httpServerStop(request: ops.HttpServerStopRequest): ops.HttpServerStopResponse {
-    return this.invoke<ops.HttpServerStopResponse>(Op.HttpServerStop, { ...request } as StorageJsonObject);
+    return this.invoke<ops.HttpServerStopResponse>(Op.HttpServerStop, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HttpServerStop off the event loop. */
+  httpServerStopAsync(request: ops.HttpServerStopRequest): Promise<ops.HttpServerStopResponse> {
+    return invokeRustOperationAsync<ops.HttpServerStopResponse>(Op.HttpServerStop, { ...request });
   }
 
   /** Calls Rust operation Op.IdGenerate. */
   idGenerate(request?: ops.IdGenerateRequest): ops.IdGenerateResponse {
-    return this.invoke<ops.IdGenerateResponse>(Op.IdGenerate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.IdGenerateResponse>(Op.IdGenerate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.IdGenerate off the event loop. */
+  idGenerateAsync(request?: ops.IdGenerateRequest): Promise<ops.IdGenerateResponse> {
+    return invokeRustOperationAsync<ops.IdGenerateResponse>(Op.IdGenerate, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientCatalog. */
   mcpClientCatalog(request: ops.McpClientCatalogRequest): ops.McpClientCatalogResponse {
-    return this.invoke<ops.McpClientCatalogResponse>(Op.McpClientCatalog, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientCatalogResponse>(Op.McpClientCatalog, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientCatalog off the event loop. */
+  mcpClientCatalogAsync(request: ops.McpClientCatalogRequest): Promise<ops.McpClientCatalogResponse> {
+    return invokeRustOperationAsync<ops.McpClientCatalogResponse>(Op.McpClientCatalog, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientCatalogContinue. */
   mcpClientCatalogContinue(request: ops.McpClientCatalogContinueRequest): ops.McpClientCatalogContinueResponse {
-    return this.invoke<ops.McpClientCatalogContinueResponse>(Op.McpClientCatalogContinue, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientCatalogContinueResponse>(Op.McpClientCatalogContinue, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientCatalogContinue off the event loop. */
+  mcpClientCatalogContinueAsync(request: ops.McpClientCatalogContinueRequest): Promise<ops.McpClientCatalogContinueResponse> {
+    return invokeRustOperationAsync<ops.McpClientCatalogContinueResponse>(Op.McpClientCatalogContinue, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientCatalogPage. */
   mcpClientCatalogPage(request: ops.McpClientCatalogPageRequest): ops.McpClientCatalogPageResponse {
-    return this.invoke<ops.McpClientCatalogPageResponse>(Op.McpClientCatalogPage, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientCatalogPageResponse>(Op.McpClientCatalogPage, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientCatalogPage off the event loop. */
+  mcpClientCatalogPageAsync(request: ops.McpClientCatalogPageRequest): Promise<ops.McpClientCatalogPageResponse> {
+    return invokeRustOperationAsync<ops.McpClientCatalogPageResponse>(Op.McpClientCatalogPage, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientNotification. */
   mcpClientNotification(request: ops.McpClientNotificationRequest): ops.McpClientNotificationResponse {
-    return this.invoke<ops.McpClientNotificationResponse>(Op.McpClientNotification, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientNotificationResponse>(Op.McpClientNotification, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientNotification off the event loop. */
+  mcpClientNotificationAsync(request: ops.McpClientNotificationRequest): Promise<ops.McpClientNotificationResponse> {
+    return invokeRustOperationAsync<ops.McpClientNotificationResponse>(Op.McpClientNotification, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientRequest. */
   mcpClientRequest(request: ops.McpClientRequestRequest): ops.McpClientRequestResponse {
-    return this.invoke<ops.McpClientRequestResponse>(Op.McpClientRequest, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientRequestResponse>(Op.McpClientRequest, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientRequest off the event loop. */
+  mcpClientRequestAsync(request: ops.McpClientRequestRequest): Promise<ops.McpClientRequestResponse> {
+    return invokeRustOperationAsync<ops.McpClientRequestResponse>(Op.McpClientRequest, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientResult. */
-  mcpClientResult(request: ops.McpClientResultRequest): ops.McpClientResultResponse {
-    return this.invoke<ops.McpClientResultResponse>(Op.McpClientResult, { ...request } as StorageJsonObject);
+  mcpClientResult(request: ops.McpClientResultRequest): JsonValue {
+    return this.invoke<JsonValue>(Op.McpClientResult, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientResult off the event loop. */
+  mcpClientResultAsync(request: ops.McpClientResultRequest): Promise<JsonValue> {
+    return invokeRustOperationAsync<JsonValue>(Op.McpClientResult, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientRouteResponse. */
   mcpClientRouteResponse(request: ops.McpClientRouteResponseRequest): ops.McpClientRouteResponseResponse {
-    return this.invoke<ops.McpClientRouteResponseResponse>(Op.McpClientRouteResponse, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientRouteResponseResponse>(Op.McpClientRouteResponse, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientRouteResponse off the event loop. */
+  mcpClientRouteResponseAsync(request: ops.McpClientRouteResponseRequest): Promise<ops.McpClientRouteResponseResponse> {
+    return invokeRustOperationAsync<ops.McpClientRouteResponseResponse>(Op.McpClientRouteResponse, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientToolText. */
   mcpClientToolText(request: ops.McpClientToolTextRequest): ops.McpClientToolTextResponse {
-    return this.invoke<ops.McpClientToolTextResponse>(Op.McpClientToolText, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientToolTextResponse>(Op.McpClientToolText, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientToolText off the event loop. */
+  mcpClientToolTextAsync(request: ops.McpClientToolTextRequest): Promise<ops.McpClientToolTextResponse> {
+    return invokeRustOperationAsync<ops.McpClientToolTextResponse>(Op.McpClientToolText, { ...request });
   }
 
   /** Calls Rust operation Op.McpClientTools. */
   mcpClientTools(request: ops.McpClientToolsRequest): ops.McpClientToolsResponse {
-    return this.invoke<ops.McpClientToolsResponse>(Op.McpClientTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpClientToolsResponse>(Op.McpClientTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpClientTools off the event loop. */
+  mcpClientToolsAsync(request: ops.McpClientToolsRequest): Promise<ops.McpClientToolsResponse> {
+    return invokeRustOperationAsync<ops.McpClientToolsResponse>(Op.McpClientTools, { ...request });
   }
 
   /** Calls Rust operation Op.McpServerCompleteResult. */
   mcpServerCompleteResult(request: ops.McpServerCompleteResultRequest): ops.McpServerCompleteResultResponse {
-    return this.invoke<ops.McpServerCompleteResultResponse>(Op.McpServerCompleteResult, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpServerCompleteResultResponse>(Op.McpServerCompleteResult, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpServerCompleteResult off the event loop. */
+  mcpServerCompleteResultAsync(request: ops.McpServerCompleteResultRequest): Promise<ops.McpServerCompleteResultResponse> {
+    return invokeRustOperationAsync<ops.McpServerCompleteResultResponse>(Op.McpServerCompleteResult, { ...request });
   }
 
   /** Calls Rust operation Op.McpServerCompleteTool. */
   mcpServerCompleteTool(request: ops.McpServerCompleteToolRequest): ops.McpServerCompleteToolResponse {
-    return this.invoke<ops.McpServerCompleteToolResponse>(Op.McpServerCompleteTool, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpServerCompleteToolResponse>(Op.McpServerCompleteTool, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpServerCompleteTool off the event loop. */
+  mcpServerCompleteToolAsync(request: ops.McpServerCompleteToolRequest): Promise<ops.McpServerCompleteToolResponse> {
+    return invokeRustOperationAsync<ops.McpServerCompleteToolResponse>(Op.McpServerCompleteTool, { ...request });
   }
 
   /** Calls Rust operation Op.McpServerDispatch. */
   mcpServerDispatch(request: ops.McpServerDispatchRequest): ops.McpServerDispatchResponse {
-    return this.invoke<ops.McpServerDispatchResponse>(Op.McpServerDispatch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpServerDispatchResponse>(Op.McpServerDispatch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpServerDispatch off the event loop. */
+  mcpServerDispatchAsync(request: ops.McpServerDispatchRequest): Promise<ops.McpServerDispatchResponse> {
+    return invokeRustOperationAsync<ops.McpServerDispatchResponse>(Op.McpServerDispatch, { ...request });
   }
 
   /** Calls Rust operation Op.McpServerError. */
   mcpServerError(request: ops.McpServerErrorRequest): ops.McpServerErrorResponse {
-    return this.invoke<ops.McpServerErrorResponse>(Op.McpServerError, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpServerErrorResponse>(Op.McpServerError, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpServerError off the event loop. */
+  mcpServerErrorAsync(request: ops.McpServerErrorRequest): Promise<ops.McpServerErrorResponse> {
+    return invokeRustOperationAsync<ops.McpServerErrorResponse>(Op.McpServerError, { ...request });
   }
 
   /** Calls Rust operation Op.McpServerHandle with the host handlers Rust dispatches to (ish_ffi_call_with_handlers),
@@ -2717,1012 +4340,2042 @@ export class IshClient {
 
   /** Calls Rust operation Op.McpTransportAgentTools. */
   mcpTransportAgentTools(request: ops.McpTransportAgentToolsRequest): ops.McpTransportAgentToolsResponse {
-    return this.invoke<ops.McpTransportAgentToolsResponse>(Op.McpTransportAgentTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportAgentToolsResponse>(Op.McpTransportAgentTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportAgentTools off the event loop. */
+  mcpTransportAgentToolsAsync(request: ops.McpTransportAgentToolsRequest): Promise<ops.McpTransportAgentToolsResponse> {
+    return invokeRustOperationAsync<ops.McpTransportAgentToolsResponse>(Op.McpTransportAgentTools, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportCall. */
   mcpTransportCall(request: ops.McpTransportCallRequest): ops.McpTransportCallResponse {
-    return this.invoke<ops.McpTransportCallResponse>(Op.McpTransportCall, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportCallResponse>(Op.McpTransportCall, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportCall off the event loop. */
+  mcpTransportCallAsync(request: ops.McpTransportCallRequest): Promise<ops.McpTransportCallResponse> {
+    return invokeRustOperationAsync<ops.McpTransportCallResponse>(Op.McpTransportCall, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportCallTool. */
   mcpTransportCallTool(request: ops.McpTransportCallToolRequest): ops.McpTransportCallToolResponse {
-    return this.invoke<ops.McpTransportCallToolResponse>(Op.McpTransportCallTool, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportCallToolResponse>(Op.McpTransportCallTool, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportCallTool off the event loop. */
+  mcpTransportCallToolAsync(request: ops.McpTransportCallToolRequest): Promise<ops.McpTransportCallToolResponse> {
+    return invokeRustOperationAsync<ops.McpTransportCallToolResponse>(Op.McpTransportCallTool, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportClose. */
   mcpTransportClose(request: ops.McpTransportCloseRequest): ops.McpTransportCloseResponse {
-    return this.invoke<ops.McpTransportCloseResponse>(Op.McpTransportClose, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportCloseResponse>(Op.McpTransportClose, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportClose off the event loop. */
+  mcpTransportCloseAsync(request: ops.McpTransportCloseRequest): Promise<ops.McpTransportCloseResponse> {
+    return invokeRustOperationAsync<ops.McpTransportCloseResponse>(Op.McpTransportClose, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportGetPrompt. */
   mcpTransportGetPrompt(request: ops.McpTransportGetPromptRequest): ops.McpTransportGetPromptResponse {
-    return this.invoke<ops.McpTransportGetPromptResponse>(Op.McpTransportGetPrompt, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportGetPromptResponse>(Op.McpTransportGetPrompt, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportGetPrompt off the event loop. */
+  mcpTransportGetPromptAsync(request: ops.McpTransportGetPromptRequest): Promise<ops.McpTransportGetPromptResponse> {
+    return invokeRustOperationAsync<ops.McpTransportGetPromptResponse>(Op.McpTransportGetPrompt, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportListPrompts. */
   mcpTransportListPrompts(request: ops.McpTransportListPromptsRequest): ops.McpTransportListPromptsResponse {
-    return this.invoke<ops.McpTransportListPromptsResponse>(Op.McpTransportListPrompts, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportListPromptsResponse>(Op.McpTransportListPrompts, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportListPrompts off the event loop. */
+  mcpTransportListPromptsAsync(request: ops.McpTransportListPromptsRequest): Promise<ops.McpTransportListPromptsResponse> {
+    return invokeRustOperationAsync<ops.McpTransportListPromptsResponse>(Op.McpTransportListPrompts, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportListResources. */
   mcpTransportListResources(request: ops.McpTransportListResourcesRequest): ops.McpTransportListResourcesResponse {
-    return this.invoke<ops.McpTransportListResourcesResponse>(Op.McpTransportListResources, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportListResourcesResponse>(Op.McpTransportListResources, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportListResources off the event loop. */
+  mcpTransportListResourcesAsync(request: ops.McpTransportListResourcesRequest): Promise<ops.McpTransportListResourcesResponse> {
+    return invokeRustOperationAsync<ops.McpTransportListResourcesResponse>(Op.McpTransportListResources, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportListTools. */
   mcpTransportListTools(request: ops.McpTransportListToolsRequest): ops.McpTransportListToolsResponse {
-    return this.invoke<ops.McpTransportListToolsResponse>(Op.McpTransportListTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportListToolsResponse>(Op.McpTransportListTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportListTools off the event loop. */
+  mcpTransportListToolsAsync(request: ops.McpTransportListToolsRequest): Promise<ops.McpTransportListToolsResponse> {
+    return invokeRustOperationAsync<ops.McpTransportListToolsResponse>(Op.McpTransportListTools, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportNotify. */
   mcpTransportNotify(request: ops.McpTransportNotifyRequest): ops.McpTransportNotifyResponse {
-    return this.invoke<ops.McpTransportNotifyResponse>(Op.McpTransportNotify, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportNotifyResponse>(Op.McpTransportNotify, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportNotify off the event loop. */
+  mcpTransportNotifyAsync(request: ops.McpTransportNotifyRequest): Promise<ops.McpTransportNotifyResponse> {
+    return invokeRustOperationAsync<ops.McpTransportNotifyResponse>(Op.McpTransportNotify, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportReadResource. */
   mcpTransportReadResource(request: ops.McpTransportReadResourceRequest): ops.McpTransportReadResourceResponse {
-    return this.invoke<ops.McpTransportReadResourceResponse>(Op.McpTransportReadResource, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportReadResourceResponse>(Op.McpTransportReadResource, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportReadResource off the event loop. */
+  mcpTransportReadResourceAsync(request: ops.McpTransportReadResourceRequest): Promise<ops.McpTransportReadResourceResponse> {
+    return invokeRustOperationAsync<ops.McpTransportReadResourceResponse>(Op.McpTransportReadResource, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportRequest. */
   mcpTransportRequest(request: ops.McpTransportRequestRequest): ops.McpTransportRequestResponse {
-    return this.invoke<ops.McpTransportRequestResponse>(Op.McpTransportRequest, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportRequestResponse>(Op.McpTransportRequest, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportRequest off the event loop. */
+  mcpTransportRequestAsync(request: ops.McpTransportRequestRequest): Promise<ops.McpTransportRequestResponse> {
+    return invokeRustOperationAsync<ops.McpTransportRequestResponse>(Op.McpTransportRequest, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportStart. */
   mcpTransportStart(request?: ops.McpTransportStartRequest): ops.McpTransportStartResponse {
-    return this.invoke<ops.McpTransportStartResponse>(Op.McpTransportStart, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportStartResponse>(Op.McpTransportStart, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportStart off the event loop. */
+  mcpTransportStartAsync(request?: ops.McpTransportStartRequest): Promise<ops.McpTransportStartResponse> {
+    return invokeRustOperationAsync<ops.McpTransportStartResponse>(Op.McpTransportStart, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportStartHttp. */
   mcpTransportStartHttp(request: ops.McpTransportStartHttpRequest): ops.McpTransportStartHttpResponse {
-    return this.invoke<ops.McpTransportStartHttpResponse>(Op.McpTransportStartHttp, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportStartHttpResponse>(Op.McpTransportStartHttp, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportStartHttp off the event loop. */
+  mcpTransportStartHttpAsync(request: ops.McpTransportStartHttpRequest): Promise<ops.McpTransportStartHttpResponse> {
+    return invokeRustOperationAsync<ops.McpTransportStartHttpResponse>(Op.McpTransportStartHttp, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportStartStdio. */
   mcpTransportStartStdio(request: ops.McpTransportStartStdioRequest): ops.McpTransportStartStdioResponse {
-    return this.invoke<ops.McpTransportStartStdioResponse>(Op.McpTransportStartStdio, { ...request } as StorageJsonObject);
+    return this.invoke<ops.McpTransportStartStdioResponse>(Op.McpTransportStartStdio, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpTransportStartStdio off the event loop. */
+  mcpTransportStartStdioAsync(request: ops.McpTransportStartStdioRequest): Promise<ops.McpTransportStartStdioResponse> {
+    return invokeRustOperationAsync<ops.McpTransportStartStdioResponse>(Op.McpTransportStartStdio, { ...request });
   }
 
   /** Calls Rust operation Op.MemoryAgentTools. */
   memoryAgentTools(request: ops.MemoryAgentToolsRequest): ops.MemoryAgentToolsResponse {
-    return this.invoke<ops.MemoryAgentToolsResponse>(Op.MemoryAgentTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemoryAgentToolsResponse>(Op.MemoryAgentTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemoryAgentTools off the event loop. */
+  memoryAgentToolsAsync(request: ops.MemoryAgentToolsRequest): Promise<ops.MemoryAgentToolsResponse> {
+    return invokeRustOperationAsync<ops.MemoryAgentToolsResponse>(Op.MemoryAgentTools, { ...request });
   }
 
   /** Calls Rust operation Op.MemoryClear. */
   memoryClear(request: ops.MemoryClearRequest): ops.MemoryClearResponse {
-    return this.invoke<ops.MemoryClearResponse>(Op.MemoryClear, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemoryClearResponse>(Op.MemoryClear, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemoryClear off the event loop. */
+  memoryClearAsync(request: ops.MemoryClearRequest): Promise<ops.MemoryClearResponse> {
+    return invokeRustOperationAsync<ops.MemoryClearResponse>(Op.MemoryClear, { ...request });
   }
 
   /** Calls Rust operation Op.MemoryCreate. */
   memoryCreate(request?: ops.MemoryCreateRequest): ops.MemoryCreateResponse {
-    return this.invoke<ops.MemoryCreateResponse>(Op.MemoryCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemoryCreateResponse>(Op.MemoryCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemoryCreate off the event loop. */
+  memoryCreateAsync(request?: ops.MemoryCreateRequest): Promise<ops.MemoryCreateResponse> {
+    return invokeRustOperationAsync<ops.MemoryCreateResponse>(Op.MemoryCreate, { ...request });
   }
 
   /** Calls Rust operation Op.MemoryGet. */
   memoryGet(request: ops.MemoryGetRequest): ops.MemoryGetResponse {
-    return this.invoke<ops.MemoryGetResponse>(Op.MemoryGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemoryGetResponse>(Op.MemoryGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemoryGet off the event loop. */
+  memoryGetAsync(request: ops.MemoryGetRequest): Promise<ops.MemoryGetResponse> {
+    return invokeRustOperationAsync<ops.MemoryGetResponse>(Op.MemoryGet, { ...request });
   }
 
   /** Calls Rust operation Op.MemoryPrompt. */
   memoryPrompt(request: ops.MemoryPromptRequest): ops.MemoryPromptResponse {
-    return this.invoke<ops.MemoryPromptResponse>(Op.MemoryPrompt, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemoryPromptResponse>(Op.MemoryPrompt, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemoryPrompt off the event loop. */
+  memoryPromptAsync(request: ops.MemoryPromptRequest): Promise<ops.MemoryPromptResponse> {
+    return invokeRustOperationAsync<ops.MemoryPromptResponse>(Op.MemoryPrompt, { ...request });
   }
 
   /** Calls Rust operation Op.MemoryRecall. */
   memoryRecall(request: ops.MemoryRecallRequest): ops.MemoryRecallResponse {
-    return this.invoke<ops.MemoryRecallResponse>(Op.MemoryRecall, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemoryRecallResponse>(Op.MemoryRecall, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemoryRecall off the event loop. */
+  memoryRecallAsync(request: ops.MemoryRecallRequest): Promise<ops.MemoryRecallResponse> {
+    return invokeRustOperationAsync<ops.MemoryRecallResponse>(Op.MemoryRecall, { ...request });
   }
 
   /** Calls Rust operation Op.MemorySearch. */
   memorySearch(request: ops.MemorySearchRequest): ops.MemorySearchResponse {
-    return this.invoke<ops.MemorySearchResponse>(Op.MemorySearch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemorySearchResponse>(Op.MemorySearch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemorySearch off the event loop. */
+  memorySearchAsync(request: ops.MemorySearchRequest): Promise<ops.MemorySearchResponse> {
+    return invokeRustOperationAsync<ops.MemorySearchResponse>(Op.MemorySearch, { ...request });
   }
 
   /** Calls Rust operation Op.MemoryStore. */
   memoryStore(request: ops.MemoryStoreRequest): ops.MemoryStoreResponse {
-    return this.invoke<ops.MemoryStoreResponse>(Op.MemoryStore, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MemoryStoreResponse>(Op.MemoryStore, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MemoryStore off the event loop. */
+  memoryStoreAsync(request: ops.MemoryStoreRequest): Promise<ops.MemoryStoreResponse> {
+    return invokeRustOperationAsync<ops.MemoryStoreResponse>(Op.MemoryStore, { ...request });
   }
 
   /** Calls Rust operation Op.MetricsCreate. */
   metricsCreate(request?: ops.MetricsCreateRequest): ops.MetricsCreateResponse {
-    return this.invoke<ops.MetricsCreateResponse>(Op.MetricsCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MetricsCreateResponse>(Op.MetricsCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MetricsCreate off the event loop. */
+  metricsCreateAsync(request?: ops.MetricsCreateRequest): Promise<ops.MetricsCreateResponse> {
+    return invokeRustOperationAsync<ops.MetricsCreateResponse>(Op.MetricsCreate, { ...request });
   }
 
   /** Calls Rust operation Op.MetricsObserver. */
   metricsObserver(request: ops.MetricsObserverRequest): ops.MetricsObserverResponse {
-    return this.invoke<ops.MetricsObserverResponse>(Op.MetricsObserver, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MetricsObserverResponse>(Op.MetricsObserver, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MetricsObserver off the event loop. */
+  metricsObserverAsync(request: ops.MetricsObserverRequest): Promise<ops.MetricsObserverResponse> {
+    return invokeRustOperationAsync<ops.MetricsObserverResponse>(Op.MetricsObserver, { ...request });
   }
 
   /** Calls Rust operation Op.MetricsOnLifecycle. */
   metricsOnLifecycle(request: ops.MetricsOnLifecycleRequest): ops.MetricsOnLifecycleResponse {
-    return this.invoke<ops.MetricsOnLifecycleResponse>(Op.MetricsOnLifecycle, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MetricsOnLifecycleResponse>(Op.MetricsOnLifecycle, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MetricsOnLifecycle off the event loop. */
+  metricsOnLifecycleAsync(request: ops.MetricsOnLifecycleRequest): Promise<ops.MetricsOnLifecycleResponse> {
+    return invokeRustOperationAsync<ops.MetricsOnLifecycleResponse>(Op.MetricsOnLifecycle, { ...request });
   }
 
   /** Calls Rust operation Op.MetricsRecordCall. */
   metricsRecordCall(request: ops.MetricsRecordCallRequest): ops.MetricsRecordCallResponse {
-    return this.invoke<ops.MetricsRecordCallResponse>(Op.MetricsRecordCall, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MetricsRecordCallResponse>(Op.MetricsRecordCall, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MetricsRecordCall off the event loop. */
+  metricsRecordCallAsync(request: ops.MetricsRecordCallRequest): Promise<ops.MetricsRecordCallResponse> {
+    return invokeRustOperationAsync<ops.MetricsRecordCallResponse>(Op.MetricsRecordCall, { ...request });
   }
 
   /** Calls Rust operation Op.MetricsRecordError. */
   metricsRecordError(request: ops.MetricsRecordErrorRequest): ops.MetricsRecordErrorResponse {
-    return this.invoke<ops.MetricsRecordErrorResponse>(Op.MetricsRecordError, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MetricsRecordErrorResponse>(Op.MetricsRecordError, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MetricsRecordError off the event loop. */
+  metricsRecordErrorAsync(request: ops.MetricsRecordErrorRequest): Promise<ops.MetricsRecordErrorResponse> {
+    return invokeRustOperationAsync<ops.MetricsRecordErrorResponse>(Op.MetricsRecordError, { ...request });
   }
 
   /** Calls Rust operation Op.MetricsSnapshot. */
   metricsSnapshot(request: ops.MetricsSnapshotRequest): ops.MetricsSnapshotResponse {
-    return this.invoke<ops.MetricsSnapshotResponse>(Op.MetricsSnapshot, { ...request } as StorageJsonObject);
+    return this.invoke<ops.MetricsSnapshotResponse>(Op.MetricsSnapshot, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.MetricsSnapshot off the event loop. */
+  metricsSnapshotAsync(request: ops.MetricsSnapshotRequest): Promise<ops.MetricsSnapshotResponse> {
+    return invokeRustOperationAsync<ops.MetricsSnapshotResponse>(Op.MetricsSnapshot, { ...request });
   }
 
   /** Calls Rust operation Op.ModelCacheableText. */
   modelCacheableText(request: ops.ModelCacheableTextRequest): ops.ModelCacheableTextResponse {
-    return this.invoke<ops.ModelCacheableTextResponse>(Op.ModelCacheableText, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelCacheableTextResponse>(Op.ModelCacheableText, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelCacheableText off the event loop. */
+  modelCacheableTextAsync(request: ops.ModelCacheableTextRequest): Promise<ops.ModelCacheableTextResponse> {
+    return invokeRustOperationAsync<ops.ModelCacheableTextResponse>(Op.ModelCacheableText, { ...request });
   }
 
   /** Calls Rust operation Op.ModelCascadeNormalize. */
   modelCascadeNormalize(request: ops.ModelCascadeNormalizeRequest): ops.ModelCascadeNormalizeResponse {
-    return this.invoke<ops.ModelCascadeNormalizeResponse>(Op.ModelCascadeNormalize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelCascadeNormalizeResponse>(Op.ModelCascadeNormalize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelCascadeNormalize off the event loop. */
+  modelCascadeNormalizeAsync(request: ops.ModelCascadeNormalizeRequest): Promise<ops.ModelCascadeNormalizeResponse> {
+    return invokeRustOperationAsync<ops.ModelCascadeNormalizeResponse>(Op.ModelCascadeNormalize, { ...request });
   }
 
   /** Calls Rust operation Op.ModelConfig. */
   modelConfig(request?: ops.ModelConfigRequest): ops.ModelConfigResponse {
-    return this.invoke<ops.ModelConfigResponse>(Op.ModelConfig, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelConfigResponse>(Op.ModelConfig, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelConfig off the event loop. */
+  modelConfigAsync(request?: ops.ModelConfigRequest): Promise<ops.ModelConfigResponse> {
+    return invokeRustOperationAsync<ops.ModelConfigResponse>(Op.ModelConfig, { ...request });
   }
 
   /** Calls Rust operation Op.ModelDecide. */
   modelDecide(request: ops.ModelDecideRequest): ops.ModelDecideResponse {
-    return this.invoke<ops.ModelDecideResponse>(Op.ModelDecide, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelDecideResponse>(Op.ModelDecide, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelDecide off the event loop. */
+  modelDecideAsync(request: ops.ModelDecideRequest): Promise<ops.ModelDecideResponse> {
+    return invokeRustOperationAsync<ops.ModelDecideResponse>(Op.ModelDecide, { ...request });
   }
 
   /** Calls Rust operation Op.ModelGenerate. */
   modelGenerate(request: ops.ModelGenerateRequest): ops.ModelGenerateResponse {
-    return this.invoke<ops.ModelGenerateResponse>(Op.ModelGenerate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelGenerateResponse>(Op.ModelGenerate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelGenerate off the event loop. */
+  modelGenerateAsync(request: ops.ModelGenerateRequest): Promise<ops.ModelGenerateResponse> {
+    return invokeRustOperationAsync<ops.ModelGenerateResponse>(Op.ModelGenerate, { ...request });
   }
 
   /** Calls Rust operation Op.ModelProviderNormalize. */
   modelProviderNormalize(request: ops.ModelProviderNormalizeRequest): ops.ModelProviderNormalizeResponse {
-    return this.invoke<ops.ModelProviderNormalizeResponse>(Op.ModelProviderNormalize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelProviderNormalizeResponse>(Op.ModelProviderNormalize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelProviderNormalize off the event loop. */
+  modelProviderNormalizeAsync(request: ops.ModelProviderNormalizeRequest): Promise<ops.ModelProviderNormalizeResponse> {
+    return invokeRustOperationAsync<ops.ModelProviderNormalizeResponse>(Op.ModelProviderNormalize, { ...request });
   }
 
   /** Calls Rust operation Op.ModelProviderResolve. */
   modelProviderResolve(request: ops.ModelProviderResolveRequest): ops.ModelProviderResolveResponse {
-    return this.invoke<ops.ModelProviderResolveResponse>(Op.ModelProviderResolve, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelProviderResolveResponse>(Op.ModelProviderResolve, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelProviderResolve off the event loop. */
+  modelProviderResolveAsync(request: ops.ModelProviderResolveRequest): Promise<ops.ModelProviderResolveResponse> {
+    return invokeRustOperationAsync<ops.ModelProviderResolveResponse>(Op.ModelProviderResolve, { ...request });
   }
 
   /** Calls Rust operation Op.ModelSupportsTemperature. */
   modelSupportsTemperature(request: ops.ModelSupportsTemperatureRequest): ops.ModelSupportsTemperatureResponse {
-    return this.invoke<ops.ModelSupportsTemperatureResponse>(Op.ModelSupportsTemperature, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ModelSupportsTemperatureResponse>(Op.ModelSupportsTemperature, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ModelSupportsTemperature off the event loop. */
+  modelSupportsTemperatureAsync(request: ops.ModelSupportsTemperatureRequest): Promise<ops.ModelSupportsTemperatureResponse> {
+    return invokeRustOperationAsync<ops.ModelSupportsTemperatureResponse>(Op.ModelSupportsTemperature, { ...request });
   }
 
   /** Calls Rust operation Op.OtelBuildSpan. */
   otelBuildSpan(request?: ops.OtelBuildSpanRequest): ops.OtelBuildSpanResponse {
-    return this.invoke<ops.OtelBuildSpanResponse>(Op.OtelBuildSpan, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelBuildSpanResponse>(Op.OtelBuildSpan, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelBuildSpan off the event loop. */
+  otelBuildSpanAsync(request?: ops.OtelBuildSpanRequest): Promise<ops.OtelBuildSpanResponse> {
+    return invokeRustOperationAsync<ops.OtelBuildSpanResponse>(Op.OtelBuildSpan, { ...request });
   }
 
   /** Calls Rust operation Op.OtelExporterCreate. */
   otelExporterCreate(request?: ops.OtelExporterCreateRequest): ops.OtelExporterCreateResponse {
-    return this.invoke<ops.OtelExporterCreateResponse>(Op.OtelExporterCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelExporterCreateResponse>(Op.OtelExporterCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelExporterCreate off the event loop. */
+  otelExporterCreateAsync(request?: ops.OtelExporterCreateRequest): Promise<ops.OtelExporterCreateResponse> {
+    return invokeRustOperationAsync<ops.OtelExporterCreateResponse>(Op.OtelExporterCreate, { ...request });
   }
 
   /** Calls Rust operation Op.OtelExporterDescribe. */
   otelExporterDescribe(request: ops.OtelExporterDescribeRequest): ops.OtelExporterDescribeResponse {
-    return this.invoke<ops.OtelExporterDescribeResponse>(Op.OtelExporterDescribe, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelExporterDescribeResponse>(Op.OtelExporterDescribe, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelExporterDescribe off the event loop. */
+  otelExporterDescribeAsync(request: ops.OtelExporterDescribeRequest): Promise<ops.OtelExporterDescribeResponse> {
+    return invokeRustOperationAsync<ops.OtelExporterDescribeResponse>(Op.OtelExporterDescribe, { ...request });
   }
 
   /** Calls Rust operation Op.OtelExporterObserver. */
   otelExporterObserver(request: ops.OtelExporterObserverRequest): ops.OtelExporterObserverResponse {
-    return this.invoke<ops.OtelExporterObserverResponse>(Op.OtelExporterObserver, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelExporterObserverResponse>(Op.OtelExporterObserver, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelExporterObserver off the event loop. */
+  otelExporterObserverAsync(request: ops.OtelExporterObserverRequest): Promise<ops.OtelExporterObserverResponse> {
+    return invokeRustOperationAsync<ops.OtelExporterObserverResponse>(Op.OtelExporterObserver, { ...request });
   }
 
   /** Calls Rust operation Op.OtelExporterOnLifecycle. */
   otelExporterOnLifecycle(request: ops.OtelExporterOnLifecycleRequest): ops.OtelExporterOnLifecycleResponse {
-    return this.invoke<ops.OtelExporterOnLifecycleResponse>(Op.OtelExporterOnLifecycle, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelExporterOnLifecycleResponse>(Op.OtelExporterOnLifecycle, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelExporterOnLifecycle off the event loop. */
+  otelExporterOnLifecycleAsync(request: ops.OtelExporterOnLifecycleRequest): Promise<ops.OtelExporterOnLifecycleResponse> {
+    return invokeRustOperationAsync<ops.OtelExporterOnLifecycleResponse>(Op.OtelExporterOnLifecycle, { ...request });
   }
 
   /** Calls Rust operation Op.OtelExporterSpans. */
   otelExporterSpans(request: ops.OtelExporterSpansRequest): ops.OtelExporterSpansResponse {
-    return this.invoke<ops.OtelExporterSpansResponse>(Op.OtelExporterSpans, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelExporterSpansResponse>(Op.OtelExporterSpans, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelExporterSpans off the event loop. */
+  otelExporterSpansAsync(request: ops.OtelExporterSpansRequest): Promise<ops.OtelExporterSpansResponse> {
+    return invokeRustOperationAsync<ops.OtelExporterSpansResponse>(Op.OtelExporterSpans, { ...request });
   }
 
   /** Calls Rust operation Op.OtelHex. */
   otelHex(request: ops.OtelHexRequest): ops.OtelHexResponse {
-    return this.invoke<ops.OtelHexResponse>(Op.OtelHex, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelHexResponse>(Op.OtelHex, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelHex off the event loop. */
+  otelHexAsync(request: ops.OtelHexRequest): Promise<ops.OtelHexResponse> {
+    return invokeRustOperationAsync<ops.OtelHexResponse>(Op.OtelHex, { ...request });
   }
 
   /** Calls Rust operation Op.OtelProject. */
   otelProject(request?: ops.OtelProjectRequest): ops.OtelProjectResponse {
-    return this.invoke<ops.OtelProjectResponse>(Op.OtelProject, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OtelProjectResponse>(Op.OtelProject, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OtelProject off the event loop. */
+  otelProjectAsync(request?: ops.OtelProjectRequest): Promise<ops.OtelProjectResponse> {
+    return invokeRustOperationAsync<ops.OtelProjectResponse>(Op.OtelProject, { ...request });
   }
 
   /** Calls Rust operation Op.OutputExtractStructuredJson. */
   outputExtractStructuredJson(request: ops.OutputExtractStructuredJsonRequest): ops.OutputExtractStructuredJsonResponse {
-    return this.invoke<ops.OutputExtractStructuredJsonResponse>(Op.OutputExtractStructuredJson, { ...request } as StorageJsonObject);
+    return this.invoke<ops.OutputExtractStructuredJsonResponse>(Op.OutputExtractStructuredJson, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.OutputExtractStructuredJson off the event loop. */
+  outputExtractStructuredJsonAsync(request: ops.OutputExtractStructuredJsonRequest): Promise<ops.OutputExtractStructuredJsonResponse> {
+    return invokeRustOperationAsync<ops.OutputExtractStructuredJsonResponse>(Op.OutputExtractStructuredJson, { ...request });
   }
 
   /** Calls Rust operation Op.PermissionsCheck. */
   permissionsCheck(request: ops.PermissionsCheckRequest): ops.PermissionsCheckResponse {
-    return this.invoke<ops.PermissionsCheckResponse>(Op.PermissionsCheck, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PermissionsCheckResponse>(Op.PermissionsCheck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PermissionsCheck off the event loop. */
+  permissionsCheckAsync(request: ops.PermissionsCheckRequest): Promise<ops.PermissionsCheckResponse> {
+    return invokeRustOperationAsync<ops.PermissionsCheckResponse>(Op.PermissionsCheck, { ...request });
   }
 
   /** Calls Rust operation Op.PermissionsCheckFileTool. */
   permissionsCheckFileTool(request: ops.PermissionsCheckFileToolRequest): ops.PermissionsCheckFileToolResponse {
-    return this.invoke<ops.PermissionsCheckFileToolResponse>(Op.PermissionsCheckFileTool, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PermissionsCheckFileToolResponse>(Op.PermissionsCheckFileTool, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PermissionsCheckFileTool off the event loop. */
+  permissionsCheckFileToolAsync(request: ops.PermissionsCheckFileToolRequest): Promise<ops.PermissionsCheckFileToolResponse> {
+    return invokeRustOperationAsync<ops.PermissionsCheckFileToolResponse>(Op.PermissionsCheckFileTool, { ...request });
   }
 
   /** Calls Rust operation Op.PermissionsCheckToolCall. */
   permissionsCheckToolCall(request?: ops.PermissionsCheckToolCallRequest): ops.PermissionsCheckToolCallResponse {
-    return this.invoke<ops.PermissionsCheckToolCallResponse>(Op.PermissionsCheckToolCall, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PermissionsCheckToolCallResponse>(Op.PermissionsCheckToolCall, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PermissionsCheckToolCall off the event loop. */
+  permissionsCheckToolCallAsync(request?: ops.PermissionsCheckToolCallRequest): Promise<ops.PermissionsCheckToolCallResponse> {
+    return invokeRustOperationAsync<ops.PermissionsCheckToolCallResponse>(Op.PermissionsCheckToolCall, { ...request });
   }
 
   /** Calls Rust operation Op.PermissionsCreate. */
   permissionsCreate(request?: ops.PermissionsCreateRequest): ops.PermissionsCreateResponse {
-    return this.invoke<ops.PermissionsCreateResponse>(Op.PermissionsCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PermissionsCreateResponse>(Op.PermissionsCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PermissionsCreate off the event loop. */
+  permissionsCreateAsync(request?: ops.PermissionsCreateRequest): Promise<ops.PermissionsCreateResponse> {
+    return invokeRustOperationAsync<ops.PermissionsCreateResponse>(Op.PermissionsCreate, { ...request });
   }
 
   /** Calls Rust operation Op.PermissionsDescribe. */
   permissionsDescribe(request: ops.PermissionsDescribeRequest): ops.PermissionsDescribeResponse {
-    return this.invoke<ops.PermissionsDescribeResponse>(Op.PermissionsDescribe, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PermissionsDescribeResponse>(Op.PermissionsDescribe, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PermissionsDescribe off the event loop. */
+  permissionsDescribeAsync(request: ops.PermissionsDescribeRequest): Promise<ops.PermissionsDescribeResponse> {
+    return invokeRustOperationAsync<ops.PermissionsDescribeResponse>(Op.PermissionsDescribe, { ...request });
   }
 
   /** Calls Rust operation Op.PermissionsExplainFileTool. */
   permissionsExplainFileTool(request: ops.PermissionsExplainFileToolRequest): ops.PermissionsExplainFileToolResponse {
-    return this.invoke<ops.PermissionsExplainFileToolResponse>(Op.PermissionsExplainFileTool, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PermissionsExplainFileToolResponse>(Op.PermissionsExplainFileTool, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PermissionsExplainFileTool off the event loop. */
+  permissionsExplainFileToolAsync(request: ops.PermissionsExplainFileToolRequest): Promise<ops.PermissionsExplainFileToolResponse> {
+    return invokeRustOperationAsync<ops.PermissionsExplainFileToolResponse>(Op.PermissionsExplainFileTool, { ...request });
   }
 
   /** Calls Rust operation Op.PermissionsRemove. */
   permissionsRemove(request: ops.PermissionsRemoveRequest): ops.PermissionsRemoveResponse {
-    return this.invoke<ops.PermissionsRemoveResponse>(Op.PermissionsRemove, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PermissionsRemoveResponse>(Op.PermissionsRemove, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PermissionsRemove off the event loop. */
+  permissionsRemoveAsync(request: ops.PermissionsRemoveRequest): Promise<ops.PermissionsRemoveResponse> {
+    return invokeRustOperationAsync<ops.PermissionsRemoveResponse>(Op.PermissionsRemove, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceAwaitDurableAck. */
   persistenceAwaitDurableAck(request: ops.PersistenceAwaitDurableAckRequest): ops.PersistenceAwaitDurableAckResponse {
-    return this.invoke<ops.PersistenceAwaitDurableAckResponse>(Op.PersistenceAwaitDurableAck, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceAwaitDurableAckResponse>(Op.PersistenceAwaitDurableAck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceAwaitDurableAck off the event loop. */
+  persistenceAwaitDurableAckAsync(request: ops.PersistenceAwaitDurableAckRequest): Promise<ops.PersistenceAwaitDurableAckResponse> {
+    return invokeRustOperationAsync<ops.PersistenceAwaitDurableAckResponse>(Op.PersistenceAwaitDurableAck, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceCreate. */
   persistenceCreate(request?: ops.PersistenceCreateRequest): ops.PersistenceCreateResponse {
-    return this.invoke<ops.PersistenceCreateResponse>(Op.PersistenceCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceCreateResponse>(Op.PersistenceCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceCreate off the event loop. */
+  persistenceCreateAsync(request?: ops.PersistenceCreateRequest): Promise<ops.PersistenceCreateResponse> {
+    return invokeRustOperationAsync<ops.PersistenceCreateResponse>(Op.PersistenceCreate, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceFlush. */
   persistenceFlush(request: ops.PersistenceFlushRequest): ops.PersistenceFlushResponse {
-    return this.invoke<ops.PersistenceFlushResponse>(Op.PersistenceFlush, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceFlushResponse>(Op.PersistenceFlush, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceFlush off the event loop. */
+  persistenceFlushAsync(request: ops.PersistenceFlushRequest): Promise<ops.PersistenceFlushResponse> {
+    return invokeRustOperationAsync<ops.PersistenceFlushResponse>(Op.PersistenceFlush, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceInfo. */
   persistenceInfo(request: ops.PersistenceInfoRequest): ops.PersistenceInfoResponse {
-    return this.invoke<ops.PersistenceInfoResponse>(Op.PersistenceInfo, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceInfoResponse>(Op.PersistenceInfo, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceInfo off the event loop. */
+  persistenceInfoAsync(request: ops.PersistenceInfoRequest): Promise<ops.PersistenceInfoResponse> {
+    return invokeRustOperationAsync<ops.PersistenceInfoResponse>(Op.PersistenceInfo, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceIntentClaimIrreversible. */
   persistenceIntentClaimIrreversible(request: ops.PersistenceIntentClaimIrreversibleRequest): ops.PersistenceIntentClaimIrreversibleResponse {
-    return this.invoke<ops.PersistenceIntentClaimIrreversibleResponse>(Op.PersistenceIntentClaimIrreversible, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceIntentClaimIrreversibleResponse>(Op.PersistenceIntentClaimIrreversible, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceIntentClaimIrreversible off the event loop. */
+  persistenceIntentClaimIrreversibleAsync(request: ops.PersistenceIntentClaimIrreversibleRequest): Promise<ops.PersistenceIntentClaimIrreversibleResponse> {
+    return invokeRustOperationAsync<ops.PersistenceIntentClaimIrreversibleResponse>(Op.PersistenceIntentClaimIrreversible, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceIntentGet. */
   persistenceIntentGet(request: ops.PersistenceIntentGetRequest): ops.PersistenceIntentGetResponse {
-    return this.invoke<ops.PersistenceIntentGetResponse>(Op.PersistenceIntentGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceIntentGetResponse>(Op.PersistenceIntentGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceIntentGet off the event loop. */
+  persistenceIntentGetAsync(request: ops.PersistenceIntentGetRequest): Promise<ops.PersistenceIntentGetResponse> {
+    return invokeRustOperationAsync<ops.PersistenceIntentGetResponse>(Op.PersistenceIntentGet, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceIntentGetByKey. */
   persistenceIntentGetByKey(request: ops.PersistenceIntentGetByKeyRequest): ops.PersistenceIntentGetByKeyResponse {
-    return this.invoke<ops.PersistenceIntentGetByKeyResponse>(Op.PersistenceIntentGetByKey, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceIntentGetByKeyResponse>(Op.PersistenceIntentGetByKey, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceIntentGetByKey off the event loop. */
+  persistenceIntentGetByKeyAsync(request: ops.PersistenceIntentGetByKeyRequest): Promise<ops.PersistenceIntentGetByKeyResponse> {
+    return invokeRustOperationAsync<ops.PersistenceIntentGetByKeyResponse>(Op.PersistenceIntentGetByKey, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceIntentSave. */
   persistenceIntentSave(request: ops.PersistenceIntentSaveRequest): ops.PersistenceIntentSaveResponse {
-    return this.invoke<ops.PersistenceIntentSaveResponse>(Op.PersistenceIntentSave, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceIntentSaveResponse>(Op.PersistenceIntentSave, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceIntentSave off the event loop. */
+  persistenceIntentSaveAsync(request: ops.PersistenceIntentSaveRequest): Promise<ops.PersistenceIntentSaveResponse> {
+    return invokeRustOperationAsync<ops.PersistenceIntentSaveResponse>(Op.PersistenceIntentSave, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceIntentUpdate. */
   persistenceIntentUpdate(request: ops.PersistenceIntentUpdateRequest): ops.PersistenceIntentUpdateResponse {
-    return this.invoke<ops.PersistenceIntentUpdateResponse>(Op.PersistenceIntentUpdate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceIntentUpdateResponse>(Op.PersistenceIntentUpdate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceIntentUpdate off the event loop. */
+  persistenceIntentUpdateAsync(request: ops.PersistenceIntentUpdateRequest): Promise<ops.PersistenceIntentUpdateResponse> {
+    return invokeRustOperationAsync<ops.PersistenceIntentUpdateResponse>(Op.PersistenceIntentUpdate, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceLatencySamples. */
   persistenceLatencySamples(request: ops.PersistenceLatencySamplesRequest): ops.PersistenceLatencySamplesResponse {
-    return this.invoke<ops.PersistenceLatencySamplesResponse>(Op.PersistenceLatencySamples, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceLatencySamplesResponse>(Op.PersistenceLatencySamples, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceLatencySamples off the event loop. */
+  persistenceLatencySamplesAsync(request: ops.PersistenceLatencySamplesRequest): Promise<ops.PersistenceLatencySamplesResponse> {
+    return invokeRustOperationAsync<ops.PersistenceLatencySamplesResponse>(Op.PersistenceLatencySamples, { ...request });
   }
 
   /** Calls Rust operation Op.PersistencePlanRunSpans. */
   persistencePlanRunSpans(request?: ops.PersistencePlanRunSpansRequest): ops.PersistencePlanRunSpansResponse {
-    return this.invoke<ops.PersistencePlanRunSpansResponse>(Op.PersistencePlanRunSpans, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistencePlanRunSpansResponse>(Op.PersistencePlanRunSpans, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistencePlanRunSpans off the event loop. */
+  persistencePlanRunSpansAsync(request?: ops.PersistencePlanRunSpansRequest): Promise<ops.PersistencePlanRunSpansResponse> {
+    return invokeRustOperationAsync<ops.PersistencePlanRunSpansResponse>(Op.PersistencePlanRunSpans, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceResolve. */
   persistenceResolve(request?: ops.PersistenceResolveRequest): ops.PersistenceResolveResponse {
-    return this.invoke<ops.PersistenceResolveResponse>(Op.PersistenceResolve, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceResolveResponse>(Op.PersistenceResolve, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceResolve off the event loop. */
+  persistenceResolveAsync(request?: ops.PersistenceResolveRequest): Promise<ops.PersistenceResolveResponse> {
+    return invokeRustOperationAsync<ops.PersistenceResolveResponse>(Op.PersistenceResolve, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceRingBufferStats. */
   persistenceRingBufferStats(request: ops.PersistenceRingBufferStatsRequest): ops.PersistenceRingBufferStatsResponse {
-    return this.invoke<ops.PersistenceRingBufferStatsResponse>(Op.PersistenceRingBufferStats, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceRingBufferStatsResponse>(Op.PersistenceRingBufferStats, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceRingBufferStats off the event loop. */
+  persistenceRingBufferStatsAsync(request: ops.PersistenceRingBufferStatsRequest): Promise<ops.PersistenceRingBufferStatsResponse> {
+    return invokeRustOperationAsync<ops.PersistenceRingBufferStatsResponse>(Op.PersistenceRingBufferStats, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSessionGetMessages. */
   persistenceSessionGetMessages(request: ops.PersistenceSessionGetMessagesRequest): ops.PersistenceSessionGetMessagesResponse {
-    return this.invoke<ops.PersistenceSessionGetMessagesResponse>(Op.PersistenceSessionGetMessages, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSessionGetMessagesResponse>(Op.PersistenceSessionGetMessages, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSessionGetMessages off the event loop. */
+  persistenceSessionGetMessagesAsync(request: ops.PersistenceSessionGetMessagesRequest): Promise<ops.PersistenceSessionGetMessagesResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSessionGetMessagesResponse>(Op.PersistenceSessionGetMessages, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSessionSaveMessage. */
   persistenceSessionSaveMessage(request: ops.PersistenceSessionSaveMessageRequest): ops.PersistenceSessionSaveMessageResponse {
-    return this.invoke<ops.PersistenceSessionSaveMessageResponse>(Op.PersistenceSessionSaveMessage, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSessionSaveMessageResponse>(Op.PersistenceSessionSaveMessage, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSessionSaveMessage off the event loop. */
+  persistenceSessionSaveMessageAsync(request: ops.PersistenceSessionSaveMessageRequest): Promise<ops.PersistenceSessionSaveMessageResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSessionSaveMessageResponse>(Op.PersistenceSessionSaveMessage, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSnapshotClaimResume. */
   persistenceSnapshotClaimResume(request: ops.PersistenceSnapshotClaimResumeRequest): ops.PersistenceSnapshotClaimResumeResponse {
-    return this.invoke<ops.PersistenceSnapshotClaimResumeResponse>(Op.PersistenceSnapshotClaimResume, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSnapshotClaimResumeResponse>(Op.PersistenceSnapshotClaimResume, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSnapshotClaimResume off the event loop. */
+  persistenceSnapshotClaimResumeAsync(request: ops.PersistenceSnapshotClaimResumeRequest): Promise<ops.PersistenceSnapshotClaimResumeResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSnapshotClaimResumeResponse>(Op.PersistenceSnapshotClaimResume, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSnapshotFinishResume. */
   persistenceSnapshotFinishResume(request: ops.PersistenceSnapshotFinishResumeRequest): ops.PersistenceSnapshotFinishResumeResponse {
-    return this.invoke<ops.PersistenceSnapshotFinishResumeResponse>(Op.PersistenceSnapshotFinishResume, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSnapshotFinishResumeResponse>(Op.PersistenceSnapshotFinishResume, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSnapshotFinishResume off the event loop. */
+  persistenceSnapshotFinishResumeAsync(request: ops.PersistenceSnapshotFinishResumeRequest): Promise<ops.PersistenceSnapshotFinishResumeResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSnapshotFinishResumeResponse>(Op.PersistenceSnapshotFinishResume, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSnapshotGet. */
   persistenceSnapshotGet(request: ops.PersistenceSnapshotGetRequest): ops.PersistenceSnapshotGetResponse {
-    return this.invoke<ops.PersistenceSnapshotGetResponse>(Op.PersistenceSnapshotGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSnapshotGetResponse>(Op.PersistenceSnapshotGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSnapshotGet off the event loop. */
+  persistenceSnapshotGetAsync(request: ops.PersistenceSnapshotGetRequest): Promise<ops.PersistenceSnapshotGetResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSnapshotGetResponse>(Op.PersistenceSnapshotGet, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSnapshotGetResumeClaim. */
   persistenceSnapshotGetResumeClaim(request: ops.PersistenceSnapshotGetResumeClaimRequest): ops.PersistenceSnapshotGetResumeClaimResponse {
-    return this.invoke<ops.PersistenceSnapshotGetResumeClaimResponse>(Op.PersistenceSnapshotGetResumeClaim, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSnapshotGetResumeClaimResponse>(Op.PersistenceSnapshotGetResumeClaim, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSnapshotGetResumeClaim off the event loop. */
+  persistenceSnapshotGetResumeClaimAsync(request: ops.PersistenceSnapshotGetResumeClaimRequest): Promise<ops.PersistenceSnapshotGetResumeClaimResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSnapshotGetResumeClaimResponse>(Op.PersistenceSnapshotGetResumeClaim, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSnapshotReconcileResume. */
   persistenceSnapshotReconcileResume(request: ops.PersistenceSnapshotReconcileResumeRequest): ops.PersistenceSnapshotReconcileResumeResponse {
-    return this.invoke<ops.PersistenceSnapshotReconcileResumeResponse>(Op.PersistenceSnapshotReconcileResume, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSnapshotReconcileResumeResponse>(Op.PersistenceSnapshotReconcileResume, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSnapshotReconcileResume off the event loop. */
+  persistenceSnapshotReconcileResumeAsync(request: ops.PersistenceSnapshotReconcileResumeRequest): Promise<ops.PersistenceSnapshotReconcileResumeResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSnapshotReconcileResumeResponse>(Op.PersistenceSnapshotReconcileResume, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSnapshotSave. */
   persistenceSnapshotSave(request: ops.PersistenceSnapshotSaveRequest): ops.PersistenceSnapshotSaveResponse {
-    return this.invoke<ops.PersistenceSnapshotSaveResponse>(Op.PersistenceSnapshotSave, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSnapshotSaveResponse>(Op.PersistenceSnapshotSave, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSnapshotSave off the event loop. */
+  persistenceSnapshotSaveAsync(request: ops.PersistenceSnapshotSaveRequest): Promise<ops.PersistenceSnapshotSaveResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSnapshotSaveResponse>(Op.PersistenceSnapshotSave, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSnapshotSaveClaimed. */
   persistenceSnapshotSaveClaimed(request: ops.PersistenceSnapshotSaveClaimedRequest): ops.PersistenceSnapshotSaveClaimedResponse {
-    return this.invoke<ops.PersistenceSnapshotSaveClaimedResponse>(Op.PersistenceSnapshotSaveClaimed, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSnapshotSaveClaimedResponse>(Op.PersistenceSnapshotSaveClaimed, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSnapshotSaveClaimed off the event loop. */
+  persistenceSnapshotSaveClaimedAsync(request: ops.PersistenceSnapshotSaveClaimedRequest): Promise<ops.PersistenceSnapshotSaveClaimedResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSnapshotSaveClaimedResponse>(Op.PersistenceSnapshotSaveClaimed, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSpanList. */
   persistenceSpanList(request: ops.PersistenceSpanListRequest): ops.PersistenceSpanListResponse {
-    return this.invoke<ops.PersistenceSpanListResponse>(Op.PersistenceSpanList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSpanListResponse>(Op.PersistenceSpanList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSpanList off the event loop. */
+  persistenceSpanListAsync(request: ops.PersistenceSpanListRequest): Promise<ops.PersistenceSpanListResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSpanListResponse>(Op.PersistenceSpanList, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSpanListAll. */
   persistenceSpanListAll(request: ops.PersistenceSpanListAllRequest): ops.PersistenceSpanListAllResponse {
-    return this.invoke<ops.PersistenceSpanListAllResponse>(Op.PersistenceSpanListAll, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSpanListAllResponse>(Op.PersistenceSpanListAll, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSpanListAll off the event loop. */
+  persistenceSpanListAllAsync(request: ops.PersistenceSpanListAllRequest): Promise<ops.PersistenceSpanListAllResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSpanListAllResponse>(Op.PersistenceSpanListAll, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceSpanLog. */
   persistenceSpanLog(request: ops.PersistenceSpanLogRequest): ops.PersistenceSpanLogResponse {
-    return this.invoke<ops.PersistenceSpanLogResponse>(Op.PersistenceSpanLog, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceSpanLogResponse>(Op.PersistenceSpanLog, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceSpanLog off the event loop. */
+  persistenceSpanLogAsync(request: ops.PersistenceSpanLogRequest): Promise<ops.PersistenceSpanLogResponse> {
+    return invokeRustOperationAsync<ops.PersistenceSpanLogResponse>(Op.PersistenceSpanLog, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceStepGet. */
   persistenceStepGet(request: ops.PersistenceStepGetRequest): ops.PersistenceStepGetResponse {
-    return this.invoke<ops.PersistenceStepGetResponse>(Op.PersistenceStepGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceStepGetResponse>(Op.PersistenceStepGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceStepGet off the event loop. */
+  persistenceStepGetAsync(request: ops.PersistenceStepGetRequest): Promise<ops.PersistenceStepGetResponse> {
+    return invokeRustOperationAsync<ops.PersistenceStepGetResponse>(Op.PersistenceStepGet, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceStepResult. */
   persistenceStepResult(request: ops.PersistenceStepResultRequest): ops.PersistenceStepResultResponse {
-    return this.invoke<ops.PersistenceStepResultResponse>(Op.PersistenceStepResult, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceStepResultResponse>(Op.PersistenceStepResult, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceStepResult off the event loop. */
+  persistenceStepResultAsync(request: ops.PersistenceStepResultRequest): Promise<ops.PersistenceStepResultResponse> {
+    return invokeRustOperationAsync<ops.PersistenceStepResultResponse>(Op.PersistenceStepResult, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceStepSave. */
   persistenceStepSave(request: ops.PersistenceStepSaveRequest): ops.PersistenceStepSaveResponse {
-    return this.invoke<ops.PersistenceStepSaveResponse>(Op.PersistenceStepSave, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceStepSaveResponse>(Op.PersistenceStepSave, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceStepSave off the event loop. */
+  persistenceStepSaveAsync(request: ops.PersistenceStepSaveRequest): Promise<ops.PersistenceStepSaveResponse> {
+    return invokeRustOperationAsync<ops.PersistenceStepSaveResponse>(Op.PersistenceStepSave, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceTelemetry. */
   persistenceTelemetry(request: ops.PersistenceTelemetryRequest): ops.PersistenceTelemetryResponse {
-    return this.invoke<ops.PersistenceTelemetryResponse>(Op.PersistenceTelemetry, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceTelemetryResponse>(Op.PersistenceTelemetry, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceTelemetry off the event loop. */
+  persistenceTelemetryAsync(request: ops.PersistenceTelemetryRequest): Promise<ops.PersistenceTelemetryResponse> {
+    return invokeRustOperationAsync<ops.PersistenceTelemetryResponse>(Op.PersistenceTelemetry, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceTraceFinish. */
   persistenceTraceFinish(request: ops.PersistenceTraceFinishRequest): ops.PersistenceTraceFinishResponse {
-    return this.invoke<ops.PersistenceTraceFinishResponse>(Op.PersistenceTraceFinish, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceTraceFinishResponse>(Op.PersistenceTraceFinish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceTraceFinish off the event loop. */
+  persistenceTraceFinishAsync(request: ops.PersistenceTraceFinishRequest): Promise<ops.PersistenceTraceFinishResponse> {
+    return invokeRustOperationAsync<ops.PersistenceTraceFinishResponse>(Op.PersistenceTraceFinish, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceTraceList. */
   persistenceTraceList(request: ops.PersistenceTraceListRequest): ops.PersistenceTraceListResponse {
-    return this.invoke<ops.PersistenceTraceListResponse>(Op.PersistenceTraceList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceTraceListResponse>(Op.PersistenceTraceList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceTraceList off the event loop. */
+  persistenceTraceListAsync(request: ops.PersistenceTraceListRequest): Promise<ops.PersistenceTraceListResponse> {
+    return invokeRustOperationAsync<ops.PersistenceTraceListResponse>(Op.PersistenceTraceList, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceTraceStart. */
   persistenceTraceStart(request: ops.PersistenceTraceStartRequest): ops.PersistenceTraceStartResponse {
-    return this.invoke<ops.PersistenceTraceStartResponse>(Op.PersistenceTraceStart, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceTraceStartResponse>(Op.PersistenceTraceStart, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceTraceStart off the event loop. */
+  persistenceTraceStartAsync(request: ops.PersistenceTraceStartRequest): Promise<ops.PersistenceTraceStartResponse> {
+    return invokeRustOperationAsync<ops.PersistenceTraceStartResponse>(Op.PersistenceTraceStart, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceWorkflowList. */
   persistenceWorkflowList(request: ops.PersistenceWorkflowListRequest): ops.PersistenceWorkflowListResponse {
-    return this.invoke<ops.PersistenceWorkflowListResponse>(Op.PersistenceWorkflowList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceWorkflowListResponse>(Op.PersistenceWorkflowList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceWorkflowList off the event loop. */
+  persistenceWorkflowListAsync(request: ops.PersistenceWorkflowListRequest): Promise<ops.PersistenceWorkflowListResponse> {
+    return invokeRustOperationAsync<ops.PersistenceWorkflowListResponse>(Op.PersistenceWorkflowList, { ...request });
   }
 
   /** Calls Rust operation Op.PersistenceWorkflowSteps. */
   persistenceWorkflowSteps(request: ops.PersistenceWorkflowStepsRequest): ops.PersistenceWorkflowStepsResponse {
-    return this.invoke<ops.PersistenceWorkflowStepsResponse>(Op.PersistenceWorkflowSteps, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PersistenceWorkflowStepsResponse>(Op.PersistenceWorkflowSteps, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PersistenceWorkflowSteps off the event loop. */
+  persistenceWorkflowStepsAsync(request: ops.PersistenceWorkflowStepsRequest): Promise<ops.PersistenceWorkflowStepsResponse> {
+    return invokeRustOperationAsync<ops.PersistenceWorkflowStepsResponse>(Op.PersistenceWorkflowSteps, { ...request });
   }
 
   /** Calls Rust operation Op.PlanAgentTools. */
   planAgentTools(request: ops.PlanAgentToolsRequest): ops.PlanAgentToolsResponse {
-    return this.invoke<ops.PlanAgentToolsResponse>(Op.PlanAgentTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PlanAgentToolsResponse>(Op.PlanAgentTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PlanAgentTools off the event loop. */
+  planAgentToolsAsync(request: ops.PlanAgentToolsRequest): Promise<ops.PlanAgentToolsResponse> {
+    return invokeRustOperationAsync<ops.PlanAgentToolsResponse>(Op.PlanAgentTools, { ...request });
   }
 
   /** Calls Rust operation Op.PlanCreate. */
   planCreate(request?: ops.PlanCreateRequest): ops.PlanCreateResponse {
-    return this.invoke<ops.PlanCreateResponse>(Op.PlanCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PlanCreateResponse>(Op.PlanCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PlanCreate off the event loop. */
+  planCreateAsync(request?: ops.PlanCreateRequest): Promise<ops.PlanCreateResponse> {
+    return invokeRustOperationAsync<ops.PlanCreateResponse>(Op.PlanCreate, { ...request });
   }
 
   /** Calls Rust operation Op.PlanMarkdown. */
   planMarkdown(request: ops.PlanMarkdownRequest): ops.PlanMarkdownResponse {
-    return this.invoke<ops.PlanMarkdownResponse>(Op.PlanMarkdown, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PlanMarkdownResponse>(Op.PlanMarkdown, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PlanMarkdown off the event loop. */
+  planMarkdownAsync(request: ops.PlanMarkdownRequest): Promise<ops.PlanMarkdownResponse> {
+    return invokeRustOperationAsync<ops.PlanMarkdownResponse>(Op.PlanMarkdown, { ...request });
   }
 
   /** Calls Rust operation Op.PlanSteps. */
   planSteps(request: ops.PlanStepsRequest): ops.PlanStepsResponse {
-    return this.invoke<ops.PlanStepsResponse>(Op.PlanSteps, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PlanStepsResponse>(Op.PlanSteps, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PlanSteps off the event loop. */
+  planStepsAsync(request: ops.PlanStepsRequest): Promise<ops.PlanStepsResponse> {
+    return invokeRustOperationAsync<ops.PlanStepsResponse>(Op.PlanSteps, { ...request });
   }
 
   /** Calls Rust operation Op.PlanUpdate. */
   planUpdate(request: ops.PlanUpdateRequest): ops.PlanUpdateResponse {
-    return this.invoke<ops.PlanUpdateResponse>(Op.PlanUpdate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PlanUpdateResponse>(Op.PlanUpdate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PlanUpdate off the event loop. */
+  planUpdateAsync(request: ops.PlanUpdateRequest): Promise<ops.PlanUpdateResponse> {
+    return invokeRustOperationAsync<ops.PlanUpdateResponse>(Op.PlanUpdate, { ...request });
   }
 
   /** Calls Rust operation Op.PromptAssemble. */
   promptAssemble(request?: ops.PromptAssembleRequest): ops.PromptAssembleResponse {
-    return this.invoke<ops.PromptAssembleResponse>(Op.PromptAssemble, { ...request } as StorageJsonObject);
+    return this.invoke<ops.PromptAssembleResponse>(Op.PromptAssemble, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.PromptAssemble off the event loop. */
+  promptAssembleAsync(request?: ops.PromptAssembleRequest): Promise<ops.PromptAssembleResponse> {
+    return invokeRustOperationAsync<ops.PromptAssembleResponse>(Op.PromptAssemble, { ...request });
   }
 
   /** Calls Rust operation Op.RemoteAgentRun. */
   remoteAgentRun(request: ops.RemoteAgentRunRequest): ops.RemoteAgentRunResponse {
-    return this.invoke<ops.RemoteAgentRunResponse>(Op.RemoteAgentRun, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RemoteAgentRunResponse>(Op.RemoteAgentRun, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RemoteAgentRun off the event loop. */
+  remoteAgentRunAsync(request: ops.RemoteAgentRunRequest): Promise<ops.RemoteAgentRunResponse> {
+    return invokeRustOperationAsync<ops.RemoteAgentRunResponse>(Op.RemoteAgentRun, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerCheckpointFingerprint. */
   runnerCheckpointFingerprint(request?: ops.RunnerCheckpointFingerprintRequest): ops.RunnerCheckpointFingerprintResponse {
-    return this.invoke<ops.RunnerCheckpointFingerprintResponse>(Op.RunnerCheckpointFingerprint, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RunnerCheckpointFingerprintResponse>(Op.RunnerCheckpointFingerprint, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerCheckpointFingerprint off the event loop. */
+  runnerCheckpointFingerprintAsync(request?: ops.RunnerCheckpointFingerprintRequest): Promise<ops.RunnerCheckpointFingerprintResponse> {
+    return invokeRustOperationAsync<ops.RunnerCheckpointFingerprintResponse>(Op.RunnerCheckpointFingerprint, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerCheckpointGet. */
   runnerCheckpointGet(request: ops.RunnerCheckpointGetRequest): ops.RunnerCheckpointGetResponse {
-    return this.invoke<ops.RunnerCheckpointGetResponse>(Op.RunnerCheckpointGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RunnerCheckpointGetResponse>(Op.RunnerCheckpointGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerCheckpointGet off the event loop. */
+  runnerCheckpointGetAsync(request: ops.RunnerCheckpointGetRequest): Promise<ops.RunnerCheckpointGetResponse> {
+    return invokeRustOperationAsync<ops.RunnerCheckpointGetResponse>(Op.RunnerCheckpointGet, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerCheckpointReconcile. */
   runnerCheckpointReconcile(request: ops.RunnerCheckpointReconcileRequest): ops.RunnerCheckpointReconcileResponse {
-    return this.invoke<ops.RunnerCheckpointReconcileResponse>(Op.RunnerCheckpointReconcile, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RunnerCheckpointReconcileResponse>(Op.RunnerCheckpointReconcile, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerCheckpointReconcile off the event loop. */
+  runnerCheckpointReconcileAsync(request: ops.RunnerCheckpointReconcileRequest): Promise<ops.RunnerCheckpointReconcileResponse> {
+    return invokeRustOperationAsync<ops.RunnerCheckpointReconcileResponse>(Op.RunnerCheckpointReconcile, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerCheckpointValidateControls. */
   runnerCheckpointValidateControls(request?: ops.RunnerCheckpointValidateControlsRequest): ops.RunnerCheckpointValidateControlsResponse {
-    return this.invoke<ops.RunnerCheckpointValidateControlsResponse>(Op.RunnerCheckpointValidateControls, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RunnerCheckpointValidateControlsResponse>(Op.RunnerCheckpointValidateControls, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerCheckpointValidateControls off the event loop. */
+  runnerCheckpointValidateControlsAsync(request?: ops.RunnerCheckpointValidateControlsRequest): Promise<ops.RunnerCheckpointValidateControlsResponse> {
+    return invokeRustOperationAsync<ops.RunnerCheckpointValidateControlsResponse>(Op.RunnerCheckpointValidateControls, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerOptionsValidate. */
   runnerOptionsValidate(request?: ops.RunnerOptionsValidateRequest): ops.RunnerOptionsValidateResponse {
-    return this.invoke<ops.RunnerOptionsValidateResponse>(Op.RunnerOptionsValidate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RunnerOptionsValidateResponse>(Op.RunnerOptionsValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerOptionsValidate off the event loop. */
+  runnerOptionsValidateAsync(request?: ops.RunnerOptionsValidateRequest): Promise<ops.RunnerOptionsValidateResponse> {
+    return invokeRustOperationAsync<ops.RunnerOptionsValidateResponse>(Op.RunnerOptionsValidate, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerTranscriptAfterPersistedPrefix. */
   runnerTranscriptAfterPersistedPrefix(request: ops.RunnerTranscriptAfterPersistedPrefixRequest): ops.RunnerTranscriptAfterPersistedPrefixResponse {
-    return this.invoke<ops.RunnerTranscriptAfterPersistedPrefixResponse>(Op.RunnerTranscriptAfterPersistedPrefix, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RunnerTranscriptAfterPersistedPrefixResponse>(Op.RunnerTranscriptAfterPersistedPrefix, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerTranscriptAfterPersistedPrefix off the event loop. */
+  runnerTranscriptAfterPersistedPrefixAsync(request: ops.RunnerTranscriptAfterPersistedPrefixRequest): Promise<ops.RunnerTranscriptAfterPersistedPrefixResponse> {
+    return invokeRustOperationAsync<ops.RunnerTranscriptAfterPersistedPrefixResponse>(Op.RunnerTranscriptAfterPersistedPrefix, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerTranscriptNewRunMessages. */
   runnerTranscriptNewRunMessages(request: ops.RunnerTranscriptNewRunMessagesRequest): ops.RunnerTranscriptNewRunMessagesResponse {
-    return this.invoke<ops.RunnerTranscriptNewRunMessagesResponse>(Op.RunnerTranscriptNewRunMessages, { ...request } as StorageJsonObject);
+    return this.invoke<ops.RunnerTranscriptNewRunMessagesResponse>(Op.RunnerTranscriptNewRunMessages, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerTranscriptNewRunMessages off the event loop. */
+  runnerTranscriptNewRunMessagesAsync(request: ops.RunnerTranscriptNewRunMessagesRequest): Promise<ops.RunnerTranscriptNewRunMessagesResponse> {
+    return invokeRustOperationAsync<ops.RunnerTranscriptNewRunMessagesResponse>(Op.RunnerTranscriptNewRunMessages, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxAssess. */
   sandboxAssess(request: ops.SandboxAssessRequest): ops.SandboxAssessResponse {
-    return this.invoke<ops.SandboxAssessResponse>(Op.SandboxAssess, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxAssessResponse>(Op.SandboxAssess, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxAssess off the event loop. */
+  sandboxAssessAsync(request: ops.SandboxAssessRequest): Promise<ops.SandboxAssessResponse> {
+    return invokeRustOperationAsync<ops.SandboxAssessResponse>(Op.SandboxAssess, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxCreate. */
   sandboxCreate(request?: ops.SandboxCreateRequest): ops.SandboxCreateResponse {
-    return this.invoke<ops.SandboxCreateResponse>(Op.SandboxCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxCreateResponse>(Op.SandboxCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxCreate off the event loop. */
+  sandboxCreateAsync(request?: ops.SandboxCreateRequest): Promise<ops.SandboxCreateResponse> {
+    return invokeRustOperationAsync<ops.SandboxCreateResponse>(Op.SandboxCreate, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxDelete. */
   sandboxDelete(request: ops.SandboxDeleteRequest): ops.SandboxDeleteResponse {
-    return this.invoke<ops.SandboxDeleteResponse>(Op.SandboxDelete, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxDeleteResponse>(Op.SandboxDelete, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxDelete off the event loop. */
+  sandboxDeleteAsync(request: ops.SandboxDeleteRequest): Promise<ops.SandboxDeleteResponse> {
+    return invokeRustOperationAsync<ops.SandboxDeleteResponse>(Op.SandboxDelete, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxEditFile. */
   sandboxEditFile(request: ops.SandboxEditFileRequest): ops.SandboxEditFileResponse {
-    return this.invoke<ops.SandboxEditFileResponse>(Op.SandboxEditFile, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxEditFileResponse>(Op.SandboxEditFile, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxEditFile off the event loop. */
+  sandboxEditFileAsync(request: ops.SandboxEditFileRequest): Promise<ops.SandboxEditFileResponse> {
+    return invokeRustOperationAsync<ops.SandboxEditFileResponse>(Op.SandboxEditFile, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxEvalExpression. */
   sandboxEvalExpression(request: ops.SandboxEvalExpressionRequest): ops.SandboxEvalExpressionResponse {
-    return this.invoke<ops.SandboxEvalExpressionResponse>(Op.SandboxEvalExpression, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxEvalExpressionResponse>(Op.SandboxEvalExpression, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxEvalExpression off the event loop. */
+  sandboxEvalExpressionAsync(request: ops.SandboxEvalExpressionRequest): Promise<ops.SandboxEvalExpressionResponse> {
+    return invokeRustOperationAsync<ops.SandboxEvalExpressionResponse>(Op.SandboxEvalExpression, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxExecute. */
   sandboxExecute(request: ops.SandboxExecuteRequest): ops.SandboxExecuteResponse {
-    return this.invoke<ops.SandboxExecuteResponse>(Op.SandboxExecute, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxExecuteResponse>(Op.SandboxExecute, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxExecute off the event loop. */
+  sandboxExecuteAsync(request: ops.SandboxExecuteRequest): Promise<ops.SandboxExecuteResponse> {
+    return invokeRustOperationAsync<ops.SandboxExecuteResponse>(Op.SandboxExecute, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxGlob. */
   sandboxGlob(request: ops.SandboxGlobRequest): ops.SandboxGlobResponse {
-    return this.invoke<ops.SandboxGlobResponse>(Op.SandboxGlob, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxGlobResponse>(Op.SandboxGlob, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxGlob off the event loop. */
+  sandboxGlobAsync(request: ops.SandboxGlobRequest): Promise<ops.SandboxGlobResponse> {
+    return invokeRustOperationAsync<ops.SandboxGlobResponse>(Op.SandboxGlob, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxGrep. */
   sandboxGrep(request: ops.SandboxGrepRequest): ops.SandboxGrepResponse {
-    return this.invoke<ops.SandboxGrepResponse>(Op.SandboxGrep, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxGrepResponse>(Op.SandboxGrep, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxGrep off the event loop. */
+  sandboxGrepAsync(request: ops.SandboxGrepRequest): Promise<ops.SandboxGrepResponse> {
+    return invokeRustOperationAsync<ops.SandboxGrepResponse>(Op.SandboxGrep, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxLs. */
   sandboxLs(request: ops.SandboxLsRequest): ops.SandboxLsResponse {
-    return this.invoke<ops.SandboxLsResponse>(Op.SandboxLs, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxLsResponse>(Op.SandboxLs, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxLs off the event loop. */
+  sandboxLsAsync(request: ops.SandboxLsRequest): Promise<ops.SandboxLsResponse> {
+    return invokeRustOperationAsync<ops.SandboxLsResponse>(Op.SandboxLs, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxProcessExecute. */
-  sandboxProcessExecute(request: ops.SandboxProcessExecuteRequest): ops.SandboxProcessExecuteResponse {
-    return this.invoke<ops.SandboxProcessExecuteResponse>(Op.SandboxProcessExecute, { ...request } as StorageJsonObject);
+  sandboxProcessExecute(request: ops.SandboxProcessExecuteRequest): ops.ProcessExecution {
+    return this.invoke<ops.ProcessExecution>(Op.SandboxProcessExecute, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxProcessExecute off the event loop. */
+  sandboxProcessExecuteAsync(request: ops.SandboxProcessExecuteRequest): Promise<ops.ProcessExecution> {
+    return invokeRustOperationAsync<ops.ProcessExecution>(Op.SandboxProcessExecute, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxProcessFormat. */
   sandboxProcessFormat(request?: ops.SandboxProcessFormatRequest): ops.SandboxProcessFormatResponse {
-    return this.invoke<ops.SandboxProcessFormatResponse>(Op.SandboxProcessFormat, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxProcessFormatResponse>(Op.SandboxProcessFormat, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxProcessFormat off the event loop. */
+  sandboxProcessFormatAsync(request?: ops.SandboxProcessFormatRequest): Promise<ops.SandboxProcessFormatResponse> {
+    return invokeRustOperationAsync<ops.SandboxProcessFormatResponse>(Op.SandboxProcessFormat, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxProcessOptions. */
   sandboxProcessOptions(request?: ops.SandboxProcessOptionsRequest): ops.SandboxProcessOptionsResponse {
-    return this.invoke<ops.SandboxProcessOptionsResponse>(Op.SandboxProcessOptions, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxProcessOptionsResponse>(Op.SandboxProcessOptions, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxProcessOptions off the event loop. */
+  sandboxProcessOptionsAsync(request?: ops.SandboxProcessOptionsRequest): Promise<ops.SandboxProcessOptionsResponse> {
+    return invokeRustOperationAsync<ops.SandboxProcessOptionsResponse>(Op.SandboxProcessOptions, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxReadFile. */
   sandboxReadFile(request: ops.SandboxReadFileRequest): ops.SandboxReadFileResponse {
-    return this.invoke<ops.SandboxReadFileResponse>(Op.SandboxReadFile, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxReadFileResponse>(Op.SandboxReadFile, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxReadFile off the event loop. */
+  sandboxReadFileAsync(request: ops.SandboxReadFileRequest): Promise<ops.SandboxReadFileResponse> {
+    return invokeRustOperationAsync<ops.SandboxReadFileResponse>(Op.SandboxReadFile, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxResolve. */
   sandboxResolve(request: ops.SandboxResolveRequest): ops.SandboxResolveResponse {
-    return this.invoke<ops.SandboxResolveResponse>(Op.SandboxResolve, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxResolveResponse>(Op.SandboxResolve, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxResolve off the event loop. */
+  sandboxResolveAsync(request: ops.SandboxResolveRequest): Promise<ops.SandboxResolveResponse> {
+    return invokeRustOperationAsync<ops.SandboxResolveResponse>(Op.SandboxResolve, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxTools. */
   sandboxTools(request?: ops.SandboxToolsRequest): ops.SandboxToolsResponse {
-    return this.invoke<ops.SandboxToolsResponse>(Op.SandboxTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxToolsResponse>(Op.SandboxTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxTools off the event loop. */
+  sandboxToolsAsync(request?: ops.SandboxToolsRequest): Promise<ops.SandboxToolsResponse> {
+    return invokeRustOperationAsync<ops.SandboxToolsResponse>(Op.SandboxTools, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxWasmExecute. */
   sandboxWasmExecute(request: ops.SandboxWasmExecuteRequest): ops.SandboxWasmExecuteResponse {
-    return this.invoke<ops.SandboxWasmExecuteResponse>(Op.SandboxWasmExecute, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxWasmExecuteResponse>(Op.SandboxWasmExecute, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxWasmExecute off the event loop. */
+  sandboxWasmExecuteAsync(request: ops.SandboxWasmExecuteRequest): Promise<ops.SandboxWasmExecuteResponse> {
+    return invokeRustOperationAsync<ops.SandboxWasmExecuteResponse>(Op.SandboxWasmExecute, { ...request });
   }
 
   /** Calls Rust operation Op.SandboxWriteFile. */
   sandboxWriteFile(request: ops.SandboxWriteFileRequest): ops.SandboxWriteFileResponse {
-    return this.invoke<ops.SandboxWriteFileResponse>(Op.SandboxWriteFile, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SandboxWriteFileResponse>(Op.SandboxWriteFile, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SandboxWriteFile off the event loop. */
+  sandboxWriteFileAsync(request: ops.SandboxWriteFileRequest): Promise<ops.SandboxWriteFileResponse> {
+    return invokeRustOperationAsync<ops.SandboxWriteFileResponse>(Op.SandboxWriteFile, { ...request });
   }
 
   /** Calls Rust operation Op.SchemaMinify. */
   schemaMinify(request: ops.SchemaMinifyRequest): ops.SchemaMinifyResponse {
-    return this.invoke<ops.SchemaMinifyResponse>(Op.SchemaMinify, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SchemaMinifyResponse>(Op.SchemaMinify, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SchemaMinify off the event loop. */
+  schemaMinifyAsync(request: ops.SchemaMinifyRequest): Promise<ops.SchemaMinifyResponse> {
+    return invokeRustOperationAsync<ops.SchemaMinifyResponse>(Op.SchemaMinify, { ...request });
   }
 
   /** Calls Rust operation Op.SchemaProviderNormalize. */
   schemaProviderNormalize(request?: ops.SchemaProviderNormalizeRequest): ops.SchemaProviderNormalizeResponse {
-    return this.invoke<ops.SchemaProviderNormalizeResponse>(Op.SchemaProviderNormalize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SchemaProviderNormalizeResponse>(Op.SchemaProviderNormalize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SchemaProviderNormalize off the event loop. */
+  schemaProviderNormalizeAsync(request?: ops.SchemaProviderNormalizeRequest): Promise<ops.SchemaProviderNormalizeResponse> {
+    return invokeRustOperationAsync<ops.SchemaProviderNormalizeResponse>(Op.SchemaProviderNormalize, { ...request });
   }
 
   /** Calls Rust operation Op.ScratchpadCreate. */
   scratchpadCreate(request?: ops.ScratchpadCreateRequest): ops.ScratchpadCreateResponse {
-    return this.invoke<ops.ScratchpadCreateResponse>(Op.ScratchpadCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ScratchpadCreateResponse>(Op.ScratchpadCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ScratchpadCreate off the event loop. */
+  scratchpadCreateAsync(request?: ops.ScratchpadCreateRequest): Promise<ops.ScratchpadCreateResponse> {
+    return invokeRustOperationAsync<ops.ScratchpadCreateResponse>(Op.ScratchpadCreate, { ...request });
   }
 
   /** Calls Rust operation Op.ScratchpadExport. */
   scratchpadExport(request: ops.ScratchpadExportRequest): ops.ScratchpadExportResponse {
-    return this.invoke<ops.ScratchpadExportResponse>(Op.ScratchpadExport, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ScratchpadExportResponse>(Op.ScratchpadExport, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ScratchpadExport off the event loop. */
+  scratchpadExportAsync(request: ops.ScratchpadExportRequest): Promise<ops.ScratchpadExportResponse> {
+    return invokeRustOperationAsync<ops.ScratchpadExportResponse>(Op.ScratchpadExport, { ...request });
   }
 
   /** Calls Rust operation Op.ScratchpadGet. */
   scratchpadGet(request: ops.ScratchpadGetRequest): ops.ScratchpadGetResponse {
-    return this.invoke<ops.ScratchpadGetResponse>(Op.ScratchpadGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ScratchpadGetResponse>(Op.ScratchpadGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ScratchpadGet off the event loop. */
+  scratchpadGetAsync(request: ops.ScratchpadGetRequest): Promise<ops.ScratchpadGetResponse> {
+    return invokeRustOperationAsync<ops.ScratchpadGetResponse>(Op.ScratchpadGet, { ...request });
   }
 
   /** Calls Rust operation Op.ScratchpadMerge. */
   scratchpadMerge(request: ops.ScratchpadMergeRequest): ops.ScratchpadMergeResponse {
-    return this.invoke<ops.ScratchpadMergeResponse>(Op.ScratchpadMerge, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ScratchpadMergeResponse>(Op.ScratchpadMerge, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ScratchpadMerge off the event loop. */
+  scratchpadMergeAsync(request: ops.ScratchpadMergeRequest): Promise<ops.ScratchpadMergeResponse> {
+    return invokeRustOperationAsync<ops.ScratchpadMergeResponse>(Op.ScratchpadMerge, { ...request });
   }
 
   /** Calls Rust operation Op.ScratchpadSet. */
   scratchpadSet(request: ops.ScratchpadSetRequest): ops.ScratchpadSetResponse {
-    return this.invoke<ops.ScratchpadSetResponse>(Op.ScratchpadSet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ScratchpadSetResponse>(Op.ScratchpadSet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ScratchpadSet off the event loop. */
+  scratchpadSetAsync(request: ops.ScratchpadSetRequest): Promise<ops.ScratchpadSetResponse> {
+    return invokeRustOperationAsync<ops.ScratchpadSetResponse>(Op.ScratchpadSet, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityCheckDomain. */
   securityCheckDomain(request?: ops.SecurityCheckDomainRequest): ops.SecurityCheckDomainResponse {
-    return this.invoke<ops.SecurityCheckDomainResponse>(Op.SecurityCheckDomain, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityCheckDomainResponse>(Op.SecurityCheckDomain, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityCheckDomain off the event loop. */
+  securityCheckDomainAsync(request?: ops.SecurityCheckDomainRequest): Promise<ops.SecurityCheckDomainResponse> {
+    return invokeRustOperationAsync<ops.SecurityCheckDomainResponse>(Op.SecurityCheckDomain, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityFindForgedSecret. */
   securityFindForgedSecret(request?: ops.SecurityFindForgedSecretRequest): ops.SecurityFindForgedSecretResponse {
-    return this.invoke<ops.SecurityFindForgedSecretResponse>(Op.SecurityFindForgedSecret, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityFindForgedSecretResponse>(Op.SecurityFindForgedSecret, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityFindForgedSecret off the event loop. */
+  securityFindForgedSecretAsync(request?: ops.SecurityFindForgedSecretRequest): Promise<ops.SecurityFindForgedSecretResponse> {
+    return invokeRustOperationAsync<ops.SecurityFindForgedSecretResponse>(Op.SecurityFindForgedSecret, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerCreate. */
   securityMaskerCreate(request?: ops.SecurityMaskerCreateRequest): ops.SecurityMaskerCreateResponse {
-    return this.invoke<ops.SecurityMaskerCreateResponse>(Op.SecurityMaskerCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerCreateResponse>(Op.SecurityMaskerCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerCreate off the event loop. */
+  securityMaskerCreateAsync(request?: ops.SecurityMaskerCreateRequest): Promise<ops.SecurityMaskerCreateResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerCreateResponse>(Op.SecurityMaskerCreate, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerHas. */
   securityMaskerHas(request: ops.SecurityMaskerHasRequest): ops.SecurityMaskerHasResponse {
-    return this.invoke<ops.SecurityMaskerHasResponse>(Op.SecurityMaskerHas, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerHasResponse>(Op.SecurityMaskerHas, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerHas off the event loop. */
+  securityMaskerHasAsync(request: ops.SecurityMaskerHasRequest): Promise<ops.SecurityMaskerHasResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerHasResponse>(Op.SecurityMaskerHas, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerInfo. */
   securityMaskerInfo(request: ops.SecurityMaskerInfoRequest): ops.SecurityMaskerInfoResponse {
-    return this.invoke<ops.SecurityMaskerInfoResponse>(Op.SecurityMaskerInfo, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerInfoResponse>(Op.SecurityMaskerInfo, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerInfo off the event loop. */
+  securityMaskerInfoAsync(request: ops.SecurityMaskerInfoRequest): Promise<ops.SecurityMaskerInfoResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerInfoResponse>(Op.SecurityMaskerInfo, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerMask. */
   securityMaskerMask(request: ops.SecurityMaskerMaskRequest): ops.SecurityMaskerMaskResponse {
-    return this.invoke<ops.SecurityMaskerMaskResponse>(Op.SecurityMaskerMask, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerMaskResponse>(Op.SecurityMaskerMask, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerMask off the event loop. */
+  securityMaskerMaskAsync(request: ops.SecurityMaskerMaskRequest): Promise<ops.SecurityMaskerMaskResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerMaskResponse>(Op.SecurityMaskerMask, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerRegister. */
   securityMaskerRegister(request: ops.SecurityMaskerRegisterRequest): ops.SecurityMaskerRegisterResponse {
-    return this.invoke<ops.SecurityMaskerRegisterResponse>(Op.SecurityMaskerRegister, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerRegisterResponse>(Op.SecurityMaskerRegister, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerRegister off the event loop. */
+  securityMaskerRegisterAsync(request: ops.SecurityMaskerRegisterRequest): Promise<ops.SecurityMaskerRegisterResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerRegisterResponse>(Op.SecurityMaskerRegister, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerRegisterCapability. */
   securityMaskerRegisterCapability(request: ops.SecurityMaskerRegisterCapabilityRequest): ops.SecurityMaskerRegisterCapabilityResponse {
-    return this.invoke<ops.SecurityMaskerRegisterCapabilityResponse>(Op.SecurityMaskerRegisterCapability, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerRegisterCapabilityResponse>(Op.SecurityMaskerRegisterCapability, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerRegisterCapability off the event loop. */
+  securityMaskerRegisterCapabilityAsync(request: ops.SecurityMaskerRegisterCapabilityRequest): Promise<ops.SecurityMaskerRegisterCapabilityResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerRegisterCapabilityResponse>(Op.SecurityMaskerRegisterCapability, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerResolve. */
   securityMaskerResolve(request: ops.SecurityMaskerResolveRequest): ops.SecurityMaskerResolveResponse {
-    return this.invoke<ops.SecurityMaskerResolveResponse>(Op.SecurityMaskerResolve, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerResolveResponse>(Op.SecurityMaskerResolve, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerResolve off the event loop. */
+  securityMaskerResolveAsync(request: ops.SecurityMaskerResolveRequest): Promise<ops.SecurityMaskerResolveResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerResolveResponse>(Op.SecurityMaskerResolve, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerRevoke. */
   securityMaskerRevoke(request: ops.SecurityMaskerRevokeRequest): ops.SecurityMaskerRevokeResponse {
-    return this.invoke<ops.SecurityMaskerRevokeResponse>(Op.SecurityMaskerRevoke, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerRevokeResponse>(Op.SecurityMaskerRevoke, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerRevoke off the event loop. */
+  securityMaskerRevokeAsync(request: ops.SecurityMaskerRevokeRequest): Promise<ops.SecurityMaskerRevokeResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerRevokeResponse>(Op.SecurityMaskerRevoke, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerUnmask. */
   securityMaskerUnmask(request: ops.SecurityMaskerUnmaskRequest): ops.SecurityMaskerUnmaskResponse {
-    return this.invoke<ops.SecurityMaskerUnmaskResponse>(Op.SecurityMaskerUnmask, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerUnmaskResponse>(Op.SecurityMaskerUnmask, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerUnmask off the event loop. */
+  securityMaskerUnmaskAsync(request: ops.SecurityMaskerUnmaskRequest): Promise<ops.SecurityMaskerUnmaskResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerUnmaskResponse>(Op.SecurityMaskerUnmask, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerUnmaskNested. */
-  securityMaskerUnmaskNested(request: ops.SecurityMaskerUnmaskNestedRequest): ops.SecurityMaskerUnmaskNestedResponse {
-    return this.invoke<ops.SecurityMaskerUnmaskNestedResponse>(Op.SecurityMaskerUnmaskNested, { ...request } as StorageJsonObject);
+  securityMaskerUnmaskNested(request: ops.SecurityMaskerUnmaskNestedRequest): JsonValue {
+    return this.invoke<JsonValue>(Op.SecurityMaskerUnmaskNested, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerUnmaskNested off the event loop. */
+  securityMaskerUnmaskNestedAsync(request: ops.SecurityMaskerUnmaskNestedRequest): Promise<JsonValue> {
+    return invokeRustOperationAsync<JsonValue>(Op.SecurityMaskerUnmaskNested, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerUnmaskNestedHost. */
   securityMaskerUnmaskNestedHost(request: ops.SecurityMaskerUnmaskNestedHostRequest): ops.SecurityMaskerUnmaskNestedHostResponse {
-    return this.invoke<ops.SecurityMaskerUnmaskNestedHostResponse>(Op.SecurityMaskerUnmaskNestedHost, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerUnmaskNestedHostResponse>(Op.SecurityMaskerUnmaskNestedHost, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerUnmaskNestedHost off the event loop. */
+  securityMaskerUnmaskNestedHostAsync(request: ops.SecurityMaskerUnmaskNestedHostRequest): Promise<ops.SecurityMaskerUnmaskNestedHostResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerUnmaskNestedHostResponse>(Op.SecurityMaskerUnmaskNestedHost, { ...request });
   }
 
   /** Calls Rust operation Op.SecurityMaskerValid. */
   securityMaskerValid(request: ops.SecurityMaskerValidRequest): ops.SecurityMaskerValidResponse {
-    return this.invoke<ops.SecurityMaskerValidResponse>(Op.SecurityMaskerValid, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecurityMaskerValidResponse>(Op.SecurityMaskerValid, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecurityMaskerValid off the event loop. */
+  securityMaskerValidAsync(request: ops.SecurityMaskerValidRequest): Promise<ops.SecurityMaskerValidResponse> {
+    return invokeRustOperationAsync<ops.SecurityMaskerValidResponse>(Op.SecurityMaskerValid, { ...request });
   }
 
   /** Calls Rust operation Op.SecuritySanitize. */
   securitySanitize(request?: ops.SecuritySanitizeRequest): ops.SecuritySanitizeResponse {
-    return this.invoke<ops.SecuritySanitizeResponse>(Op.SecuritySanitize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SecuritySanitizeResponse>(Op.SecuritySanitize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SecuritySanitize off the event loop. */
+  securitySanitizeAsync(request?: ops.SecuritySanitizeRequest): Promise<ops.SecuritySanitizeResponse> {
+    return invokeRustOperationAsync<ops.SecuritySanitizeResponse>(Op.SecuritySanitize, { ...request });
   }
 
   /** Calls Rust operation Op.ServerConfigureWebhooks. */
   serverConfigureWebhooks(request?: ops.ServerConfigureWebhooksRequest): ops.ServerConfigureWebhooksResponse {
-    return this.invoke<ops.ServerConfigureWebhooksResponse>(Op.ServerConfigureWebhooks, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerConfigureWebhooksResponse>(Op.ServerConfigureWebhooks, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerConfigureWebhooks off the event loop. */
+  serverConfigureWebhooksAsync(request?: ops.ServerConfigureWebhooksRequest): Promise<ops.ServerConfigureWebhooksResponse> {
+    return invokeRustOperationAsync<ops.ServerConfigureWebhooksResponse>(Op.ServerConfigureWebhooks, { ...request });
   }
 
   /** Calls Rust operation Op.ServerJsonBody. */
   serverJsonBody(request: ops.ServerJsonBodyRequest): ops.ServerJsonBodyResponse {
-    return this.invoke<ops.ServerJsonBodyResponse>(Op.ServerJsonBody, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerJsonBodyResponse>(Op.ServerJsonBody, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerJsonBody off the event loop. */
+  serverJsonBodyAsync(request: ops.ServerJsonBodyRequest): Promise<ops.ServerJsonBodyResponse> {
+    return invokeRustOperationAsync<ops.ServerJsonBodyResponse>(Op.ServerJsonBody, { ...request });
   }
 
   /** Calls Rust operation Op.ServerNotifyWebhook. */
   serverNotifyWebhook(request: ops.ServerNotifyWebhookRequest): ops.ServerNotifyWebhookResponse {
-    return this.invoke<ops.ServerNotifyWebhookResponse>(Op.ServerNotifyWebhook, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerNotifyWebhookResponse>(Op.ServerNotifyWebhook, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerNotifyWebhook off the event loop. */
+  serverNotifyWebhookAsync(request: ops.ServerNotifyWebhookRequest): Promise<ops.ServerNotifyWebhookResponse> {
+    return invokeRustOperationAsync<ops.ServerNotifyWebhookResponse>(Op.ServerNotifyWebhook, { ...request });
   }
 
   /** Calls Rust operation Op.ServerResponsePlan. */
   serverResponsePlan(request?: ops.ServerResponsePlanRequest): ops.ServerResponsePlanResponse {
-    return this.invoke<ops.ServerResponsePlanResponse>(Op.ServerResponsePlan, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerResponsePlanResponse>(Op.ServerResponsePlan, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerResponsePlan off the event loop. */
+  serverResponsePlanAsync(request?: ops.ServerResponsePlanRequest): Promise<ops.ServerResponsePlanResponse> {
+    return invokeRustOperationAsync<ops.ServerResponsePlanResponse>(Op.ServerResponsePlan, { ...request });
   }
 
   /** Calls Rust operation Op.ServerRoute. */
-  serverRoute(request: ops.ServerRouteRequest): ops.ServerRouteResponse {
-    return this.invoke<ops.ServerRouteResponse>(Op.ServerRoute, { ...request } as StorageJsonObject);
+  serverRoute(request: ops.ServerRouteRequest): ops.HttpRoutePlan {
+    return this.invoke<ops.HttpRoutePlan>(Op.ServerRoute, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerRoute off the event loop. */
+  serverRouteAsync(request: ops.ServerRouteRequest): Promise<ops.HttpRoutePlan> {
+    return invokeRustOperationAsync<ops.HttpRoutePlan>(Op.ServerRoute, { ...request });
   }
 
   /** Calls Rust operation Op.ServerSseFrame. */
   serverSseFrame(request?: ops.ServerSseFrameRequest): ops.ServerSseFrameResponse {
-    return this.invoke<ops.ServerSseFrameResponse>(Op.ServerSseFrame, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerSseFrameResponse>(Op.ServerSseFrame, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerSseFrame off the event loop. */
+  serverSseFrameAsync(request?: ops.ServerSseFrameRequest): Promise<ops.ServerSseFrameResponse> {
+    return invokeRustOperationAsync<ops.ServerSseFrameResponse>(Op.ServerSseFrame, { ...request });
   }
 
   /** Calls Rust operation Op.ServerStreamPlan. */
   serverStreamPlan(request: ops.ServerStreamPlanRequest): ops.ServerStreamPlanResponse {
-    return this.invoke<ops.ServerStreamPlanResponse>(Op.ServerStreamPlan, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerStreamPlanResponse>(Op.ServerStreamPlan, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerStreamPlan off the event loop. */
+  serverStreamPlanAsync(request: ops.ServerStreamPlanRequest): Promise<ops.ServerStreamPlanResponse> {
+    return invokeRustOperationAsync<ops.ServerStreamPlanResponse>(Op.ServerStreamPlan, { ...request });
   }
 
   /** Calls Rust operation Op.ServerStreamRecord. */
   serverStreamRecord(request: ops.ServerStreamRecordRequest): ops.ServerStreamRecordResponse {
-    return this.invoke<ops.ServerStreamRecordResponse>(Op.ServerStreamRecord, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerStreamRecordResponse>(Op.ServerStreamRecord, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerStreamRecord off the event loop. */
+  serverStreamRecordAsync(request: ops.ServerStreamRecordRequest): Promise<ops.ServerStreamRecordResponse> {
+    return invokeRustOperationAsync<ops.ServerStreamRecordResponse>(Op.ServerStreamRecord, { ...request });
   }
 
   /** Calls Rust operation Op.ServerValidateBind. */
   serverValidateBind(request?: ops.ServerValidateBindRequest): ops.ServerValidateBindResponse {
-    return this.invoke<ops.ServerValidateBindResponse>(Op.ServerValidateBind, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerValidateBindResponse>(Op.ServerValidateBind, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerValidateBind off the event loop. */
+  serverValidateBindAsync(request?: ops.ServerValidateBindRequest): Promise<ops.ServerValidateBindResponse> {
+    return invokeRustOperationAsync<ops.ServerValidateBindResponse>(Op.ServerValidateBind, { ...request });
   }
 
   /** Calls Rust operation Op.ServerValidateRequest. */
   serverValidateRequest(request?: ops.ServerValidateRequestRequest): ops.ServerValidateRequestResponse {
-    return this.invoke<ops.ServerValidateRequestResponse>(Op.ServerValidateRequest, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ServerValidateRequestResponse>(Op.ServerValidateRequest, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ServerValidateRequest off the event loop. */
+  serverValidateRequestAsync(request?: ops.ServerValidateRequestRequest): Promise<ops.ServerValidateRequestResponse> {
+    return invokeRustOperationAsync<ops.ServerValidateRequestResponse>(Op.ServerValidateRequest, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsActivate. */
-  skillsActivate(request: ops.SkillsActivateRequest): ops.SkillsActivateResponse {
-    return this.invoke<ops.SkillsActivateResponse>(Op.SkillsActivate, { ...request } as StorageJsonObject);
+  skillsActivate(request: ops.SkillsActivateRequest): ops.SkillActivation {
+    return this.invoke<ops.SkillActivation>(Op.SkillsActivate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsActivate off the event loop. */
+  skillsActivateAsync(request: ops.SkillsActivateRequest): Promise<ops.SkillActivation> {
+    return invokeRustOperationAsync<ops.SkillActivation>(Op.SkillsActivate, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsActivateStateless. */
   skillsActivateStateless(request: ops.SkillsActivateStatelessRequest): ops.SkillsActivateStatelessResponse {
-    return this.invoke<ops.SkillsActivateStatelessResponse>(Op.SkillsActivateStateless, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsActivateStatelessResponse>(Op.SkillsActivateStateless, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsActivateStateless off the event loop. */
+  skillsActivateStatelessAsync(request: ops.SkillsActivateStatelessRequest): Promise<ops.SkillsActivateStatelessResponse> {
+    return invokeRustOperationAsync<ops.SkillsActivateStatelessResponse>(Op.SkillsActivateStateless, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsActivationFormat. */
   skillsActivationFormat(request?: ops.SkillsActivationFormatRequest): ops.SkillsActivationFormatResponse {
-    return this.invoke<ops.SkillsActivationFormatResponse>(Op.SkillsActivationFormat, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsActivationFormatResponse>(Op.SkillsActivationFormat, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsActivationFormat off the event loop. */
+  skillsActivationFormatAsync(request?: ops.SkillsActivationFormatRequest): Promise<ops.SkillsActivationFormatResponse> {
+    return invokeRustOperationAsync<ops.SkillsActivationFormatResponse>(Op.SkillsActivationFormat, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsActivationTransition. */
   skillsActivationTransition(request: ops.SkillsActivationTransitionRequest): ops.SkillsActivationTransitionResponse {
-    return this.invoke<ops.SkillsActivationTransitionResponse>(Op.SkillsActivationTransition, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsActivationTransitionResponse>(Op.SkillsActivationTransition, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsActivationTransition off the event loop. */
+  skillsActivationTransitionAsync(request: ops.SkillsActivationTransitionRequest): Promise<ops.SkillsActivationTransitionResponse> {
+    return invokeRustOperationAsync<ops.SkillsActivationTransitionResponse>(Op.SkillsActivationTransition, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsActive. */
   skillsActive(request: ops.SkillsActiveRequest): ops.SkillsActiveResponse {
-    return this.invoke<ops.SkillsActiveResponse>(Op.SkillsActive, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsActiveResponse>(Op.SkillsActive, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsActive off the event loop. */
+  skillsActiveAsync(request: ops.SkillsActiveRequest): Promise<ops.SkillsActiveResponse> {
+    return invokeRustOperationAsync<ops.SkillsActiveResponse>(Op.SkillsActive, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsAddSearchPath. */
-  skillsAddSearchPath(request: ops.SkillsAddSearchPathRequest): ops.SkillsAddSearchPathResponse {
-    return this.invoke<ops.SkillsAddSearchPathResponse>(Op.SkillsAddSearchPath, { ...request } as StorageJsonObject);
+  skillsAddSearchPath(request: ops.SkillsAddSearchPathRequest): ops.SkillLoadResult {
+    return this.invoke<ops.SkillLoadResult>(Op.SkillsAddSearchPath, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsAddSearchPath off the event loop. */
+  skillsAddSearchPathAsync(request: ops.SkillsAddSearchPathRequest): Promise<ops.SkillLoadResult> {
+    return invokeRustOperationAsync<ops.SkillLoadResult>(Op.SkillsAddSearchPath, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsAgentTools. */
   skillsAgentTools(request: ops.SkillsAgentToolsRequest): ops.SkillsAgentToolsResponse {
-    return this.invoke<ops.SkillsAgentToolsResponse>(Op.SkillsAgentTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsAgentToolsResponse>(Op.SkillsAgentTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsAgentTools off the event loop. */
+  skillsAgentToolsAsync(request: ops.SkillsAgentToolsRequest): Promise<ops.SkillsAgentToolsResponse> {
+    return invokeRustOperationAsync<ops.SkillsAgentToolsResponse>(Op.SkillsAgentTools, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsAttachPrompt. */
   skillsAttachPrompt(request?: ops.SkillsAttachPromptRequest): ops.SkillsAttachPromptResponse {
-    return this.invoke<ops.SkillsAttachPromptResponse>(Op.SkillsAttachPrompt, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsAttachPromptResponse>(Op.SkillsAttachPrompt, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsAttachPrompt off the event loop. */
+  skillsAttachPromptAsync(request?: ops.SkillsAttachPromptRequest): Promise<ops.SkillsAttachPromptResponse> {
+    return invokeRustOperationAsync<ops.SkillsAttachPromptResponse>(Op.SkillsAttachPrompt, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsBindTool. */
   skillsBindTool(request: ops.SkillsBindToolRequest): ops.SkillsBindToolResponse {
-    return this.invoke<ops.SkillsBindToolResponse>(Op.SkillsBindTool, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsBindToolResponse>(Op.SkillsBindTool, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsBindTool off the event loop. */
+  skillsBindToolAsync(request: ops.SkillsBindToolRequest): Promise<ops.SkillsBindToolResponse> {
+    return invokeRustOperationAsync<ops.SkillsBindToolResponse>(Op.SkillsBindTool, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsCreate. */
   skillsCreate(request?: ops.SkillsCreateRequest): ops.SkillsCreateResponse {
-    return this.invoke<ops.SkillsCreateResponse>(Op.SkillsCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsCreateResponse>(Op.SkillsCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsCreate off the event loop. */
+  skillsCreateAsync(request?: ops.SkillsCreateRequest): Promise<ops.SkillsCreateResponse> {
+    return invokeRustOperationAsync<ops.SkillsCreateResponse>(Op.SkillsCreate, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsDeactivate. */
   skillsDeactivate(request: ops.SkillsDeactivateRequest): ops.SkillsDeactivateResponse {
-    return this.invoke<ops.SkillsDeactivateResponse>(Op.SkillsDeactivate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsDeactivateResponse>(Op.SkillsDeactivate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsDeactivate off the event loop. */
+  skillsDeactivateAsync(request: ops.SkillsDeactivateRequest): Promise<ops.SkillsDeactivateResponse> {
+    return invokeRustOperationAsync<ops.SkillsDeactivateResponse>(Op.SkillsDeactivate, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsGet. */
   skillsGet(request: ops.SkillsGetRequest): ops.SkillsGetResponse {
-    return this.invoke<ops.SkillsGetResponse>(Op.SkillsGet, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsGetResponse>(Op.SkillsGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsGet off the event loop. */
+  skillsGetAsync(request: ops.SkillsGetRequest): Promise<ops.SkillsGetResponse> {
+    return invokeRustOperationAsync<ops.SkillsGetResponse>(Op.SkillsGet, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsList. */
   skillsList(request: ops.SkillsListRequest): ops.SkillsListResponse {
-    return this.invoke<ops.SkillsListResponse>(Op.SkillsList, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsListResponse>(Op.SkillsList, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsList off the event loop. */
+  skillsListAsync(request: ops.SkillsListRequest): Promise<ops.SkillsListResponse> {
+    return invokeRustOperationAsync<ops.SkillsListResponse>(Op.SkillsList, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsListFiles. */
   skillsListFiles(request?: ops.SkillsListFilesRequest): ops.SkillsListFilesResponse {
-    return this.invoke<ops.SkillsListFilesResponse>(Op.SkillsListFiles, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsListFilesResponse>(Op.SkillsListFiles, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsListFiles off the event loop. */
+  skillsListFilesAsync(request?: ops.SkillsListFilesRequest): Promise<ops.SkillsListFilesResponse> {
+    return invokeRustOperationAsync<ops.SkillsListFilesResponse>(Op.SkillsListFiles, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsParseMarkdown. */
   skillsParseMarkdown(request?: ops.SkillsParseMarkdownRequest): ops.SkillsParseMarkdownResponse {
-    return this.invoke<ops.SkillsParseMarkdownResponse>(Op.SkillsParseMarkdown, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsParseMarkdownResponse>(Op.SkillsParseMarkdown, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsParseMarkdown off the event loop. */
+  skillsParseMarkdownAsync(request?: ops.SkillsParseMarkdownRequest): Promise<ops.SkillsParseMarkdownResponse> {
+    return invokeRustOperationAsync<ops.SkillsParseMarkdownResponse>(Op.SkillsParseMarkdown, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsPrompt. */
   skillsPrompt(request: ops.SkillsPromptRequest): ops.SkillsPromptResponse {
-    return this.invoke<ops.SkillsPromptResponse>(Op.SkillsPrompt, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsPromptResponse>(Op.SkillsPrompt, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsPrompt off the event loop. */
+  skillsPromptAsync(request: ops.SkillsPromptRequest): Promise<ops.SkillsPromptResponse> {
+    return invokeRustOperationAsync<ops.SkillsPromptResponse>(Op.SkillsPrompt, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsReadReference. */
   skillsReadReference(request?: ops.SkillsReadReferenceRequest): ops.SkillsReadReferenceResponse {
-    return this.invoke<ops.SkillsReadReferenceResponse>(Op.SkillsReadReference, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsReadReferenceResponse>(Op.SkillsReadReference, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsReadReference off the event loop. */
+  skillsReadReferenceAsync(request?: ops.SkillsReadReferenceRequest): Promise<ops.SkillsReadReferenceResponse> {
+    return invokeRustOperationAsync<ops.SkillsReadReferenceResponse>(Op.SkillsReadReference, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsRegister. */
   skillsRegister(request: ops.SkillsRegisterRequest): ops.SkillsRegisterResponse {
-    return this.invoke<ops.SkillsRegisterResponse>(Op.SkillsRegister, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsRegisterResponse>(Op.SkillsRegister, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsRegister off the event loop. */
+  skillsRegisterAsync(request: ops.SkillsRegisterRequest): Promise<ops.SkillsRegisterResponse> {
+    return invokeRustOperationAsync<ops.SkillsRegisterResponse>(Op.SkillsRegister, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsRemove. */
   skillsRemove(request: ops.SkillsRemoveRequest): ops.SkillsRemoveResponse {
-    return this.invoke<ops.SkillsRemoveResponse>(Op.SkillsRemove, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsRemoveResponse>(Op.SkillsRemove, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsRemove off the event loop. */
+  skillsRemoveAsync(request: ops.SkillsRemoveRequest): Promise<ops.SkillsRemoveResponse> {
+    return invokeRustOperationAsync<ops.SkillsRemoveResponse>(Op.SkillsRemove, { ...request });
   }
 
   /** Calls Rust operation Op.SkillsSearch. */
   skillsSearch(request: ops.SkillsSearchRequest): ops.SkillsSearchResponse {
-    return this.invoke<ops.SkillsSearchResponse>(Op.SkillsSearch, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SkillsSearchResponse>(Op.SkillsSearch, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SkillsSearch off the event loop. */
+  skillsSearchAsync(request: ops.SkillsSearchRequest): Promise<ops.SkillsSearchResponse> {
+    return invokeRustOperationAsync<ops.SkillsSearchResponse>(Op.SkillsSearch, { ...request });
   }
 
   /** Calls Rust operation Op.SqliteDsnParse. */
   sqliteDsnParse(request: ops.SqliteDsnParseRequest): ops.SqliteDsnParseResponse {
-    return this.invoke<ops.SqliteDsnParseResponse>(Op.SqliteDsnParse, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SqliteDsnParseResponse>(Op.SqliteDsnParse, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SqliteDsnParse off the event loop. */
+  sqliteDsnParseAsync(request: ops.SqliteDsnParseRequest): Promise<ops.SqliteDsnParseResponse> {
+    return invokeRustOperationAsync<ops.SqliteDsnParseResponse>(Op.SqliteDsnParse, { ...request });
   }
 
   /** Calls Rust operation Op.SqlitePathIsMemory. */
   sqlitePathIsMemory(request?: ops.SqlitePathIsMemoryRequest): ops.SqlitePathIsMemoryResponse {
-    return this.invoke<ops.SqlitePathIsMemoryResponse>(Op.SqlitePathIsMemory, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SqlitePathIsMemoryResponse>(Op.SqlitePathIsMemory, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SqlitePathIsMemory off the event loop. */
+  sqlitePathIsMemoryAsync(request?: ops.SqlitePathIsMemoryRequest): Promise<ops.SqlitePathIsMemoryResponse> {
+    return invokeRustOperationAsync<ops.SqlitePathIsMemoryResponse>(Op.SqlitePathIsMemory, { ...request });
+  }
+
+  /** Calls Rust operation Op.SubagentDefinitionNormalize. */
+  subagentDefinitionNormalize(request: ops.SubagentDefinitionNormalizeRequest): ops.SubagentDefinitionNormalizeResponse {
+    return this.invoke<ops.SubagentDefinitionNormalizeResponse>(Op.SubagentDefinitionNormalize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SubagentDefinitionNormalize off the event loop. */
+  subagentDefinitionNormalizeAsync(request: ops.SubagentDefinitionNormalizeRequest): Promise<ops.SubagentDefinitionNormalizeResponse> {
+    return invokeRustOperationAsync<ops.SubagentDefinitionNormalizeResponse>(Op.SubagentDefinitionNormalize, { ...request });
   }
 
   /** Calls Rust operation Op.SubagentGuardCheck. */
   subagentGuardCheck(request: ops.SubagentGuardCheckRequest): ops.SubagentGuardCheckResponse {
-    return this.invoke<ops.SubagentGuardCheckResponse>(Op.SubagentGuardCheck, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SubagentGuardCheckResponse>(Op.SubagentGuardCheck, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SubagentGuardCheck off the event loop. */
+  subagentGuardCheckAsync(request: ops.SubagentGuardCheckRequest): Promise<ops.SubagentGuardCheckResponse> {
+    return invokeRustOperationAsync<ops.SubagentGuardCheckResponse>(Op.SubagentGuardCheck, { ...request });
   }
 
   /** Calls Rust operation Op.SubagentTaskNormalize. */
   subagentTaskNormalize(request: ops.SubagentTaskNormalizeRequest): ops.SubagentTaskNormalizeResponse {
-    return this.invoke<ops.SubagentTaskNormalizeResponse>(Op.SubagentTaskNormalize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SubagentTaskNormalizeResponse>(Op.SubagentTaskNormalize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SubagentTaskNormalize off the event loop. */
+  subagentTaskNormalizeAsync(request: ops.SubagentTaskNormalizeRequest): Promise<ops.SubagentTaskNormalizeResponse> {
+    return invokeRustOperationAsync<ops.SubagentTaskNormalizeResponse>(Op.SubagentTaskNormalize, { ...request });
   }
 
   /** Calls Rust operation Op.SubagentTaskPrepare. */
   subagentTaskPrepare(request: ops.SubagentTaskPrepareRequest): ops.SubagentTaskPrepareResponse {
-    return this.invoke<ops.SubagentTaskPrepareResponse>(Op.SubagentTaskPrepare, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SubagentTaskPrepareResponse>(Op.SubagentTaskPrepare, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SubagentTaskPrepare off the event loop. */
+  subagentTaskPrepareAsync(request: ops.SubagentTaskPrepareRequest): Promise<ops.SubagentTaskPrepareResponse> {
+    return invokeRustOperationAsync<ops.SubagentTaskPrepareResponse>(Op.SubagentTaskPrepare, { ...request });
   }
 
   /** Calls Rust operation Op.SubagentTaskSchema. */
   subagentTaskSchema(request?: ops.SubagentTaskSchemaRequest): ops.SubagentTaskSchemaResponse {
-    return this.invoke<ops.SubagentTaskSchemaResponse>(Op.SubagentTaskSchema, { ...request } as StorageJsonObject);
+    return this.invoke<ops.SubagentTaskSchemaResponse>(Op.SubagentTaskSchema, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.SubagentTaskSchema off the event loop. */
+  subagentTaskSchemaAsync(request?: ops.SubagentTaskSchemaRequest): Promise<ops.SubagentTaskSchemaResponse> {
+    return invokeRustOperationAsync<ops.SubagentTaskSchemaResponse>(Op.SubagentTaskSchema, { ...request });
   }
 
   /** Calls Rust operation Op.ToolAcceptsSecretPath. */
   toolAcceptsSecretPath(request?: ops.ToolAcceptsSecretPathRequest): ops.ToolAcceptsSecretPathResponse {
-    return this.invoke<ops.ToolAcceptsSecretPathResponse>(Op.ToolAcceptsSecretPath, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ToolAcceptsSecretPathResponse>(Op.ToolAcceptsSecretPath, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolAcceptsSecretPath off the event loop. */
+  toolAcceptsSecretPathAsync(request?: ops.ToolAcceptsSecretPathRequest): Promise<ops.ToolAcceptsSecretPathResponse> {
+    return invokeRustOperationAsync<ops.ToolAcceptsSecretPathResponse>(Op.ToolAcceptsSecretPath, { ...request });
   }
 
   /** Calls Rust operation Op.ToolExecutionMetadataNormalize. */
   toolExecutionMetadataNormalize(request: ops.ToolExecutionMetadataNormalizeRequest): ops.ToolExecutionMetadataNormalizeResponse {
-    return this.invoke<ops.ToolExecutionMetadataNormalizeResponse>(Op.ToolExecutionMetadataNormalize, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ToolExecutionMetadataNormalizeResponse>(Op.ToolExecutionMetadataNormalize, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolExecutionMetadataNormalize off the event loop. */
+  toolExecutionMetadataNormalizeAsync(request: ops.ToolExecutionMetadataNormalizeRequest): Promise<ops.ToolExecutionMetadataNormalizeResponse> {
+    return invokeRustOperationAsync<ops.ToolExecutionMetadataNormalizeResponse>(Op.ToolExecutionMetadataNormalize, { ...request });
+  }
+
+  /** Calls Rust operation Op.ToolFromDescriptors. */
+  toolFromDescriptors(request: ops.ToolFromDescriptorsRequest): ops.ToolFromDescriptorsResponse {
+    return this.invoke<ops.ToolFromDescriptorsResponse>(Op.ToolFromDescriptors, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolFromDescriptors off the event loop. */
+  toolFromDescriptorsAsync(request: ops.ToolFromDescriptorsRequest): Promise<ops.ToolFromDescriptorsResponse> {
+    return invokeRustOperationAsync<ops.ToolFromDescriptorsResponse>(Op.ToolFromDescriptors, { ...request });
   }
 
   /** Calls Rust operation Op.ToolNamesValidate. */
   toolNamesValidate(request?: ops.ToolNamesValidateRequest): ops.ToolNamesValidateResponse {
-    return this.invoke<ops.ToolNamesValidateResponse>(Op.ToolNamesValidate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ToolNamesValidateResponse>(Op.ToolNamesValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolNamesValidate off the event loop. */
+  toolNamesValidateAsync(request?: ops.ToolNamesValidateRequest): Promise<ops.ToolNamesValidateResponse> {
+    return invokeRustOperationAsync<ops.ToolNamesValidateResponse>(Op.ToolNamesValidate, { ...request });
   }
 
   /** Calls Rust operation Op.ToolOpenaiTool. */
   toolOpenaiTool(request: ops.ToolOpenaiToolRequest): ops.ToolOpenaiToolResponse {
-    return this.invoke<ops.ToolOpenaiToolResponse>(Op.ToolOpenaiTool, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ToolOpenaiToolResponse>(Op.ToolOpenaiTool, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolOpenaiTool off the event loop. */
+  toolOpenaiToolAsync(request: ops.ToolOpenaiToolRequest): Promise<ops.ToolOpenaiToolResponse> {
+    return invokeRustOperationAsync<ops.ToolOpenaiToolResponse>(Op.ToolOpenaiTool, { ...request });
   }
 
   /** Calls Rust operation Op.ToolOperationRequest. */
   toolOperationRequest(request: ops.ToolOperationRequestRequest): ops.ToolOperationRequestResponse {
-    return this.invoke<ops.ToolOperationRequestResponse>(Op.ToolOperationRequest, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ToolOperationRequestResponse>(Op.ToolOperationRequest, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolOperationRequest off the event loop. */
+  toolOperationRequestAsync(request: ops.ToolOperationRequestRequest): Promise<ops.ToolOperationRequestResponse> {
+    return invokeRustOperationAsync<ops.ToolOperationRequestResponse>(Op.ToolOperationRequest, { ...request });
   }
 
   /** Calls Rust operation Op.ToolOperationResult. */
   toolOperationResult(request: ops.ToolOperationResultRequest): ops.ToolOperationResultResponse {
-    return this.invoke<ops.ToolOperationResultResponse>(Op.ToolOperationResult, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ToolOperationResultResponse>(Op.ToolOperationResult, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolOperationResult off the event loop. */
+  toolOperationResultAsync(request: ops.ToolOperationResultRequest): Promise<ops.ToolOperationResultResponse> {
+    return invokeRustOperationAsync<ops.ToolOperationResultResponse>(Op.ToolOperationResult, { ...request });
   }
 
   /** Calls Rust operation Op.ToolSchemaFromSignature. */
   toolSchemaFromSignature(request?: ops.ToolSchemaFromSignatureRequest): ops.ToolSchemaFromSignatureResponse {
-    return this.invoke<ops.ToolSchemaFromSignatureResponse>(Op.ToolSchemaFromSignature, { ...request } as StorageJsonObject);
+    return this.invoke<ops.ToolSchemaFromSignatureResponse>(Op.ToolSchemaFromSignature, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.ToolSchemaFromSignature off the event loop. */
+  toolSchemaFromSignatureAsync(request?: ops.ToolSchemaFromSignatureRequest): Promise<ops.ToolSchemaFromSignatureResponse> {
+    return invokeRustOperationAsync<ops.ToolSchemaFromSignatureResponse>(Op.ToolSchemaFromSignature, { ...request });
   }
 
   /** Calls Rust operation Op.TraceContextChild. */
   traceContextChild(request: ops.TraceContextChildRequest): ops.TraceContextChildResponse {
-    return this.invoke<ops.TraceContextChildResponse>(Op.TraceContextChild, { ...request } as StorageJsonObject);
+    return this.invoke<ops.TraceContextChildResponse>(Op.TraceContextChild, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.TraceContextChild off the event loop. */
+  traceContextChildAsync(request: ops.TraceContextChildRequest): Promise<ops.TraceContextChildResponse> {
+    return invokeRustOperationAsync<ops.TraceContextChildResponse>(Op.TraceContextChild, { ...request });
   }
 
   /** Calls Rust operation Op.TraceContextFormat. */
   traceContextFormat(request: ops.TraceContextFormatRequest): ops.TraceContextFormatResponse {
-    return this.invoke<ops.TraceContextFormatResponse>(Op.TraceContextFormat, { ...request } as StorageJsonObject);
+    return this.invoke<ops.TraceContextFormatResponse>(Op.TraceContextFormat, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.TraceContextFormat off the event loop. */
+  traceContextFormatAsync(request: ops.TraceContextFormatRequest): Promise<ops.TraceContextFormatResponse> {
+    return invokeRustOperationAsync<ops.TraceContextFormatResponse>(Op.TraceContextFormat, { ...request });
   }
 
   /** Calls Rust operation Op.TraceContextParse. */
   traceContextParse(request: ops.TraceContextParseRequest): ops.TraceContextParseResponse {
-    return this.invoke<ops.TraceContextParseResponse>(Op.TraceContextParse, { ...request } as StorageJsonObject);
+    return this.invoke<ops.TraceContextParseResponse>(Op.TraceContextParse, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.TraceContextParse off the event loop. */
+  traceContextParseAsync(request: ops.TraceContextParseRequest): Promise<ops.TraceContextParseResponse> {
+    return invokeRustOperationAsync<ops.TraceContextParseResponse>(Op.TraceContextParse, { ...request });
   }
 
   /** Calls Rust operation Op.TraceContextParseHeaders. */
   traceContextParseHeaders(request: ops.TraceContextParseHeadersRequest): ops.TraceContextParseHeadersResponse {
-    return this.invoke<ops.TraceContextParseHeadersResponse>(Op.TraceContextParseHeaders, { ...request } as StorageJsonObject);
+    return this.invoke<ops.TraceContextParseHeadersResponse>(Op.TraceContextParseHeaders, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.TraceContextParseHeaders off the event loop. */
+  traceContextParseHeadersAsync(request: ops.TraceContextParseHeadersRequest): Promise<ops.TraceContextParseHeadersResponse> {
+    return invokeRustOperationAsync<ops.TraceContextParseHeadersResponse>(Op.TraceContextParseHeaders, { ...request });
   }
 
   /** Calls Rust operation Op.WebFetchPage. */
   webFetchPage(request: ops.WebFetchPageRequest): ops.WebFetchPageResponse {
-    return this.invoke<ops.WebFetchPageResponse>(Op.WebFetchPage, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WebFetchPageResponse>(Op.WebFetchPage, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WebFetchPage off the event loop. */
+  webFetchPageAsync(request: ops.WebFetchPageRequest): Promise<ops.WebFetchPageResponse> {
+    return invokeRustOperationAsync<ops.WebFetchPageResponse>(Op.WebFetchPage, { ...request });
   }
 
   /** Calls Rust operation Op.WebTools. */
   webTools(request?: ops.WebToolsRequest): ops.WebToolsResponse {
-    return this.invoke<ops.WebToolsResponse>(Op.WebTools, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WebToolsResponse>(Op.WebTools, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WebTools off the event loop. */
+  webToolsAsync(request?: ops.WebToolsRequest): Promise<ops.WebToolsResponse> {
+    return invokeRustOperationAsync<ops.WebToolsResponse>(Op.WebTools, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowApprove. */
   workflowApprove(request: ops.WorkflowApproveRequest): ops.WorkflowApproveResponse {
-    return this.invoke<ops.WorkflowApproveResponse>(Op.WorkflowApprove, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowApproveResponse>(Op.WorkflowApprove, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowApprove off the event loop. */
+  workflowApproveAsync(request: ops.WorkflowApproveRequest): Promise<ops.WorkflowApproveResponse> {
+    return invokeRustOperationAsync<ops.WorkflowApproveResponse>(Op.WorkflowApprove, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowCallbackStepFinish. */
   workflowCallbackStepFinish(request: ops.WorkflowCallbackStepFinishRequest): ops.WorkflowCallbackStepFinishResponse {
-    return this.invoke<ops.WorkflowCallbackStepFinishResponse>(Op.WorkflowCallbackStepFinish, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowCallbackStepFinishResponse>(Op.WorkflowCallbackStepFinish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowCallbackStepFinish off the event loop. */
+  workflowCallbackStepFinishAsync(request: ops.WorkflowCallbackStepFinishRequest): Promise<ops.WorkflowCallbackStepFinishResponse> {
+    return invokeRustOperationAsync<ops.WorkflowCallbackStepFinishResponse>(Op.WorkflowCallbackStepFinish, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowCallbackStepPrepare. */
   workflowCallbackStepPrepare(request: ops.WorkflowCallbackStepPrepareRequest): ops.WorkflowCallbackStepPrepareResponse {
-    return this.invoke<ops.WorkflowCallbackStepPrepareResponse>(Op.WorkflowCallbackStepPrepare, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowCallbackStepPrepareResponse>(Op.WorkflowCallbackStepPrepare, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowCallbackStepPrepare off the event loop. */
+  workflowCallbackStepPrepareAsync(request: ops.WorkflowCallbackStepPrepareRequest): Promise<ops.WorkflowCallbackStepPrepareResponse> {
+    return invokeRustOperationAsync<ops.WorkflowCallbackStepPrepareResponse>(Op.WorkflowCallbackStepPrepare, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowGraphValidate. */
   workflowGraphValidate(request: ops.WorkflowGraphValidateRequest): ops.WorkflowGraphValidateResponse {
-    return this.invoke<ops.WorkflowGraphValidateResponse>(Op.WorkflowGraphValidate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowGraphValidateResponse>(Op.WorkflowGraphValidate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphValidate off the event loop. */
+  workflowGraphValidateAsync(request: ops.WorkflowGraphValidateRequest): Promise<ops.WorkflowGraphValidateResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphValidateResponse>(Op.WorkflowGraphValidate, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowPositionsCreate. */
   workflowPositionsCreate(request?: ops.WorkflowPositionsCreateRequest): ops.WorkflowPositionsCreateResponse {
-    return this.invoke<ops.WorkflowPositionsCreateResponse>(Op.WorkflowPositionsCreate, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowPositionsCreateResponse>(Op.WorkflowPositionsCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowPositionsCreate off the event loop. */
+  workflowPositionsCreateAsync(request?: ops.WorkflowPositionsCreateRequest): Promise<ops.WorkflowPositionsCreateResponse> {
+    return invokeRustOperationAsync<ops.WorkflowPositionsCreateResponse>(Op.WorkflowPositionsCreate, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowPositionsNext. */
   workflowPositionsNext(request: ops.WorkflowPositionsNextRequest): ops.WorkflowPositionsNextResponse {
-    return this.invoke<ops.WorkflowPositionsNextResponse>(Op.WorkflowPositionsNext, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowPositionsNextResponse>(Op.WorkflowPositionsNext, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowPositionsNext off the event loop. */
+  workflowPositionsNextAsync(request: ops.WorkflowPositionsNextRequest): Promise<ops.WorkflowPositionsNextResponse> {
+    return invokeRustOperationAsync<ops.WorkflowPositionsNextResponse>(Op.WorkflowPositionsNext, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowReconcileClaim. */
   workflowReconcileClaim(request: ops.WorkflowReconcileClaimRequest): ops.WorkflowReconcileClaimResponse {
-    return this.invoke<ops.WorkflowReconcileClaimResponse>(Op.WorkflowReconcileClaim, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowReconcileClaimResponse>(Op.WorkflowReconcileClaim, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowReconcileClaim off the event loop. */
+  workflowReconcileClaimAsync(request: ops.WorkflowReconcileClaimRequest): Promise<ops.WorkflowReconcileClaimResponse> {
+    return invokeRustOperationAsync<ops.WorkflowReconcileClaimResponse>(Op.WorkflowReconcileClaim, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowReject. */
   workflowReject(request: ops.WorkflowRejectRequest): ops.WorkflowRejectResponse {
-    return this.invoke<ops.WorkflowRejectResponse>(Op.WorkflowReject, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowRejectResponse>(Op.WorkflowReject, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowReject off the event loop. */
+  workflowRejectAsync(request: ops.WorkflowRejectRequest): Promise<ops.WorkflowRejectResponse> {
+    return invokeRustOperationAsync<ops.WorkflowRejectResponse>(Op.WorkflowReject, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowRetryPolicy. */
   workflowRetryPolicy(request?: ops.WorkflowRetryPolicyRequest): ops.WorkflowRetryPolicyResponse {
-    return this.invoke<ops.WorkflowRetryPolicyResponse>(Op.WorkflowRetryPolicy, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowRetryPolicyResponse>(Op.WorkflowRetryPolicy, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowRetryPolicy off the event loop. */
+  workflowRetryPolicyAsync(request?: ops.WorkflowRetryPolicyRequest): Promise<ops.WorkflowRetryPolicyResponse> {
+    return invokeRustOperationAsync<ops.WorkflowRetryPolicyResponse>(Op.WorkflowRetryPolicy, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowRunStep. */
   workflowRunStep(request: ops.WorkflowRunStepRequest): ops.WorkflowRunStepResponse {
-    return this.invoke<ops.WorkflowRunStepResponse>(Op.WorkflowRunStep, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowRunStepResponse>(Op.WorkflowRunStep, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowRunStep off the event loop. */
+  workflowRunStepAsync(request: ops.WorkflowRunStepRequest): Promise<ops.WorkflowRunStepResponse> {
+    return invokeRustOperationAsync<ops.WorkflowRunStepResponse>(Op.WorkflowRunStep, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowStepCacheKey. */
   workflowStepCacheKey(request: ops.WorkflowStepCacheKeyRequest): ops.WorkflowStepCacheKeyResponse {
-    return this.invoke<ops.WorkflowStepCacheKeyResponse>(Op.WorkflowStepCacheKey, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowStepCacheKeyResponse>(Op.WorkflowStepCacheKey, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowStepCacheKey off the event loop. */
+  workflowStepCacheKeyAsync(request: ops.WorkflowStepCacheKeyRequest): Promise<ops.WorkflowStepCacheKeyResponse> {
+    return invokeRustOperationAsync<ops.WorkflowStepCacheKeyResponse>(Op.WorkflowStepCacheKey, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowStepDecision. */
   workflowStepDecision(request?: ops.WorkflowStepDecisionRequest): ops.WorkflowStepDecisionResponse {
-    return this.invoke<ops.WorkflowStepDecisionResponse>(Op.WorkflowStepDecision, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowStepDecisionResponse>(Op.WorkflowStepDecision, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowStepDecision off the event loop. */
+  workflowStepDecisionAsync(request?: ops.WorkflowStepDecisionRequest): Promise<ops.WorkflowStepDecisionResponse> {
+    return invokeRustOperationAsync<ops.WorkflowStepDecisionResponse>(Op.WorkflowStepDecision, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowStepInputMatches. */
   workflowStepInputMatches(request: ops.WorkflowStepInputMatchesRequest): ops.WorkflowStepInputMatchesResponse {
-    return this.invoke<ops.WorkflowStepInputMatchesResponse>(Op.WorkflowStepInputMatches, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowStepInputMatchesResponse>(Op.WorkflowStepInputMatches, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowStepInputMatches off the event loop. */
+  workflowStepInputMatchesAsync(request: ops.WorkflowStepInputMatchesRequest): Promise<ops.WorkflowStepInputMatchesResponse> {
+    return invokeRustOperationAsync<ops.WorkflowStepInputMatchesResponse>(Op.WorkflowStepInputMatches, { ...request });
   }
 
   /** Calls Rust operation Op.WorkflowStepKey. */
   workflowStepKey(request: ops.WorkflowStepKeyRequest): ops.WorkflowStepKeyResponse {
-    return this.invoke<ops.WorkflowStepKeyResponse>(Op.WorkflowStepKey, { ...request } as StorageJsonObject);
+    return this.invoke<ops.WorkflowStepKeyResponse>(Op.WorkflowStepKey, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowStepKey off the event loop. */
+  workflowStepKeyAsync(request: ops.WorkflowStepKeyRequest): Promise<ops.WorkflowStepKeyResponse> {
+    return invokeRustOperationAsync<ops.WorkflowStepKeyResponse>(Op.WorkflowStepKey, { ...request });
   }
 }
 
@@ -3764,212 +6417,90 @@ function unregisterStorageCallback(client: IshClient, handle: string): void {
   if (callbacks?.size === 0) storageCallbacks.delete(client);
 }
 
-/** Build portable request metadata once in Rust, retaining only host callbacks here. */
-function planAgentRequest(
-  prompt: string,
-  agentOptions: AgentOptions,
-): PlannedRun {
+/** Build the one canonical agent.run request in Rust (agent.request.compose), retaining only host callbacks here. */
+function composeAgentRequest(input: Partial<AgentRequest>): PlannedRun {
   const {
-    name,
-    instructions,
     model,
+    speculative_draft_model: draft,
+    model_provider: hostModel,
+    draft_model_provider: draftModel,
+    context,
     tools: optionTools,
     workflows: optionWorkflows,
-    skill_catalog: skillCatalog,
-    max_active_skills: maxActiveSkills,
-    context: explicitContext,
     subagents,
-    speculative_draft_model,
+    host_persistence: hostPersistence,
     lifecycle: _lifecycle,
-    policy_engine: _policyEngine,
-    context_keys,
-    persistence,
+    policy_engine: _policy,
     delegation: explicitDelegation,
-    catalog_format,
-    max_skill_prompt_items,
-    context_default_key,
-    context_storage_dir,
-    skill_prompt,
-    context_tools,
-    context_host_entries,
-    context_projections,
-    context_prompt,
-    ...requestOptions
-  } = agentOptions;
-  const delegation = explicitDelegation ?? delegationFromContext();
-  // The request fields Rust's planner reads: the host-side plan (system prompt, tool order) and the run plan the same.
-  const plannerOptions = omitUndefined({ catalog_format, max_skill_prompt_items, context_default_key, context_storage_dir,
-    skill_prompt, context_tools, context_host_entries, context_projections, context_prompt });
-  const [persistenceField, persistenceTool] = persistence === undefined
-    ? [{}, undefined]
-    : hostPersistenceTool(persistence);
-  const hostModel =
-    model !== null &&
-    typeof model === "object" &&
-    "generate" in model &&
-    typeof model.generate === "function"
-      ? (model as HostModelProvider)
-      : undefined;
-  const draftModel = hostProvider(speculative_draft_model);
-  const context = explicitContext;
-  const configuredSubagents = subagents ?? [];
-  const hostSubagents = configuredSubagents.filter(
-    (subagent): subagent is HostSubagent => subagent instanceof HostSubagent,
-  );
-  const rustSubagents = configuredSubagents.filter(
-    (subagent): subagent is SubagentDefinition => !(subagent instanceof HostSubagent),
-  );
-  const userTools = optionTools ?? [];
-  const plannerPayload: JsonObject = {
-    ...(name === undefined ? {} : { agent_name: name }),
-    ...(instructions === undefined ? {} : { instructions }),
-    ...(optionTools === undefined
-      ? {}
-      : { tools: serializePlannerTools(optionTools) }),
-    ...(optionWorkflows === undefined
-      ? {}
-      : { workflows: serializePlannerTools(optionWorkflows) }),
-    ...(rustSubagents.length === 0
-      ? {}
-      : { subagents: rustSubagents as unknown as JsonValue }),
-    ...(hostSubagents.length === 0
-      ? {}
-      : {
-          host_subagents: hostSubagents.map(hostSubagentDescriptor),
-        }),
-    ...(context_keys === undefined ? {} : { context_keys: context_keys as unknown as JsonValue }),
-    ...(context === undefined
-      ? {}
-      : {
-          context_handle: context.handle,
-          ...(context.storageDirectory === undefined ? {} : { context_storage_dir: context.storageDirectory }),
-        }),
-    ...(skillCatalog === undefined
-      ? {}
-      : {
-          skill_catalog_handle: skillCatalog.handle,
-          ...(maxActiveSkills === undefined
-            ? {}
-            : { max_active_skills: maxActiveSkills }),
-        }),
-    ...plannerOptions,
-  };
-  const planned = invokeRustOperation<{
-    system_prompt: string;
-    tools: ToolDefinition[];
-  }>(Op.AgentRequestPlan, plannerPayload);
-  const callbacks = new Map([...userTools, ...(optionWorkflows ?? [])].map((tool) => [tool.name, tool]));
-  const plannedTools = planned.tools.map((definition) => {
-    if (definition.operation) {
-      return bindRustOperationTools(
-        {
-          invoke: <T>(operation: string, payload?: JsonObject) =>
-            invokeRustOperation<T>(operation, payload),
-        },
-        [definition],
-      )[0]!;
+    ...rest
+  } = input as Record<string, unknown>;
+  if (model instanceof HostModelProvider) {
+    throw new TypeError("model accepts a model config or name; pass host model providers via model_provider");
+  }
+  if (draft instanceof HostModelProvider) {
+    throw new TypeError("speculative_draft_model accepts a model config or name; pass host draft model providers via draft_model_provider");
+  }
+  for (const [field, value] of [["model_provider", hostModel], ["draft_model_provider", draftModel]] as const) {
+    if (value !== undefined && value !== null && !(value instanceof HostModelProvider)) {
+      throw new TypeError(`${field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)`);
     }
-    const original = callbacks.get(definition.name);
-    return original?.execute
-      ? { ...definition, execute: original.execute }
-      : definition;
-  });
-  const reservedTools = [
-    ...(hostSubagents.length === 0 ? [] : [hostSubagentTool(hostSubagentInvoker(hostSubagents))]),
-    ...(persistenceTool === undefined ? [] : [persistenceTool]),
-  ];
-  // Rust plans the workflows after the tools, marked entity_type `workflow`; they go back in wire `workflows`.
-  const isWorkflow = (definition: ToolDefinition): boolean =>
-    (definition as { entity_type?: unknown }).entity_type === "workflow";
-  const plannedWorkflows = plannedTools.filter(isWorkflow)
-    .map(({ entity_type: _entity, ...definition }: ToolDefinition & { entity_type?: unknown }) => definition);
-  const plannedModelTools = plannedTools.filter((definition) => !isWorkflow(definition));
-  const tools = new Map(
-    [...plannedTools, ...reservedTools]
-      .filter((definition) => typeof definition.execute === "function")
-      .map((definition) => [definition.name, definition]),
-  );
-  const request: JsonObject = {
-    ...requestOptions,
-    ...plannerOptions,
-    ...(speculative_draft_model
-      ? { speculative_draft_model: draftModel ? { host: true } : normalizeModel(speculative_draft_model as ModelOptions | ops.ModelConfig) }
-      : {}),
-    ...(rustSubagents.length > 0
-      ? { subagents: rustSubagents as unknown as JsonValue }
-      : {}),
-    ...(hostSubagents.length === 0
-      ? {}
-      : { host_subagents: hostSubagents.map(hostSubagentDescriptor) }),
-    ...(delegation === undefined ? {} : { delegation }),
+  }
+  const delegation = (explicitDelegation as JsonObject | undefined) ?? ambientDelegation();
+  const tools = new Map<string, Tool>();
+  const registered: string[] = [];
+  const userTools = optionTools as Array<Tool | JsonObject> | undefined;
+  const userWorkflows = (optionWorkflows as Array<Tool | JsonObject | Workflow> | undefined)?.map(workflowEntry);
+  for (const list of [userTools, userWorkflows]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      const def = item as Tool;
+      if (typeof def.execute === "function") {
+        tools.set(def.name, def);
+        registered.push(def.name);
+      }
+    }
+  }
+  const allSubs = ((subagents as Array<SubagentDefinition | HostSubagent | Subagent> | undefined) ?? []).map((subagent) => (subagent instanceof Subagent ? (subagentHosts.get(subagent) as HostSubagent) : subagent));
+  const hostSubs = allSubs.filter((subagent): subagent is HostSubagent => subagent instanceof HostSubagent);
+  const portableSubs = allSubs.filter((subagent) => !(subagent instanceof HostSubagent));
+  const [persistenceField, persistenceTool] = hostPersistence === undefined
+    ? [{}, undefined]
+    : hostPersistenceTool(hostPersistence as HostPersistence);
+  for (const reserved of [...(hostSubs.length === 0 ? [] : [hostSubagentTool(hostSubagentInvoker(hostSubs))]), ...(persistenceTool ? [persistenceTool] : [])]) {
+    tools.set(reserved.name, reserved);
+  }
+  const ctx = context as ContextStore | undefined;
+  const rawRequest = omitUndefined({
+    ...rest,
     ...persistenceField,
-    ...(context === undefined
-      ? {}
-      : { context_handle: context.handle }),
-    ...(name === undefined ? {} : { agent_name: name }),
-    ...(skillCatalog === undefined
-      ? {}
-      : { skill_catalog_handle: skillCatalog.handle }),
-    system_prompt: planned.system_prompt,
-    user_prompt: prompt,
-    ...(model === undefined
-      ? {}
-      : {
-          model: normalizeModel(
-            hostModel
-              ? hostModel.options ?? {}
-              : (model as string | ModelOptions | ops.ModelConfig | ModelCascade),
-          ),
-        }),
-    ...(plannedModelTools.length === 0
-      ? {}
-      : { tools: serializePlannerTools(plannedModelTools) }),
-    ...(plannedWorkflows.length === 0
-      ? {}
-      : { workflows: serializePlannerTools(plannedWorkflows) }),
-    // Tools the host serves; Rust fails the run (host_callback_not_registered) for any other host tool.
-    registered_tools: plannedTools
-      .filter((definition) => typeof definition.execute === "function" && !definition.operation)
-      .map((definition) => definition.name),
-  };
-  return { request, tools, hostModel, draftModel };
-}
-
-/** The host model provider a `model` or `speculative_draft_model` field names, or none (Rust's model configuration). */
-function hostProvider(model: unknown): HostModelProvider | undefined {
-  return typeof (model as HostModelProvider | null)?.generate === "function" ? (model as HostModelProvider) : undefined;
-}
-
-/** A client-level request (an AgentRequest or its plain fields) as Rust's request JSON and its host callbacks: host tool
- * and workflow definitions are sent without `execute` and listed in `registered_tools`; host subagents and a host
- * persistence object become Rust's host_subagents / persistence fields and the reserved tools serving them; a host
- * model's `options` are sent as `model`, a host draft model as `speculative_draft_model: {host: true}`. The lifecycle
- * hook and policy are the call's options, not request fields. */
-function hostedRequest(input: AgentRunInput): PlannedRun {
-  const { model, speculative_draft_model: draft, subagents, persistence, lifecycle: _lifecycle, policy_engine: _policy, ...rest } =
-    input as Record<string, unknown>;
-  const tools = new Map<string, ToolDefinition>();
-  for (const key of ["tools", "workflows"]) {
-    if (!Array.isArray(rest[key])) continue;
-    for (const tool of rest[key] as ToolDefinition[]) if (typeof tool.execute === "function") tools.set(tool.name, tool);
-    rest[key] = serializePlannerTools(rest[key] as ToolDefinition[]);
-  }
-  if (tools.size > 0) rest["registered_tools"] = [...((rest["registered_tools"] as string[] | undefined) ?? []), ...tools.keys()];
-  const all = (subagents as Array<SubagentDefinition | HostSubagent> | undefined) ?? [];
-  const hosts = all.filter((subagent): subagent is HostSubagent => subagent instanceof HostSubagent);
-  const portable = all.filter((subagent) => !(subagent instanceof HostSubagent));
-  const [persistenceField, persistenceTool] = persistence === undefined ? [{}, undefined] : hostPersistenceTool(persistence as HostPersistence);
-  for (const tool of [...(hosts.length === 0 ? [] : [hostSubagentTool(hostSubagentInvoker(hosts))]), ...(persistenceTool ? [persistenceTool] : [])]) {
-    tools.set(tool.name, tool);
-  }
-  const hostModel = hostProvider(model), draftModel = hostProvider(draft);
-  const request = omitUndefined({
-    ...rest, ...persistenceField,
-    subagents: portable.length === 0 ? undefined : (portable as unknown as JsonValue),
-    host_subagents: hosts.length === 0 ? undefined : hosts.map(hostSubagentDescriptor),
-    model: hostModel ? hostModel.options : model, speculative_draft_model: draftModel ? { host: true } : draft,
+    ...(ctx === undefined ? {} : {
+      context_handle: rest["context_handle"] ?? ctx.handle,
+      ...(ctx.storageDirectory === undefined || rest["context_storage_dir"] !== undefined ? {} : { context_storage_dir: ctx.storageDirectory }),
+    }),
+    ...(delegation === undefined ? {} : { delegation }),
+    ...(portableSubs.length === 0 ? {} : { subagents: portableSubs.map((subagent) => (subagent instanceof SubagentDefinition ? subagent.toDict() : subagent)) as unknown as JsonValue }),
+    ...(hostSubs.length === 0 ? {} : { host_subagents: hostSubs.map(hostSubagentDescriptor) }),
+    ...(userTools === undefined ? {} : { tools: serializePlannerTools(userTools as Tool[]) }),
+    ...(userWorkflows === undefined ? {} : { workflows: serializePlannerTools(userWorkflows as Tool[]) }),
+    registered_tools: [...((rest["registered_tools"] as string[] | undefined) ?? []), ...registered],
+    model: hostModel
+      ? normalizeModel((hostModel as HostModelProvider).options ?? {})
+      : model === undefined || model === null
+        ? undefined
+        : normalizeModel(model as string | ops.ModelConfig | ModelCascade),
+    speculative_draft_model: draftModel
+      ? { host: true }
+      : draft === undefined || draft === null
+        ? undefined
+        : normalizeModel(draft as string | ops.ModelConfig),
   });
-  return { request, tools, hostModel, draftModel };
+  const composed = invokeRustOperation<{ request: JsonObject }>(Op.AgentRequestCompose, { request: rawRequest });
+  return {
+    request: composed.request,
+    tools,
+    hostModel: hostModel as HostModelProvider | undefined,
+    draftModel: draftModel as HostModelProvider | undefined,
+  };
 }
 
 /** Runs the host subagent Rust selected for one `task` call (Rust validates the name and owns the delegation chain). */
@@ -4015,43 +6546,46 @@ class AgentCall {
     return parseJson(await runAsync(loadNativeAgentAddon(), this.prepare(), this.options, signal)) as AgentResult;
   }
 
-  stream(token?: bigint): Iterable<StreamEvent> {
-    return { [Symbol.iterator]: () => streamEvents(loadNativeAgentAddon(), this.prepare, this.options, token) };
+  stream(token?: bigint): AgentStream {
+    const { stream } = invokeRustOperation<{ stream: string }>(Op.AgentStreamOpen, {});
+    return openAgentStream(stream, pumpStream(loadNativeAgentAddon(), this.onStream(stream), this.options, token));
   }
 
-  streamAsync(signal?: AbortSignal): AsyncIterable<StreamEvent> {
-    return pullStream(invokeRustOperationAsync, () => this.start(signal));
+  streamAsync(signal?: AbortSignal): AsyncAgentStream {
+    const { stream } = invokeRustOperation<{ stream: string }>(Op.AgentStreamOpen, {});
+    // The run starts now (Rust holds it until the first next()); its outcome is Rust's (agent.stream.result).
+    runAsync(loadNativeAgentAddon(), this.onStream(stream), this.options, signal).catch(() => undefined);
+    return openAsyncAgentStream(stream);
   }
 
-  streamTo(onEvent: (event: StreamEvent) => void, token?: bigint): AgentResult {
-    return streamSync(loadNativeAgentAddon(), this.prepare(), onEvent, this.options, token) as unknown as AgentResult;
+  streamTo(onEvent: (event: StreamEvent) => void | Promise<void>, token?: bigint): AgentResult {
+    return parseJson(runSync(loadNativeAgentAddon(), this.prepare(), { ...this.options, on_event: onEvent }, token)) as AgentResult;
   }
 
-  async streamToAsync(onEvent: (event: StreamEvent) => void, signal?: AbortSignal): Promise<AgentResult> {
-    return (await streamAsync(invokeRustOperationAsync, this.start(signal), onEvent)) as unknown as AgentResult;
+  async streamToAsync(onEvent: (event: StreamEvent) => void | Promise<void>, signal?: AbortSignal): Promise<AgentResult> {
+    return parseJson(await runAsync(loadNativeAgentAddon(), this.prepare(), { ...this.options, on_event: onEvent }, signal)) as AgentResult;
   }
 
-  *streamSse(token?: bigint): Iterable<string> {
-    for (const event of this.stream(token)) yield sseRecord(event);
+  streamSse(token?: bigint): SseStream {
+    return openSseStream(this.stream(token));
   }
 
-  streamSseAsync(signal?: AbortSignal): AsyncIterable<string> {
-    return mapItems(this.streamAsync(signal), sseRecord);
+  streamSseAsync(signal?: AbortSignal): AsyncSseStream {
+    return openAsyncSseStream(this.streamAsync(signal));
   }
 
-  streamSseTo(onFrame: (frame: string) => void, token?: bigint): AgentResult {
+  streamSseTo(onFrame: (frame: string) => void | Promise<void>, token?: bigint): AgentResult {
     return this.streamTo((event) => onFrame(sseRecord(event)), token);
   }
 
-  streamSseToAsync(onFrame: (frame: string) => void, signal?: AbortSignal): Promise<AgentResult> {
+  streamSseToAsync(onFrame: (frame: string) => void | Promise<void>, signal?: AbortSignal): Promise<AgentResult> {
     return this.streamToAsync((event) => onFrame(sseRecord(event)), signal);
   }
 
-  /** Plans the run now; the returned function starts it on Rust's pull stream `stream` (Rust starts it at the first pull). */
-  private start(signal?: AbortSignal): (stream: string) => Promise<string> {
+  /** Plans the run now, streaming into Rust's agent stream `stream` (stream_handle). */
+  private onStream(stream: string): PlannedRun {
     const planned = this.prepare();
-    return (stream) => runAsync(loadNativeAgentAddon(), { ...planned, request: { ...planned.request, stream_handle: stream } },
-      this.options, signal);
+    return { ...planned, request: { ...planned.request, stream_handle: stream } };
   }
 }
 
@@ -4063,161 +6597,138 @@ function sseRecord(event: StreamEvent): string {
 }
 
 export class Agent {
-  private readonly defaults: AgentOptions;
+  private readonly client: IshClient;
+  private readonly request: AgentRequest;
 
-  /** `options` are the agent's own: every run, stream and resume call applies them, and a call's options override them
-   * key by key (its `persistence_handle` among them). */
-  constructor(defaults: AgentOptions = {}) {
-    this.defaults = { ...defaults };
+  /** Binds `client` and the AgentRequest every call runs (with the call's prompt as `user_prompt`). */
+  constructor(client: IshClient, request: Partial<AgentRequest> = {}) {
+    this.client = client;
+    this.request = new AgentRequest(request);
   }
 
-  /** The agent's options with a call's options over them. */
-  private with(options: AgentOptions): AgentOptions {
-    return { ...this.defaults, ...options };
+  private forPrompt(prompt: string): AgentRequest {
+    return new AgentRequest({ ...this.request, user_prompt: prompt });
   }
 
   /** Registers one host tool, as an entry of the `tools` option does. */
-  addTool(tool: ToolDefinition): this {
-    return this.addTools([tool]);
+  addTool(tool: Tool | JsonObject): this {
+    this.request.addTool(tool);
+    return this;
   }
 
   /** Registers host tools, as entries of the `tools` option do. */
-  addTools(tools: ToolDefinition[]): this {
-    this.defaults.tools = [...(this.defaults.tools ?? []), ...tools];
+  addTools(tools: Array<Tool | JsonObject>): this {
+    this.request.addTools(tools);
     return this;
   }
 
   /** Registers one agent-callable workflow, as an entry of the `workflows` option does. */
-  addWorkflow(workflow: ToolDefinition): this {
-    return this.addWorkflows([workflow]);
+  addWorkflow(workflow: Tool | JsonObject | Workflow): this {
+    this.request.addWorkflow(workflow);
+    return this;
   }
 
   /** Registers agent-callable workflows, as entries of the `workflows` option do. */
-  addWorkflows(workflows: ToolDefinition[]): this {
-    this.defaults.workflows = [...(this.defaults.workflows ?? []), ...workflows];
+  addWorkflows(workflows: Array<Tool | JsonObject | Workflow>): this {
+    this.request.addWorkflows(workflows);
     return this;
   }
 
   /** Registers one subagent (a portable definition or a HostSubagent), as an entry of the `subagents` option does. */
-  addSubagent(subagent: SubagentDefinition | HostSubagent): this {
-    return this.addSubagents([subagent]);
-  }
-
-  /** Registers subagents (portable definitions or HostSubagents), as entries of the `subagents` option do. */
-  addSubagents(subagents: Array<SubagentDefinition | HostSubagent>): this {
-    this.defaults.subagents = [...(this.defaults.subagents ?? []), ...subagents];
+  addSubagent(subagent: SubagentDefinition | HostSubagent | Subagent): this {
+    this.request.addSubagent(subagent);
     return this;
   }
 
-  /** One call of `prompt` with the agent's options and `options` over them, planned by Rust when it starts. */
-  private call(prompt: string, options: AgentOptions): AgentCall {
-    const merged = this.with(options);
-    return new AgentCall(() => planAgentRequest(prompt, merged), merged);
+  /** Registers subagents (portable definitions or HostSubagents), as entries of the `subagents` option do. */
+  addSubagents(subagents: Array<SubagentDefinition | HostSubagent | Subagent>): this {
+    this.request.addSubagents(subagents);
+    return this;
   }
 
-  /** One agent.run, blocking: Rust plans, validates and runs it through a Rust pump, and every host callback (tools,
-   * subagents, host model and draft model, policy, lifecycle, persistence) runs on this thread. A callback that returns a
-   * promise cannot complete here: Rust ends the run with AsyncHandlerInSyncCallError (code async_handler_in_sync_call);
-   * use runAsync for async handlers. `token` (IshClient.createCancellationToken) cancels it from another thread. */
-  run(prompt: string, options: AgentOptions = {}, token?: bigint): AgentResult {
-    return this.call(prompt, options).run(token);
+  /** One agent.run, blocking. `token` cancels it from another thread. */
+  run(prompt: string, token?: bigint): AgentResult {
+    return this.client.run(this.forPrompt(prompt), token);
   }
 
-  /** The same run as `run`, asynchronous: host callbacks run on the event loop and may return promises. `signal`
-   * cancels it. */
-  runAsync(prompt: string, options: AgentOptions = {}, signal?: AbortSignal): Promise<AgentResult> {
-    return this.call(prompt, options).runAsync(signal);
+  /** The same run as `run`, asynchronous: host callbacks may return promises. `signal` cancels it. */
+  runAsync(prompt: string, signal?: AbortSignal): Promise<AgentResult> {
+    return this.client.runAsync(this.forPrompt(prompt), signal) as Promise<AgentResult>;
   }
 
-  /** The run's events, blocking: an iterable over Rust's pull stream whose run starts at the first iteration and
-   * applies everything `run` applies (its host callbacks run on this thread between events, under `run`'s rule).
-   * Leaving the iteration early (`break`) closes the stream; `token` cancels the run. */
-  stream(prompt: string, options: AgentOptions = {}, token?: bigint): Iterable<StreamEvent> {
-    return this.call(prompt, options).stream(token);
+  /** The run's events, blocking: a pull iterable over Rust's stream. */
+  stream(prompt: string, token?: bigint): AgentStream {
+    return this.client.stream(this.forPrompt(prompt), token);
   }
 
-  /** The run's events as an async iterable (Rust's pull stream). The run starts at the first iteration and applies
-   * everything `run` applies; `signal` cancels it, and so does leaving the iteration early (`break`). */
-  streamAsync(
-    prompt: string,
-    options: AgentOptions = {},
-    signal?: AbortSignal,
-  ): AsyncIterable<StreamEvent> {
-    return this.call(prompt, options).streamAsync(signal);
+  /** The run's events as an async pull iterable over Rust's stream. */
+  streamAsync(prompt: string, signal?: AbortSignal): AsyncAgentStream {
+    return this.client.streamAsync(this.forPrompt(prompt), signal);
   }
 
-  /** The run's events pushed to onEvent, blocking (host callbacks under `run`'s rule); returns the run's result. A failing
-   * onEvent stops the run: its error is the cause of the run's StreamHandlerFailedError. */
-  streamTo(prompt: string, onEvent: (event: StreamEvent) => void, options: AgentOptions = {}, token?: bigint): AgentResult {
-    return this.call(prompt, options).streamTo(onEvent, token);
+  /** The run's events pushed to onEvent, blocking; returns the run's result. */
+  streamTo(prompt: string, onEvent: (event: StreamEvent) => void | Promise<void>, token?: bigint): AgentResult {
+    return this.client.streamTo(this.forPrompt(prompt), onEvent, token) as unknown as AgentResult;
   }
 
   /** The run's events pushed to onEvent, asynchronously; resolves with the run's result. */
-  streamToAsync(prompt: string, onEvent: (event: StreamEvent) => void, options: AgentOptions = {},
+  streamToAsync(prompt: string, onEvent: (event: StreamEvent) => void | Promise<void>,
     signal?: AbortSignal): Promise<AgentResult> {
-    return this.call(prompt, options).streamToAsync(onEvent, signal);
+    return this.client.streamToAsync(this.forPrompt(prompt), onEvent, signal) as Promise<AgentResult>;
   }
 
-  /**
-   * `stream` as Server-Sent Events frames, blocking, framed by Rust (server.stream_record, event source stream_event):
-   * `event: <event_type>` and data `{event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}`, the
-   * frames every SDK's stream_sse yields and the agent HTTP server writes.
-   */
-  streamSse(prompt: string, options: AgentOptions = {}, token?: bigint): Iterable<string> {
-    return this.call(prompt, options).streamSse(token);
+  /** `stream` as Server-Sent Events frames, blocking. */
+  streamSse(prompt: string, token?: bigint): SseStream {
+    return this.client.streamSse(this.forPrompt(prompt), token);
   }
 
-  /** `streamAsync` as Server-Sent Events frames (the frames of `streamSse`). */
-  streamSseAsync(prompt: string, options: AgentOptions = {}, signal?: AbortSignal): AsyncIterable<string> {
-    return this.call(prompt, options).streamSseAsync(signal);
+  /** `streamAsync` as Server-Sent Events frames. */
+  streamSseAsync(prompt: string, signal?: AbortSignal): AsyncSseStream {
+    return this.client.streamSseAsync(this.forPrompt(prompt), signal);
   }
 
   /** `streamTo` with each event as its Server-Sent Events frame. */
-  streamSseTo(prompt: string, onFrame: (frame: string) => void, options: AgentOptions = {}, token?: bigint): AgentResult {
-    return this.call(prompt, options).streamSseTo(onFrame, token);
+  streamSseTo(prompt: string, onFrame: (frame: string) => void | Promise<void>, token?: bigint): AgentResult {
+    return this.client.streamSseTo(this.forPrompt(prompt), onFrame, token) as unknown as AgentResult;
   }
 
   /** `streamToAsync` with each event as its Server-Sent Events frame. */
-  streamSseToAsync(prompt: string, onFrame: (frame: string) => void, options: AgentOptions = {},
+  streamSseToAsync(prompt: string, onFrame: (frame: string) => void | Promise<void>,
     signal?: AbortSignal): Promise<AgentResult> {
-    return this.call(prompt, options).streamSseToAsync(onFrame, signal);
+    return this.client.streamSseToAsync(this.forPrompt(prompt), onFrame, signal) as Promise<AgentResult>;
   }
 
-  /** `run` with `policy` as the run's policy callback (Rust's policy requests; Rust validates and applies its
-   * decisions). A policy returning a promise ends this blocking run with AsyncHandlerInSyncCallError. */
-  runWithPolicy(prompt: string, policy: DataPlanePolicyEngine, options: AgentOptions = {}, token?: bigint): AgentResult {
-    return this.call(prompt, { ...options, policy_engine: policy }).run(token);
+  /** `run` with `policy` as the run's policy callback. */
+  runWithPolicy(prompt: string, policy: DataPlanePolicyEngine, token?: bigint): AgentResult {
+    return this.client.runWithPolicy(this.forPrompt(prompt), policy, token) as unknown as AgentResult;
   }
 
   /** `runAsync` with `policy` as the run's policy callback, which may answer asynchronously. */
-  runWithPolicyAsync(prompt: string, policy: DataPlanePolicyEngine, options: AgentOptions = {},
+  runWithPolicyAsync(prompt: string, policy: DataPlanePolicyEngine,
     signal?: AbortSignal): Promise<AgentResult> {
-    return this.call(prompt, { ...options, policy_engine: policy }).runAsync(signal);
+    return this.client.runWithPolicyAsync(this.forPrompt(prompt), policy, signal) as Promise<AgentResult>;
   }
 
   /** `streamTo` with `policy` as the run's policy callback. */
-  streamWithPolicy(prompt: string, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,
-    options: AgentOptions = {}, token?: bigint): AgentResult {
-    return this.call(prompt, { ...options, policy_engine: policy }).streamTo(onEvent, token);
+  streamWithPolicy(prompt: string, onEvent: (event: StreamEvent) => void | Promise<void>, policy: DataPlanePolicyEngine,
+    token?: bigint): AgentResult {
+    return this.client.streamWithPolicy(this.forPrompt(prompt), onEvent, policy, token) as unknown as AgentResult;
   }
 
   /** `streamToAsync` with `policy` as the run's policy callback, which may answer asynchronously. */
-  streamWithPolicyAsync(prompt: string, onEvent: (event: StreamEvent) => void, policy: DataPlanePolicyEngine,
-    options: AgentOptions = {}, signal?: AbortSignal): Promise<AgentResult> {
-    return this.call(prompt, { ...options, policy_engine: policy }).streamToAsync(onEvent, signal);
+  streamWithPolicyAsync(prompt: string, onEvent: (event: StreamEvent) => void | Promise<void>, policy: DataPlanePolicyEngine,
+    signal?: AbortSignal): Promise<AgentResult> {
+    return this.client.streamWithPolicyAsync(this.forPrompt(prompt), onEvent, policy, signal) as Promise<AgentResult>;
   }
 
-  /** The resume claim of snapshot `snapshotId` in the agent's Rust persistence (its `persistence_handle` option): Rust's
-   * persistence.snapshot.get_resume_claim, `{status, updated_at}` or null when none was taken. */
+  /** The resume claim of snapshot `snapshotId` in the agent's Rust persistence (its `persistence_handle` option). */
   getResumeClaim(snapshotId: string): ops.PersistenceSnapshotGetResumeClaimResponse["claim"] {
     return invokeRustOperation<ops.PersistenceSnapshotGetResumeClaimResponse>(Op.PersistenceSnapshotGetResumeClaim, {
-      handle: this.defaults.persistence_handle ?? null, snapshot_id: snapshotId,
+      handle: this.request.persistence_handle ?? null, snapshot_id: snapshotId,
     }).claim;
   }
 
-  /** Reconcile an interrupted resume of snapshot `snapshotId` in the agent's Rust persistence: Rust's
-   * persistence.snapshot.reconcile_resume (`retry` authorizes a new resume, `completed` settles it); whether a claim
-   * was reconciled. An omitted `safeToRetry` is not sent: Rust applies its default. */
+  /** Reconcile an interrupted resume of snapshot `snapshotId` in the agent's Rust persistence. */
   reconcileResume(
     snapshotId: string,
     resolution: "retry" | "completed",
@@ -4225,12 +6736,10 @@ export class Agent {
     safeToRetry?: boolean,
   ): boolean {
     return invokeRustOperation<ops.PersistenceSnapshotReconcileResumeResponse>(Op.PersistenceSnapshotReconcileResume, {
-      handle: this.defaults.persistence_handle ?? null, snapshot_id: snapshotId, resolution, process_stopped: processStopped,
+      handle: this.request.persistence_handle ?? null, snapshot_id: snapshotId, resolution, process_stopped: processStopped,
       ...(safeToRetry === undefined ? {} : { safe_to_retry: safeToRetry }),
     }).reconciled;
   }
-
-  close(): void {}
 
 }
 
@@ -4238,61 +6747,14 @@ function loadNativeAgentAddon(): NativeAgentAddon {
   return nativeAddon;
 }
 
-/** Rust-owned skill catalog with shared progressive-disclosure operations. */
-export interface SkillActivation {
-  name: string;
-  description: string;
-  content: string;
-  active_skills: string[];
-  evicted: string[];
-}
-
-export interface MemoryEntry extends JsonObject {
-  scope: string;
-  key: string;
-  content: string;
-}
-
-export interface PersistentStateOptions {
-  persistence?: PersistenceStore;
-  namespace?: string;
-}
-
-function persistentStatePayload(options?: PersistentStateOptions): JsonObject {
-  const persistence = options?.persistence;
-  const namespace = options?.namespace;
-  return {
-    ...(persistence === undefined ? {} : { persistence_handle: persistence.handle }),
-    ...(namespace === undefined ? {} : { namespace }),
-  };
-}
-
-export interface ContextEntry {
-  key: string;
-  value: unknown;
-  author: string;
-  description: string;
-  timestamp: number;
-  revision: number;
-}
-
-export function markPromptCacheable(
-  client: IshClient,
-  content: string,
-): JsonObject {
-  return client.invoke<{ block: JsonObject }>(Op.ModelCacheableText, {
-    content,
-  }).block;
-}
-
 /** Bind Rust-generated operation descriptors to this SDK client's Rust runtime. */
 function bindRustOperationTools(
   client: Pick<IshClient, "invoke">,
-  tools: ToolDefinition[],
-): ToolDefinition[] {
-  return tools.map((tool) => {
+  tools: Tool[],
+): Tool[] {
+  return Tool.fromDescriptors(tools as unknown as JsonObject[]).map((tool) => {
     if (!tool.operation) return tool;
-    const bound: ToolDefinition = {
+    const bound = new Tool({
       ...tool,
       execute: (arguments_: JsonValue): string => {
         const descriptor = tool as unknown as JsonObject;
@@ -4303,22 +6765,22 @@ function bindRustOperationTools(
         const { text } = client.invoke<{ text: string | null }>(Op.ToolOperationResult, { tool: descriptor, data: result });
         return text ?? stringifyJson(result);
       },
-    };
+    });
     return bound;
   });
 }
 
-function serializePlannerTools(tools: ToolDefinition[]): JsonValue[] {
+function serializePlannerTools(tools: Tool[]): JsonValue[] {
   return tools.map(({ execute: _execute, ...definition }) => definition as unknown as JsonValue);
 }
 
 function normalizeModel(
-  model: string | ModelOptions | ops.ModelConfig | ModelCascade | undefined,
-): JsonObject {
-  if (typeof model === "string") return { name: model };
+  model: string | ops.ModelConfig | ModelCascade | undefined,
+): JsonValue {
+  if (typeof model === "string") return model; // a model by name: Rust resolves it (agent.run)
   const normalized =
     model instanceof ModelCascade
-      ? (model.toModelOptions() as unknown as JsonObject)
+      ? (model.toModelConfig() as unknown as JsonObject)
       : ((model ?? {}) as JsonObject);
   return normalized;
 }
@@ -4335,22 +6797,25 @@ export type AsyncSubagentHandler = (
  * thread's event loop. A cancelled job's handler sees its AbortSignal abort.
  */
 export class AsyncDelegationFleet {
-  private readonly handle: string;
+  /** The Rust fleet handle. */
+  readonly handle: string;
   /** The fleet's job store, usable with the async_jobs.* operations until close. */
   readonly storeHandle: string;
-  private readonly subagents = new Map<string, AsyncSubagentHandler>();
+  private readonly client: IshClient;
+
+  private readonly handlers = new Map<string, AsyncSubagentHandler>();
   private closed = false;
   private alive: Promise<void> | undefined;
 
   constructor(
-    private readonly client: IshClient,
-    handlers: Readonly<Record<string, AsyncSubagentHandler>> = {},
+    subagents: Readonly<Record<string, AsyncSubagentHandler>> = {},
     databasePath?: string,
     options: { maxConcurrency?: number; sqliteSynchronous?: "OFF" | "NORMAL" | "FULL" | "EXTRA" } = {},
   ) {
-    for (const [name, handler] of Object.entries(handlers)) this.subagents.set(name, handler);
+    this.client = new IshClient();
+    for (const [name, handler] of Object.entries(subagents)) this.handlers.set(name, handler);
     const opened = parseJson(loadNativeAgentAddon().openAsyncFleet(encodeAbiJson({
-      subagents: [...this.subagents.keys()],
+      subagents: [...this.handlers.keys()],
       ...(databasePath === undefined ? {} : { db_path: databasePath }),
       ...(options.maxConcurrency === undefined ? {} : { max_concurrency: options.maxConcurrency }),
       ...(options.sqliteSynchronous === undefined ? {} : { sqlite_synchronous: options.sqliteSynchronous }),
@@ -4362,27 +6827,27 @@ export class AsyncDelegationFleet {
   /** One job: the subagent's output, as the JSON string Rust records. */
   private async runJob(invocationJson: string, signal?: AbortSignal): Promise<string> {
     const { name, arguments: args } = parseJson(invocationJson) as { name: string; arguments: { prompt: string } };
-    return stringifyJson(await this.subagents.get(name)!(args.prompt, signal));
+    return stringifyJson(await this.handlers.get(name)!(args.prompt, signal));
   }
 
   /** Add (or replace) a subagent handler; Rust validates the name and lists it. */
   registerSubagent(name: string, handler: AsyncSubagentHandler): void {
-    const previous = this.subagents.get(name);
-    this.subagents.set(name, handler);
+    const previous = this.handlers.get(name);
+    this.handlers.set(name, handler);
     try {
       this.client.invoke(Op.AsyncFleetRegisterSubagent, { handle: this.handle, name });
     } catch (error) {
-      if (previous === undefined) this.subagents.delete(name); else this.subagents.set(name, previous);
+      if (previous === undefined) this.handlers.delete(name); else this.handlers.set(name, previous);
       throw error;
     }
   }
 
-  tools(): ToolDefinition[] {
-    const result = this.client.invoke<{ tools: ToolDefinition[] }>(
+  getTools(): Tool[] {
+    const result = this.client.invoke<{ tools: Tool[] }>(
       Op.AsyncFleetToolDefinitions,
       { handle: this.handle },
     );
-    return bindRustOperationTools(this.client, result.tools).map((tool) => ({
+    return bindRustOperationTools(this.client, result.tools).map((tool) => new Tool({
       ...tool,
       execute: (arguments_: JsonValue, signal?: AbortSignal) => {
         const text = tool.execute!(arguments_, signal);
@@ -4390,10 +6855,6 @@ export class AsyncDelegationFleet {
         return text;
       },
     }));
-  }
-
-  getTools(): ToolDefinition[] {
-    return this.tools();
   }
 
   /** Start a job for a registered subagent: Rust's job record and text. */
@@ -4427,7 +6888,15 @@ export class AsyncDelegationFleet {
   }
 
   /** Wait until no job runs, or `timeoutSeconds` (Rust's default when omitted) elapsed. */
-  async drain(timeoutSeconds?: number): Promise<{ idle: boolean; running: number }> {
+  drain(timeoutSeconds?: number): { idle: boolean; running: number } {
+    return this.client.invoke<{ idle: boolean; running: number }>(Op.AsyncFleetDrain, {
+      handle: this.handle,
+      ...(timeoutSeconds === undefined ? {} : { timeout_seconds: timeoutSeconds }),
+    });
+  }
+
+  /** Asynchronous drain: the wait runs off the event loop, so the handlers keep running. */
+  async drainAsync(timeoutSeconds?: number): Promise<{ idle: boolean; running: number }> {
     return parseEnvelope(await loadNativeAgentAddon().invokeJsonAsync(Op.AsyncFleetDrain, encodeAbiJson({
       handle: this.handle,
       ...(timeoutSeconds === undefined ? {} : { timeout_seconds: timeoutSeconds }),
@@ -4437,187 +6906,69 @@ export class AsyncDelegationFleet {
   /** Node exits once its event loop is empty, and a job's handler only reaches the loop when Rust calls it: while
    * jobs run, a pending drain (a native call in flight, Rust's default wait, repeated) keeps the loop alive. */
   private keepAlive(): void {
-    this.alive ??= this.drain().then(() => this.list().some((job) => job.status === "running")).then(
+    this.alive ??= this.drainAsync().then(() => this.list().some((job) => job.status === "running")).then(
       (again) => { this.alive = undefined; if (again) this.keepAlive(); },
       () => { this.alive = undefined; },
     );
   }
 
   /** Cancel running jobs, wait for them and release the fleet. Idempotent. */
-  async close(): Promise<void> {
+  close(): void {
+    if (this.closed) return;
+    this.client.invoke(Op.AsyncFleetClose, { handle: this.handle });
+    this.closed = true;
+  }
+
+  /** Asynchronous close: the wait runs off the event loop, so the handlers can finish. */
+  async closeAsync(): Promise<void> {
     if (this.closed) return;
     parseEnvelope(await loadNativeAgentAddon().invokeJsonAsync(Op.AsyncFleetClose, encodeAbiJson({ handle: this.handle })));
     this.closed = true;
   }
 }
 
-export interface DurableStepOptions {
-  stepName: string;
-  operation: string;
-  input: JsonValue;
-  position?: number;
-  stepKey?: string;
-  basePayload?: JsonObject;
-  requiresApproval?: boolean;
-  retries?: number;
-  backoffSeconds?: number;
-  backoffFactor?: number;
-}
-
-export interface HostDurableStepOptions {
-  position?: number;
-  stepKey?: string;
-  requiresApproval?: boolean;
-  retries?: number;
-  backoffSeconds?: number;
-  backoffFactor?: number;
-  signal?: AbortSignal;
-}
-
-/** Shared Rust evaluation, artifact, gate, and run-history operations. */
-export interface EvalCase {
-  input: string;
-  id?: string;
-  expected_tools?: string[];
-  forbidden_tools?: string[];
-  expected_output_contains?: string;
-  expected_regex?: string;
-  max_turns?: number;
-  max_tokens?: number;
-  expected_output_schema?: JsonObject;
-  expected_tool_sequence?: string[];
-  expected_tool_calls?: JsonObject[];
-}
-
-/** Captured source case used to build or replay a Rust evaluation artifact. */
-export interface EvalArtifactCase {
-  id: string;
-  observed: JsonObject;
-  expected: JsonObject;
-  input?: string;
-  tags?: string[];
-}
-
-export interface EvalCaseResult extends JsonObject {
-  case_id: string;
-  passed: boolean;
-  turns: number;
-  duration_ms: number;
-  tokens: number;
-  cost_usd: number;
-  tools_called: string[];
-  failure_reasons: string[];
-  output: string;
-}
-
-/** Typed access to Rust-owned traces, spans, sessions, and workflow persistence. */
-/** Host storage callbacks; Rust owns replay, claims and completion decisions. */
-export interface WorkflowPersistenceAdapter {
-  getStepResult(request: JsonObject): JsonObject | null | Promise<JsonObject | null>;
-  claimWorkflowStep(request: JsonObject): boolean | Promise<boolean>;
-  saveStepResult(request: JsonObject): void | Promise<void>;
-}
-
-export type WorkflowCondition = JsonObject;
-export interface WorkflowBranch { when: WorkflowCondition; to: string }
-
-/** Construct condition DTOs for the shared Rust graph evaluator. */
-export const workflowCondition = {
-  eq: (path: string, value: JsonValue): WorkflowCondition => ({ op: "eq", path, value }),
-  ne: (path: string, value: JsonValue): WorkflowCondition => ({ op: "ne", path, value }),
-  gt: (path: string, value: JsonValue): WorkflowCondition => ({ op: "gt", path, value }),
-  gte: (path: string, value: JsonValue): WorkflowCondition => ({ op: "gte", path, value }),
-  lt: (path: string, value: JsonValue): WorkflowCondition => ({ op: "lt", path, value }),
-  lte: (path: string, value: JsonValue): WorkflowCondition => ({ op: "lte", path, value }),
-  contains: (path: string, value: JsonValue): WorkflowCondition => ({ op: "contains", path, value }),
-  in: (path: string, values: JsonValue): WorkflowCondition => ({ op: "in", path, value: values }),
-  notIn: (path: string, values: JsonValue): WorkflowCondition => ({ op: "not_in", path, value: values }),
-  startsWith: (path: string, value: JsonValue): WorkflowCondition => ({ op: "starts_with", path, value }),
-  exists: (path: string): WorkflowCondition => ({ op: "exists", path }),
-  isEmpty: (path: string): WorkflowCondition => ({ op: "is_empty", path }),
-  all: (...conditions: WorkflowCondition[]): WorkflowCondition => ({ all: conditions as unknown as JsonValue }),
-  any: (...conditions: WorkflowCondition[]): WorkflowCondition => ({ any: conditions as unknown as JsonValue }),
-  not: (condition: WorkflowCondition): WorkflowCondition => ({ not: condition as unknown as JsonValue }),
-};
-
-export type SideEffectStatus =
-  | "PendingIntent"
-  | "CommittedIntent"
-  | "Executed"
-  | "Completed"
-  | "Failed"
-  | "ManualReconciliationRequired";
-export interface SideEffectIntent extends JsonObject {
-  intent_id: string;
-  step_id: string;
-  idempotency_key: string;
-  tool_name: string;
-  arguments_json: string;
-  capability_tier: SideEffectCapabilityTier;
-  status: SideEffectStatus;
-  created_at: number;
-  updated_at: number;
-  result_json?: string | null;
-  error_message?: string | null;
-}
-
-export interface WasiResult {
-  exit_code: number;
-  timed_out: boolean;
-  output_truncated: boolean;
-  stdout: Uint8Array;
-  stderr: Uint8Array;
-}
-
-export interface ProcessExecution {
-  stdout: string;
-  stderr: string;
-  exit_code: number | null;
-  timed_out: boolean;
-  isolation_backend?: string;
-}
-
-export interface HttpRequestValidation extends JsonObject {
-  allowed: boolean;
-  status: number;
-  error?: string;
-}
-
-export interface HttpRoutePlan extends JsonObject {
-  action:
-    | "health"
-    | "run"
-    | "stream"
-    | "events"
-    | "approval_lookup"
-    | "approval_resume"
-    | "not_found";
-  prompt?: string;
-  ndjson?: boolean;
-  topic?: string;
-  snapshot_id?: string;
-  approved?: boolean;
-  feedback?: JsonValue;
-  path?: string;
+/**
+ * Host storage for durable workflow steps; Rust owns replay, claims and completion decisions.
+ */
+export interface WorkflowStepStore {
+  getStepResult(request: JsonObject): JsonObject | null;
+  claimWorkflowStep(request: JsonObject): boolean;
+  saveStepResult(request: JsonObject): void;
 }
 
 /**
- * The callbacks of AgentHttpServer, run on this thread's event loop. run is required (Rust refuses a server without it);
- * Every callback may answer synchronously (a value, an Iterable) or asynchronously (a Promise, an AsyncIterable);
- * an unset callback makes Rust answer the 501 not_configured response for its route (an unset events: an empty event
+ * Host storage for durable workflow steps (promise-returning methods); Rust owns replay, claims and completion decisions.
+ */
+export interface AsyncWorkflowStepStore {
+  getStepResultAsync(request: JsonObject): Promise<JsonObject | null>;
+  claimWorkflowStepAsync(request: JsonObject): Promise<boolean>;
+  saveStepResultAsync(request: JsonObject): Promise<void>;
+}
+
+/**
+ * The callbacks of AgentHttpServer, run on this thread's event loop. Each has a blocking form answering with a value
+ * (an Iterable for stream and events) and an async form answering with a Promise (an AsyncIterable): run / runAsync,
+ * ...; when both are set the blocking one serves. run (or runAsync) is required (Rust refuses a server without it); an
+ * unset callback makes Rust answer the 501 not_configured response for its route (an unset events: an empty event
  * stream). Every callback receives the request's AbortSignal: it aborts when the request ends, its client leaves, its
  * deadline passes or the server stops. stream and events return the request's events; Rust pulls them one at a time and
  * an error the iterator throws ends the stream with Rust's error frame. run and resume ask for a human approval by
- * throwing ApprovalRequiredError; Rust then answers 202 and delivers the approval webhook.
+ * throwing ApprovalRequiredError; Rust then answers 202 and delivers the approval webhook. onApprovalRequired is a
+ * notification, called when run (or resume) asks for approval, before Rust answers 202.
  */
 export interface HttpAgentAdapter {
-  run(prompt: string, signal: AbortSignal): JsonValue | Promise<JsonValue>;
-  stream?(prompt: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>;
-  events?(topic: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>;
-  lookupApproval?(snapshotId: string, signal: AbortSignal): JsonValue | Promise<JsonValue>;
-  resume?(snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal): JsonValue | Promise<JsonValue>;
-  /** Optional notification, called when run (or resume) asks for approval, before Rust answers 202. */
-  onApprovalRequired?(approval: ApprovalRequiredError, signal: AbortSignal): void | Promise<void>;
+  run?: (prompt: string, signal: AbortSignal) => JsonValue;
+  stream?: (prompt: string, signal: AbortSignal) => Iterable<JsonValue>;
+  events?: (topic: string, signal: AbortSignal) => Iterable<JsonValue>;
+  lookupApproval?: (snapshotId: string, signal: AbortSignal) => JsonValue;
+  resume?: (snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal) => JsonValue;
+  onApprovalRequired?: (approval: ApprovalRequiredError, signal: AbortSignal) => void;
+  runAsync?: (prompt: string, signal: AbortSignal) => Promise<JsonValue>;
+  streamAsync?: (prompt: string, signal: AbortSignal) => AsyncIterable<JsonValue>;
+  eventsAsync?: (topic: string, signal: AbortSignal) => AsyncIterable<JsonValue>;
+  lookupApprovalAsync?: (snapshotId: string, signal: AbortSignal) => Promise<JsonValue>;
+  resumeAsync?: (snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal) => Promise<JsonValue>;
+  onApprovalRequiredAsync?: (approval: ApprovalRequiredError, signal: AbortSignal) => Promise<void>;
 }
 
 /** The options of AgentHttpServer (the options of the ish_ffi_http_server_open request); an unset option takes Rust's default. The
@@ -4709,8 +7060,19 @@ export class AgentHttpServer {
     });
   }
   /** Stops accepting, cancels every running request, waits for open connections (Rust's default bound) and releases the
-   * server, off this thread so the handlers can settle. Stopping again returns the same answer. */
-  async stop(): Promise<ops.HttpServerStopResponse> {
+   * server, blocking: handlers running on this thread's event loop cannot settle meanwhile (Rust's stop bound ends the
+   * wait; stopAsync lets them). Stopping again returns the same answer. */
+  stop(): ops.HttpServerStopResponse {
+    try {
+      return this.client.invoke<ops.HttpServerStopResponse>(Op.HttpServerStop, { handle: this.handle });
+    } finally {
+      this.release?.();
+      this.release = undefined;
+    }
+  }
+
+  /** `stop`, off this thread so the handlers can settle. */
+  async stopAsync(): Promise<ops.HttpServerStopResponse> {
     try {
       return parseEnvelope(await loadNativeAgentAddon().invokeJsonAsync(Op.HttpServerStop, encodeAbiJson({ handle: this.handle })));
     } finally {
@@ -4718,265 +7080,17 @@ export class AgentHttpServer {
       this.release = undefined;
     }
   }
-}
 
-export interface ControlPlaneStartResult {
-  handle: string;
-  host: string;
-  port: number;
-  address: string;
-  url: string;
-  database_path: string;
-  workspace: string;
-  /** The admin API key Rust generated when none was given and ISH_ADMIN_API_KEY was unset; absent otherwise. */
-  admin_api_key?: string;
-}
-
-export interface ControlPlaneStatus {
-  handle: string;
-  host: string;
-  port: number;
-  address: string;
-  url: string;
-  running: boolean;
-  uptime_seconds: number;
-}
-
-export interface ControlPlaneStopResult {
-  stopped: boolean;
-  drained: boolean;
-}
-
-export interface PermissionRule {
-  paths: string[];
-  operations?: string[];
-  mode?: "allow" | "deny";
-}
-export interface RegisterAccessRule {
-  agent_pattern?: string;
-  source_tool_pattern?: string;
-  target_tool_pattern?: string | null;
-  mode?: "allow" | "deny";
-}
-export interface PolicyDecision {
-  allowed: boolean;
-  reason?: string;
-  sanitized_payload?: string | null;
+  /** Stops the server (see stop) and releases it. */
+  close(): void {
+    this.stop();
+  }
 }
 /** The one host policy callback of every policy call: a decision for Rust's policy request, or a promise of one
  * (asynchronous calls only; a blocking call ends with AsyncHandlerInSyncCallError). */
 export type DataPlanePolicyEngine = (
   request: JsonObject,
-) => boolean | PolicyDecision | Promise<boolean | PolicyDecision>;
-
-/** Transport-independent MCP JSON-RPC encoding, catalog, and dispatch helpers owned by Rust. */
-export class McpProtocol {
-  constructor(private readonly client: IshClient) {}
-  clientRequest(
-    id: number | string,
-    method: string,
-    params?: JsonObject,
-    options: {
-      protocolVersion?: string;
-      clientName?: string;
-      clientVersion?: string;
-    } = {},
-  ): JsonObject {
-    return this.client.invoke(Op.McpClientRequest, {
-      id,
-      method,
-      params,
-      protocol_version: options.protocolVersion,
-      client_name: options.clientName,
-      client_version: options.clientVersion,
-    });
-  }
-  clientNotification(method: string, params?: JsonObject): JsonObject {
-    return this.client.invoke(Op.McpClientNotification, {
-      method,
-      params,
-    });
-  }
-  clientResult(response: JsonValue, expectedId?: JsonValue): JsonObject {
-    return this.client.invoke(Op.McpClientResult, {
-      response,
-      expected_id: expectedId,
-    });
-  }
-  routeResponse(responseJson: string): JsonObject {
-    return this.client.invoke(Op.McpClientRouteResponse, {
-      response_json: responseJson,
-    });
-  }
-  tools(result: JsonValue): JsonValue[] {
-    return this.client.invoke<{ tools: JsonValue[] }>(Op.McpClientTools, {
-      result,
-    }).tools;
-  }
-  catalog(result: JsonValue, kind: string): JsonValue[] {
-    return this.client.invoke<{ items: JsonValue[] }>(Op.McpClientCatalog, {
-      result,
-      kind,
-    }).items;
-  }
-  catalogPage(
-    result: JsonValue,
-    kind: string,
-  ): { items: JsonValue[]; next_cursor: string | null } {
-    return this.client.invoke(Op.McpClientCatalogPage, {
-      result,
-      kind,
-    });
-  }
-  catalogContinue(
-    nextCursor: string | null,
-    seenCursors: string[],
-    pagesReturned: number,
-    maxCatalogPages?: number,
-  ): boolean {
-    return this.client.invoke<{ continue: boolean }>(Op.McpClientCatalogContinue, {
-      next_cursor: nextCursor,
-      seen_cursors: seenCursors,
-      pages_returned: pagesReturned,
-      ...(maxCatalogPages === undefined ? {} : { max_catalog_pages: maxCatalogPages }),
-    }).continue;
-  }
-  toolText(result: JsonValue): string {
-    return this.client.invoke<{ text: string }>(Op.McpClientToolText, {
-      result,
-    }).text;
-  }
-  serverDispatch(
-    request: JsonValue,
-    options: {
-      serverName?: string;
-      serverVersion?: string;
-      tools?: JsonValue[];
-      resources?: JsonValue[];
-      resourceTemplates?: JsonValue[];
-      prompts?: JsonValue[];
-      instructions?: string;
-      catalogPageSize?: number;
-    } = {},
-  ): JsonObject {
-    return this.client.invoke(Op.McpServerDispatch, {
-      request,
-      server_name: options.serverName,
-      server_version: options.serverVersion,
-      tools: options.tools,
-      resources: options.resources,
-      resource_templates: options.resourceTemplates,
-      prompts: options.prompts,
-      instructions: options.instructions,
-      ...(options.catalogPageSize === undefined ? {} : { catalog_page_size: options.catalogPageSize }),
-    });
-  }
-  completeTool(
-    id: JsonValue,
-    text: string,
-    options: { isError?: boolean; modern?: boolean; serverName?: string } = {},
-  ): JsonObject {
-    return this.client.invoke(Op.McpServerCompleteTool, {
-      id,
-      text,
-      ...(options.isError === undefined ? {} : { is_error: options.isError }),
-      ...(options.modern === undefined ? {} : { modern: options.modern }),
-      ...(options.serverName === undefined ? {} : { server_name: options.serverName }),
-    });
-  }
-  completeToolResult(
-    id: JsonValue,
-    toolResult: JsonObject,
-    options: {
-      outputSchema?: JsonObject;
-      isError?: boolean;
-      modern?: boolean;
-      serverName?: string;
-      serverVersion?: string;
-    } = {},
-  ): JsonObject {
-    return this.client.invoke(Op.McpServerCompleteTool, {
-      id,
-      tool_result: toolResult,
-      output_schema: options.outputSchema,
-      is_error: options.isError,
-      modern: options.modern,
-      server_name: options.serverName,
-      server_version: options.serverVersion,
-    });
-  }
-  completeToolValue(
-    id: JsonValue,
-    toolValue: JsonValue,
-    options: {
-      outputSchema?: JsonObject;
-      isError?: boolean;
-      modern?: boolean;
-      serverName?: string;
-      serverVersion?: string;
-    } = {},
-  ): JsonObject {
-    return this.client.invoke(Op.McpServerCompleteTool, {
-      id,
-      tool_value: toolValue,
-      output_schema: options.outputSchema,
-      is_error: options.isError,
-      modern: options.modern,
-      server_name: options.serverName,
-      server_version: options.serverVersion,
-    });
-  }
-  completeResult(
-    id: JsonValue,
-    result: JsonValue,
-    kind?: string,
-    modern?: boolean,
-    options: {
-      resourceUri?: string;
-      promptDescription?: string;
-      cacheable?: boolean;
-      serverName?: string;
-      serverVersion?: string;
-    } = {},
-  ): JsonObject {
-    return this.client.invoke(Op.McpServerCompleteResult, {
-      id,
-      result,
-      kind,
-      modern,
-      cacheable: options.cacheable,
-      server_name: options.serverName,
-      resource_uri: options.resourceUri,
-      prompt_description: options.promptDescription,
-      server_version: options.serverVersion,
-    });
-  }
-  completeCallback(
-    action: JsonObject,
-    result: JsonValue,
-    callbackError = false,
-    callbackErrorMessage = "",
-    serverName?: string,
-    serverVersion?: string,
-  ): JsonObject {
-    return this.client.invoke(Op.McpServerCompleteResult, {
-      id: action.id,
-      result,
-      action,
-      callback_error: callbackError,
-      callback_error_message: callbackErrorMessage,
-      server_name: serverName,
-      server_version: serverVersion,
-    });
-  }
-  serverError(id: JsonValue, code: number, message: string): JsonObject {
-    return this.client.invoke(Op.McpServerError, {
-      id,
-      code,
-      message,
-    });
-  }
-}
+) => boolean | ops.PolicyDecision | Promise<boolean | ops.PolicyDecision>;
 
 /** Serves MCP over JSON-RPC. Rust parses, dispatches and completes every message; the host supplies the tool, resource,
  * template, prompt and completion handlers it registers here. Every handler receives the JSON object Rust passes (a tool,
@@ -4984,7 +7098,7 @@ export class McpProtocol {
  * return a Promise. A Uint8Array result of a resource or template handler is binary content. The first descriptor of a key
  * wins. */
 export class McpServer {
-  private readonly handlers: HostHandlers = {};
+  private readonly handlers = new Map<string, HostHandler>();
   private instructions: string | undefined;
   private catalogPageSize: number | undefined;
   private readonly tools: JsonObject[] = [];
@@ -5008,30 +7122,30 @@ export class McpServer {
   /** Lists a tool descriptor (name is required) and serves it with handler. The first descriptor of a name wins. */
   addTool(descriptor: JsonObject, handler: HostHandler): void {
     this.tools.push({ ...descriptor });
-    this.handlers[`tool:${String(descriptor["name"])}`] ??= handler;
+    this.handlers.has(`tool:${String(descriptor["name"])}`) || this.handlers.set(`tool:${String(descriptor["name"])}`, handler);
   }
 
   /** Lists a resource descriptor (uri is required) and serves it with handler. The first descriptor of a uri wins. */
   addResource(descriptor: JsonObject, handler: HostHandler): void {
     this.resources.push({ ...descriptor });
-    this.handlers[`resource:${String(descriptor["uri"])}`] ??= binaryResult(handler);
+    this.handlers.has(`resource:${String(descriptor["uri"])}`) || this.handlers.set(`resource:${String(descriptor["uri"])}`, binaryResult(handler));
   }
 
   /** Lists a template descriptor (uriTemplate is required) and serves it with handler. The first descriptor of a uriTemplate wins. */
   addTemplate(descriptor: JsonObject, handler: HostHandler): void {
     this.resourceTemplates.push({ ...descriptor });
-    this.handlers[`template:${String(descriptor["uriTemplate"])}`] ??= binaryResult(handler);
+    this.handlers.has(`template:${String(descriptor["uriTemplate"])}`) || this.handlers.set(`template:${String(descriptor["uriTemplate"])}`, binaryResult(handler));
   }
 
   /** Lists a prompt descriptor (name is required) and serves it with handler. The first descriptor of a name wins. */
   addPrompt(descriptor: JsonObject, handler: HostHandler): void {
     this.prompts.push({ ...descriptor });
-    this.handlers[`prompt:${String(descriptor["name"])}`] ??= handler;
+    this.handlers.has(`prompt:${String(descriptor["name"])}`) || this.handlers.set(`prompt:${String(descriptor["name"])}`, handler);
   }
 
   /** Serves the completion handler. */
   setCompletion(handler: HostHandler): void {
-    this.handlers["completion"] = handler;
+    this.handlers.set("completion", handler);
   }
 
   /** Wraps bytes as the binary resource result Rust encodes (base64, mime_type). */
@@ -5043,28 +7157,28 @@ export class McpServer {
    * returning a pending promise ends the call with AsyncHandlerInSyncCallError); `token` cancels it. Null when the
    * message needs no response. */
   handleRequest(request: JsonObject | string, token?: bigint): JsonObject | null {
-    const out = this.client.mcpServerHandle({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerHandleRequest, { ...this.handlers }, token);
+    const out = this.client.mcpServerHandle({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerHandleRequest, new HostHandlers(this.handlers), token);
     return (out.response ?? null) as JsonObject | null;
   }
 
   /** `handleRequest`, asynchronously: handlers may return promises; the signal cancels the call in Rust. */
   async handleRequestAsync(request: JsonObject | string, signal?: AbortSignal): Promise<JsonObject | null> {
-    const out = await this.client.mcpServerHandleAsync({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerHandleRequest, { ...this.handlers }, signal);
+    const out = await this.client.mcpServerHandleAsync({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerHandleRequest, new HostHandlers(this.handlers), signal);
     return (out.response ?? null) as JsonObject | null;
   }
 
   /** Serves one JSON-RPC message per line until the input ends (Rust's mcp.server.serve_stdio: framing, line limit and
    * error responses are Rust's), blocking: the handlers run on this thread. `input` and `output` are a file descriptor
-   * or a stream (an omitted one is the process's standard input or output, read and written by Rust; a stream answers
-   * asynchronously, so use serveStdioAsync for one). The number of messages handled. */
+   * or a stream (an omitted one is the process's standard input or output, read and written by Rust); a stream is read
+   * as far as it holds data (see stdioReader). The number of messages handled. */
   serveStdio(input?: Readable | number, output?: Writable | number, token?: bigint): number {
-    const table: HostHandlers = { ...this.handlers, ...stdioReader("__ish_stdio_read", input), ...stdioWriter("__ish_stdio_write", output) };
+    const table = new HostHandlers([...this.handlers, ...Object.entries(stdioReader("__ish_stdio_read", input)), ...Object.entries(stdioWriter("__ish_stdio_write", output, true))]);
     return this.client.mcpServerServeStdio({ tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerServeStdioRequest, table, token).messages;
   }
 
   /** `serveStdio` asynchronously, over the same `input` and `output`. Resolves to the number of messages handled. */
   async serveStdioAsync(input?: Readable | number, output?: Writable | number, signal?: AbortSignal): Promise<number> {
-    const table: HostHandlers = { ...this.handlers, ...stdioReader("__ish_stdio_read", input), ...stdioWriter("__ish_stdio_write", output) };
+    const table = new HostHandlers([...this.handlers, ...Object.entries(stdioReader("__ish_stdio_read", input)), ...Object.entries(stdioWriter("__ish_stdio_write", output, false))]);
     const out = await this.client.mcpServerServeStdioAsync({ tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerServeStdioRequest, table, signal);
     return out.messages;
   }
@@ -5073,7 +7187,7 @@ export class McpServer {
 /** An A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; send routes through
  * Rust, which runs the recipient's handler with the message. */
 export class A2ARouter {
-  private readonly endpoints: HostHandlers = {};
+  private readonly endpoints = new Map<string, HostHandler>();
   private closed = false;
   /** The Rust a2a handle. */
   readonly handle: string;
@@ -5086,56 +7200,56 @@ export class A2ARouter {
   /** Registers the endpoint in Rust and serves it with handler, which receives the message. */
   registerEndpoint(name: string, handler: HostHandler): void {
     this.client.a2aEndpointRegister({ handle: this.handle, name });
-    this.endpoints[name] = handler;
+    this.endpoints.set(name, handler);
   }
 
   /** Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint. */
   unregisterEndpoint(name: string): boolean {
-    delete this.endpoints[name];
+    this.endpoints.delete(name);
     return this.client.a2aEndpointUnregister({ handle: this.handle, name }).removed === true;
   }
 
   /** Builds a message in Rust (identity and timestamp are Rust's). */
-  createMessage(sender: string, recipient: string, action: A2AMessage["action"], payload: JsonValue, correlationId?: string): A2AMessage {
+  createMessage(sender: string, recipient: string, action: string, payload: JsonValue, correlationId?: string): JsonObject {
     return this.client.a2aMessageCreate({ handle: this.handle, sender, recipient, action, payload, ...given("correlation_id", correlationId) })
-      .message as A2AMessage;
+      .message as unknown as JsonObject;
   }
 
   /** Appends a message to the Rust log; false when Rust refuses it. */
-  appendMessage(message: A2AMessage): boolean {
+  appendMessage(message: JsonObject): boolean {
     return this.client.a2aMessageAppend({ handle: this.handle, message }).appended;
   }
 
   /** Records and routes a message in Rust without running a handler; returns Rust's routing answer. */
-  route(message: A2AMessage): ops.A2aMessageRouteResponse {
+  route(message: JsonObject): ops.A2aMessageRouteResponse {
     return this.client.a2aMessageRoute({ handle: this.handle, message });
   }
 
   /** Routes message through Rust: {status: dispatched, result} with the recipient handler's result, or Rust's
    * unknown_recipient / history_full answer. Blocking: the handler runs on this thread (a pending promise ends the
    * call with AsyncHandlerInSyncCallError); `token` cancels it. */
-  send(message: A2AMessage, token?: bigint): ops.A2aMessageSendResponse {
-    return this.client.a2aMessageSend({ handle: this.handle, message }, { ...this.endpoints }, token);
+  send(message: JsonObject, token?: bigint): ops.A2aMessageSendResponse {
+    return this.client.a2aMessageSend({ handle: this.handle, message }, new HostHandlers(this.endpoints), token);
   }
 
   /** `send`, asynchronously: the handler may return a promise; the signal cancels the call in Rust. */
-  sendAsync(message: A2AMessage, signal?: AbortSignal): Promise<ops.A2aMessageSendResponse> {
-    return this.client.a2aMessageSendAsync({ handle: this.handle, message }, { ...this.endpoints }, signal);
+  sendAsync(message: JsonObject, signal?: AbortSignal): Promise<ops.A2aMessageSendResponse> {
+    return this.client.a2aMessageSendAsync({ handle: this.handle, message }, new HostHandlers(this.endpoints), signal);
   }
 
   /** Creates a message in Rust and sends it (blocking); returns what send returns. */
-  request(sender: string, recipient: string, action: A2AMessage["action"], payload: JsonValue, token?: bigint): ops.A2aMessageSendResponse {
+  request(sender: string, recipient: string, action: string, payload: JsonValue, token?: bigint): ops.A2aMessageSendResponse {
     return this.send(this.createMessage(sender, recipient, action, payload), token);
   }
 
   /** `request`, asynchronously; resolves to what sendAsync resolves to. */
-  requestAsync(sender: string, recipient: string, action: A2AMessage["action"], payload: JsonValue, signal?: AbortSignal): Promise<ops.A2aMessageSendResponse> {
+  requestAsync(sender: string, recipient: string, action: string, payload: JsonValue, signal?: AbortSignal): Promise<ops.A2aMessageSendResponse> {
     return this.sendAsync(this.createMessage(sender, recipient, action, payload), signal);
   }
 
   /** The recorded messages, optionally of one correlation id and at most limit of them. */
-  history(correlationId?: string, limit?: number): A2AMessage[] {
-    return this.client.a2aHistory({ handle: this.handle, ...given("correlation_id", correlationId), ...given("limit", limit) }).messages as A2AMessage[];
+  history(correlationId?: string, limit?: number): JsonObject[] {
+    return this.client.a2aHistory({ handle: this.handle, ...given("correlation_id", correlationId), ...given("limit", limit) }).messages as unknown as JsonObject[];
   }
 
   /** Rust's message log statistics. */
@@ -5152,7 +7266,7 @@ export class A2ARouter {
   close(): void {
     if (this.closed) return;
     this.client.handleClose({ handle: this.handle });
-    for (const name of Object.keys(this.endpoints)) delete this.endpoints[name];
+    this.endpoints.clear();
     this.closed = true;
   }
 }
@@ -5162,27 +7276,31 @@ export type ACPAgentRunner = (prompt: string, sessionId: string | null, signal?:
 
 /** Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner runs the agent turn Rust asks for. */
 export class ACPServer {
-  private readonly handlers: HostHandlers;
+  private readonly handlers = new Map<string, HostHandler>();
   private closed = false;
   /** The Rust acp handle. */
   readonly handle: string;
 
-  /** Creates the Rust ACP manager. */
-  constructor(private readonly client: IshClient, runner: ACPAgentRunner) {
+  /** Creates the Rust ACP manager; setRunner supplies the agent turns. */
+  constructor(private readonly client: IshClient) {
     this.handle = client.acpCreate().handle;
-    this.handlers = { "agent_prompt": (args, signal) => runner(args["prompt"] as string, (args["session_id"] ?? null) as string | null, signal) };
+  }
+
+  /** Serves the agent turns Rust asks for with runner. */
+  setRunner(runner: ACPAgentRunner): void {
+    this.handlers.set("agent_prompt", (args, signal) => runner(args["prompt"] as string, (args["session_id"] ?? null) as string | null, signal));
   }
 
   /** Handles one ACP JSON-RPC request line, blocking: the runner runs on this thread (a pending promise ends the call
    * with AsyncHandlerInSyncCallError); `token` cancels it. Rust's JSON-RPC response (null when Rust sends none). */
   handleRpc(request: string, token?: bigint): JsonObject | null {
-    const out = this.client.acpServeRpc({ handle: this.handle, request }, this.handlers, token);
+    const out = this.client.acpServeRpc({ handle: this.handle, request }, new HostHandlers(this.handlers), token);
     return (out.response ?? null) as JsonObject | null;
   }
 
   /** `handleRpc`, asynchronously: the runner may return a promise; the signal cancels the call in Rust. */
   async handleRpcAsync(request: string, signal?: AbortSignal): Promise<JsonObject | null> {
-    const out = await this.client.acpServeRpcAsync({ handle: this.handle, request }, this.handlers, signal);
+    const out = await this.client.acpServeRpcAsync({ handle: this.handle, request }, new HostHandlers(this.handlers), signal);
     return (out.response ?? null) as JsonObject | null;
   }
 
@@ -5199,209 +7317,237 @@ export class ACPServer {
   }
 }
 
-export interface A2AMessage extends JsonObject {
-  sender: string;
-  recipient: string;
-  action: "query" | "delegate" | "handoff" | "response" | "event";
-  payload: JsonValue;
-  message_id: string;
-  timestamp: number;
-  correlation_id?: string | null;
+// The stateless module functions (sdks/generator/surface/functions.json): one Rust operation each, no client.
+
+/** Calls any Rust operation by name on the process-wide native library and returns its data. */
+export function abiInvoke(operation: string, payload: JsonObject = {}): JsonValue {
+  return invokeRustOperation<JsonValue>(operation, payload);
 }
 
-export function createClient(options?: NativeOptions): IshClient {
-  return new IshClient(options);
+/** Calls Rust operation Op.AbiSchema on the process-wide native library. */
+export function abiSchema(request?: ops.AbiSchemaRequest): ops.AbiSchemaResponse {
+  return invokeRustOperation<ops.AbiSchemaResponse>(Op.AbiSchema, { ...request } as unknown as JsonObject);
 }
 
-/** Result of hashing a bounded set of files with the Rust environment scanner. */
-export interface EnvironmentFingerprint extends JsonObject {
-  file_hashes: { [path: string]: string };
-  timestamp: number;
+/** Calls Rust operation Op.AbiValidate on the process-wide native library. */
+export function abiValidate(request: ops.AbiValidateRequest): ops.AbiValidation {
+  return invokeRustOperation<ops.AbiValidation>(Op.AbiValidate, { ...request } as unknown as JsonObject);
 }
 
-/** Capture a deterministic file-hash snapshot using Rust's shared scanner. */
-export function captureEnvironmentFingerprint(
-  client: IshClient,
-  baseDir?: string,
-  maxFiles?: number,
-): EnvironmentFingerprint {
-  const request: JsonObject = {};
-  if (baseDir !== undefined) request.base_dir = baseDir;
-  if (maxFiles !== undefined) request.max_files = maxFiles;
-  return client.invoke<EnvironmentFingerprint>(Op.EnvFingerprint, request);
+/** Calls Rust operation Op.ToolAcceptsSecretPath on the process-wide native library. Returns the response's 'accepted' field. */
+export function acceptsSecretPath(request?: ops.ToolAcceptsSecretPathRequest): ops.ToolAcceptsSecretPathResponse["accepted"] {
+  return invokeRustOperation<ops.ToolAcceptsSecretPathResponse>(Op.ToolAcceptsSecretPath, { ...request } as unknown as JsonObject).accepted;
 }
 
-/** Compare a saved Rust environment fingerprint with the current tree. */
-export function verifyEnvironmentIntegrity(
-  client: IshClient,
-  fingerprint:
-    | EnvironmentFingerprint
-    | { file_hashes: { [path: string]: string } },
-  baseDir?: string,
-): Record<string, { expected: string; current: string }> {
-  const result = client.invoke<{ drift: Record<string, [string, string]> }>(
-    Op.EnvVerify,
-    {
-      ...(baseDir === undefined ? {} : { base_dir: baseDir }),
-      file_hashes: fingerprint.file_hashes,
-    },
-  ).drift;
-  return Object.fromEntries(
-    Object.entries(result).map(([path, [expected, current]]) => [
-      path,
-      { expected, current },
-    ]),
-  );
+/** Calls Rust operation Op.EvalAggregateByTag on the process-wide native library. */
+export function aggregateEvalArtifactByTag(request: ops.EvalAggregateByTagRequest): ops.EvalAggregateByTagResponse {
+  return invokeRustOperation<ops.EvalAggregateByTagResponse>(Op.EvalAggregateByTag, { ...request } as unknown as JsonObject);
 }
 
-/** Ask the Rust tool-schema validator whether a path is declared secret input. */
-export function acceptsSecretPath(
-  client: IshClient,
-  secretInputPaths: string[],
-  schema: JsonValue | undefined,
-  path: string,
-): boolean {
-  return client.invoke<{ accepted: boolean }>(Op.ToolAcceptsSecretPath, {
-    secret_input_paths: secretInputPaths,
-    ...(schema === undefined ? {} : { schema }),
-    path,
-  }).accepted;
+/** Calls Rust operation Op.EvalAggregate on the process-wide native library. */
+export function aggregateEvalResults(request?: ops.EvalAggregateRequest): ops.EvalAggregateResponse {
+  return invokeRustOperation<ops.EvalAggregateResponse>(Op.EvalAggregate, { ...request } as unknown as JsonObject);
 }
 
-/** Name, description and parameters JSON Schema of a host function tool from its signature facts (Rust's
- * tool.schema_from_signature rules); explicit name/description/parametersSchema win. */
-export function toolSchemaFromSignature(
-  client: IshClient,
-  fn: JsonObject | null,
-  explicit: { name?: string; description?: string; parametersSchema?: JsonObject; entityType?: string } = {},
-): { name: string | null; description: string | null; parameters_schema: JsonObject | null } {
-  return client.invoke<{ name: string | null; description: string | null; parameters_schema: JsonObject | null }>(Op.ToolSchemaFromSignature, {
-    function: fn,
-    name: explicit.name,
-    description: explicit.description,
-    parameters_schema: explicit.parametersSchema,
-    entity_type: explicit.entityType,
-  });
+/** Calls Rust operation Op.EvalAssert on the process-wide native library. */
+export function assertEvalCase(request?: ops.EvalAssertRequest): ops.EvalAssertResponse {
+  return invokeRustOperation<ops.EvalAssertResponse>(Op.EvalAssert, { ...request } as unknown as JsonObject);
 }
 
-/** Parse W3C traceparent/tracestate through the shared Rust trace-context code. */
-export function parseTraceContext(
-  client: IshClient,
-  traceparent: string,
-  tracestate?: string,
-): JsonValue {
-  return client.invoke<JsonValue>(Op.TraceContextParse, {
-    traceparent,
-    ...(tracestate === undefined ? {} : { tracestate }),
-  });
+/** Calls Rust operation Op.SandboxAssess on the process-wide native library. */
+export function assessSandboxProfile(request: ops.SandboxAssessRequest): ops.SandboxAssessResponse {
+  return invokeRustOperation<ops.SandboxAssessResponse>(Op.SandboxAssess, { ...request } as unknown as JsonObject);
 }
 
-/** Format a validated W3C traceparent value in Rust. */
-export function formatTraceparent(
-  client: IshClient,
-  traceId: string,
-  parentId: string,
-  traceFlags?: string,
-): string {
-  return client.invoke<{ traceparent: string }>(Op.TraceContextFormat, {
-    trace_id: traceId,
-    parent_id: parentId,
-    ...(traceFlags === undefined ? {} : { trace_flags: traceFlags }),
-  }).traceparent;
+/** Calls Rust operation Op.OtelBuildSpan on the process-wide native library. */
+export function buildOtlpSpan(request?: ops.OtelBuildSpanRequest): ops.OtelBuildSpanResponse {
+  return invokeRustOperation<ops.OtelBuildSpanResponse>(Op.OtelBuildSpan, { ...request } as unknown as JsonObject);
 }
 
-/** Derive a child W3C trace context using the Rust implementation. */
-export function deriveChildTraceContext(
-  client: IshClient,
-  traceparent: string,
-  childSpanId: string,
-  tracestate?: string,
-): JsonValue {
-  return client.invoke<JsonValue>(Op.TraceContextChild, {
-    traceparent,
-    child_span_id: childSpanId,
-    ...(tracestate === undefined ? {} : { tracestate }),
-  });
+/** Calls Rust operation Op.EnvFingerprint on the process-wide native library. */
+export function captureEnvironmentFingerprint(request?: ops.EnvFingerprintRequest): ops.EnvironmentFingerprint {
+  return invokeRustOperation<ops.EnvironmentFingerprint>(Op.EnvFingerprint, { ...request } as unknown as JsonObject);
 }
 
-/** Apply the shared OpenTelemetry privacy projection to arbitrary JSON data. */
-export function projectOtelValue(
-  client: IshClient,
-  value: JsonValue,
-  mode?: string,
-): JsonValue {
-  return client.invoke<{ projected: JsonValue }>(Op.OtelProject, {
-    value,
-    ...(mode === undefined ? {} : { mode }),
-  }).projected;
+/** Calls Rust operation Op.CryptoInfo on the process-wide native library. */
+export function cryptoInfo(request?: ops.CryptoInfoRequest): ops.CryptoInfoResponse {
+  return invokeRustOperation<ops.CryptoInfoResponse>(Op.CryptoInfo, { ...request } as unknown as JsonObject);
 }
 
-/** Build an OTLP span payload using the shared Rust serializer and privacy policy. */
-export function buildOtlpSpan(
-  client: IshClient,
-  options: {
-    serviceName?: string;
-    mode?: string;
-    traceId: string;
-    spanId: string;
-    parentSpanId?: string;
-    entityType?: string;
-    entityName?: string;
-    durationMs?: number;
-    error?: string;
-    attributes?: JsonObject;
-    nowNs?: number;
-  },
-): JsonValue {
-  const payload: StorageJsonObject = {
-    service_name: options.serviceName,
-    mode: options.mode,
-    trace_id: options.traceId,
-    span_id: options.spanId,
-    parent_span_id: options.parentSpanId,
-    entity_type: options.entityType,
-    entity_name: options.entityName,
-    duration_ms: options.durationMs,
-    error: options.error,
-    attributes: options.attributes,
-    now_ns: options.nowNs,
-  };
-  return client.invoke<JsonValue>(Op.OtelBuildSpan, payload as JsonObject);
+/** Calls Rust operation Op.TraceContextChild on the process-wide native library. */
+export function deriveChildTraceContext(request: ops.TraceContextChildRequest): ops.TraceContextChildResponse {
+  return invokeRustOperation<ops.TraceContextChildResponse>(Op.TraceContextChild, { ...request } as unknown as JsonObject);
 }
 
-/** Generate a prefixed identifier using the shared Rust generator. */
-export function generateId(
-  client: IshClient,
-  prefix?: string,
-  hexChars?: number,
-): string {
-  return client.invoke<{ id: string }>(Op.IdGenerate, {
-    ...(prefix === undefined ? {} : { prefix }),
-    ...(hexChars === undefined ? {} : { hex_chars: hexChars }),
-  }).id;
+/** Calls Rust operation Op.EvalDiff on the process-wide native library. */
+export function diffEvalArtifacts(request?: ops.EvalDiffRequest): ops.EvalDiffResponse {
+  return invokeRustOperation<ops.EvalDiffResponse>(Op.EvalDiff, { ...request } as unknown as JsonObject);
 }
 
-/** Shared Rust crypto backend and CPU feature report. */
-export function cryptoInfo(client: IshClient): JsonObject {
-  return client.invoke<JsonObject>(Op.CryptoInfo);
+/** Calls Rust operation Op.EvalCase on the process-wide native library. */
+export function evaluateEvalCase(request?: ops.EvalCaseRequest): ops.EvalCaseResponse {
+  return invokeRustOperation<ops.EvalCaseResponse>(Op.EvalCase, { ...request } as unknown as JsonObject);
 }
 
-/** Compute a hexadecimal SHA-256 digest in the Rust runtime. */
-export function sha256(client: IshClient, text: string): string {
-  return client.invoke<{ sha256: string }>(Op.CryptoSha256, {
-    text,
-  }).sha256;
+/** Calls Rust operation Op.EvalQualityGate on the process-wide native library. */
+export function evaluateEvalQualityGate(request: ops.EvalQualityGateRequest): ops.EvalQualityGateResponse {
+  return invokeRustOperation<ops.EvalQualityGateResponse>(Op.EvalQualityGate, { ...request } as unknown as JsonObject);
 }
 
-/** Query Rust's provider/model metadata for temperature support. */
-export function modelSupportsTemperature(
-  client: IshClient,
-  model: string,
-): boolean {
-  return client.invoke<{ supported: boolean }>(Op.ModelSupportsTemperature, {
-    model,
-  }).supported;
+/** Calls Rust operation Op.EvalRunFinish on the process-wide native library. */
+export function finishEvalRun(request?: ops.EvalRunFinishRequest): ops.EvalRunFinishResponse {
+  return invokeRustOperation<ops.EvalRunFinishResponse>(Op.EvalRunFinish, { ...request } as unknown as JsonObject);
 }
+
+/** Calls Rust operation Op.EvalFormatScoreboard on the process-wide native library. Returns the response's 'scoreboard' field. */
+export function formatEvalScoreboard(request: ops.EvalFormatScoreboardRequest): ops.EvalFormatScoreboardResponse["scoreboard"] {
+  return invokeRustOperation<ops.EvalFormatScoreboardResponse>(Op.EvalFormatScoreboard, { ...request } as unknown as JsonObject).scoreboard;
+}
+
+/** Calls Rust operation Op.TraceContextFormat on the process-wide native library. Returns the response's 'traceparent' field. */
+export function formatTraceparent(request: ops.TraceContextFormatRequest): ops.TraceContextFormatResponse["traceparent"] {
+  return invokeRustOperation<ops.TraceContextFormatResponse>(Op.TraceContextFormat, { ...request } as unknown as JsonObject).traceparent;
+}
+
+/** Calls Rust operation Op.IdGenerate on the process-wide native library. Returns the response's 'id' field. */
+export function generateId(request?: ops.IdGenerateRequest): ops.IdGenerateResponse["id"] {
+  return invokeRustOperation<ops.IdGenerateResponse>(Op.IdGenerate, { ...request } as unknown as JsonObject).id;
+}
+
+/** Calls Rust operation Op.ModelCacheableText on the process-wide native library. Returns the response's 'block' field. */
+export function markPromptCacheable(request: ops.ModelCacheableTextRequest): ops.ModelCacheableTextResponse["block"] {
+  return invokeRustOperation<ops.ModelCacheableTextResponse>(Op.ModelCacheableText, { ...request } as unknown as JsonObject).block;
+}
+
+/** Calls Rust operation Op.SchemaMinify on the process-wide native library. Returns the response's 'schema' field. */
+export function minifyJsonSchema(request: ops.SchemaMinifyRequest): ops.SchemaMinifyResponse["schema"] {
+  return invokeRustOperation<ops.SchemaMinifyResponse>(Op.SchemaMinify, { ...request } as unknown as JsonObject).schema;
+}
+
+/** Calls Rust operation Op.ModelSupportsTemperature on the process-wide native library. Returns the response's 'supported' field. */
+export function modelSupportsTemperature(request: ops.ModelSupportsTemperatureRequest): ops.ModelSupportsTemperatureResponse["supported"] {
+  return invokeRustOperation<ops.ModelSupportsTemperatureResponse>(Op.ModelSupportsTemperature, { ...request } as unknown as JsonObject).supported;
+}
+
+/** Calls Rust operation Op.EvalNormalizeConcurrency on the process-wide native library. Returns the response's 'concurrency' field. */
+export function normalizeEvalConcurrency(request?: ops.EvalNormalizeConcurrencyRequest): ops.EvalNormalizeConcurrencyResponse["concurrency"] {
+  return invokeRustOperation<ops.EvalNormalizeConcurrencyResponse>(Op.EvalNormalizeConcurrency, { ...request } as unknown as JsonObject).concurrency;
+}
+
+/** Calls Rust operation Op.ModelCascadeNormalize on the process-wide native library. Returns the response's 'providers' field. */
+export function normalizeModelCascade(request: ops.ModelCascadeNormalizeRequest): ops.ModelCascadeNormalizeResponse["providers"] {
+  return invokeRustOperation<ops.ModelCascadeNormalizeResponse>(Op.ModelCascadeNormalize, { ...request } as unknown as JsonObject).providers;
+}
+
+/** Calls Rust operation Op.ToolOpenaiTool on the process-wide native library. Returns the response's 'tool' field. */
+export function openaiTool(request: ops.ToolOpenaiToolRequest): ops.ToolOpenaiToolResponse["tool"] {
+  return invokeRustOperation<ops.ToolOpenaiToolResponse>(Op.ToolOpenaiTool, { ...request } as unknown as JsonObject).tool;
+}
+
+/** Calls Rust operation Op.EvalParseJsonl on the process-wide native library. Returns the response's 'cases' field. */
+export function parseEvalJsonl(request: ops.EvalParseJsonlRequest): ops.EvalParseJsonlResponse["cases"] {
+  return invokeRustOperation<ops.EvalParseJsonlResponse>(Op.EvalParseJsonl, { ...request } as unknown as JsonObject).cases;
+}
+
+/** Calls Rust operation Op.SkillsParseMarkdown on the process-wide native library. */
+export function parseSkillMarkdown(request?: ops.SkillsParseMarkdownRequest): ops.SkillsParseMarkdownResponse {
+  return invokeRustOperation<ops.SkillsParseMarkdownResponse>(Op.SkillsParseMarkdown, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.TraceContextParse on the process-wide native library. */
+export function parseTraceContext(request: ops.TraceContextParseRequest): ops.TraceContextParseResponse {
+  return invokeRustOperation<ops.TraceContextParseResponse>(Op.TraceContextParse, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.TraceContextParse on the process-wide native library. Returns the response's 'traceparent' field. */
+export function parseTraceparent(request: ops.TraceContextParseRequest): ops.TraceContextParseResponse["traceparent"] {
+  return invokeRustOperation<ops.TraceContextParseResponse>(Op.TraceContextParse, { ...request } as unknown as JsonObject).traceparent;
+}
+
+/** Calls Rust operation Op.EvalRunPrepare on the process-wide native library. */
+export function prepareEvalRun(request: ops.EvalRunPrepareRequest): ops.EvalRunPrepareResponse {
+  return invokeRustOperation<ops.EvalRunPrepareResponse>(Op.EvalRunPrepare, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.OtelProject on the process-wide native library. Returns the response's 'projected' field. */
+export function projectOtelValue(request?: ops.OtelProjectRequest): ops.OtelProjectResponse["projected"] {
+  return invokeRustOperation<ops.OtelProjectResponse>(Op.OtelProject, { ...request } as unknown as JsonObject).projected;
+}
+
+/** Calls Rust operation Op.ToolFromDescriptors on the process-wide native library. Returns the response's 'tools' field. */
+export function readToolDescriptors(request: ops.ToolFromDescriptorsRequest): ops.ToolFromDescriptorsResponse["tools"] {
+  return invokeRustOperation<ops.ToolFromDescriptorsResponse>(Op.ToolFromDescriptors, { ...request } as unknown as JsonObject).tools;
+}
+
+/** Calls Rust operation Op.EvalRunRecordCase on the process-wide native library. */
+export function recordEvalRunCase(request?: ops.EvalRunRecordCaseRequest): ops.EvalRunRecordCaseResponse {
+  return invokeRustOperation<ops.EvalRunRecordCaseResponse>(Op.EvalRunRecordCase, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.EvalReplayArtifact on the process-wide native library. */
+export function replayEvalArtifact(request: ops.EvalReplayArtifactRequest): ops.EvalReplayArtifactResponse {
+  return invokeRustOperation<ops.EvalReplayArtifactResponse>(Op.EvalReplayArtifact, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.EvalSuite on the process-wide native library. */
+export function runEvalSuite(request: ops.EvalSuiteRequest): ops.EvalSuiteResponse {
+  return invokeRustOperation<ops.EvalSuiteResponse>(Op.EvalSuite, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.SandboxWasmExecute on the process-wide native library. */
+export function runWasiModule(request: ops.SandboxWasmExecuteRequest): ops.SandboxWasmExecuteResponse {
+  return invokeRustOperation<ops.SandboxWasmExecuteResponse>(Op.SandboxWasmExecute, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.CryptoSha256 on the process-wide native library. Returns the response's 'sha256' field. */
+export function sha256(request?: ops.CryptoSha256Request): ops.CryptoSha256Response["sha256"] {
+  return invokeRustOperation<ops.CryptoSha256Response>(Op.CryptoSha256, { ...request } as unknown as JsonObject).sha256;
+}
+
+/** Calls Rust operation Op.ToolSchemaFromSignature on the process-wide native library. */
+export function toolSchemaFromSignature(request?: ops.ToolSchemaFromSignatureRequest): ops.ToolSchemaFromSignatureResponse {
+  return invokeRustOperation<ops.ToolSchemaFromSignatureResponse>(Op.ToolSchemaFromSignature, { ...request } as unknown as JsonObject);
+}
+
+/** Calls Rust operation Op.EvalValidateCases on the process-wide native library. Returns the response's 'cases' field. */
+export function validateEvalCases(request: ops.EvalValidateCasesRequest): ops.EvalValidateCasesResponse["cases"] {
+  return invokeRustOperation<ops.EvalValidateCasesResponse>(Op.EvalValidateCases, { ...request } as unknown as JsonObject).cases;
+}
+
+/** Calls Rust operation Op.EnvVerify on the process-wide native library. */
+export function verifyEnvironmentIntegrity(request?: ops.EnvVerifyRequest): ops.EnvVerifyResponse {
+  return invokeRustOperation<ops.EnvVerifyResponse>(Op.EnvVerify, { ...request } as unknown as JsonObject);
+}
+
+/** Restores the delegation in effect before withDelegation. */
+export interface DelegationScope {
+  close(): void;
+}
+
+/** Makes delegation (Rust's delegation object) the ambient one of this async context until the scope closes: agent runs started
+ * there forward it to Rust, which enforces the depth and cycle rules. Host subagent calls set it for their body. */
+export function withDelegation(delegation: JsonObject | undefined): DelegationScope {
+  return { close: enterDelegation(delegation) };
+}
+
+/** The delegation in effect in this async context (set by a host subagent call or withDelegation), or undefined. */
+export function delegationFromContext(): JsonObject | undefined {
+  return ambientDelegation();
+}
+
+/** Module constant 'has_rust_core' (sdks/generator/surface/functions.json). */
+export const hasRustCore: boolean = true;
+
+/** Module constant 'version' (sdks/generator/surface/functions.json). */
+export const version: string = "0.1.4";
+/** Options of a workflow step node (Rust's WorkflowStepOptions); an option left undefined is not sent. */
+export interface WorkflowStepOptions {
+  maxVisits?: number;
+  requiresApproval?: boolean;
+  compensate?: string;
+  outputKey?: string;
+}
+
 /** A '*' facade result whose members are all null names no record. */
 function absentWhenNull(data: JsonObject): JsonObject | undefined {
   return Object.values(data).every((value) => value === null) ? undefined : data;
@@ -5545,8 +7691,8 @@ export class ApprovalResumeSession {
     return this;
   }
   /** Calls Rust operation approval.resume.session.begin and owns the returned handle. */
-  constructor(client: IshClient, req: { snapshotId: string; expectedRevision?: number; approved?: boolean; feedback?: string }, persistence?: PersistenceStore) {
-    const data = client.invoke<JsonObject>(Op.ApprovalResumeSessionBegin, { persistence_handle: persistence?.handle, snapshot_id: req.snapshotId, expected_revision: req.expectedRevision, approved: req.approved, feedback: req.feedback });
+  constructor(client: IshClient, req: { snapshotId: string; persistenceHandle?: string; expectedRevision?: number; approved?: boolean; feedback?: string }, persistence?: PersistenceStore) {
+    const data = client.invoke<JsonObject>(Op.ApprovalResumeSessionBegin, { persistence_handle: persistence?.handle ?? req?.persistenceHandle, snapshot_id: req.snapshotId, expected_revision: req.expectedRevision, approved: req.approved, feedback: req.feedback });
     this.setup(client, data.handle as string, true);
   }
   /** Wraps a Rust approval_session handle the host already holds; close() releases it. */
@@ -5580,8 +7726,8 @@ export class ApprovalResumeSession {
     return this.client.invoke<JsonObject>(Op.ApprovalResumeSessionSettle, { handle: this.handle, outcome: req.outcome, history: req.history, action: req.action, previous_snapshot_id: req.previousSnapshotId, next_snapshot_id: req.nextSnapshotId, trace_id: req.traceId, source_data: req.sourceData, inherited_source_data: req.inheritedSourceData });
   }
   /** Calls Rust operation approval.resume.history; returns its 'history' field. */
-  history(req: { history: JsonValue[]; actionResults: JsonObject[]; warning?: string | null; actions?: JsonObject[] }): JsonValue[] {
-    return this.client.invoke<JsonObject>(Op.ApprovalResumeHistory, { history: req.history, warning: req.warning, actions: req.actions, action_results: req.actionResults }).history as JsonValue[];
+  history(req: { history: JsonValue[]; actionResults: JsonObject[]; warning?: string | null; actions?: JsonObject[]; extra?: JsonObject }): JsonValue[] {
+    return this.client.invoke<JsonObject>(Op.ApprovalResumeHistory, { ...req?.extra, history: req.history, warning: req.warning, actions: req.actions, action_results: req.actionResults }).history as JsonValue[];
   }
 }
 
@@ -5746,8 +7892,8 @@ export class BlobTable {
     return this;
   }
   /** Calls Rust operation data.blob.create and owns the returned handle. */
-  constructor(client: IshClient, req: { directory?: string; cacheCapacityBytes?: number } = {}) {
-    const data = client.invoke<JsonObject>(Op.DataBlobCreate, { directory: req.directory, cache_capacity_bytes: req.cacheCapacityBytes });
+  constructor(client: IshClient, req: { directory?: string; cacheCapacityBytes?: number; extra?: JsonObject } = {}) {
+    const data = client.invoke<JsonObject>(Op.DataBlobCreate, { ...req?.extra, directory: req.directory, cache_capacity_bytes: req.cacheCapacityBytes });
     this.setup(client, data.handle as string, true);
   }
   /** Wraps a Rust blob_table handle the host already holds; close() releases it. */
@@ -5773,12 +7919,12 @@ export class BlobTable {
     return this.client.invoke<JsonObject>(Op.DataBlobMetadata, { handle: this.handle, reference: req.reference }).metadata as JsonObject | null;
   }
   /** Calls Rust operation data.blob.contains; returns its 'contains' field. */
-  contains(req: { reference: string }): boolean {
-    return this.client.invoke<JsonObject>(Op.DataBlobContains, { handle: this.handle, reference: req.reference }).contains as boolean;
+  contains(req: { reference: string; extra?: JsonObject }): boolean {
+    return this.client.invoke<JsonObject>(Op.DataBlobContains, { ...req?.extra, handle: this.handle, reference: req.reference }).contains as boolean;
   }
   /** Calls Rust operation data.blob.path; returns its 'path' field. */
-  getPath(req: { reference: string }): string {
-    return this.client.invoke<JsonObject>(Op.DataBlobPath, { handle: this.handle, reference: req.reference }).path as string;
+  getPath(req: { reference: string; extra?: JsonObject }): string {
+    return this.client.invoke<JsonObject>(Op.DataBlobPath, { ...req?.extra, handle: this.handle, reference: req.reference }).path as string;
   }
   /** Calls Rust operation data.blob.delete; returns its 'deleted' field. */
   delete(req: { reference: string }): boolean {
@@ -5905,8 +8051,8 @@ export class CodeEvaluator {
     return this.client.invoke<JsonObject>(Op.SandboxEvalExpression, { code: req.code }).output as string;
   }
   /** Calls Rust operation sandbox.tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(req: { handle?: string } = {}): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.SandboxTools, { tool: "eval_code", handle: req.handle }).tools as unknown as ToolDefinition[]);
+  agentTools(req: { handle?: string; tool?: string } = {}): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.SandboxTools, { tool: "eval_code", handle: req.handle }).tools as unknown as Tool[]);
   }
 }
 
@@ -5962,8 +8108,8 @@ export class ContextStore {
     return this;
   }
   /** Calls Rust operation context.create and owns the returned handle. */
-  constructor(client: IshClient, req: { documentMaxOutputChars?: number | null; documentMaxReadLines?: number | null; documentFullReadChars?: number | null; namespace?: string; storageDir?: string; blackboardOnly?: boolean | null } = {}, persistence?: PersistenceStore) {
-    const data = client.invoke<JsonObject>(Op.ContextCreate, { document_max_output_chars: req.documentMaxOutputChars, document_max_read_lines: req.documentMaxReadLines, document_full_read_chars: req.documentFullReadChars, persistence_handle: persistence?.handle, namespace: req.namespace, storage_dir: req.storageDir, blackboard_only: req.blackboardOnly });
+  constructor(client: IshClient, req: { documentMaxOutputChars?: number | null; documentMaxReadLines?: number | null; documentFullReadChars?: number | null; persistenceHandle?: string; namespace?: string; storageDir?: string; blackboardOnly?: boolean | null } = {}, persistence?: PersistenceStore) {
+    const data = client.invoke<JsonObject>(Op.ContextCreate, { document_max_output_chars: req.documentMaxOutputChars, document_max_read_lines: req.documentMaxReadLines, document_full_read_chars: req.documentFullReadChars, persistence_handle: persistence?.handle ?? req?.persistenceHandle, namespace: req.namespace, storage_dir: req.storageDir, blackboard_only: req.blackboardOnly });
     this.setup(client, data.handle as string, true);
     this.storageDirectory = (data.storage_dir ?? undefined) as string | undefined;
   }
@@ -6070,20 +8216,20 @@ export class ContextStore {
     return this.client.invoke<JsonObject>(Op.ContextPatch, { handle: this.handle, key: req.key, path: req.path, content: req.content, author: req.author, expected_rev: req.expectedRev }).revision as number;
   }
   /** Calls Rust operation context.blackboard.action; returns its 'output' field. */
-  blackboardAction(req: { action: "list" | "inspect" | "search" | "compare" | "grep" | "read" | "full_read" | "section" | "project" | "remember" | "evidence" | "write" | "append" | "replace_lines" | "patch" | "delete"; agentName?: string }): string {
-    return this.client.invoke<JsonObject>(Op.ContextBlackboardAction, { handle: this.handle, agent_name: req.agentName, action: req.action }).output as string;
+  blackboardAction(req: { action: "list" | "inspect" | "search" | "compare" | "grep" | "read" | "full_read" | "section" | "project" | "remember" | "evidence" | "write" | "append" | "replace_lines" | "patch" | "delete"; agentName?: string; extra?: JsonObject }): string {
+    return this.client.invoke<JsonObject>(Op.ContextBlackboardAction, { ...req?.extra, handle: this.handle, agent_name: req.agentName, action: req.action }).output as string;
   }
   /** Calls Rust operation context.tool_action; returns its 'output' field. */
-  toolAction(req: { tool: "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice"; agentName?: string }): string {
-    return this.client.invoke<JsonObject>(Op.ContextToolAction, { handle: this.handle, tool: req.tool, agent_name: req.agentName }).output as string;
+  toolAction(req: { tool: "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice"; agentName?: string; extra?: JsonObject }): string {
+    return this.client.invoke<JsonObject>(Op.ContextToolAction, { ...req?.extra, handle: this.handle, tool: req.tool, agent_name: req.agentName }).output as string;
   }
   /** Calls Rust operation context.clear; returns nothing. */
   clear(): void {
     this.client.invoke<JsonObject>(Op.ContextClear, { handle: this.handle });
   }
   /** Calls Rust operation context.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(req: { agentName?: string; defaultKey?: string; blackboardOnly?: boolean; storageDir?: string; specsOnlyWithArtifacts?: boolean | null } = {}): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.ContextAgentTools, { handle: this.handle, agent_name: req.agentName, default_key: req.defaultKey, blackboard_only: req.blackboardOnly, storage_dir: req.storageDir, specs_only_with_artifacts: req.specsOnlyWithArtifacts }).tools as unknown as ToolDefinition[]);
+  agentTools(req: { agentName?: string; defaultKey?: string; blackboardOnly?: boolean; storageDir?: string; specsOnlyWithArtifacts?: boolean | null } = {}): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.ContextAgentTools, { handle: this.handle, agent_name: req.agentName, default_key: req.defaultKey, blackboard_only: req.blackboardOnly, storage_dir: req.storageDir, specs_only_with_artifacts: req.specsOnlyWithArtifacts }).tools as unknown as Tool[]);
   }
   /** Calls Rust operation context.check_storage_path; returns its 'path' field. */
   checkStoragePath(req: { filename: string; storageDir?: string }): string {
@@ -6204,8 +8350,8 @@ export class CycleDetector {
     return this.client.invoke<JsonObject>(Op.CycleDetectorRecordEvent, { handle: this.handle, tool_name: req.toolName, payload_json: req.payloadJson });
   }
   /** Calls Rust operation cycle_detector.before_tool; returns the response. */
-  beforeTool(req: { action?: string; payload?: JsonObject; toolName?: string } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.CycleDetectorBeforeTool, { action: req.action, handle: this.handle, payload: req.payload, tool_name: req.toolName });
+  beforeTool(req: { action?: string; payload?: JsonObject; toolName?: string; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.CycleDetectorBeforeTool, { ...req?.extra, action: req.action, handle: this.handle, payload: req.payload, tool_name: req.toolName });
   }
   /** Calls Rust operation cycle_detector.history; returns its 'cycles' field. */
   history(): JsonObject[] {
@@ -6242,6 +8388,12 @@ export class DataPlanePolicy {
     this.closed = true;
     this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
+  /** Installs the host policy_engine engine: Rust keeps it on this handle (ish_ffi_host_callback_open) and the
+   * *WithEngine methods ask it when given no handler. Returns this facade. */
+  withEngine(engine: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>): this {
+    keepHostHandler(this.handle, "policy_engine", engine);
+    return this;
+  }
   /** Calls Rust operation data_policy.check; returns its 'allowed' field. */
   check(req: { agentName?: string; sourceTool?: string; targetTool?: string } = {}): boolean {
     return this.client.invoke<JsonObject>(Op.DataPolicyCheck, { handle: this.handle, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool }).allowed as boolean;
@@ -6269,39 +8421,47 @@ export class DataPlanePolicy {
   /** Runs Rust operation data_policy.engine.check through ish_ffi_call_with_handlers and returns the response, blocking: the handlers run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); options.token (IshClient.createCancellationToken) cancels it.
    * options.policyEngine (absent: not registered, Rust decides) serve the host handlers of the same names. */
   checkWithEngine(req: { agentName?: string; sourceTool?: string; targetTool?: string; payload?: string | null } = {}, options: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint } = {}): JsonObject {
-    const raw = callHostOperationSync(Op.DataPolicyEngineCheck, { handle: this.handle, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool, payload: req.payload } as JsonObject, Object.fromEntries([["policy_engine", options.policyEngine]].filter((entry) => entry[1] !== undefined)) as HostHandlers, options.token);
+    const raw = callHostOperationSync(Op.DataPolicyEngineCheck, { handle: this.handle, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool, payload: req.payload } as JsonObject, new HostHandlers([["policy_engine", options.policyEngine]].filter((entry): entry is [string, HostHandler] => entry[1] !== undefined)), options.token, this.handle);
     return (parseJson(raw) as JsonObject) as JsonObject;
   }
-  /** Runs Rust operation data_policy.engine.check through ish_ffi_call_with_handlers and returns the response, asynchronously (handlers may return promises); aborting options.signal reaches Rust's cancellation token.
+  /** Runs Rust operation data_policy.engine.check through ish_ffi_call_with_handlers and returns the response, asynchronously (handlers may return promises); aborting signal reaches Rust's cancellation token.
    * options.policyEngine (absent: not registered, Rust decides) serve the host handlers of the same names. */
   async checkWithEngineAsync(req: { agentName?: string; sourceTool?: string; targetTool?: string; payload?: string | null } = {}, options: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal } = {}): Promise<JsonObject> {
-    const raw = await callHostOperation(Op.DataPolicyEngineCheck, { handle: this.handle, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool, payload: req.payload } as JsonObject, Object.fromEntries([["policy_engine", options.policyEngine]].filter((entry) => entry[1] !== undefined)) as HostHandlers, options.signal);
+    const raw = await callHostOperation(Op.DataPolicyEngineCheck, { handle: this.handle, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool, payload: req.payload } as JsonObject, new HostHandlers([["policy_engine", options.policyEngine]].filter((entry): entry is [string, HostHandler] => entry[1] !== undefined)), options.signal);
     return (parseJson(raw) as JsonObject) as JsonObject;
   }
   /** Runs Rust operation data_policy.engine.sanitize through ish_ffi_call_with_handlers and returns its 'sanitized' field, blocking: the handlers run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); options.token (IshClient.createCancellationToken) cancels it.
    * options.policyEngine (absent: not registered, Rust decides) serve the host handlers of the same names. */
   sanitizeWithEngine(req: { payload?: string | null; agentName?: string; sourceTool?: string; targetTool?: string } = {}, options: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint } = {}): string {
-    const raw = callHostOperationSync(Op.DataPolicyEngineSanitize, { handle: this.handle, payload: req.payload, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool } as JsonObject, Object.fromEntries([["policy_engine", options.policyEngine]].filter((entry) => entry[1] !== undefined)) as HostHandlers, options.token);
+    const raw = callHostOperationSync(Op.DataPolicyEngineSanitize, { handle: this.handle, payload: req.payload, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool } as JsonObject, new HostHandlers([["policy_engine", options.policyEngine]].filter((entry): entry is [string, HostHandler] => entry[1] !== undefined)), options.token, this.handle);
     return (parseJson(raw) as JsonObject).sanitized as string;
   }
-  /** Runs Rust operation data_policy.engine.sanitize through ish_ffi_call_with_handlers and returns its 'sanitized' field, asynchronously (handlers may return promises); aborting options.signal reaches Rust's cancellation token.
+  /** Runs Rust operation data_policy.engine.sanitize through ish_ffi_call_with_handlers and returns its 'sanitized' field, asynchronously (handlers may return promises); aborting signal reaches Rust's cancellation token.
    * options.policyEngine (absent: not registered, Rust decides) serve the host handlers of the same names. */
   async sanitizeWithEngineAsync(req: { payload?: string | null; agentName?: string; sourceTool?: string; targetTool?: string } = {}, options: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal } = {}): Promise<string> {
-    const raw = await callHostOperation(Op.DataPolicyEngineSanitize, { handle: this.handle, payload: req.payload, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool } as JsonObject, Object.fromEntries([["policy_engine", options.policyEngine]].filter((entry) => entry[1] !== undefined)) as HostHandlers, options.signal);
+    const raw = await callHostOperation(Op.DataPolicyEngineSanitize, { handle: this.handle, payload: req.payload, agent_name: req.agentName, source_tool: req.sourceTool, target_tool: req.targetTool } as JsonObject, new HostHandlers([["policy_engine", options.policyEngine]].filter((entry): entry is [string, HostHandler] => entry[1] !== undefined)), options.signal);
     return (parseJson(raw) as JsonObject).sanitized as string;
   }
   /** Runs Rust operation data_policy.engine.unmask through ish_ffi_call_with_handlers and returns its 'value' field, blocking: the handlers run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); options.token (IshClient.createCancellationToken) cancels it.
    * options.policyEngine (absent: not registered, Rust decides) serve the host handlers of the same names. */
   unmaskWithEngine(req: { maskerHandle: string; value?: JsonValue; principal?: string; targetTool?: string; argumentPath?: string; failClosed?: boolean }, options: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint } = {}): JsonValue {
-    const raw = callHostOperationSync(Op.DataPolicyEngineUnmask, { handle: this.handle, masker_handle: req.maskerHandle, value: req.value, principal: req.principal, target_tool: req.targetTool, argument_path: req.argumentPath, fail_closed: req.failClosed } as JsonObject, Object.fromEntries([["policy_engine", options.policyEngine]].filter((entry) => entry[1] !== undefined)) as HostHandlers, options.token);
+    const raw = callHostOperationSync(Op.DataPolicyEngineUnmask, { handle: this.handle, masker_handle: req.maskerHandle, value: req.value, principal: req.principal, target_tool: req.targetTool, argument_path: req.argumentPath, fail_closed: req.failClosed } as JsonObject, new HostHandlers([["policy_engine", options.policyEngine]].filter((entry): entry is [string, HostHandler] => entry[1] !== undefined)), options.token, this.handle);
     return (parseJson(raw) as JsonObject).value as JsonValue;
   }
-  /** Runs Rust operation data_policy.engine.unmask through ish_ffi_call_with_handlers and returns its 'value' field, asynchronously (handlers may return promises); aborting options.signal reaches Rust's cancellation token.
+  /** Runs Rust operation data_policy.engine.unmask through ish_ffi_call_with_handlers and returns its 'value' field, asynchronously (handlers may return promises); aborting signal reaches Rust's cancellation token.
    * options.policyEngine (absent: not registered, Rust decides) serve the host handlers of the same names. */
   async unmaskWithEngineAsync(req: { maskerHandle: string; value?: JsonValue; principal?: string; targetTool?: string; argumentPath?: string; failClosed?: boolean }, options: { policyEngine?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal } = {}): Promise<JsonValue> {
-    const raw = await callHostOperation(Op.DataPolicyEngineUnmask, { handle: this.handle, masker_handle: req.maskerHandle, value: req.value, principal: req.principal, target_tool: req.targetTool, argument_path: req.argumentPath, fail_closed: req.failClosed } as JsonObject, Object.fromEntries([["policy_engine", options.policyEngine]].filter((entry) => entry[1] !== undefined)) as HostHandlers, options.signal);
+    const raw = await callHostOperation(Op.DataPolicyEngineUnmask, { handle: this.handle, masker_handle: req.maskerHandle, value: req.value, principal: req.principal, target_tool: req.targetTool, argument_path: req.argumentPath, fail_closed: req.failClosed } as JsonObject, new HostHandlers([["policy_engine", options.policyEngine]].filter((entry): entry is [string, HostHandler] => entry[1] !== undefined)), options.signal);
     return (parseJson(raw) as JsonObject).value as JsonValue;
   }
+}
+
+/** Request fields a DecisionsClient fills in when a request leaves them unset. */
+export interface DecisionsClientDefaults {
+  provider?: JsonValue;
+  model?: JsonValue;
+  baseUrl?: JsonValue;
+  apiKey?: JsonValue;
 }
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. */
@@ -6313,15 +8473,10 @@ export class DecisionsClient {
     this.defaults = {};
     return this;
   }
-  /** The facade; it holds no Rust handle. */
-  constructor(client: IshClient) {
+  /** The facade; it holds no Rust handle. `defaults` are request fields it fills in when a request leaves them unset. */
+  constructor(client: IshClient, defaults?: DecisionsClientDefaults) {
     this.setup(client);
-  }
-  /** The facade with request fields it fills in when a request leaves them unset. */
-  static withDefaults(client: IshClient, defaults: { provider?: JsonValue; model?: JsonValue; baseUrl?: JsonValue; apiKey?: JsonValue }): DecisionsClient {
-    const facade = new DecisionsClient(client);
-    facade.defaults = { ...defaults };
-    return facade;
+    if (defaults) this.defaults = { ...defaults };
   }
   /** Calls Rust operation model.decide; returns the response. */
   decide(req: { input: string; questions: JsonObject[]; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; provider?: string; model?: string; baseUrl?: string | null; apiKey?: string | null; timeout?: number | null; retryAttempts?: number | null; maxTokens?: number | null; temperature?: number | null; anthropicVersion?: string | null; extraHeaders?: JsonObject | null }): JsonObject {
@@ -6469,15 +8624,11 @@ export class DurableWorkflow {
     this.raisesOnPendingApproval = undefined;
     return this;
   }
-  /** Calls Rust operation persistence.create for a new persistence handle the facade owns: close() releases it. */
-  constructor(client: IshClient, workflowId: string, req: { sqliteSynchronous?: string | null; sqliteBusyTimeoutMs?: number | null; path?: string | null; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number } = {}) {
+  /** Calls Rust operation persistence.create for a new persistence handle the facade owns (close() releases it), or, with `persistence`, borrows that PersistenceStore's handle (close() leaves it open). */
+  constructor(client: IshClient, workflowId: string, req: { sqliteSynchronous?: string | null; sqliteBusyTimeoutMs?: number | null; path?: string | null; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number; persistence?: PersistenceStore } = {}) {
+    if (req.persistence) { this.setup((req.persistence as unknown as { client: IshClient }).client, req.persistence.handle, false, workflowId); return; }
     const data = client.invoke<JsonObject>(Op.PersistenceCreate, { sqlite_synchronous: req.sqliteSynchronous, sqlite_busy_timeout_ms: req.sqliteBusyTimeoutMs, path: req.path, mode: req.mode, overflow_policy: req.overflowPolicy, capacity: req.capacity });
     this.setup(client, data.handle as string, true, workflowId);
-  }
-  /** Borrows the PersistenceStore's handle; close() leaves it open (the PersistenceStore owns it). */
-  static withPersistenceStore(owner: PersistenceStore, workflowId: string): DurableWorkflow {
-    const client = (owner as unknown as { client: IshClient }).client;
-    return (Object.create(DurableWorkflow.prototype) as DurableWorkflow).setup(client, owner.handle, false, workflowId);
   }
   /** Wraps a Rust persistence handle the host already holds; close() releases it. */
   static fromHandle(client: IshClient, handle: string, workflowId: string): DurableWorkflow {
@@ -6528,93 +8679,76 @@ export class DurableWorkflow {
     return this.client.invoke<JsonObject>(Op.PersistenceWorkflowSteps, { handle: this.handle, workflow_id: req.workflowId ?? this.cf_workflow_id }).execution_claims as JsonObject[];
   }
   /** Runs ish_ffi_workflow_callback_step_run with the facade's handle; execute(input) serves the step (its failure fails the step
-   * and is rethrown). Callbacks run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); options.token (IshClient.createCancellationToken) cancels it. */
-  runHostStep(req: { stepName: string; stepKey: string; workflowId?: string; position?: number; input?: JsonValue; requiresApproval?: boolean; retries?: number; backoffSeconds?: number; backoffFactor?: number }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { token?: bigint } = {}): JsonObject {
+   * and is rethrown). Callbacks run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); token (IshClient.createCancellationToken) cancels it. */
+  runHostStep(req: { stepName: string; stepKey: string; workflowId?: string; position?: number; input?: JsonValue; requiresApproval?: boolean; retries?: number; backoffSeconds?: number; backoffFactor?: number }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, token?: bigint): JsonObject {
     const raw = loadNativeAgentAddon().runWorkflowCallbackStepSync(stringifyJson({ handle: this.handle, workflow_id: req.workflowId ?? this.cf_workflow_id, step_name: req.stepName, step_key: req.stepKey, position: req.position, input: req.input, requires_approval: req.requiresApproval, retries: req.retries, backoff_seconds: req.backoffSeconds, backoff_factor: req.backoffFactor }),
-    hostStepCallback(execute as (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>, undefined), options.token, connectorRoute(this.client, this.handle));
+    hostStepCallback(execute as (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>, undefined), token, connectorRoute(this.client, this.handle));
     return (parseJson(raw) as JsonObject) as JsonObject;
   }
   /** Runs ish_ffi_workflow_callback_step_run with the facade's handle; execute(input) serves the step (its failure fails the step
-   * and is rethrown). Callbacks may return promises; aborting options.signal reaches Rust's cancellation token. */
-  async runHostStepAsync(req: { stepName: string; stepKey: string; workflowId?: string; position?: number; input?: JsonValue; requiresApproval?: boolean; retries?: number; backoffSeconds?: number; backoffFactor?: number }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { signal?: AbortSignal } = {}): Promise<JsonObject> {
+   * and is rethrown). Callbacks may return promises; aborting signal reaches Rust's cancellation token. */
+  async runHostStepAsync(req: { stepName: string; stepKey: string; workflowId?: string; position?: number; input?: JsonValue; requiresApproval?: boolean; retries?: number; backoffSeconds?: number; backoffFactor?: number }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, signal?: AbortSignal): Promise<JsonObject> {
     const raw = await loadNativeAgentAddon().runWorkflowCallbackStepJson(stringifyJson({ handle: this.handle, workflow_id: req.workflowId ?? this.cf_workflow_id, step_name: req.stepName, step_key: req.stepKey, position: req.position, input: req.input, requires_approval: req.requiresApproval, retries: req.retries, backoff_seconds: req.backoffSeconds, backoff_factor: req.backoffFactor }),
-    hostStepCallback(execute as (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>, options.signal), options.signal);
+    hostStepCallback(execute as (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>, signal), signal);
     return (parseJson(raw) as JsonObject) as JsonObject;
   }
   /** Rust's raise_on_pending_approval of run(): true makes Rust fail a run paused for approval with code
    * approval_required (ApprovalRequiredError); false returns the paused response. Unset: not sent (Rust's default). */
   raiseOnPendingApproval(enabled: boolean): this { this.raisesOnPendingApproval = enabled; return this; }
-  private stepHandler(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>)): string {
-    if (typeof handler === "string") return handler;
-    this.stepHandlers.set(stepId, handler);
-    return stepId;
+  private node(id: string, kind: string, handler: (input: JsonObject) => unknown | Promise<unknown>, options: WorkflowStepOptions | undefined, fields: JsonObject): this {
+    if (typeof handler !== "function") throw new TypeError("handler must be a function of the step input");
+    this.stepHandlers.set(id, handler);
+    const { maxVisits, requiresApproval, compensate, outputKey } = options ?? {};
+    // JSON drops the options left undefined: an unset option is not sent (Rust's default).
+    const node = parseJson(stringifyJson({ max_visits: maxVisits, requires_approval: requiresApproval, compensate, output_key: outputKey } as JsonObject)) as JsonObject;
+    this.graphDefinition.nodes.push({ ...node, ...fields, id, kind, handler: id });
+    return this;
   }
   /** Sets the entry node. */
   entry(stepId: string): this { this.graphDefinition.entry = stepId; return this; }
-  /** Appends a step node; handler is a handler name (served by run()'s fallback) or the node's callback(input).
-   * options are node fields (requires_approval, compensate, retries, ...). */
-  addStep(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options: JsonObject = {}): this {
-    this.graphDefinition.nodes.push({ ...options, id: stepId, kind: "step", handler: this.stepHandler(stepId, handler) });
-    return this;
-  }
-  /** addStep. */
-  addNode(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options: JsonObject = {}): this { return this.addStep(stepId, handler, options); }
+  /** Appends a step node served by handler(input) (may return a Promise), registered under the node id. */
+  addStep(id: string, handler: (input: JsonObject) => unknown | Promise<unknown>, options?: WorkflowStepOptions): this { return this.node(id, "step", handler, options, {}); }
   /** Appends a join step node: Rust runs it once every incoming parallel branch has finished. */
-  addJoinStep(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options: JsonObject = {}): this { return this.addStep(stepId, handler, { ...options, join: true }); }
-  /** addJoinStep. */
-  addJoinNode(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), options: JsonObject = {}): this { return this.addJoinStep(stepId, handler, options); }
+  addJoinStep(id: string, handler: (input: JsonObject) => unknown | Promise<unknown>, options?: WorkflowStepOptions): this { return this.node(id, "step", handler, options, { join: true }); }
   /** Appends a map_fan_out node over the list at itemsPath, collecting results under outputKey. */
-  addMapStep(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), itemsPath: string, outputKey: string, maxConcurrency?: number, options: JsonObject = {}): this {
-    this.graphDefinition.nodes.push({ ...options, id: stepId, kind: "map_fan_out", handler: this.stepHandler(stepId, handler),
-      items_path: itemsPath, output_key: outputKey, ...(maxConcurrency === undefined ? {} : { max_concurrency: maxConcurrency }) });
-    return this;
-  }
-  /** addMapStep. */
-  addMapNode(stepId: string, handler: string | ((input: JsonObject) => unknown | Promise<unknown>), itemsPath: string, outputKey: string, maxConcurrency?: number, options: JsonObject = {}): this {
-    return this.addMapStep(stepId, handler, itemsPath, outputKey, maxConcurrency, options);
+  addMapStep(id: string, handler: (input: JsonObject) => unknown | Promise<unknown>, itemsPath: string, outputKey: string, maxConcurrency?: number, options?: WorkflowStepOptions): this {
+    return this.node(id, "map_fan_out", handler, options,
+      { items_path: itemsPath, output_key: outputKey, ...(maxConcurrency === undefined ? {} : { max_concurrency: maxConcurrency }) });
   }
   /** Adds an edge from -> to. */
   addEdge(from: string, to: string): this { (this.graphDefinition.edges[from] ??= []).push(to); return this; }
   /** Adds parallel edges from -> targets. */
   addParallel(from: string, ...targets: string[]): this { this.graphDefinition.parallel_edges[from] = [...targets]; return this; }
-  /** addParallel. */
-  addParallelEdges(from: string, ...targets: string[]): this { return this.addParallel(from, ...targets); }
   /** Routes from the first branch whose condition holds (evaluated by Rust), else defaultTo. */
   addConditional(from: string, branches: JsonValue[], defaultTo: string): this {
     this.graphDefinition.conditional_edges[from] = { branches, default: defaultTo }; return this;
   }
-  /** addConditional. */
-  addConditionalEdges(from: string, branches: JsonValue[], defaultTo: string): this { return this.addConditional(from, branches, defaultTo); }
   /** Sets how Rust merges a state field written by several steps. */
   setReducer(field: string, reducer: string): this { this.graphDefinition.reducers[field] = reducer; return this; }
   /** Caps the number of steps Rust runs. */
   maxSteps(value: number): this { this.graphDefinition.max_steps = value; return this; }
-  /** maxSteps. */
-  withMaxSteps(value: number): this { return this.maxSteps(value); }
   /** Asks Rust to run the compensation handlers of completed steps when the run fails. */
   compensateOnFailure(enabled: boolean): this { this.graphDefinition.compensate_on_failure = enabled; return this; }
   /** The assembled graph definition. */
   graph(): JsonObject { return { ...this.graphDefinition }; }
   /** Calls Rust operation workflow.graph.validate on the assembled graph. */
   validate(): JsonObject { return this.client.invoke<JsonObject>(Op.WorkflowGraphValidate, { graph: this.graph() }); }
-  /** Runs the graph through ish_ffi_workflow_graph_run with the facade's handle: inline step callbacks serve their nodes and
-   * fallback(name, input) serves handler names; without a fallback Rust fails before running a step nobody serves.
+  /** Runs the graph through ish_ffi_workflow_graph_run with the facade's handle: each node's callback serves it.
    * A run paused for approval returns its response unless raiseOnPendingApproval(true) is set; then Rust fails it
-   * with ApprovalRequiredError. Callbacks run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); options.token (IshClient.createCancellationToken) cancels it. */
-  run(initialState: JsonValue, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>,
-    options: { token?: bigint } = {}): JsonObject {
-    const raw = loadNativeAgentAddon().runWorkflowGraphSync(stringifyJson({ handle: this.handle, workflow_id: this.cf_workflow_id, graph: this.graph(), initial_state: initialState, registered_handlers: fallback === undefined ? [...this.stepHandlers.keys()] : undefined, raise_on_pending_approval: this.raisesOnPendingApproval }),
-    graphStepCallback(this.stepHandlers, fallback), options.token, connectorRoute(this.client, this.handle));
+   * with ApprovalRequiredError. Callbacks run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); token (IshClient.createCancellationToken) cancels it. */
+  run(initialState: JsonValue,
+    token?: bigint): JsonObject {
+    const raw = loadNativeAgentAddon().runWorkflowGraphSync(stringifyJson({ handle: this.handle, workflow_id: this.cf_workflow_id, graph: this.graph(), initial_state: initialState, registered_handlers: [...this.stepHandlers.keys()], raise_on_pending_approval: this.raisesOnPendingApproval }),
+    graphStepCallback(this.stepHandlers, undefined), token, connectorRoute(this.client, this.handle));
     return parseJson(raw) as JsonObject;
   }
-  /** Runs the graph through ish_ffi_workflow_graph_run with the facade's handle: inline step callbacks serve their nodes and
-   * fallback(name, input) serves handler names; without a fallback Rust fails before running a step nobody serves.
+  /** Runs the graph through ish_ffi_workflow_graph_run with the facade's handle: each node's callback serves it.
    * A run paused for approval returns its response unless raiseOnPendingApproval(true) is set; then Rust fails it
-   * with ApprovalRequiredError. Callbacks may return promises; aborting options.signal reaches Rust's cancellation token. */
-  async runAsync(initialState: JsonValue, fallback?: (stepName: string, input: JsonObject) => unknown | Promise<unknown>,
-    options: { signal?: AbortSignal } = {}): Promise<JsonObject> {
-    const raw = await loadNativeAgentAddon().runWorkflowGraphJson(stringifyJson({ handle: this.handle, workflow_id: this.cf_workflow_id, graph: this.graph(), initial_state: initialState, registered_handlers: fallback === undefined ? [...this.stepHandlers.keys()] : undefined, raise_on_pending_approval: this.raisesOnPendingApproval }),
-    graphStepCallback(this.stepHandlers, fallback), options.signal);
+   * with ApprovalRequiredError. Callbacks may return promises; aborting signal reaches Rust's cancellation token. */
+  async runAsync(initialState: JsonValue,
+    signal?: AbortSignal): Promise<JsonObject> {
+    const raw = await loadNativeAgentAddon().runWorkflowGraphJson(stringifyJson({ handle: this.handle, workflow_id: this.cf_workflow_id, graph: this.graph(), initial_state: initialState, registered_handlers: [...this.stepHandlers.keys()], raise_on_pending_approval: this.raisesOnPendingApproval }),
+    graphStepCallback(this.stepHandlers, undefined), signal);
     return parseJson(raw) as JsonObject;
   }
 }
@@ -6639,8 +8773,8 @@ export class EvaluationClient {
     return this.client.invoke<JsonObject>(Op.EvalFormatScoreboard, { suite: req.suite }).scoreboard as string;
   }
   /** Calls Rust operation eval.case_id; returns its 'id' field. */
-  caseId(req: { input?: string; id?: string } = {}): string {
-    return this.client.invoke<JsonObject>(Op.EvalCaseId, { input: req.input, id: req.id }).id as string;
+  caseId(req: { input?: string; id?: string; extra?: JsonObject } = {}): string {
+    return this.client.invoke<JsonObject>(Op.EvalCaseId, { ...req?.extra, input: req.input, id: req.id }).id as string;
   }
   /** Calls Rust operation eval.normalize_concurrency; returns its 'concurrency' field. */
   normalizeConcurrency(req: { concurrency?: number } = {}): number {
@@ -6651,32 +8785,32 @@ export class EvaluationClient {
     return this.client.invoke<JsonObject>(Op.EvalValidateCases, { cases: req.cases }).cases as JsonObject[];
   }
   /** Calls Rust operation eval.case; returns the response. */
-  evaluateCase(req: { case?: JsonObject; result?: JsonObject; content?: string; caseId?: string; executionError?: string; cancelled?: boolean; history?: JsonObject[]; durationMs?: number; totalTokens?: number; totalCostUsd?: number; expectedTools?: string[]; expectedToolSequence?: string[]; expectedToolCalls?: JsonObject[]; forbiddenTools?: string[]; expectedOutputContains?: string; expectedRegex?: string; expectedOutputSchema?: JsonObject; maxTurns?: number; maxTokens?: number; agentResult?: JsonObject } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.EvalCase, { case: req.case, result: req.result, content: req.content, case_id: req.caseId, execution_error: req.executionError, cancelled: req.cancelled, history: req.history, duration_ms: req.durationMs, total_tokens: req.totalTokens, total_cost_usd: req.totalCostUsd, expected_tools: req.expectedTools, expected_tool_sequence: req.expectedToolSequence, expected_tool_calls: req.expectedToolCalls, forbidden_tools: req.forbiddenTools, expected_output_contains: req.expectedOutputContains, expected_regex: req.expectedRegex, expected_output_schema: req.expectedOutputSchema, max_turns: req.maxTurns, max_tokens: req.maxTokens, agent_result: req.agentResult });
+  evaluateCase(req: { case?: JsonObject; result?: JsonObject; content?: string; caseId?: string; executionError?: string; cancelled?: boolean; history?: JsonObject[]; durationMs?: number; totalTokens?: number; totalCostUsd?: number; expectedTools?: string[]; expectedToolSequence?: string[]; expectedToolCalls?: JsonObject[]; forbiddenTools?: string[]; expectedOutputContains?: string; expectedRegex?: string; expectedOutputSchema?: JsonObject; maxTurns?: number; maxTokens?: number; agentResult?: JsonObject; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.EvalCase, { ...req?.extra, case: req.case, result: req.result, content: req.content, case_id: req.caseId, execution_error: req.executionError, cancelled: req.cancelled, history: req.history, duration_ms: req.durationMs, total_tokens: req.totalTokens, total_cost_usd: req.totalCostUsd, expected_tools: req.expectedTools, expected_tool_sequence: req.expectedToolSequence, expected_tool_calls: req.expectedToolCalls, forbidden_tools: req.forbiddenTools, expected_output_contains: req.expectedOutputContains, expected_regex: req.expectedRegex, expected_output_schema: req.expectedOutputSchema, max_turns: req.maxTurns, max_tokens: req.maxTokens, agent_result: req.agentResult });
   }
   /** Calls Rust operation eval.assert; returns the response. */
-  assertCase(req: { content?: string; turns?: number; totalTokens?: number; toolsCalled?: string[]; expectedTools?: string[]; expectedToolSequence?: string[]; expectedToolCalls?: JsonObject[]; observedToolCalls?: JsonObject[]; forbiddenTools?: string[]; expectedOutputContains?: string; expectedRegex?: string; expectedOutputSchema?: JsonObject; maxTurns?: number; maxTokens?: number } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.EvalAssert, { content: req.content, turns: req.turns, total_tokens: req.totalTokens, tools_called: req.toolsCalled, expected_tools: req.expectedTools, expected_tool_sequence: req.expectedToolSequence, expected_tool_calls: req.expectedToolCalls, observed_tool_calls: req.observedToolCalls, forbidden_tools: req.forbiddenTools, expected_output_contains: req.expectedOutputContains, expected_regex: req.expectedRegex, expected_output_schema: req.expectedOutputSchema, max_turns: req.maxTurns, max_tokens: req.maxTokens });
+  assertCase(req: { content?: string; turns?: number; totalTokens?: number; toolsCalled?: string[]; expectedTools?: string[]; expectedToolSequence?: string[]; expectedToolCalls?: JsonObject[]; observedToolCalls?: JsonObject[]; forbiddenTools?: string[]; expectedOutputContains?: string; expectedRegex?: string; expectedOutputSchema?: JsonObject; maxTurns?: number; maxTokens?: number; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.EvalAssert, { ...req?.extra, content: req.content, turns: req.turns, total_tokens: req.totalTokens, tools_called: req.toolsCalled, expected_tools: req.expectedTools, expected_tool_sequence: req.expectedToolSequence, expected_tool_calls: req.expectedToolCalls, observed_tool_calls: req.observedToolCalls, forbidden_tools: req.forbiddenTools, expected_output_contains: req.expectedOutputContains, expected_regex: req.expectedRegex, expected_output_schema: req.expectedOutputSchema, max_turns: req.maxTurns, max_tokens: req.maxTokens });
   }
   /** Calls Rust operation eval.aggregate; returns the response. */
-  aggregate(req: { results?: JsonObject[] } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.EvalAggregate, { results: req.results });
+  aggregate(req: { results?: JsonObject[]; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.EvalAggregate, { ...req?.extra, results: req.results });
   }
   /** Calls Rust operation eval.suite; returns the response. */
   buildSuite(req: { cases: JsonObject[]; handle?: string; runId?: string; captures?: JsonObject[]; captureArtifact?: boolean; captureInputs?: boolean }): JsonObject {
     return this.client.invoke<JsonObject>(Op.EvalSuite, { handle: req.handle, run_id: req.runId, captures: req.captures, capture_artifact: req.captureArtifact, capture_inputs: req.captureInputs, cases: req.cases });
   }
   /** Calls Rust operation eval.run.prepare; returns the response. */
-  prepareRun(req: { cases: JsonObject[]; concurrency?: number; handle?: string; runId?: string; claimedAt?: number; captureArtifact?: boolean; captureInputs?: boolean; scheduler?: boolean }): JsonObject {
-    return this.client.invoke<JsonObject>(Op.EvalRunPrepare, { cases: req.cases, concurrency: req.concurrency, handle: req.handle, run_id: req.runId, claimed_at: req.claimedAt, capture_artifact: req.captureArtifact, capture_inputs: req.captureInputs, scheduler: req.scheduler });
+  prepareRun(req: { cases: JsonObject[]; concurrency?: number; handle?: string; runId?: string; claimedAt?: number; captureArtifact?: boolean; captureInputs?: boolean; scheduler?: boolean; extra?: JsonObject }): JsonObject {
+    return this.client.invoke<JsonObject>(Op.EvalRunPrepare, { ...req?.extra, cases: req.cases, concurrency: req.concurrency, handle: req.handle, run_id: req.runId, claimed_at: req.claimedAt, capture_artifact: req.captureArtifact, capture_inputs: req.captureInputs, scheduler: req.scheduler });
   }
   /** Calls Rust operation eval.run.record_case; returns the response. */
-  recordRunCase(req: { startTimer?: boolean; timerHandle?: string; case?: JsonObject; agentResult?: JsonObject; durationMs?: number; result?: JsonObject; runHandle?: string; assignmentId?: string } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.EvalRunRecordCase, { start_timer: req.startTimer, timer_handle: req.timerHandle, case: req.case, agent_result: req.agentResult, duration_ms: req.durationMs, result: req.result, run_handle: req.runHandle, assignment_id: req.assignmentId });
+  recordRunCase(req: { startTimer?: boolean; timerHandle?: string; case?: JsonObject; agentResult?: JsonObject; durationMs?: number; result?: JsonObject; runHandle?: string; assignmentId?: string; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.EvalRunRecordCase, { ...req?.extra, start_timer: req.startTimer, timer_handle: req.timerHandle, case: req.case, agent_result: req.agentResult, duration_ms: req.durationMs, result: req.result, run_handle: req.runHandle, assignment_id: req.assignmentId });
   }
   /** Calls Rust operation eval.run.finish; returns the response. */
-  finishRun(req: { status?: "completed" | "failed" | "cancelled"; cases?: JsonObject[]; captures?: JsonObject[]; captureArtifact?: boolean; captureInputs?: boolean; handle?: string; runId?: string; runHandle?: string } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.EvalRunFinish, { status: req.status, cases: req.cases, captures: req.captures, capture_artifact: req.captureArtifact, capture_inputs: req.captureInputs, handle: req.handle, run_id: req.runId, run_handle: req.runHandle });
+  finishRun(req: { status?: "completed" | "failed" | "cancelled"; cases?: JsonObject[]; captures?: JsonObject[]; captureArtifact?: boolean; captureInputs?: boolean; handle?: string; runId?: string; runHandle?: string; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.EvalRunFinish, { ...req?.extra, status: req.status, cases: req.cases, captures: req.captures, capture_artifact: req.captureArtifact, capture_inputs: req.captureInputs, handle: req.handle, run_id: req.runId, run_handle: req.runHandle });
   }
   /** Calls Rust operation eval.replay_artifact; returns the response. */
   replayArtifact(req: { artifact: JsonObject; requireReplayable?: boolean }): JsonObject {
@@ -6804,8 +8938,8 @@ export class EventBus {
     this.client.invoke<JsonObject>(Op.EventsClearFailures, { handle: this.handle });
   }
   /** Calls Rust operation events.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(req: { agentName?: string | null } = {}): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.EventsAgentTools, { agent_name: req.agentName, handle: this.handle }).tools as unknown as ToolDefinition[]);
+  agentTools(req: { agentName?: string | null } = {}): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.EventsAgentTools, { agent_name: req.agentName, handle: this.handle }).tools as unknown as Tool[]);
   }
   /** Calls Rust operation events.tool_action; returns the response. */
   runTool(req: { name: string; arguments?: JsonObject; agentName?: string | null }): JsonObject {
@@ -6864,16 +8998,16 @@ export class HttpServerPolicy {
     this.setup(client);
   }
   /** Calls Rust operation server.validate_bind; returns the response. */
-  validateBind(req: { host?: string; hasAuthToken?: boolean; requestTimeoutSeconds?: number | null; port?: number | null; maxBodyBytes?: number | null; publicBaseUrl?: string | null; webhookUrl?: string | null; webhookTimeoutSeconds?: number | null; handlerTimeoutMs?: number | null; keepaliveSeconds?: number | null } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.ServerValidateBind, { host: req.host, has_auth_token: req.hasAuthToken, request_timeout_seconds: req.requestTimeoutSeconds, port: req.port, max_body_bytes: req.maxBodyBytes, public_base_url: req.publicBaseUrl, webhook_url: req.webhookUrl, webhook_timeout_seconds: req.webhookTimeoutSeconds, handler_timeout_ms: req.handlerTimeoutMs, keepalive_seconds: req.keepaliveSeconds });
+  validateBind(req: { host?: string; hasAuthToken?: boolean; requestTimeoutSeconds?: number | null; port?: number | null; maxBodyBytes?: number | null; publicBaseUrl?: string | null; webhookUrl?: string | null; webhookTimeoutSeconds?: number | null; handlerTimeoutMs?: number | null; keepaliveSeconds?: number | null; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.ServerValidateBind, { ...req?.extra, host: req.host, has_auth_token: req.hasAuthToken, request_timeout_seconds: req.requestTimeoutSeconds, port: req.port, max_body_bytes: req.maxBodyBytes, public_base_url: req.publicBaseUrl, webhook_url: req.webhookUrl, webhook_timeout_seconds: req.webhookTimeoutSeconds, handler_timeout_ms: req.handlerTimeoutMs, keepalive_seconds: req.keepaliveSeconds });
   }
   /** Calls Rust operation server.validate_request; returns the response. */
-  validateRequest(req: { authToken?: string | null; authorization?: string; contentLength?: number; transferEncoding?: string | null; hasContentLength?: boolean; maxBodyBytes?: number } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.ServerValidateRequest, { auth_token: req.authToken, authorization: req.authorization, content_length: req.contentLength, transfer_encoding: req.transferEncoding, has_content_length: req.hasContentLength, max_body_bytes: req.maxBodyBytes });
+  validateRequest(req: { authToken?: string | null; authorization?: string; contentLength?: number; transferEncoding?: string | null; hasContentLength?: boolean; maxBodyBytes?: number; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.ServerValidateRequest, { ...req?.extra, auth_token: req.authToken, authorization: req.authorization, content_length: req.contentLength, transfer_encoding: req.transferEncoding, has_content_length: req.hasContentLength, max_body_bytes: req.maxBodyBytes });
   }
   /** Calls Rust operation server.route; returns the response. */
-  planRoute(req: { method: string; target: string; body?: string; accept?: string }): JsonObject {
-    return this.client.invoke<JsonObject>(Op.ServerRoute, { method: req.method, target: req.target, body: req.body, accept: req.accept });
+  planRoute(req: { method: string; target: string; body?: string; accept?: string; extra?: JsonObject }): JsonObject {
+    return this.client.invoke<JsonObject>(Op.ServerRoute, { ...req?.extra, method: req.method, target: req.target, body: req.body, accept: req.accept });
   }
   /** Calls Rust operation server.response_plan; returns the response. */
   responsePlan(req: { outcome?: "ok" | "health" | "approval_required" | "unauthorized" | "bad_request" | "timeout" | "request_too_large" | "not_found" | "lookup_error" | "not_configured" | "server_error" | "resume_error" | "internal_error" | "cancelled" | "handler_timeout"; data?: JsonValue; error?: string; path?: string; snapshotId?: string | null; reason?: string; action?: JsonValue; resumeUrl?: string | null; publicBaseUrl?: string | null; status?: number } = {}): JsonObject {
@@ -6888,8 +9022,8 @@ export class HttpServerPolicy {
     return this.client.invoke<JsonObject>(Op.ServerStreamRecord, { format: req.format, event_type: req.eventType, data: req.data, comment: req.comment, event_source: req.eventSource, chunked: req.chunked }).record as string;
   }
   /** Calls Rust operation server.sse_frame; returns its 'frame' field. */
-  sseFrame(req: { eventType?: string | null; data?: JsonValue; comment?: string } = {}): string {
-    return this.client.invoke<JsonObject>(Op.ServerSseFrame, { event_type: req.eventType, data: req.data, comment: req.comment }).frame as string;
+  sseFrame(req: { eventType?: string | null; data?: JsonValue; comment?: string; extra?: JsonObject } = {}): string {
+    return this.client.invoke<JsonObject>(Op.ServerSseFrame, { ...req?.extra, event_type: req.eventType, data: req.data, comment: req.comment }).frame as string;
   }
   /** Calls Rust operation server.json_body; returns the response. */
   jsonBody(req: { data: JsonValue }): JsonObject {
@@ -6939,8 +9073,8 @@ export class McpClient {
     this.client.invoke(Op.McpTransportClose, { handle: this.handle });
   }
   /** Calls Rust operation mcp.transport.list_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  listTools(): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.McpTransportListTools, { handle: this.handle }).tools as unknown as ToolDefinition[]);
+  listTools(): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.McpTransportListTools, { handle: this.handle }).tools as unknown as Tool[]);
   }
   /** Calls Rust operation mcp.transport.call_tool; returns its 'text' field. */
   callTool(req: { name: string; arguments?: JsonObject }): string {
@@ -6971,8 +9105,8 @@ export class McpClient {
     this.client.invoke<JsonObject>(Op.McpTransportNotify, { handle: this.handle, method: req.method, params: req.params });
   }
   /** Calls Rust operation mcp.transport.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.McpTransportAgentTools, { handle: this.handle }).tools as unknown as ToolDefinition[]);
+  agentTools(): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.McpTransportAgentTools, { handle: this.handle }).tools as unknown as Tool[]);
   }
 }
 
@@ -6990,15 +9124,11 @@ export class McpToolSet {
     this.closed = false;
     return this;
   }
-  /** Calls Rust operation mcp.transport.start for a new mcp_transport handle the facade owns: close() releases it. */
-  constructor(client: IshClient, req: { command?: string[]; url?: string; cwd?: string | null; env?: JsonObject | null; headers?: JsonObject | null; timeout?: number; clientName?: string | null; clientVersion?: string | null; maxCatalogPages?: number | null } = {}) {
+  /** Calls Rust operation mcp.transport.start for a new mcp_transport handle the facade owns (close() releases it), or, with `mcpTransport`, borrows that McpClient's handle (close() leaves it open). */
+  constructor(client: IshClient, req: { command?: string[]; url?: string; cwd?: string | null; env?: JsonObject | null; headers?: JsonObject | null; timeout?: number; clientName?: string | null; clientVersion?: string | null; maxCatalogPages?: number | null; mcpTransport?: McpClient } = {}) {
+    if (req.mcpTransport) { this.setup((req.mcpTransport as unknown as { client: IshClient }).client, req.mcpTransport.handle, false); return; }
     const data = client.invoke<JsonObject>(Op.McpTransportStart, { command: req.command, url: req.url, cwd: req.cwd, env: req.env, headers: req.headers, timeout: req.timeout, client_name: req.clientName, client_version: req.clientVersion, max_catalog_pages: req.maxCatalogPages });
     this.setup(client, data.handle as string, true);
-  }
-  /** Borrows the McpClient's handle; close() leaves it open (the McpClient owns it). */
-  static withMcpClient(owner: McpClient): McpToolSet {
-    const client = (owner as unknown as { client: IshClient }).client;
-    return (Object.create(McpToolSet.prototype) as McpToolSet).setup(client, owner.handle, false);
   }
   /** Wraps a Rust mcp_transport handle the host already holds; close() releases it. */
   static fromHandle(client: IshClient, handle: string): McpToolSet {
@@ -7011,8 +9141,8 @@ export class McpToolSet {
     this.client.invoke(Op.McpTransportClose, { handle: this.handle });
   }
   /** Calls Rust operation mcp.transport.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  tools(): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.McpTransportAgentTools, { handle: this.handle }).tools as unknown as ToolDefinition[]);
+  tools(): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.McpTransportAgentTools, { handle: this.handle }).tools as unknown as Tool[]);
   }
 }
 
@@ -7031,8 +9161,8 @@ export class MemoryStore {
     return this;
   }
   /** Calls Rust operation memory.create and owns the returned handle. */
-  constructor(client: IshClient, req: { defaultScope?: string; namespace?: string } = {}, persistence?: PersistenceStore) {
-    const data = client.invoke<JsonObject>(Op.MemoryCreate, { default_scope: req.defaultScope, persistence_handle: persistence?.handle, namespace: req.namespace });
+  constructor(client: IshClient, req: { defaultScope?: string; persistenceHandle?: string; namespace?: string } = {}, persistence?: PersistenceStore) {
+    const data = client.invoke<JsonObject>(Op.MemoryCreate, { default_scope: req.defaultScope, persistence_handle: persistence?.handle ?? req?.persistenceHandle, namespace: req.namespace });
     this.setup(client, data.handle as string, true);
   }
   /** Wraps a Rust memory handle the host already holds; close() releases it. */
@@ -7070,8 +9200,8 @@ export class MemoryStore {
     this.client.invoke<JsonObject>(Op.MemoryClear, { handle: this.handle });
   }
   /** Calls Rust operation memory.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.MemoryAgentTools, { handle: this.handle }).tools as unknown as ToolDefinition[]);
+  agentTools(): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.MemoryAgentTools, { handle: this.handle }).tools as unknown as Tool[]);
   }
 }
 
@@ -7138,7 +9268,7 @@ export class MetricsInterceptor {
   }
   /** Calls Rust operation metrics.observer; returns its 'observer' field. */
   observer(req: { events?: ("before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error")[] | null; entityTypes?: ("agent" | "model" | "tool" | "subagent" | "workflow")[] | null } = {}): ops.LifecycleObserver {
-    return this.client.invoke<JsonObject>(Op.MetricsObserver, { handle: this.handle, events: req.events, entity_types: req.entityTypes }).observer as ops.LifecycleObserver;
+    return this.client.invoke<JsonObject>(Op.MetricsObserver, { handle: this.handle, events: req.events, entity_types: req.entityTypes }).observer as unknown as ops.LifecycleObserver;
   }
 }
 
@@ -7154,28 +9284,28 @@ export class ModelProviders {
     this.setup(client);
   }
   /** Calls Rust operation model.config; returns its 'config' field. */
-  anthropic(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null } = {}): ops.ModelConfig {
-    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "anthropic", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as ops.ModelConfig;
+  anthropic(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; provider?: string | null } = {}): ops.ModelConfig {
+    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "anthropic", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as unknown as ops.ModelConfig;
   }
   /** Calls Rust operation model.config; returns its 'config' field. */
-  gemini(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null } = {}): ops.ModelConfig {
-    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "gemini", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as ops.ModelConfig;
+  gemini(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; provider?: string | null } = {}): ops.ModelConfig {
+    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "gemini", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as unknown as ops.ModelConfig;
   }
   /** Calls Rust operation model.config; returns its 'config' field. */
-  openaiChat(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null } = {}): ops.ModelConfig {
-    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "openai_chat", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as ops.ModelConfig;
+  openaiChat(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; provider?: string | null } = {}): ops.ModelConfig {
+    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "openai_chat", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as unknown as ops.ModelConfig;
   }
   /** Calls Rust operation model.config; returns its 'config' field. */
-  openaiResponses(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null } = {}): ops.ModelConfig {
-    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "openai_responses", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as ops.ModelConfig;
+  openaiResponses(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; provider?: string | null } = {}): ops.ModelConfig {
+    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "openai_responses", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as unknown as ops.ModelConfig;
   }
   /** Calls Rust operation model.config; returns its 'config' field. */
-  openaiCompatible(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null } = {}): ops.ModelConfig {
-    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "openai_compatible", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as ops.ModelConfig;
+  openaiCompatible(req: { model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null; provider?: string | null } = {}): ops.ModelConfig {
+    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: "openai_compatible", model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as unknown as ops.ModelConfig;
   }
   /** Calls Rust operation model.config; returns its 'config' field. */
   resolve(req: { provider?: string | null; model?: string | null; baseUrl?: string | null; apiKey?: string | null; temperature?: number | null; retryAttempts?: number | null; maxOutputTokens?: number | null; timeout?: number | null; reasoningEffort?: string | null; store?: boolean | null; anthropicPromptCaching?: boolean | null; streamOptionsIncludeUsage?: boolean | null; promptCostPerMillionTokens?: number | null; completionCostPerMillionTokens?: number | null; cachedPromptCostPerMillionTokens?: number | null; cacheWriteCostPerMillionTokens?: number | null; extraHeaders?: JsonObject | null; extraBody?: JsonObject | null; connectTimeout?: number | null; retryBackoffBase?: number | null; retryBackoffMax?: number | null; sseMaxLineBytes?: number | null } = {}): ops.ModelConfig {
-    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: req.provider, model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as ops.ModelConfig;
+    return this.client.invoke<JsonObject>(Op.ModelConfig, { provider: req.provider, model: req.model, base_url: req.baseUrl, api_key: req.apiKey, temperature: req.temperature, retry_attempts: req.retryAttempts, max_output_tokens: req.maxOutputTokens, timeout: req.timeout, reasoning_effort: req.reasoningEffort, store: req.store, anthropic_prompt_caching: req.anthropicPromptCaching, stream_options_include_usage: req.streamOptionsIncludeUsage, prompt_cost_per_million_tokens: req.promptCostPerMillionTokens, completion_cost_per_million_tokens: req.completionCostPerMillionTokens, cached_prompt_cost_per_million_tokens: req.cachedPromptCostPerMillionTokens, cache_write_cost_per_million_tokens: req.cacheWriteCostPerMillionTokens, extra_headers: req.extraHeaders, extra_body: req.extraBody, connect_timeout: req.connectTimeout, retry_backoff_base: req.retryBackoffBase, retry_backoff_max: req.retryBackoffMax, sse_max_line_bytes: req.sseMaxLineBytes }).config as unknown as ops.ModelConfig;
   }
 }
 
@@ -7246,7 +9376,7 @@ export class OTelInterceptor {
   }
   /** Calls Rust operation otel.exporter.observer; returns its 'observer' field. */
   observer(req: { events?: ("before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error")[] | null; entityTypes?: ("agent" | "model" | "tool" | "subagent" | "workflow")[] | null } = {}): ops.LifecycleObserver {
-    return this.client.invoke<JsonObject>(Op.OtelExporterObserver, { handle: this.handle, events: req.events, entity_types: req.entityTypes }).observer as ops.LifecycleObserver;
+    return this.client.invoke<JsonObject>(Op.OtelExporterObserver, { handle: this.handle, events: req.events, entity_types: req.entityTypes }).observer as unknown as ops.LifecycleObserver;
   }
   /** Calls Rust operation otel.exporter.describe; returns the response. */
   describe(): JsonObject {
@@ -7292,16 +9422,16 @@ export class ObjectTable {
     return this.client.invoke<JsonObject>(Op.DataObjectStore, { handle: this.handle, bytes: req.bytes, text: req.text }).reference as string;
   }
   /** Calls Rust operation data.object.get; returns the response (undefined when Rust finds no record). */
-  get(req: { reference: string }): JsonObject | undefined {
-    return absentWhenNull(this.client.invoke<JsonObject>(Op.DataObjectGet, { handle: this.handle, reference: req.reference }));
+  get(req: { reference: string; extra?: JsonObject }): JsonObject | undefined {
+    return absentWhenNull(this.client.invoke<JsonObject>(Op.DataObjectGet, { ...req?.extra, handle: this.handle, reference: req.reference }));
   }
   /** Calls Rust operation data.object.get_str; returns its 'text' field. */
-  getString(req: { reference: string }): string | null {
-    return this.client.invoke<JsonObject>(Op.DataObjectGetStr, { handle: this.handle, reference: req.reference }).text as string | null;
+  getString(req: { reference: string; extra?: JsonObject }): string | null {
+    return this.client.invoke<JsonObject>(Op.DataObjectGetStr, { ...req?.extra, handle: this.handle, reference: req.reference }).text as string | null;
   }
   /** Calls Rust operation data.object.contains; returns its 'contains' field. */
-  contains(req: { reference: string }): boolean {
-    return this.client.invoke<JsonObject>(Op.DataObjectContains, { handle: this.handle, reference: req.reference }).contains as boolean;
+  contains(req: { reference: string; extra?: JsonObject }): boolean {
+    return this.client.invoke<JsonObject>(Op.DataObjectContains, { ...req?.extra, handle: this.handle, reference: req.reference }).contains as boolean;
   }
   /** Calls Rust operation data.object.delete; returns its 'deleted' field. */
   delete(req: { reference: string }): boolean {
@@ -7363,8 +9493,8 @@ export class PermissionsManager {
     return this.client.invoke<JsonObject>(Op.PermissionsExplainFileTool, { handle: this.handle, tool_name: req.toolName, path: req.path }).decision as JsonObject | null;
   }
   /** Calls Rust operation permissions.check_tool_call; returns the response. */
-  checkToolCall(req: { inputPayload?: JsonObject; toolName?: string } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.PermissionsCheckToolCall, { handle: this.handle, input_payload: req.inputPayload, tool_name: req.toolName });
+  checkToolCall(req: { inputPayload?: JsonObject; toolName?: string; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.PermissionsCheckToolCall, { ...req?.extra, handle: this.handle, input_payload: req.inputPayload, tool_name: req.toolName });
   }
   /** Calls Rust operation permissions.describe; returns the response. */
   describe(): JsonObject {
@@ -7514,27 +9644,27 @@ export class PersistenceStore {
     return this.client.invoke<JsonObject>(Op.PersistenceSnapshotReconcileResume, { handle: this.handle, snapshot_id: req.snapshotId, resolution: req.resolution, process_stopped: req.processStopped, safe_to_retry: req.safeToRetry }).reconciled as boolean;
   }
   /** Calls Rust operation persistence.telemetry; returns nothing. */
-  setDiagnosticCapacity(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number } = {}): void {
+  setDiagnosticCapacity(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; action?: "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" } = {}): void {
     this.client.invoke<JsonObject>(Op.PersistenceTelemetry, { handle: this.handle, action: "configure", diagnostic_capacity: req.diagnosticCapacity, operation: req.operation, error_type: req.errorType, message: req.message, timestamp: req.timestamp, elapsed_ms: req.elapsedMs });
   }
   /** Calls Rust operation persistence.telemetry; returns the response. */
-  diagnostics(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number } = {}): JsonObject {
+  diagnostics(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; action?: "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" } = {}): JsonObject {
     return this.client.invoke<JsonObject>(Op.PersistenceTelemetry, { handle: this.handle, action: "diagnostics", diagnostic_capacity: req.diagnosticCapacity, operation: req.operation, error_type: req.errorType, message: req.message, timestamp: req.timestamp, elapsed_ms: req.elapsedMs });
   }
   /** Calls Rust operation persistence.telemetry; returns nothing. */
-  clearDiagnostics(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number } = {}): void {
+  clearDiagnostics(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; action?: "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" } = {}): void {
     this.client.invoke<JsonObject>(Op.PersistenceTelemetry, { handle: this.handle, action: "clear_diagnostics", diagnostic_capacity: req.diagnosticCapacity, operation: req.operation, error_type: req.errorType, message: req.message, timestamp: req.timestamp, elapsed_ms: req.elapsedMs });
   }
   /** Calls Rust operation persistence.telemetry; returns nothing. */
-  recordDiagnostic(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number } = {}): void {
+  recordDiagnostic(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; action?: "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" } = {}): void {
     this.client.invoke<JsonObject>(Op.PersistenceTelemetry, { handle: this.handle, action: "record_diagnostic", diagnostic_capacity: req.diagnosticCapacity, operation: req.operation, error_type: req.errorType, message: req.message, timestamp: req.timestamp, elapsed_ms: req.elapsedMs });
   }
   /** Calls Rust operation persistence.telemetry; returns nothing. */
-  recordCommitLatency(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number } = {}): void {
+  recordCommitLatency(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; action?: "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" } = {}): void {
     this.client.invoke<JsonObject>(Op.PersistenceTelemetry, { handle: this.handle, action: "record_latency", diagnostic_capacity: req.diagnosticCapacity, operation: req.operation, error_type: req.errorType, message: req.message, timestamp: req.timestamp, elapsed_ms: req.elapsedMs });
   }
   /** Calls Rust operation persistence.telemetry; returns the response. */
-  getCommitLatencyPercentiles(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number } = {}): JsonObject {
+  getCommitLatencyPercentiles(req: { diagnosticCapacity?: number; operation?: string; errorType?: string; message?: string; timestamp?: number | null; elapsedMs?: number; action?: "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" } = {}): JsonObject {
     return this.client.invoke<JsonObject>(Op.PersistenceTelemetry, { handle: this.handle, action: "latency_percentiles", diagnostic_capacity: req.diagnosticCapacity, operation: req.operation, error_type: req.errorType, message: req.message, timestamp: req.timestamp, elapsed_ms: req.elapsedMs });
   }
   /** Calls Rust operation persistence.info; returns its 'wal_mode' field. */
@@ -7597,8 +9727,8 @@ export class Plan {
     return this.client.invoke<JsonObject>(Op.PlanMarkdown, { handle: this.handle }).markdown as string;
   }
   /** Calls Rust operation plan.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.PlanAgentTools, { handle: this.handle }).tools as unknown as ToolDefinition[]);
+  agentTools(): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.PlanAgentTools, { handle: this.handle }).tools as unknown as Tool[]);
   }
 }
 
@@ -7619,8 +9749,8 @@ export class ProgressiveContext {
     return this;
   }
   /** Borrows the ContextStore's handle; close() leaves it open (the ContextStore owns it). */
-  constructor(owner: ContextStore, defaultKey?: string) {
-    this.setup((owner as unknown as { client: IshClient }).client, owner.handle, false, defaultKey);
+  constructor(context: ContextStore, defaultKey?: string) {
+    this.setup((context as unknown as { client: IshClient }).client, context.handle, false, defaultKey);
   }
   /** Wraps a Rust context handle the host already holds; close() releases it. */
   static fromHandle(client: IshClient, handle: string, defaultKey?: string): ProgressiveContext {
@@ -7635,12 +9765,12 @@ export class ProgressiveContext {
   /** The 'default_key' request field given to the constructor. */
   get defaultKey(): string | undefined { return this.cf_default_key; }
   /** Calls Rust operation context.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(req: { agentName?: string; defaultKey?: string; storageDir?: string; specsOnlyWithArtifacts?: boolean | null } = {}): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.ContextAgentTools, { handle: this.handle, agent_name: req.agentName, default_key: req.defaultKey ?? this.cf_default_key, blackboard_only: true, storage_dir: req.storageDir, specs_only_with_artifacts: req.specsOnlyWithArtifacts }).tools as unknown as ToolDefinition[]);
+  agentTools(req: { agentName?: string; defaultKey?: string; storageDir?: string; specsOnlyWithArtifacts?: boolean | null; blackboardOnly?: boolean } = {}): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.ContextAgentTools, { handle: this.handle, agent_name: req.agentName, default_key: req.defaultKey ?? this.cf_default_key, blackboard_only: true, storage_dir: req.storageDir, specs_only_with_artifacts: req.specsOnlyWithArtifacts }).tools as unknown as Tool[]);
   }
   /** Calls Rust operation context.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  getTools(req: { agentName?: string; defaultKey?: string; storageDir?: string; specsOnlyWithArtifacts?: boolean | null } = {}): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.ContextAgentTools, { handle: this.handle, agent_name: req.agentName, default_key: req.defaultKey ?? this.cf_default_key, blackboard_only: true, storage_dir: req.storageDir, specs_only_with_artifacts: req.specsOnlyWithArtifacts }).tools as unknown as ToolDefinition[]);
+  getTools(req: { agentName?: string; defaultKey?: string; storageDir?: string; specsOnlyWithArtifacts?: boolean | null; blackboardOnly?: boolean } = {}): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.ContextAgentTools, { handle: this.handle, agent_name: req.agentName, default_key: req.defaultKey ?? this.cf_default_key, blackboard_only: true, storage_dir: req.storageDir, specs_only_with_artifacts: req.specsOnlyWithArtifacts }).tools as unknown as Tool[]);
   }
 }
 
@@ -7725,15 +9855,11 @@ export class RunnerCheckpointStore {
     this.closed = false;
     return this;
   }
-  /** Calls Rust operation persistence.create for a new persistence handle the facade owns: close() releases it. */
-  constructor(client: IshClient, req: { sqliteSynchronous?: string | null; sqliteBusyTimeoutMs?: number | null; path?: string | null; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number } = {}) {
+  /** Calls Rust operation persistence.create for a new persistence handle the facade owns (close() releases it), or, with `persistence`, borrows that PersistenceStore's handle (close() leaves it open). */
+  constructor(client: IshClient, req: { sqliteSynchronous?: string | null; sqliteBusyTimeoutMs?: number | null; path?: string | null; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number; persistence?: PersistenceStore } = {}) {
+    if (req.persistence) { this.setup((req.persistence as unknown as { client: IshClient }).client, req.persistence.handle, false); return; }
     const data = client.invoke<JsonObject>(Op.PersistenceCreate, { sqlite_synchronous: req.sqliteSynchronous, sqlite_busy_timeout_ms: req.sqliteBusyTimeoutMs, path: req.path, mode: req.mode, overflow_policy: req.overflowPolicy, capacity: req.capacity });
     this.setup(client, data.handle as string, true);
-  }
-  /** Borrows the PersistenceStore's handle; close() leaves it open (the PersistenceStore owns it). */
-  static withPersistenceStore(owner: PersistenceStore): RunnerCheckpointStore {
-    const client = (owner as unknown as { client: IshClient }).client;
-    return (Object.create(RunnerCheckpointStore.prototype) as RunnerCheckpointStore).setup(client, owner.handle, false);
   }
   /** Wraps a Rust persistence handle the host already holds; close() releases it. */
   static fromHandle(client: IshClient, handle: string): RunnerCheckpointStore {
@@ -7833,12 +9959,12 @@ export class Sandbox {
     return this.client.invoke<JsonObject>(Op.SandboxEvalExpression, { code: req.code }).output as string;
   }
   /** Calls Rust operation sandbox.process.options; returns the response. */
-  processOptions(req: { defaultTimeout?: number; maxCpuSeconds?: number; maxMemoryBytes?: number; timeoutSeconds?: number | null } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.SandboxProcessOptions, { default_timeout: req.defaultTimeout, max_cpu_seconds: req.maxCpuSeconds, max_memory_bytes: req.maxMemoryBytes, timeout_seconds: req.timeoutSeconds });
+  processOptions(req: { defaultTimeout?: number; maxCpuSeconds?: number; maxMemoryBytes?: number; timeoutSeconds?: number | null; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.SandboxProcessOptions, { ...req?.extra, default_timeout: req.defaultTimeout, max_cpu_seconds: req.maxCpuSeconds, max_memory_bytes: req.maxMemoryBytes, timeout_seconds: req.timeoutSeconds });
   }
   /** Calls Rust operation sandbox.process.format; returns the response. */
-  formatProcessOutput(req: { exitCode?: number | null; stderr?: string; stdout?: string; style?: string; timedOut?: boolean; timeoutSeconds?: number; errorType?: string; errorMessage?: string } = {}): JsonObject {
-    return this.client.invoke<JsonObject>(Op.SandboxProcessFormat, { exit_code: req.exitCode, stderr: req.stderr, stdout: req.stdout, style: req.style, timed_out: req.timedOut, timeout_seconds: req.timeoutSeconds, error_type: req.errorType, error_message: req.errorMessage });
+  formatProcessOutput(req: { exitCode?: number | null; stderr?: string; stdout?: string; style?: string; timedOut?: boolean; timeoutSeconds?: number; errorType?: string; errorMessage?: string; extra?: JsonObject } = {}): JsonObject {
+    return this.client.invoke<JsonObject>(Op.SandboxProcessFormat, { ...req?.extra, exit_code: req.exitCode, stderr: req.stderr, stdout: req.stdout, style: req.style, timed_out: req.timedOut, timeout_seconds: req.timeoutSeconds, error_type: req.errorType, error_message: req.errorMessage });
   }
   /** Calls Rust operation sandbox.process.execute; returns the response. */
   executeProcess(req: { command: string; timeoutMs?: number; cpuTimeSeconds?: number | null; memoryBytes?: number | null; processSandbox?: boolean; disableCpuLimit?: boolean; disableMemoryLimit?: boolean; kernelIsolation?: boolean; network?: boolean; strictCpu?: boolean | null; strictMemory?: boolean | null }): JsonObject {
@@ -7853,8 +9979,8 @@ export class Sandbox {
     return this.client.invoke<JsonObject>(Op.SandboxWasmExecute, { profile: req.profile, module_b64: req.moduleB64, args: req.args, env: req.env, stdin_b64: req.stdinB64, fuel_limit: req.fuelLimit });
   }
   /** Calls Rust operation sandbox.tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(req: { tool?: string } = {}): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.SandboxTools, { tool: req.tool, handle: this.handle }).tools as unknown as ToolDefinition[]);
+  agentTools(req: { tool?: string } = {}): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.SandboxTools, { tool: req.tool, handle: this.handle }).tools as unknown as Tool[]);
   }
   /** Calls Rust operation sandbox.resolve; returns its 'path' field. */
   resolve(req: { path: string }): string {
@@ -7880,8 +10006,8 @@ export class Scratchpad {
     return this;
   }
   /** Calls Rust operation scratchpad.create and owns the returned handle. */
-  constructor(client: IshClient, req: { nodeId?: string } = {}) {
-    const data = client.invoke<JsonObject>(Op.ScratchpadCreate, { node_id: req.nodeId });
+  constructor(client: IshClient, req: { nodeId?: string; extra?: JsonObject } = {}) {
+    const data = client.invoke<JsonObject>(Op.ScratchpadCreate, { ...req?.extra, node_id: req.nodeId });
     this.setup(client, data.handle as string, true);
     this.nodeId = (data.node_id ?? undefined) as string | undefined;
   }
@@ -7896,20 +10022,20 @@ export class Scratchpad {
     this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
   /** Calls Rust operation scratchpad.set; returns nothing. */
-  set(req: { key: string; value: JsonValue; timestamp?: number }): void {
-    this.client.invoke<JsonObject>(Op.ScratchpadSet, { handle: this.handle, key: req.key, value: req.value, timestamp: req.timestamp });
+  set(req: { key: string; value: JsonValue; timestamp?: number; extra?: JsonObject }): void {
+    this.client.invoke<JsonObject>(Op.ScratchpadSet, { ...req?.extra, handle: this.handle, key: req.key, value: req.value, timestamp: req.timestamp });
   }
   /** Calls Rust operation scratchpad.get; returns its 'value' field. */
-  get(req: { key: string }): JsonValue {
-    return this.client.invoke<JsonObject>(Op.ScratchpadGet, { handle: this.handle, key: req.key }).value as JsonValue;
+  get(req: { key: string; extra?: JsonObject }): JsonValue {
+    return this.client.invoke<JsonObject>(Op.ScratchpadGet, { ...req?.extra, handle: this.handle, key: req.key }).value as JsonValue;
   }
   /** Calls Rust operation scratchpad.export; returns the response. */
   export(): JsonObject {
     return this.client.invoke<JsonObject>(Op.ScratchpadExport, { handle: this.handle });
   }
   /** Calls Rust operation scratchpad.merge; returns the response. */
-  merge(req: { entries: JsonObject; nodeId?: string }): JsonObject {
-    return this.client.invoke<JsonObject>(Op.ScratchpadMerge, { handle: this.handle, node_id: req.nodeId, entries: req.entries });
+  merge(req: { entries: JsonObject; nodeId?: string; extra?: JsonObject }): JsonObject {
+    return this.client.invoke<JsonObject>(Op.ScratchpadMerge, { ...req?.extra, handle: this.handle, node_id: req.nodeId, entries: req.entries });
   }
 }
 
@@ -8123,8 +10249,8 @@ export class SkillCatalog {
     return this.client.invoke<JsonObject>(Op.SkillsAttachPrompt, { prompt: req.prompt, catalog_prompt: req.catalogPrompt }).prompt as string;
   }
   /** Calls Rust operation skills.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(req: { maxActive?: number | null } = {}): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.SkillsAgentTools, { handle: this.handle, max_active: req.maxActive }).tools as unknown as ToolDefinition[]);
+  agentTools(req: { maxActive?: number | null } = {}): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.SkillsAgentTools, { handle: this.handle, max_active: req.maxActive }).tools as unknown as Tool[]);
   }
   /** Calls Rust operation skills.bind_tool; returns its 'tool' field. */
   bindTool(req: { tool: JsonObject; skillName: string }): JsonObject {
@@ -8193,8 +10319,8 @@ export class TransactionalSideEffect {
     return this;
   }
   /** Borrows the PersistenceStore's handle; close() leaves it open (the PersistenceStore owns it). */
-  constructor(owner: PersistenceStore) {
-    this.setup((owner as unknown as { client: IshClient }).client, owner.handle, false);
+  constructor(persistence: PersistenceStore) {
+    this.setup((persistence as unknown as { client: IshClient }).client, persistence.handle, false);
   }
   /** Wraps a Rust persistence handle the host already holds; close() releases it. */
   static fromHandle(client: IshClient, handle: string): TransactionalSideEffect {
@@ -8207,23 +10333,23 @@ export class TransactionalSideEffect {
     this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
   /** Runs ish_ffi_transactional_side_effect_run with the facade's handle; execute(input) serves the callback, options.statusLookup (absent: not registered, Rust decides)
-   * serves the reserved callback of the same name; a failure of a callback is rethrown. Callbacks run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); options.token (IshClient.createCancellationToken) cancels it. */
-  execute(req: { intentId: string; stepId: string; idempotencyKey: string; toolName: string; capabilityTier: "StableIdempotency" | "StatusLookup" | "Neither"; arguments?: JsonValue }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { statusLookup?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; token?: bigint } = {}): JsonObject {
+   * serves the reserved callback of the same name; a failure of a callback is rethrown. Callbacks run on this thread (one returning a pending promise ends the call with AsyncHandlerInSyncCallError); token (IshClient.createCancellationToken) cancels it. */
+  execute(req: { intentId: string; stepId: string; idempotencyKey: string; toolName: string; capabilityTier: "StableIdempotency" | "StatusLookup" | "Neither"; arguments?: JsonValue; registeredHandlers?: string[] }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { statusLookup?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown> } = {}, token?: bigint): JsonObject {
     const reserved = new Map([["__ish_status_lookup", options.statusLookup]].filter((entry): entry is [string, (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>] => entry[1] !== undefined));
-    const payload = { ...{ handle: this.handle, intent_id: req.intentId, step_id: req.stepId, idempotency_key: req.idempotencyKey, tool_name: req.toolName, capability_tier: req.capabilityTier, arguments: req.arguments }, registered_handlers: [req.toolName, ...reserved.keys()] };
+    const payload = { ...{ handle: this.handle, intent_id: req.intentId, step_id: req.stepId, idempotency_key: req.idempotencyKey, tool_name: req.toolName, capability_tier: req.capabilityTier, arguments: req.arguments }, registered_handlers: req.registeredHandlers ?? [req.toolName, ...reserved.keys()] };
     const raw = loadNativeAgentAddon().runTransactionalSideEffectSync(stringifyJson(payload),
     hostStepCallback(execute as (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>, undefined,
-      reserved as Map<string, (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>>), options.token, connectorRoute(this.client, this.handle));
+      reserved as Map<string, (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>>), token, connectorRoute(this.client, this.handle));
     return (parseJson(raw) as JsonObject) as JsonObject;
   }
   /** Runs ish_ffi_transactional_side_effect_run with the facade's handle; execute(input) serves the callback, options.statusLookup (absent: not registered, Rust decides)
-   * serves the reserved callback of the same name; a failure of a callback is rethrown. Callbacks may return promises; aborting options.signal reaches Rust's cancellation token. */
-  async executeAsync(req: { intentId: string; stepId: string; idempotencyKey: string; toolName: string; capabilityTier: "StableIdempotency" | "StatusLookup" | "Neither"; arguments?: JsonValue }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { statusLookup?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>; signal?: AbortSignal } = {}): Promise<JsonObject> {
+   * serves the reserved callback of the same name; a failure of a callback is rethrown. Callbacks may return promises; aborting signal reaches Rust's cancellation token. */
+  async executeAsync(req: { intentId: string; stepId: string; idempotencyKey: string; toolName: string; capabilityTier: "StableIdempotency" | "StatusLookup" | "Neither"; arguments?: JsonValue; registeredHandlers?: string[] }, execute: (input: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { statusLookup?: (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown> } = {}, signal?: AbortSignal): Promise<JsonObject> {
     const reserved = new Map([["__ish_status_lookup", options.statusLookup]].filter((entry): entry is [string, (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>] => entry[1] !== undefined));
-    const payload = { ...{ handle: this.handle, intent_id: req.intentId, step_id: req.stepId, idempotency_key: req.idempotencyKey, tool_name: req.toolName, capability_tier: req.capabilityTier, arguments: req.arguments }, registered_handlers: [req.toolName, ...reserved.keys()] };
+    const payload = { ...{ handle: this.handle, intent_id: req.intentId, step_id: req.stepId, idempotency_key: req.idempotencyKey, tool_name: req.toolName, capability_tier: req.capabilityTier, arguments: req.arguments }, registered_handlers: req.registeredHandlers ?? [req.toolName, ...reserved.keys()] };
     const raw = await loadNativeAgentAddon().runTransactionalSideEffectJson(stringifyJson(payload),
-    hostStepCallback(execute as (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>, options.signal,
-      reserved as Map<string, (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>>), options.signal);
+    hostStepCallback(execute as (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>, signal,
+      reserved as Map<string, (input: JsonValue, signal?: AbortSignal) => JsonValue | Promise<JsonValue>>), signal);
     return (parseJson(raw) as JsonObject) as JsonObject;
   }
 }
@@ -8244,8 +10370,8 @@ export class WebTools {
     return this.client.invoke<JsonObject>(Op.WebFetchPage, { url: req.url, max_chars: req.maxChars, timeout_seconds: req.timeoutSeconds, allow_private_hosts: req.allowPrivateHosts, max_redirects: req.maxRedirects, user_agent: req.userAgent, max_response_bytes: req.maxResponseBytes }).output as string;
   }
   /** Calls Rust operation web.tools; returns its 'tools' field, each operation tool bound to run through Rust. */
-  agentTools(): ToolDefinition[] {
-    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.WebTools, {  }).tools as unknown as ToolDefinition[]);
+  agentTools(): Tool[] {
+    return bindRustOperationTools(this.client, this.client.invoke<JsonObject>(Op.WebTools, {  }).tools as unknown as Tool[]);
   }
 }
 
@@ -8253,6 +10379,9 @@ export class WebTools {
  * routes and runs the graph. */
 export class WorkflowGraphBuilder {
   private readonly graph: JsonObject = {};
+
+  /** An empty graph definition. */
+  constructor() {}
 
   /** The assembled graph definition (a deep copy). */
   build(): JsonObject {
@@ -8309,89 +10438,627 @@ export class WorkflowGraphBuilder {
     return this;
   }
 
-  /** Appends a step node; an option left undefined is not sent. */
-  addStep(id: string, handler: string, options: { outputKey?: JsonValue; itemsPath?: JsonValue; maxConcurrency?: JsonValue; maxVisits?: JsonValue; requiresApproval?: JsonValue; compensate?: JsonValue; join?: JsonValue } = {}): this {
-    const node: JsonObject = { "id": id, "handler": handler, "kind": "step" };
-    if (options.outputKey !== undefined) node["output_key"] = options.outputKey;
-    if (options.itemsPath !== undefined) node["items_path"] = options.itemsPath;
-    if (options.maxConcurrency !== undefined) node["max_concurrency"] = options.maxConcurrency;
-    if (options.maxVisits !== undefined) node["max_visits"] = options.maxVisits;
-    if (options.requiresApproval !== undefined) node["requires_approval"] = options.requiresApproval;
-    if (options.compensate !== undefined) node["compensate"] = options.compensate;
-    if (options.join !== undefined) node["join"] = options.join;
-    return this.addNode(node);
+  /** Appends a step node (addNode sets its optional members). */
+  addStep(id: string, handler: string): this {
+    return this.addNode({ "id": id, "handler": handler, "kind": "step" });
   }
 
-  /** Appends a map_fan_out node; an option left undefined is not sent. */
-  addMapFanOut(id: string, handler: string, options: { outputKey?: JsonValue; itemsPath?: JsonValue; maxConcurrency?: JsonValue; maxVisits?: JsonValue; requiresApproval?: JsonValue; compensate?: JsonValue; join?: JsonValue } = {}): this {
-    const node: JsonObject = { "id": id, "handler": handler, "kind": "map_fan_out" };
-    if (options.outputKey !== undefined) node["output_key"] = options.outputKey;
-    if (options.itemsPath !== undefined) node["items_path"] = options.itemsPath;
-    if (options.maxConcurrency !== undefined) node["max_concurrency"] = options.maxConcurrency;
-    if (options.maxVisits !== undefined) node["max_visits"] = options.maxVisits;
-    if (options.requiresApproval !== undefined) node["requires_approval"] = options.requiresApproval;
-    if (options.compensate !== undefined) node["compensate"] = options.compensate;
-    if (options.join !== undefined) node["join"] = options.join;
-    return this.addNode(node);
+  /** Appends a map_fan_out node (addNode sets its optional members). */
+  addMapFanOut(id: string, handler: string): this {
+    return this.addNode({ "id": id, "handler": handler, "kind": "map_fan_out" });
   }
 }
 
+/** One of the closed variants of the Rust schema definition "Condition". Build it with the static constructors;
+ * Rust validates and evaluates it. */
+export class Condition {
+  private constructor(private readonly json: JsonObject) {}
 
-/** Opens a Rust persistence handle over a host StorageConnector (query pushdown when the connector implements query,
- * else scan mode); the returned PersistenceStore owns it. */
-export function openStorageConnector(client: IshClient, connector: StorageConnector, options: {
-  mode?: "Memory" | "DiskSync" | "Tiered";
-  capacity?: number;
-  overflowPolicy?: "Reject" | "ForceFlush" | "Block";
-} = {}): PersistenceStore {
-  const scanMode = typeof connector.query !== "function";
-  if (scanMode && typeof connector.scan !== "function") {
-    throw new TypeError("StorageConnector must implement query(collection, filters, orderBy, descending, limit) or scan(collection)");
+  /** The JSON value of the predicate. */
+  get value(): JsonObject {
+    return this.json;
   }
-  const dispatch = storageConnectorDispatch(connector);
-  // A blocking call gets a pending result back and Rust ends it with async_handler_in_sync_call.
-  const syncCallback = (request: string) => dispatch(request) as string;
-  const asyncCallback = async (request: string) => await dispatch(request);
-  const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({
-    ...(scanMode ? { scan_mode: true } : {}),
-    mode: options.mode,
-    capacity: options.capacity,
-    overflow_policy: options.overflowPolicy,
-  }), asyncCallback);
-  registerStorageCallback(client, handle, syncCallback);
-  return PersistenceStore.fromHandle(client, handle);
+
+  /** The JSON value, for JSON.stringify. */
+  toJSON(): JsonObject {
+    return this.json;
+  }
+
+  /** Builds the ConditionAll variant. */
+  static all(...items: Condition[]): Condition {
+    const members: JsonObject = { "all": items as unknown as JsonValue };
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionAny variant. */
+  static any(...items: Condition[]): Condition {
+    const members: JsonObject = { "any": items as unknown as JsonValue };
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionNot variant. */
+  static not(not: Condition): Condition {
+    const members: JsonObject = { "not": not as unknown as JsonValue };
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="eq"). */
+  static eq(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "eq", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="ne"). */
+  static ne(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "ne", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="gt"). */
+  static gt(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "gt", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="gte"). */
+  static gte(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "gte", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="lt"). */
+  static lt(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "lt", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="lte"). */
+  static lte(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "lte", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="in"). */
+  static in(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "in", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="not_in"). */
+  static notIn(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "not_in", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="contains"). */
+  static contains(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "contains", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionCompare variant (op="starts_with"). */
+  static startsWith(path: string, value?: JsonValue): Condition {
+    const members: JsonObject = { "op": "starts_with", "path": path as unknown as JsonValue };
+    if (value !== undefined) members["value"] = value;
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionUnary variant (op="exists"). */
+  static exists(path: string): Condition {
+    const members: JsonObject = { "op": "exists", "path": path as unknown as JsonValue };
+    return new Condition(members);
+  }
+
+  /** Builds the ConditionUnary variant (op="is_empty"). */
+  static isEmpty(path: string): Condition {
+    const members: JsonObject = { "op": "is_empty", "path": path as unknown as JsonValue };
+    return new Condition(members);
+  }
+}
+/** A sandbox rooted at a directory: every sandbox.create option is a constructor option. It owns a Rust sandbox handle created on the process-wide native library; close() releases it. */
+export class LocalSandbox {
+  private readonly client: IshClient;
+  private readonly handle: string;
+  private readonly rootDirValue: string;
+  private readonly defaultTimeoutValue: number;
+  private readonly maxCpuSecondsValue: number | null;
+  private readonly maxMemoryBytesValue: number | null;
+  private closed = false;
+  /** Calls Rust operation sandbox.create; an omitted option keeps Rust's default. */
+  constructor(req: { rootDir?: string; defaultTimeout?: number; maxCpuSeconds?: number; maxMemoryBytes?: number; strictCpu?: boolean; strictMemory?: boolean; processSandbox?: boolean; kernelIsolation?: boolean; network?: boolean } = {}) {
+    this.client = new IshClient();
+    const created = this.client.invoke<ops.SandboxCreateResponse>(Op.SandboxCreate, { root_dir: req.rootDir, default_timeout: req.defaultTimeout, max_cpu_seconds: req.maxCpuSeconds, max_memory_bytes: req.maxMemoryBytes, strict_cpu: req.strictCpu, strict_memory: req.strictMemory, process_sandbox: req.processSandbox, kernel_isolation: req.kernelIsolation, network: req.network });
+    this.handle = created.handle;
+    this.rootDirValue = created.root_dir;
+    this.defaultTimeoutValue = created.default_timeout;
+    this.maxCpuSecondsValue = created.max_cpu_seconds;
+    this.maxMemoryBytesValue = created.max_memory_bytes;
+  }
+  /** Releases the Rust sandbox handle (operation handle.close); later calls do nothing. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.client.handleClose({ handle: this.handle });
+  }
+  /** The 'root_dir' of the creating operation's response. */
+  get rootDir(): string {
+    return this.rootDirValue;
+  }
+  /** The 'default_timeout' of the creating operation's response. */
+  get defaultTimeout(): number {
+    return this.defaultTimeoutValue;
+  }
+  /** The 'max_cpu_seconds' of the creating operation's response. */
+  get maxCpuSeconds(): number | null {
+    return this.maxCpuSecondsValue;
+  }
+  /** The 'max_memory_bytes' of the creating operation's response. */
+  get maxMemoryBytes(): number | null {
+    return this.maxMemoryBytesValue;
+  }
+  /** Calls Rust operation sandbox.read_file and returns the response's 'output' field. */
+  readFile(req: { path: string; offset?: number; limit?: number }): string {
+    return this.client.invoke<ops.SandboxReadFileResponse>(Op.SandboxReadFile, { handle: this.handle, path: req.path, offset: req.offset, limit: req.limit }).output;
+  }
+  /** Calls Rust operation sandbox.write_file and returns the response's 'output' field. */
+  writeFile(req: { path: string; content?: string }): string {
+    return this.client.invoke<ops.SandboxWriteFileResponse>(Op.SandboxWriteFile, { handle: this.handle, path: req.path, content: req.content }).output;
+  }
+  /** Calls Rust operation sandbox.edit_file and returns the response's 'output' field. */
+  editFile(req: { path: string; target: string; replacement?: string }): string {
+    return this.client.invoke<ops.SandboxEditFileResponse>(Op.SandboxEditFile, { handle: this.handle, path: req.path, target: req.target, replacement: req.replacement }).output;
+  }
+  /** Calls Rust operation sandbox.delete and returns the response's 'output' field. */
+  delete(req: { path: string; recursive?: boolean }): string {
+    return this.client.invoke<ops.SandboxDeleteResponse>(Op.SandboxDelete, { handle: this.handle, path: req.path, recursive: req.recursive }).output;
+  }
+  /** Calls Rust operation sandbox.ls and returns the response's 'output' field. */
+  ls(req: { path?: string } = {}): string {
+    return this.client.invoke<ops.SandboxLsResponse>(Op.SandboxLs, { handle: this.handle, path: req.path }).output;
+  }
+  /** Calls Rust operation sandbox.glob and returns the response's 'output' field. */
+  glob(req: { pattern?: string; path?: string } = {}): string {
+    return this.client.invoke<ops.SandboxGlobResponse>(Op.SandboxGlob, { handle: this.handle, pattern: req.pattern, path: req.path }).output;
+  }
+  /** Calls Rust operation sandbox.grep and returns the response's 'output' field. */
+  grep(req: { query: string; path?: string; caseSensitive?: boolean }): string {
+    return this.client.invoke<ops.SandboxGrepResponse>(Op.SandboxGrep, { handle: this.handle, query: req.query, path: req.path, case_sensitive: req.caseSensitive }).output;
+  }
+  /** Calls Rust operation sandbox.execute off the event loop and resolves to the command's output. */
+  async executeAsync(req: { command: string; timeout?: number }): Promise<string> {
+    return (await invokeRustOperationAsync<ops.SandboxExecuteResponse>(Op.SandboxExecute, { handle: this.handle, command: req.command, timeout: req.timeout })).output;
+  }
 }
 
-/** Opens a Rust persistence handle whose workflow step storage is served by the host adapter (callback steps). */
-export function openWorkflowAdapter(client: IshClient, adapter: WorkflowPersistenceAdapter): PersistenceStore {
-  const dispatch = workflowAdapterDispatch(adapter);
-  const syncCallback = (request: string) => dispatch(request) as string;
-  const handle = loadNativeAgentAddon().createStorageConnector(stringifyJson({ workflow_adapter: true }),
-    async (request: string) => await dispatch(request));
-  registerStorageCallback(client, handle, syncCallback);
-  return PersistenceStore.fromHandle(client, handle);
+/** A sandbox whose commands run under Rust's process-sandbox limits. It owns a Rust sandbox handle created on the process-wide native library; close() releases it. */
+export class ProcessSandbox {
+  private readonly client: IshClient;
+  private readonly handle: string;
+  private readonly rootDirValue: string;
+  private readonly defaultTimeoutValue: number;
+  private readonly maxCpuSecondsValue: number | null;
+  private readonly maxMemoryBytesValue: number | null;
+  private closed = false;
+  /** Calls Rust operation sandbox.create; an omitted option keeps Rust's default. */
+  constructor(req: { rootDir?: string; maxMemoryBytes?: number; maxCpuSeconds?: number; defaultTimeout?: number; strictCpu?: boolean; strictMemory?: boolean } = {}) {
+    this.client = new IshClient();
+    const created = this.client.invoke<ops.SandboxCreateResponse>(Op.SandboxCreate, { root_dir: req.rootDir, max_memory_bytes: req.maxMemoryBytes, max_cpu_seconds: req.maxCpuSeconds, default_timeout: req.defaultTimeout, strict_cpu: req.strictCpu, strict_memory: req.strictMemory, process_sandbox: true });
+    this.handle = created.handle;
+    this.rootDirValue = created.root_dir;
+    this.defaultTimeoutValue = created.default_timeout;
+    this.maxCpuSecondsValue = created.max_cpu_seconds;
+    this.maxMemoryBytesValue = created.max_memory_bytes;
+  }
+  /** Releases the Rust sandbox handle (operation handle.close); later calls do nothing. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.client.handleClose({ handle: this.handle });
+  }
+  /** The 'root_dir' of the creating operation's response. */
+  get rootDir(): string {
+    return this.rootDirValue;
+  }
+  /** The 'default_timeout' of the creating operation's response. */
+  get defaultTimeout(): number {
+    return this.defaultTimeoutValue;
+  }
+  /** The 'max_cpu_seconds' of the creating operation's response. */
+  get maxCpuSeconds(): number | null {
+    return this.maxCpuSecondsValue;
+  }
+  /** The 'max_memory_bytes' of the creating operation's response. */
+  get maxMemoryBytes(): number | null {
+    return this.maxMemoryBytesValue;
+  }
+  /** Calls Rust operation sandbox.read_file and returns the response's 'output' field. */
+  readFile(req: { path: string; offset?: number; limit?: number }): string {
+    return this.client.invoke<ops.SandboxReadFileResponse>(Op.SandboxReadFile, { handle: this.handle, path: req.path, offset: req.offset, limit: req.limit }).output;
+  }
+  /** Calls Rust operation sandbox.write_file and returns the response's 'output' field. */
+  writeFile(req: { path: string; content?: string }): string {
+    return this.client.invoke<ops.SandboxWriteFileResponse>(Op.SandboxWriteFile, { handle: this.handle, path: req.path, content: req.content }).output;
+  }
+  /** Calls Rust operation sandbox.edit_file and returns the response's 'output' field. */
+  editFile(req: { path: string; target: string; replacement?: string }): string {
+    return this.client.invoke<ops.SandboxEditFileResponse>(Op.SandboxEditFile, { handle: this.handle, path: req.path, target: req.target, replacement: req.replacement }).output;
+  }
+  /** Calls Rust operation sandbox.delete and returns the response's 'output' field. */
+  delete(req: { path: string; recursive?: boolean }): string {
+    return this.client.invoke<ops.SandboxDeleteResponse>(Op.SandboxDelete, { handle: this.handle, path: req.path, recursive: req.recursive }).output;
+  }
+  /** Calls Rust operation sandbox.ls and returns the response's 'output' field. */
+  ls(req: { path?: string } = {}): string {
+    return this.client.invoke<ops.SandboxLsResponse>(Op.SandboxLs, { handle: this.handle, path: req.path }).output;
+  }
+  /** Calls Rust operation sandbox.glob and returns the response's 'output' field. */
+  glob(req: { pattern?: string; path?: string } = {}): string {
+    return this.client.invoke<ops.SandboxGlobResponse>(Op.SandboxGlob, { handle: this.handle, pattern: req.pattern, path: req.path }).output;
+  }
+  /** Calls Rust operation sandbox.grep and returns the response's 'output' field. */
+  grep(req: { query: string; path?: string; caseSensitive?: boolean }): string {
+    return this.client.invoke<ops.SandboxGrepResponse>(Op.SandboxGrep, { handle: this.handle, query: req.query, path: req.path, case_sensitive: req.caseSensitive }).output;
+  }
+  /** Calls Rust operation sandbox.execute off the event loop and resolves to the command's output. */
+  async executeAsync(req: { command: string; timeout?: number }): Promise<string> {
+    return (await invokeRustOperationAsync<ops.SandboxExecuteResponse>(Op.SandboxExecute, { handle: this.handle, command: req.command, timeout: req.timeout })).output;
+  }
+}
+
+/** A sandbox whose commands run under the operating system's kernel isolation. It owns a Rust sandbox handle created on the process-wide native library; close() releases it. */
+export class KernelSandbox {
+  private readonly client: IshClient;
+  private readonly handle: string;
+  private readonly rootDirValue: string;
+  private readonly defaultTimeoutValue: number;
+  private readonly maxCpuSecondsValue: number | null;
+  private readonly maxMemoryBytesValue: number | null;
+  private readonly kernelIsolationBackendValue: string | null;
+  private closed = false;
+  private readonly network: boolean | undefined;
+  /** Calls Rust operation sandbox.create; an omitted option keeps Rust's default. */
+  constructor(req: { rootDir?: string; network?: boolean; maxMemoryBytes?: number; maxCpuSeconds?: number; defaultTimeout?: number; strictCpu?: boolean; strictMemory?: boolean } = {}) {
+    this.client = new IshClient();
+    const created = this.client.invoke<ops.SandboxCreateResponse>(Op.SandboxCreate, { root_dir: req.rootDir, network: req.network, max_memory_bytes: req.maxMemoryBytes, max_cpu_seconds: req.maxCpuSeconds, default_timeout: req.defaultTimeout, strict_cpu: req.strictCpu, strict_memory: req.strictMemory, kernel_isolation: true });
+    this.handle = created.handle;
+    this.rootDirValue = created.root_dir;
+    this.defaultTimeoutValue = created.default_timeout;
+    this.maxCpuSecondsValue = created.max_cpu_seconds;
+    this.maxMemoryBytesValue = created.max_memory_bytes;
+    this.kernelIsolationBackendValue = created.kernel_isolation_backend;
+    this.network = req.network;
+  }
+  /** Releases the Rust sandbox handle (operation handle.close); later calls do nothing. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.client.handleClose({ handle: this.handle });
+  }
+  /** The 'root_dir' of the creating operation's response. */
+  get rootDir(): string {
+    return this.rootDirValue;
+  }
+  /** The 'default_timeout' of the creating operation's response. */
+  get defaultTimeout(): number {
+    return this.defaultTimeoutValue;
+  }
+  /** The 'max_cpu_seconds' of the creating operation's response. */
+  get maxCpuSeconds(): number | null {
+    return this.maxCpuSecondsValue;
+  }
+  /** The 'max_memory_bytes' of the creating operation's response. */
+  get maxMemoryBytes(): number | null {
+    return this.maxMemoryBytesValue;
+  }
+  /** The kernel isolation backend Rust detected; null when none is available. */
+  get isolationBackend(): string | null {
+    return this.kernelIsolationBackendValue;
+  }
+  /** Calls Rust operation sandbox.read_file and returns the response's 'output' field. */
+  readFile(req: { path: string; offset?: number; limit?: number }): string {
+    return this.client.invoke<ops.SandboxReadFileResponse>(Op.SandboxReadFile, { handle: this.handle, path: req.path, offset: req.offset, limit: req.limit }).output;
+  }
+  /** Calls Rust operation sandbox.write_file and returns the response's 'output' field. */
+  writeFile(req: { path: string; content?: string }): string {
+    return this.client.invoke<ops.SandboxWriteFileResponse>(Op.SandboxWriteFile, { handle: this.handle, path: req.path, content: req.content }).output;
+  }
+  /** Calls Rust operation sandbox.edit_file and returns the response's 'output' field. */
+  editFile(req: { path: string; target: string; replacement?: string }): string {
+    return this.client.invoke<ops.SandboxEditFileResponse>(Op.SandboxEditFile, { handle: this.handle, path: req.path, target: req.target, replacement: req.replacement }).output;
+  }
+  /** Calls Rust operation sandbox.delete and returns the response's 'output' field. */
+  delete(req: { path: string; recursive?: boolean }): string {
+    return this.client.invoke<ops.SandboxDeleteResponse>(Op.SandboxDelete, { handle: this.handle, path: req.path, recursive: req.recursive }).output;
+  }
+  /** Calls Rust operation sandbox.ls and returns the response's 'output' field. */
+  ls(req: { path?: string } = {}): string {
+    return this.client.invoke<ops.SandboxLsResponse>(Op.SandboxLs, { handle: this.handle, path: req.path }).output;
+  }
+  /** Calls Rust operation sandbox.glob and returns the response's 'output' field. */
+  glob(req: { pattern?: string; path?: string } = {}): string {
+    return this.client.invoke<ops.SandboxGlobResponse>(Op.SandboxGlob, { handle: this.handle, pattern: req.pattern, path: req.path }).output;
+  }
+  /** Calls Rust operation sandbox.grep and returns the response's 'output' field. */
+  grep(req: { query: string; path?: string; caseSensitive?: boolean }): string {
+    return this.client.invoke<ops.SandboxGrepResponse>(Op.SandboxGrep, { handle: this.handle, query: req.query, path: req.path, case_sensitive: req.caseSensitive }).output;
+  }
+  /** Calls Rust operation sandbox.execute off the event loop and resolves to the command's output. */
+  async executeAsync(req: { command: string; timeout?: number }): Promise<string> {
+    return (await invokeRustOperationAsync<ops.SandboxExecuteResponse>(Op.SandboxExecute, { handle: this.handle, command: req.command, timeout: req.timeout, network: this.network })).output;
+  }
+}
+/** An option or request member of an agent.run property has that property's type. */
+export interface RunnerOptions {
+  /** The model: a provider configuration or a model cascade (Rust runs it). */
+  model?: string | ops.ModelConfig | ModelCascade | null;
+  /** The model the host serves (a HostModelProvider); used instead of a Rust-side provider. */
+  model_provider?: HostModelProvider;
+  /** The tools and subagents the runner serves, by name. */
+  primitives?: Record<string, Tool | SubagentDefinition | HostSubagent | Subagent>;
+  /** A Rust persistence store, or a host persistence object. */
+  persistence?: PersistenceStore | HostPersistence | null;
+  /** Rust-backed context the runs mount. */
+  context_store?: ContextStore | null;
+  /** The blob table the runs resolve handles in. */
+  blob_table?: BlobTable | null;
+  /** The object table the runs resolve handles in. */
+  object_table?: ObjectTable | null;
+  /** The data-plane policy the runs obey. */
+  data_plane_policy?: DataPlanePolicy | null;
+  /** The secret masker the runs use. */
+  secret_masker?: SecretMasker | null;
+  /** The host policy engine every run consults (a run's own policy engine replaces it). */
+  policy_engine?: DataPlanePolicyEngine;
+  /** The host lifecycle hook every run calls (sync or async): it returns an updated context or nothing. */
+  lifecycle?: (request: ops.LifecycleRequest) => ops.LifecycleContext | void | Promise<ops.LifecycleContext | void>;
+  /** The agent-callable workflows, by name. */
+  workflows?: Record<string, Tool>;
+  /** The subagents the host serves. */
+  host_subagents?: HostSubagent[];
+  max_turns?: ops.AgentRunRequest["max_turns"];
+  artifact_barrier?: ops.AgentRunRequest["artifact_barrier"];
+  expected_artifacts?: ops.AgentRunRequest["expected_artifacts"];
+  max_artifact_retries?: ops.AgentRunRequest["max_artifact_retries"];
+  auto_virtualize?: ops.AgentRunRequest["auto_virtualize"];
+  virtualize_threshold?: ops.AgentRunRequest["virtualize_threshold"];
+  tombstone_observations?: ops.AgentRunRequest["tombstone_observations"];
+  tombstone_threshold?: ops.AgentRunRequest["tombstone_threshold"];
+  max_unfolded_calls?: ops.AgentRunRequest["max_unfolded_calls"];
+  context_window_tokens?: ops.AgentRunRequest["context_window_tokens"];
+  timeout?: ops.AgentRunRequest["timeout"];
+  resolve_source_data_in_rust?: ops.AgentRunRequest["resolve_source_data_in_rust"];
+  skip_rust_deref?: ops.AgentRunRequest["skip_rust_deref"];
+  structured_output_schema?: ops.AgentRunRequest["structured_output_schema"];
+  structured_output_retries?: ops.AgentRunRequest["structured_output_retries"];
+  context_offload?: ops.AgentRunRequest["context_offload"];
+  sanitize_literal_arguments?: ops.AgentRunRequest["sanitize_literal_arguments"];
+  lifecycle_observers?: ops.AgentRunRequest["lifecycle_observers"];
+  max_cost_usd?: ops.AgentRunRequest["max_cost_usd"];
+  max_total_tokens?: ops.AgentRunRequest["max_total_tokens"];
+  on_budget_exceeded?: ops.AgentRunRequest["on_budget_exceeded"];
+  tool_errors?: ops.AgentRunRequest["tool_errors"];
+  enable_circuit_breaker?: ops.AgentRunRequest["enable_circuit_breaker"];
+  circuit_breaker_threshold?: ops.AgentRunRequest["circuit_breaker_threshold"];
+  prompt_cost_per_million_tokens?: ops.AgentRunRequest["prompt_cost_per_million_tokens"];
+  completion_cost_per_million_tokens?: ops.AgentRunRequest["completion_cost_per_million_tokens"];
+  cached_prompt_cost_per_million_tokens?: ops.AgentRunRequest["cached_prompt_cost_per_million_tokens"];
+  cache_write_cost_per_million_tokens?: ops.AgentRunRequest["cache_write_cost_per_million_tokens"];
+  cost_rate_provenance?: ops.AgentRunRequest["cost_rate_provenance"];
+  guardrails?: ops.AgentRunRequest["guardrails"];
+  reasoning_effort?: ops.AgentRunRequest["reasoning_effort"];
+  max_depth?: ops.AgentRunRequest["max_depth"];
+  pass_by_reference?: ops.AgentRunRequest["pass_by_reference"];
+  preset?: ops.AgentRunRequest["preset"];
+  sovereign?: ops.AgentRunRequest["sovereign"];
+  known_secrets?: ops.AgentRunRequest["known_secrets"];
+  speculative_draft_model?: ops.AgentRunRequest["speculative_draft_model"];
+  speculative_gate?: ops.AgentRunRequest["speculative_gate"];
+  context_compaction?: ops.AgentRunRequest["context_compaction"];
+  compaction_turn_threshold?: ops.AgentRunRequest["compaction_turn_threshold"];
+  agent_name?: ops.AgentRunRequest["agent_name"];
+}
+
+/** One Runner run: the agent.run request fields of the run, over the runner's configuration. */
+export interface RunnerRunRequest {
+  agent_name?: ops.AgentRunRequest["agent_name"];
+  system_prompt?: ops.AgentRunRequest["system_prompt"];
+  user_prompt?: ops.AgentRunRequest["user_prompt"];
+  trace_id?: ops.AgentRunRequest["trace_id"];
+  history?: ops.AgentRunRequest["history"];
+  session_id?: ops.AgentRunRequest["session_id"];
+  expected_artifacts?: ops.AgentRunRequest["expected_artifacts"];
+  artifact_barrier?: ops.AgentRunRequest["artifact_barrier"];
+  checkpoint_run_id?: ops.AgentRunRequest["checkpoint_run_id"];
+  resume_checkpoint?: ops.AgentRunRequest["resume_checkpoint"];
+  execution_fingerprint?: ops.AgentRunRequest["execution_fingerprint"];
+  trace_context?: ops.AgentRunRequest["trace_context"];
+  worker_id?: ops.AgentRunRequest["worker_id"];
+  approved_actions?: ops.AgentRunRequest["approved_actions"];
+  structured_output_schema?: ops.AgentRunRequest["structured_output_schema"];
+  structured_output_retries?: ops.AgentRunRequest["structured_output_retries"];
+  timeout?: ops.AgentRunRequest["timeout"];
+  known_secrets?: ops.AgentRunRequest["known_secrets"];
+  delegation?: ops.AgentRunRequest["delegation"];
+  /** A host policy engine for this run (replaces the runner's). */
+  policy_engine?: DataPlanePolicyEngine;
+}
+
+/** Runs agents over one configuration: it holds the agent.run request its options set and the host objects it serves,
+ * and each run sends one agent.run (the path Agent and IshClient use) with the run's fields on top. `agentName`,
+ * `currentHistory`, `inheritedSourceData` and `sourceData` are the state a run reads and writes. */
+export class Runner {
+  agentName: string | undefined;
+  currentHistory: JsonValue[] = [];
+  inheritedSourceData: Record<string, string> = {};
+  sourceData: Record<string, string> = {};
+  private readonly client: IshClient;
+  private readonly base: JsonObject;
+  private readonly host: Record<string, unknown>;
+  private readonly inFlight = new Set<Promise<unknown>>();
+  private closed = false;
+
+  /** Builds a runner on the process-wide native library from its options; an omitted option keeps Rust's default. Rust's
+   * agent.host_runner.prepare builds the configuration (the base agent.run request) from the plain options and handles;
+   * the runner keeps only the host objects it serves. */
+  constructor(options: RunnerOptions = {}) {
+    this.client = new IshClient();
+    const { model, model_provider, primitives, persistence, context_store, blob_table, object_table, data_plane_policy, secret_masker,
+      policy_engine, lifecycle, workflows, host_subagents, max_turns, artifact_barrier, expected_artifacts, max_artifact_retries, ...config } = options;
+    const store = persistence instanceof PersistenceStore ? persistence : undefined;
+    this.base = this.client.agentHostRunnerPrepare({
+      config: config as JsonObject, model_config: normalizeModel(model ?? undefined), max_turns, artifact_barrier, expected_artifacts, max_artifact_retries,
+      handles: { persistence_handle: store?.handle, blob_table_handle: blob_table?.handle,
+        object_table_handle: object_table?.handle, data_policy_handle: data_plane_policy?.handle, secret_masker_handle: secret_masker?.handle },
+    } as ops.AgentHostRunnerPrepareRequest).request;
+    const [tools, subagents] = runnerPrimitives(primitives ?? {}, host_subagents ?? []);
+    this.host = { model_provider, host_persistence: store ? undefined : persistence, context: context_store, policy_engine, lifecycle, tools,
+      workflows: Object.values(workflows ?? {}), subagents };
+    this.agentName = options.agent_name ?? undefined;
+  }
+
+  /** The agent.run request of one run: the configuration, the host objects, the runner's state and the run's own fields. */
+  private request(run: RunnerRunRequest): Partial<AgentRequest> {
+    return omitUndefined({ ...this.base, ...this.host, agent_name: this.agentName, initial_source_data: { ...this.sourceData },
+      inherited_source_data: { ...this.inheritedSourceData }, ...omitUndefined({ ...run }) }) as Partial<AgentRequest>;
+  }
+
+  /** One run's AgentCall: Rust's agent.request.compose plans it when it starts (the path Agent and IshClient use). */
+  private call(run: RunnerRunRequest): AgentCall {
+    if (this.closed) throw new Error("the runner is closed");
+    const request = this.request(run);
+    return new AgentCall(() => composeAgentRequest(request), { lifecycle: request.lifecycle, policy_engine: request.policy_engine });
+  }
+
+  /** The result of a finished run, whose history becomes `currentHistory`. */
+  private finish(result: AgentResult): AgentResult {
+    this.currentHistory = result.history;
+    return result;
+  }
+
+  /** Tracks an asynchronous run until it settles (`close` waits for it). */
+  private track(pending: Promise<JsonObject>): Promise<AgentResult> {
+    const run = pending.then((result) => this.finish(result as AgentResult));
+    this.inFlight.add(run);
+    const done = () => this.inFlight.delete(run);
+    run.then(done, done);
+    return run;
+  }
+
+  /** One agent.run, blocking: its host callbacks run on this thread. `token` (IshClient.createCancellationToken) cancels it. */
+  run(request: RunnerRunRequest, token?: bigint): AgentResult {
+    return this.finish(this.call(request).run(token));
+  }
+
+  /** The same run as `run`, asynchronous: host callbacks may return promises. `signal` cancels it. */
+  runAsync(request: RunnerRunRequest, signal?: AbortSignal): Promise<AgentResult> {
+    return this.track(this.call(request).runAsync(signal));
+  }
+
+  /** The run's events, blocking: an iterable over Rust's pull stream (the run starts at the first iteration). */
+  stream(request: RunnerRunRequest, token?: bigint): AgentStream {
+    return this.call(request).stream(token);
+  }
+
+  /** The run's events, asynchronously: host callbacks may return promises. `signal` cancels the run. */
+  streamAsync(request: RunnerRunRequest, signal?: AbortSignal): AsyncAgentStream {
+    return this.call(request).streamAsync(signal);
+  }
+
+  /** Stops new runs; with `wait` (the default) it resolves once the asynchronous runs in flight have finished. */
+  async close(wait = true): Promise<void> {
+    this.closed = true;
+    if (wait) for (const run of [...this.inFlight]) await run.catch(() => undefined);
+  }
+}
+
+/** A runner's primitives: its tools, and its subagents after the host subagents. */
+function runnerPrimitives(primitives: NonNullable<RunnerOptions["primitives"]>, hostSubagents: HostSubagent[]): [Tool[], Array<SubagentDefinition | HostSubagent | Subagent>] {
+  const tools: Tool[] = [];
+  const subagents: Array<SubagentDefinition | HostSubagent | Subagent> = [...hostSubagents];
+  for (const [name, primitive] of Object.entries(primitives)) {
+    if (primitive instanceof Tool) tools.push(primitive);
+    else if (primitive instanceof SubagentDefinition || primitive instanceof HostSubagent || primitive instanceof Subagent) subagents.push(primitive);
+    else throw new TypeError(`primitive '${name}' is a Tool, SubagentDefinition, HostSubagent or Subagent`);
+  }
+  return [tools, subagents];
+}
+
+/** Builds a Tool from a host function: the module form of its constructor (Python's tool decorator); options are the constructor's. */
+export function tool(execute: (arguments_: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { name?: string; description?: string; requires_approval?: boolean; read_only?: boolean; return_direct?: boolean; raw_handles?: boolean; secret_inputs?: string[]; unfoldable?: boolean; unfold_strategy?: "zip" | "cartesian_product"; output_schema?: JsonObject; mutates?: boolean; parallel_safe?: boolean; parameters?: JsonObject } = {}): Tool {
+  const { name } = invokeRustOperation<ops.ToolSchemaFromSignatureResponse>(Op.ToolSchemaFromSignature, { name: options.name, entity_type: "tool", function: { name: execute.name } } as unknown as JsonObject);
+  return new Tool({ ...options, name: name as string, execute });
+}
+
+/** Builds a Workflow from a host function: the module form of its constructor (Python's workflow decorator); options are the constructor's. */
+export function workflow(execute: (arguments_: JsonValue, signal?: AbortSignal) => unknown | Promise<unknown>, options: { name?: string; description?: string; requires_approval?: boolean; return_direct?: boolean; parameters?: JsonObject } = {}): Workflow {
+  const { name } = invokeRustOperation<ops.ToolSchemaFromSignatureResponse>(Op.ToolSchemaFromSignature, { name: options.name, entity_type: "workflow", function: { name: execute.name } } as unknown as JsonObject);
+  return new Workflow({ ...options, name: name as string, execute });
+}
+
+/** Builds a Subagent from a host function: the module form of its constructor (Python's subagent decorator); options are the constructor's. */
+export function subagent(execute?: HostSubagentHandler, options: { agent_instance?: Agent; name?: string; description?: string; requires_approval?: boolean; return_direct?: boolean; parameters?: JsonObject } = {}): Subagent {
+  const { name } = invokeRustOperation<ops.ToolSchemaFromSignatureResponse>(Op.ToolSchemaFromSignature, { name: options.name, entity_type: "subagent", function: { name: execute?.name } } as unknown as JsonObject);
+  return new Subagent({ ...options, name: name as string, ...(execute === undefined ? {} : { execute }) });
 }
 
 /**
- * Resolves a persistence argument through Rust's persistence.resolve: nothing or a SQLite path or `sqlite:` DSN opens a
- * SQLite store (in memory when omitted); an existing store is returned as it is. Other backends are refused by Rust.
+ * Calls Rust operation sandbox.tools and returns Rust's filesystem tool set bound to a sandbox: sandboxOrPath is a
+ * LocalSandbox, ProcessSandbox or KernelSandbox, or the root directory of a new LocalSandbox (options.rootDir when omitted).
+ * A sandbox opened here is owned by the returned tool set.
  */
-export function resolvePersistence(client: IshClient, persistence?: string | PersistenceStore | null, options: {
-  mode?: "Memory" | "DiskSync" | "Tiered";
-  capacity?: number;
-  overflowPolicy?: "Reject" | "ForceFlush" | "Block";
-  sqliteSynchronous?: "OFF" | "NORMAL" | "FULL" | "EXTRA";
-  sqliteBusyTimeoutMs?: number;
-} = {}): PersistenceStore {
+export function filesystemTools(sandboxOrPath?: LocalSandbox | ProcessSandbox | KernelSandbox | string | null, options: { rootDir?: string } = {}): SandboxToolSet {
+  const owned = sandboxOrPath instanceof Object ? undefined : new LocalSandbox({ rootDir: (sandboxOrPath ?? options.rootDir) as string });
+  const handle = ((owned ?? sandboxOrPath) as unknown as { handle: string }).handle; // the Rust sandbox handle the sandbox owns
+  const client = new IshClient();
+  let tools: readonly Tool[];
+  try {
+    tools = bindRustOperationTools(client, client.invoke<ops.SandboxToolsResponse>(Op.SandboxTools, { handle }).tools as unknown as Tool[]);
+  } catch (error) {
+    owned?.close(); // the sandbox opened here has no owner when Rust refuses the tool set
+    throw error;
+  }
+  return new (SandboxToolSet as unknown as new (tools: readonly Tool[], owned: LocalSandbox | undefined) => SandboxToolSet)(tools, owned);
+}
+
+/** Rust's filesystem tool set (operation sandbox.tools) bound to a sandbox's Rust handle. It owns the sandbox filesystemTools opened for a path, which closing the tool set closes; a sandbox the caller passed stays open. */
+export class SandboxToolSet {
+  private closed = false;
+
+  private constructor(
+    /** The tool set: Rust operation tools bound to the sandbox's handle. */
+    readonly tools: readonly Tool[],
+    private readonly owned: LocalSandbox | undefined,
+  ) {}
+
+  /** Closes the sandbox the tool set owns, once; a sandbox the caller passed stays open. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.owned?.close();
+  }
+}
+
+/**
+ * Calls Rust operation persistence.resolve on the process-wide native library: nothing or a SQLite path or `sqlite:` DSN
+ * opens a store (in memory when omitted), returned as a new PersistenceStore owning it; an open PersistenceStore is
+ * returned as it is. Rust refuses other backends; an omitted option keeps Rust's default.
+ */
+export function resolvePersistence(persistence?: string | PersistenceStore | null, options: { sqliteSynchronous?: string; sqliteBusyTimeoutMs?: number; mode?: "Memory" | "Tiered" | "DiskSync"; overflowPolicy?: "Reject" | "ForceFlush" | "Block"; capacity?: number } = {}): PersistenceStore {
+  const client = new IshClient();
   const existing = persistence instanceof PersistenceStore ? persistence : undefined;
-  const resolved = client.invoke<{ handle: string; created: boolean }>(Op.PersistenceResolve, {
+  const resolved = client.invoke<ops.PersistenceResolveResponse>(Op.PersistenceResolve, {
     handle: existing?.handle,
     path: existing ? undefined : (persistence as string | null | undefined),
-    mode: options.mode,
-    capacity: options.capacity,
-    overflow_policy: options.overflowPolicy,
-    sqlite_synchronous: options.sqliteSynchronous,
-    sqlite_busy_timeout_ms: options.sqliteBusyTimeoutMs,
+    sqlite_synchronous: options.sqliteSynchronous, sqlite_busy_timeout_ms: options.sqliteBusyTimeoutMs, mode: options.mode, overflow_policy: options.overflowPolicy, capacity: options.capacity,
   });
   return resolved.created ? PersistenceStore.fromHandle(client, resolved.handle) : (existing as PersistenceStore);
 }

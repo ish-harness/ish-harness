@@ -96,7 +96,7 @@ internal static class FacadeCases
     private static Gen.DurableWorkflow ApprovalGraph(Gen.IshClient client, Gen.PersistenceStore store, string workflowId, string node, object output, Action counted)
     {
         var workflow = new Gen.DurableWorkflow(client, workflowId, store);
-        return workflow.AddStep(node, (JsonElement _) => { counted(); return output; }, n => n with { RequiresApproval = true })
+        return workflow.AddStep(node, (JsonElement _) => { counted(); return output; }, new Gen.WorkflowStepOptions { RequiresApproval = true })
             .Entry(node).AddEdge(node, "END");
     }
 
@@ -135,7 +135,7 @@ internal static class FacadeCases
         publish.Reject(new() { SnapshotId = pending.SnapshotId!, Feedback = "not now" });
         var rejected = publish.Run(new Dictionary<string, object?>());
         var gate = ApprovalGraph(client, store, "wf-raise", "gate", new Dictionary<string, object?>(), () => { });
-        gate.RaiseOnPendingApproval = true;
+        gate.RaiseOnPendingApproval(true);
         bool raised;
         try { gate.Run(new Dictionary<string, object?>()); raised = false; }
         catch (Gen.ApprovalRequiredException) { raised = true; }

@@ -10,7 +10,7 @@ import java.util.*;
  * template or prompt its arguments object, a resource {uri}, the completion handler {reference, argument, context}. A
  * byte[] returned by a resource or template handler is sent as binary content with the descriptor's mimeType. */
 public final class McpServer {
-  private final Ops client;
+  private final IshClient client;
   private final Object lock = new Object();
   private final String serverName;
   private final String serverVersion;
@@ -23,31 +23,29 @@ public final class McpServer {
   private final Map<String, HostHandler> handlers = new HashMap<>();
 
   /** Creates a server. name and version are reported by initialize; null or empty values leave Rust's defaults (Rust treats an empty value as unset). */
-  public McpServer(Ops client, String name, String version) {
+  public McpServer(IshClient client, String name, String version) {
     this.client = Objects.requireNonNull(client, "client");
     this.serverName = name;
     this.serverVersion = version;
   }
 
   /** Creates a server with Rust's default name and version. */
-  public McpServer(Ops client) {
+  public McpServer(IshClient client) {
     this(client, null, null);
   }
 
   /** Sets the instructions text returned by initialize. */
-  public McpServer setInstructions(String text) {
+  public void setInstructions(String text) {
     synchronized (lock) {
       instructions = text;
     }
-    return this;
   }
 
   /** Sets the items per tools/resources/prompts list page (Rust's default when never set). */
-  public McpServer setCatalogPageSize(long size) {
+  public void setCatalogPageSize(long size) {
     synchronized (lock) {
       catalogPageSize = size;
     }
-    return this;
   }
 
   /** Lists a tool descriptor (name is required) and serves it with handler, which receives Rust's input object. The first descriptor of a name wins. */
@@ -125,16 +123,15 @@ public final class McpServer {
   }
 
   /** Serves the completion handler; it receives Rust's input object. */
-  public McpServer setCompletion(HostHandler handler) {
+  public void setCompletion(HostHandler handler) {
     synchronized (lock) {
       handlers.put("completion", handler);
     }
-    return this;
   }
 
   /** setCompletion with an asynchronous handler (see HostHandler.async). */
-  public McpServer setCompletionAsync(HostHandler.Async handler) {
-    return setCompletion(HostHandler.async(handler));
+  public void setCompletionAsync(HostHandler.Async handler) {
+    setCompletion(HostHandler.async(handler));
   }
 
   // A byte[] resource or template result is binary content (Rust applies the descriptor's mimeType); anything else passes through.
@@ -159,7 +156,7 @@ public final class McpServer {
   /** handleRequest with a cancellation: cancelling it cancels the call in Rust. */
   public Map<String, Object> handleRequest(Object request, Cancellation cancellation) {
     McpServerHandleRequest.Builder builder = McpServerHandleRequest.builder();
-    Map<String, HostHandler> table;
+    HostHandlers table;
     synchronized (lock) {
       if (serverName != null) builder.serverName(serverName);
       if (serverVersion != null) builder.serverVersion(serverVersion);
@@ -169,7 +166,7 @@ public final class McpServer {
       if (!resources.isEmpty()) builder.resources(List.copyOf(resources));
       if (!resourceTemplates.isEmpty()) builder.resourceTemplates(List.copyOf(resourceTemplates));
       if (!prompts.isEmpty()) builder.prompts(List.copyOf(prompts));
-      table = Map.copyOf(handlers);
+      table = new HostHandlers(handlers);
     }
     return client.mcpServerHandle(builder.request(request).build(), table, cancellation).response();
   }
@@ -185,25 +182,25 @@ public final class McpServer {
     return handleRequestAsync(request, null);
   }
 
-  /** Serves one JSON-RPC message per line from in, writing each response as one line to out, until in ends (Rust's
+  /** Serves one JSON-RPC message per line from input, writing each response as one line to output, until input ends (Rust's
    * mcp.server.serve_stdio: framing, line limit and error responses are Rust's). A null stream is the process's standard
    * input or output, read and written by Rust. Returns the number of messages handled; cancelling the token cancels the
    * loop in Rust. */
-  public long serveStdio(java.io.InputStream in, java.io.OutputStream out, Cancellation cancellation) {
-    return serve(in == null ? null : args -> {
+  public long serveStdio(java.io.InputStream input, java.io.OutputStream output, Cancellation cancellation) {
+    return serve(input == null ? null : args -> {
       byte[] buffer = new byte[((Number) args.get("max_bytes")).intValue()];
-      int read = in.read(buffer);
+      int read = input.read(buffer);
       return read <= 0 ? "" : Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(buffer, read));
-    }, out == null ? null : args -> {
-      out.write(String.valueOf(args.get("data")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-      out.flush();
+    }, output == null ? null : args -> {
+      output.write(String.valueOf(args.get("data")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      output.flush();
       return null;
     }, cancellation);
   }
 
   /** serveStdio without a cancellation token. */
-  public long serveStdio(java.io.InputStream in, java.io.OutputStream out) {
-    return serveStdio(in, out, null);
+  public long serveStdio(java.io.InputStream input, java.io.OutputStream output) {
+    return serveStdio(input, output, null);
   }
 
   /** serveStdio over the process's standard input and output, read and written by Rust. */
@@ -212,48 +209,48 @@ public final class McpServer {
   }
 
   /** serveStdio over text streams (UTF-8 on the wire). */
-  public long serveStdio(java.io.Reader in, java.io.Writer out, Cancellation cancellation) {
+  public long serveStdio(java.io.Reader input, java.io.Writer output, Cancellation cancellation) {
     java.nio.charset.CharsetEncoder encoder = java.nio.charset.StandardCharsets.UTF_8.newEncoder();
     return serve(args -> {
       char[] chars = new char[((Number) args.get("max_bytes")).intValue() / 4 + 1];
-      int read = in.read(chars);
+      int read = input.read(chars);
       if (read <= 0) return "";
       java.nio.ByteBuffer bytes = encoder.encode(java.nio.CharBuffer.wrap(chars, 0, read));
       byte[] data = new byte[bytes.remaining()];
       bytes.get(data);
       return Base64.getEncoder().encodeToString(data);
     }, args -> {
-      out.write(String.valueOf(args.get("data")));
-      out.flush();
+      output.write(String.valueOf(args.get("data")));
+      output.flush();
       return null;
     }, cancellation);
   }
 
   /** serveStdio over text streams without a cancellation token. */
-  public long serveStdio(java.io.Reader in, java.io.Writer out) {
-    return serveStdio(in, out, null);
+  public long serveStdio(java.io.Reader input, java.io.Writer output) {
+    return serveStdio(input, output, null);
   }
 
   /** serveStdio on a worker thread: its handlers may complete asynchronously; cancelling the future or the cancellation cancels the call in Rust. */
-  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.InputStream in, java.io.OutputStream out, Cancellation cancellation) {
+  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.InputStream input, java.io.OutputStream output, Cancellation cancellation) {
     Cancellation signal = cancellation == null ? new Cancellation() : cancellation;
-    return IshClient.background(new IshClient.CancellationToken(signal, null), () -> serveStdio(in, out, signal));
+    return IshClient.background(new IshClient.CancellationToken(signal, null), () -> serveStdio(input, output, signal));
   }
 
   /** serveStdioAsync without a cancellation. */
-  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.InputStream in, java.io.OutputStream out) {
-    return serveStdioAsync(in, out, null);
+  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.InputStream input, java.io.OutputStream output) {
+    return serveStdioAsync(input, output, null);
   }
 
   /** serveStdio on a worker thread: its handlers may complete asynchronously; cancelling the future or the cancellation cancels the call in Rust. */
-  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.Reader in, java.io.Writer out, Cancellation cancellation) {
+  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.Reader input, java.io.Writer output, Cancellation cancellation) {
     Cancellation signal = cancellation == null ? new Cancellation() : cancellation;
-    return IshClient.background(new IshClient.CancellationToken(signal, null), () -> serveStdio(in, out, signal));
+    return IshClient.background(new IshClient.CancellationToken(signal, null), () -> serveStdio(input, output, signal));
   }
 
   /** serveStdioAsync without a cancellation. */
-  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.Reader in, java.io.Writer out) {
-    return serveStdioAsync(in, out, null);
+  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync(java.io.Reader input, java.io.Writer output) {
+    return serveStdioAsync(input, output, null);
   }
 
   /** serveStdioAsync over the process's standard input and output. */
@@ -263,7 +260,7 @@ public final class McpServer {
 
   private long serve(HostHandler read, HostHandler write, Cancellation cancellation) {
     McpServerServeStdioRequest.Builder builder = McpServerServeStdioRequest.builder();
-    Map<String, HostHandler> table;
+    HostHandlers table;
     synchronized (lock) {
       if (serverName != null) builder.serverName(serverName);
       if (serverVersion != null) builder.serverVersion(serverVersion);
@@ -273,10 +270,10 @@ public final class McpServer {
       if (!resources.isEmpty()) builder.resources(List.copyOf(resources));
       if (!resourceTemplates.isEmpty()) builder.resourceTemplates(List.copyOf(resourceTemplates));
       if (!prompts.isEmpty()) builder.prompts(List.copyOf(prompts));
-      table = new HashMap<>(handlers);
+      table = new HostHandlers(handlers);
     }
-    if (read != null) table.put("__ish_stdio_read", read);
-    if (write != null) table.put("__ish_stdio_write", write);
+    if (read != null) table.add("__ish_stdio_read", read);
+    if (write != null) table.add("__ish_stdio_write", write);
     return client.mcpServerServeStdio(builder.build(), table, cancellation).messages();
   }
 }

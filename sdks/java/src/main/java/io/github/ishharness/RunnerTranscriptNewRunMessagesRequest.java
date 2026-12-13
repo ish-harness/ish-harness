@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param history the history member
+ * @param previousHistory the previous_history member (optional)
+ * @param userPrompt the user_prompt member (optional)
+ */
 public record RunnerTranscriptNewRunMessagesRequest(
     @JsonProperty("history") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> history,
     @JsonProperty("previous_history") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> previousHistory,
     @JsonProperty("user_prompt") @JsonInclude(JsonInclude.Include.NON_NULL) String userPrompt
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.history = history;
@@ -31,21 +45,46 @@ public record RunnerTranscriptNewRunMessagesRequest(
     private List<Map<String, Object>> previousHistory;
     private String userPrompt;
 
+    private Builder() {}
+
+    /**
+     * Sets history.
+     *
+     * @param value the history member
+     * @return this builder
+     */
     public Builder history(List<Map<String, Object>> value) {
       this.history = value;
       return this;
     }
 
+    /**
+     * Sets previousHistory.
+     *
+     * @param value the previous_history member (optional)
+     * @return this builder
+     */
     public Builder previousHistory(List<Map<String, Object>> value) {
       this.previousHistory = value;
       return this;
     }
 
+    /**
+     * Sets userPrompt.
+     *
+     * @param value the user_prompt member (optional)
+     * @return this builder
+     */
     public Builder userPrompt(String value) {
       this.userPrompt = value;
       return this;
     }
 
+    /**
+     * Builds the RunnerTranscriptNewRunMessagesRequest.
+     *
+     * @return the value
+     */
     public RunnerTranscriptNewRunMessagesRequest build() {
       return new RunnerTranscriptNewRunMessagesRequest(history, previousHistory, userPrompt);
     }

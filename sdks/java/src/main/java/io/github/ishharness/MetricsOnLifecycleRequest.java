@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param request the request member
+ */
 public record MetricsOnLifecycleRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("request") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> request
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record MetricsOnLifecycleRequest(
     private String handle = "";
     private Map<String, Object> request = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets request.
+     *
+     * @param value the request member
+     * @return this builder
+     */
     public Builder request(Map<String, Object> value) {
       this.request = value;
       return this;
     }
 
+    /**
+     * Builds the MetricsOnLifecycleRequest.
+     *
+     * @return the value
+     */
     public MetricsOnLifecycleRequest build() {
       return new MetricsOnLifecycleRequest(handle, request);
     }

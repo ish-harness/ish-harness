@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param token the token member (optional)
+ */
 public record SecurityMaskerRevokeRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("token") @JsonInclude(JsonInclude.Include.NON_NULL) String token
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record SecurityMaskerRevokeRequest(
     private String handle = "";
     private String token;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets token.
+     *
+     * @param value the token member (optional)
+     * @return this builder
+     */
     public Builder token(String value) {
       this.token = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityMaskerRevokeRequest.
+     *
+     * @return the value
+     */
     public SecurityMaskerRevokeRequest build() {
       return new SecurityMaskerRevokeRequest(handle, token);
     }

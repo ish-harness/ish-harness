@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param traceparent the traceparent member
+ * @param tracestate the tracestate member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record TraceContextChildResponse(
     @JsonProperty("traceparent") @JsonInclude(JsonInclude.Include.ALWAYS) TraceContextChildResponseTraceparent traceparent,
     @JsonProperty("tracestate") @JsonInclude(JsonInclude.Include.ALWAYS) String tracestate
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.traceparent = traceparent;
@@ -29,16 +42,35 @@ public record TraceContextChildResponse(
     private TraceContextChildResponseTraceparent traceparent;
     private String tracestate = "";
 
+    private Builder() {}
+
+    /**
+     * Sets traceparent.
+     *
+     * @param value the traceparent member
+     * @return this builder
+     */
     public Builder traceparent(TraceContextChildResponseTraceparent value) {
       this.traceparent = value;
       return this;
     }
 
+    /**
+     * Sets tracestate.
+     *
+     * @param value the tracestate member
+     * @return this builder
+     */
     public Builder tracestate(String value) {
       this.tracestate = value;
       return this;
     }
 
+    /**
+     * Builds the TraceContextChildResponse.
+     *
+     * @return the value
+     */
     public TraceContextChildResponse build() {
       return new TraceContextChildResponse(traceparent, tracestate);
     }

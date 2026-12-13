@@ -7,29 +7,24 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle that PersistenceStore owns: the handle member of every request is filled by the facade. Constructed over a PersistenceStore, it borrows that handle and close leaves it open; created (or wrapped with fromHandle), it owns the handle and close releases it. */
 public final class TransactionalSideEffect implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final boolean ownsHandle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  private TransactionalSideEffect(boolean ownsHandle, Ops client, String handle) {
+  private TransactionalSideEffect(boolean ownsHandle, IshClient client, String handle) {
     this.client = Objects.requireNonNull(client, "client");
     this.handle = handle;
     this.ownsHandle = ownsHandle;
   }
 
-  /** Borrows the persistence handle of owner; close leaves it open. */
-  public TransactionalSideEffect(Ops client, PersistenceStore owner) {
-    this(false, client, Objects.requireNonNull(owner, "owner").handle());
-  }
-
-  /** Borrows the persistence handle of owner and calls through owner's client; close leaves the handle open. */
-  public TransactionalSideEffect(PersistenceStore owner) {
-    this(false, Objects.requireNonNull(owner, "owner").ops(), owner.handle());
+  /** Borrows the persistence handle of persistence and calls through its client; close leaves the handle open. */
+  public TransactionalSideEffect(PersistenceStore persistence) {
+    this(false, Objects.requireNonNull(persistence, "persistence").ops(), persistence.handle());
   }
 
   /** Wraps a persistence handle Rust already issued; close releases it. */
-  public static TransactionalSideEffect fromHandle(Ops client, String handle) {
+  public static TransactionalSideEffect fromHandle(IshClient client, String handle) {
     return new TransactionalSideEffect(true, client, handle);
   }
 
@@ -40,7 +35,7 @@ public final class TransactionalSideEffect implements AutoCloseable, RustHandle 
   }
 
   /** True when close releases the handle (this facade created or wrapped it). */
-  public boolean ownsHandle() {
+  boolean ownsHandle() {
     return ownsHandle;
   }
 
@@ -50,41 +45,88 @@ public final class TransactionalSideEffect implements AutoCloseable, RustHandle 
     if (closed.compareAndSet(false, true) && ownsHandle) client.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
-  /** Runs ish_ffi_transactional_side_effect_run on a worker thread; execute serves the callback and statusLookup (null: not registered, Rust decides) the reserved callback of the same name; their stages are awaited there. Cancelling the token cancels the stages and the call in Rust. A null token is a fresh one. */
-  public java.util.concurrent.CompletionStage<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute, IshClient.HostStepExecutor statusLookup, WorkflowStepCancellationToken cancellation) {
-    Objects.requireNonNull(execute, "execute");
-    WorkflowStepCancellationToken token = cancellation == null ? new WorkflowStepCancellationToken() : cancellation;
-    return java.util.concurrent.CompletableFuture.supplyAsync(() -> execute(req, input -> awaitStage(execute.execute(input, token), token), statusLookup == null ? null : input -> awaitStage(statusLookup.execute(input, token), token), token));
-  }
-
-  /** executeAsync with a fresh cancellation token. */
-  public java.util.concurrent.CompletionStage<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute, IshClient.HostStepExecutor statusLookup) {
-    return executeAsync(req, execute, statusLookup, null);
-  }
-
-  /** Runs the call on this thread; execute serves the callback and statusLookup (null: not registered) the reserved callback of the same name. Cancelling the token (may be null) cancels the call in Rust. */
-  public JsonNode execute(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute, Callbacks.JsonHandler statusLookup, WorkflowStepCancellationToken cancellation) {
+  private JsonNode executeNative(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute, Callbacks.JsonHandler statusLookup, IshClient.CancellationToken cancellation) {
     Objects.requireNonNull(execute, "execute");
     Map<String, Callbacks.Handler> handlers = new HashMap<>();
-    handlers.put("*", Callbacks.json(execute));
-    List<String> registered = new ArrayList<>(List.of(req.toolName()));
+    handlers.put("*", IshJson.handler(execute));
+    boolean listed = req.registeredHandlers() != null;
+    List<String> registered = listed ? new ArrayList<>(req.registeredHandlers()) : new ArrayList<>(List.of(req.toolName()));
     if (statusLookup != null) {
-      handlers.put("__ish_status_lookup", Callbacks.json(statusLookup));
-      registered.add("__ish_status_lookup");
+      handlers.put("__ish_status_lookup", IshJson.handler(statusLookup));
+      if (!listed) registered.add("__ish_status_lookup");
     }
     TransactionalSideEffectRunRequest request = req.toBuilder().handle(handle).build().toBuilder().registeredHandlers(registered).build();
     Cancellation signal = new Cancellation();
     AutoCloseable subscription = cancellation == null ? null : cancellation.onCancel(signal::cancel);
     try {
-      return client.transactionalSideEffectRun(request, handlers, signal);
+      return client.transactionalSideEffectRunRaw(request, handlers, signal);
     } finally {
       release(subscription);
     }
   }
 
+  /** Runs ish_ffi_transactional_side_effect_run, blocking; execute serves the callback and statusLookup (null: not registered, Rust decides) the reserved callback of the same name; their stages are awaited there (a stage still pending in a blocking call is refused by Rust). Cancelling the token (may be null) cancels the stages and the call in Rust. */
+  public JsonNode execute(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute, IshClient.HostStepExecutor statusLookup, IshClient.CancellationToken cancellation) {
+    Objects.requireNonNull(execute, "execute");
+    IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
+    return executeNative(req, input -> IshClient.awaitStage(execute.execute(input, token), token), statusLookup == null ? null : input -> IshClient.awaitStage(statusLookup.execute(input, token), token), token);
+  }
+
+  /** execute without a cancellation token. */
+  public JsonNode execute(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute, IshClient.HostStepExecutor statusLookup) {
+    return execute(req, execute, statusLookup, null);
+  }
+
+  /** Runs the call on this thread; execute serves the callback and statusLookup (null: not registered) the reserved callback of the same name. Cancelling the token (may be null) cancels the call in Rust. */
+  public JsonNode execute(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute, Callbacks.JsonHandler statusLookup, IshClient.CancellationToken cancellation) {
+    return executeNative(req, execute, statusLookup, cancellation);
+  }
+
   /** execute without a cancellation token. */
   public JsonNode execute(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute, Callbacks.JsonHandler statusLookup) {
     return execute(req, execute, statusLookup, null);
+  }
+
+  /** execute serving only the callback (no reserved callback registered). */
+  public JsonNode execute(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute) {
+    return execute(req, execute, (IshClient.HostStepExecutor) null);
+  }
+
+  /** executeAsync serving only the callback (no reserved callback registered). */
+  public java.util.concurrent.CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute) {
+    return executeAsync(req, execute, (IshClient.HostStepExecutor) null);
+  }
+
+  /** execute serving only the callback (no reserved callback registered). */
+  public JsonNode execute(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute) {
+    return execute(req, execute, (Callbacks.JsonHandler) null);
+  }
+
+  /** executeAsync serving only the callback (no reserved callback registered). */
+  public java.util.concurrent.CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute) {
+    return executeAsync(req, execute, (Callbacks.JsonHandler) null);
+  }
+
+  /** execute on a worker thread; cancelling the future or the token (may be null) cancels the call in Rust. */
+  public java.util.concurrent.CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute, IshClient.HostStepExecutor statusLookup, IshClient.CancellationToken cancellation) {
+    IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
+    return IshClient.background(token, () -> execute(req, execute, statusLookup, token));
+  }
+
+  /** executeAsync without a cancellation token. */
+  public java.util.concurrent.CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, IshClient.HostStepExecutor execute, IshClient.HostStepExecutor statusLookup) {
+    return executeAsync(req, execute, statusLookup, null);
+  }
+
+  /** execute on a worker thread; cancelling the future or the token (may be null) cancels the call in Rust. */
+  public java.util.concurrent.CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute, Callbacks.JsonHandler statusLookup, IshClient.CancellationToken cancellation) {
+    IshClient.CancellationToken token = cancellation == null ? new IshClient.CancellationToken() : cancellation;
+    return IshClient.background(token, () -> execute(req, execute, statusLookup, token));
+  }
+
+  /** executeAsync without a cancellation token. */
+  public java.util.concurrent.CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest req, Callbacks.JsonHandler execute, Callbacks.JsonHandler statusLookup) {
+    return executeAsync(req, execute, statusLookup, null);
   }
 
   private static void release(AutoCloseable resource) {
@@ -93,19 +135,6 @@ public final class TransactionalSideEffect implements AutoCloseable, RustHandle 
       resource.close();
     } catch (Exception ignored) {
       // a cancellation subscription releases nothing that can fail
-    }
-  }
-
-  private static Object awaitStage(java.util.concurrent.CompletionStage<?> stage, WorkflowStepCancellationToken token) throws Exception {
-    if (stage == null) return null;
-    java.util.concurrent.CompletableFuture<?> pending = stage.toCompletableFuture();
-    AutoCloseable abort = token.onCancel(() -> pending.cancel(true));
-    try {
-      return pending.get();
-    } catch (java.util.concurrent.ExecutionException failure) {
-      throw failure.getCause() instanceof Exception cause ? cause : failure;
-    } finally {
-      release(abort);
     }
   }
 }

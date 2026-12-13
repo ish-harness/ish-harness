@@ -1,8 +1,8 @@
 {
-  "abi_version": "1.118",
+  "abi_version": "2.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 461,
+  "covered_operation_count": 467,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -1011,6 +1011,62 @@
         "additionalProperties": false
       }
     },
+    "agent.request.compose": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.request.compose request payload",
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "object",
+            "description": "The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.",
+            "additionalProperties": true
+          },
+          "planner": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Host-adapter metadata accepted by agent.request.plan. These fields override request fields for planning only.",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.request.compose response data",
+        "type": "object",
+        "required": [
+          "request",
+          "host_subagent_names",
+          "context_tool_names"
+        ],
+        "properties": {
+          "request": {
+            "type": "object",
+            "description": "The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.",
+            "additionalProperties": true
+          },
+          "host_subagent_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "context_tool_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "agent.request.plan": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1274,7 +1330,15 @@
             }
           },
           "model": {
-            "$ref": "#/$defs/ModelConfig"
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A model name: the shorthand of {\"name\": <string>}, resolved by agent.run."
+              },
+              {
+                "$ref": "#/$defs/ModelConfig"
+              }
+            ]
           },
           "reasoning_effort": {
             "type": [
@@ -1492,8 +1556,16 @@
             "description": "Use local in-memory persistence and default secret masking when explicit handles are not supplied."
           },
           "speculative_draft_model": {
-            "type": "object",
-            "description": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2)."
+            "description": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A draft model name: the shorthand of {\"name\": <string>}, resolved by agent.run."
+              },
+              {
+                "$ref": "#/$defs/ModelConfig"
+              }
+            ]
           },
           "speculative_gate": {
             "type": "string",
@@ -2186,7 +2258,7 @@
               "string",
               "null"
             ],
-            "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.next, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point."
+            "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point."
           },
           "context_tools": {
             "type": "array",
@@ -2285,7 +2357,7 @@
           },
           "ModelConfig": {
             "type": "object",
-            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider.",
+            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. A bare string is the shorthand of {\"name\": <string>}: agent.run resolves it.",
             "properties": {
               "connect_timeout": {
                 "type": [
@@ -2544,7 +2616,8 @@
                 "description": "Ask the provider to store the response (Responses API)."
               }
             },
-            "additionalProperties": true
+            "additionalProperties": true,
+            "x-ish-string-shorthand": "name"
           }
         }
       },
@@ -2672,48 +2745,69 @@
         "additionalProperties": false
       }
     },
-    "agent.stream.next": {
+    "agent.stream.advance": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH agent.stream.next request payload",
+        "title": "ISH agent.stream.advance request payload",
         "type": "object",
         "properties": {
           "stream": {
-            "type": "string",
-            "description": "An agent stream handle from agent.stream.open."
-          },
-          "max_events": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "description": "At most this many events (default: every buffered event, at most 64)."
+            "type": "string"
           }
         },
         "required": [
           "stream"
         ],
         "additionalProperties": false,
-        "description": "Pull the next events of a streamed agent run. The first call starts the run; blocks until at least one event is buffered or the stream is done. After agent.stream.close it blocks until the run has ended and returns no events and done."
+        "description": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run. The event is null once the stream ended (every event taken, or closed)."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH agent.stream.next response data",
+        "title": "ISH agent.stream.advance response data",
         "type": "object",
         "properties": {
-          "events": {
-            "type": "array",
-            "description": "Stream events, the run's JSON verbatim."
-          },
-          "done": {
-            "type": "boolean",
-            "description": "The run ended and every event was taken."
+          "event": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "A stream event, as Rust emits it."
           }
         },
         "required": [
-          "events",
-          "done"
+          "event"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agent.stream.event": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.stream.event request payload",
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream"
+        ],
+        "additionalProperties": false,
+        "description": "The current event of a stream: the one the last agent.stream.advance took. Fails when there is none."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.stream.event response data",
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "description": "A stream event, as Rust emits it."
+          }
+        },
+        "required": [
+          "event"
         ],
         "additionalProperties": false
       }
@@ -2739,6 +2833,41 @@
         },
         "required": [
           "stream"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "agent.stream.result": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.stream.result request payload",
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stream"
+        ],
+        "additionalProperties": false,
+        "description": "The outcome of a stream's run: null while the stream runs; once it ended (or was closed), waits for the run and returns its result, or fails with the run's failure. An early stop's cancellation (close without a failure) is null."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.stream.result response data",
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The run's result (the agent.run response), or null."
+          }
+        },
+        "required": [
+          "result"
         ],
         "additionalProperties": false
       }
@@ -13822,6 +13951,54 @@
         "additionalProperties": false
       }
     },
+    "host.handlers.add": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.handlers.add request payload",
+        "description": "Registers host handler names in a handler table (HostHandlers in every SDK): the ordered names a host-handler call registers (registered_handlers). The host keeps the handler behind each name.",
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The table's names so far, in order (an empty table when absent)."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The names to register, in order. A name already in the table keeps its place (registering it again replaces its handler); a new one is appended."
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH host.handlers.add response data",
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The table's names after the registration, one entry per name, in order."
+          }
+        },
+        "required": [
+          "table"
+        ],
+        "additionalProperties": false
+      }
+    },
     "id.generate": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -22415,7 +22592,11 @@
           },
           "connection": {
             "type": "string",
-            "const": "keep-alive"
+            "enum": [
+              "close",
+              "keep-alive"
+            ],
+            "description": "close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked)."
           }
         },
         "additionalProperties": false
@@ -23773,6 +23954,39 @@
         "additionalProperties": true
       }
     },
+    "subagent.definition.normalize": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH subagent.definition.normalize request payload",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "type": "object",
+            "description": "A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset."
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "additionalProperties": false,
+        "description": "A portable subagent definition as an agent.run `subagents` item: unset (null) members, return_direct false and an empty subagents are left out; children are normalized the same way."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH subagent.definition.normalize response data",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "type": "object",
+            "description": "The normalized definition (an agent.run subagents item)."
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "additionalProperties": false
+      }
+    },
     "subagent.guard.check": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -24207,6 +24421,63 @@
         "additionalProperties": false
       }
     },
+    "tool.from_descriptors": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH tool.from_descriptors request payload",
+        "type": "object",
+        "required": [
+          "descriptors"
+        ],
+        "properties": {
+          "descriptors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": true
+            },
+            "description": "Tool descriptors, as an agent_tools response returns them."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Reads tool descriptors as the tools a host builds."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH tool.from_descriptors response data",
+        "type": "object",
+        "required": [
+          "tools"
+        ],
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "tool.execution_metadata.normalize": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -24240,7 +24511,11 @@
             "type": "boolean"
           },
           "parallel_safe": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only)."
           }
         },
         "additionalProperties": false
@@ -26185,7 +26460,7 @@
         "$defs": {
           "ModelConfig": {
             "type": "object",
-            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider.",
+            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. A bare string is the shorthand of {\"name\": <string>}: agent.run resolves it.",
             "properties": {
               "connect_timeout": {
                 "type": [
@@ -26444,7 +26719,8 @@
                 "description": "Ask the provider to store the response (Responses API)."
               }
             },
-            "additionalProperties": true
+            "additionalProperties": true,
+            "x-ish-string-shorthand": "name"
           }
         }
       }
@@ -26897,7 +27173,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it (or through ish_ffi_call) the data policy handle decides."
+            "description": "Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides."
           }
         },
         "required": [
@@ -26960,7 +27236,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it (or through ish_ffi_call) the data policy handle decides."
+            "description": "Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides."
           }
         },
         "required": [
@@ -27021,7 +27297,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it (or through ish_ffi_call) the data policy handle decides."
+            "description": "Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides."
           }
         },
         "required": [
@@ -27392,12 +27668,18 @@
         "type": "object",
         "required": [
           "handle",
+          "max_catalog_pages",
           "transport"
         ],
         "properties": {
           "handle": {
             "type": "string",
             "minLength": 1
+          },
+          "max_catalog_pages": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Effective catalog page limit (the request's max_catalog_pages, or Rust's default 64)."
           },
           "transport": {
             "type": "string",
@@ -27560,6 +27842,7 @@
           "headers",
           "service_name",
           "trace_export_data",
+          "export_timeout",
           "export_to_memory",
           "disabled",
           "genai",
@@ -27580,6 +27863,10 @@
           },
           "trace_export_data": {
             "type": "string"
+          },
+          "export_timeout": {
+            "type": "number",
+            "description": "The export timeout in seconds Rust applies (Rust default 5)."
           },
           "export_to_memory": {
             "type": "boolean"

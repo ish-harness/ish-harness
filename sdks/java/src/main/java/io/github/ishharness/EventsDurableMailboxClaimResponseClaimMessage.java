@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param class_ the class member
+ * @param payload the payload member
+ * @param seq the seq member
+ * @param sizeBytes the size_bytes member
+ * @param timestamp the timestamp member
+ * @param topic the topic member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsDurableMailboxClaimResponseClaimMessage(
     @JsonProperty("class") @JsonInclude(JsonInclude.Include.ALWAYS) String class_,
@@ -15,12 +24,20 @@ public record EventsDurableMailboxClaimResponseClaimMessage(
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.ALWAYS) Double timestamp,
     @JsonProperty("topic") @JsonInclude(JsonInclude.Include.ALWAYS) String topic
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.class_ = class_;
@@ -41,36 +58,79 @@ public record EventsDurableMailboxClaimResponseClaimMessage(
     private Double timestamp;
     private String topic = "";
 
+    private Builder() {}
+
+    /**
+     * Sets class_.
+     *
+     * @param value the class member
+     * @return this builder
+     */
     public Builder class_(String value) {
       this.class_ = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member
+     * @return this builder
+     */
     public Builder payload(String value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets seq.
+     *
+     * @param value the seq member
+     * @return this builder
+     */
     public Builder seq(Long value) {
       this.seq = value;
       return this;
     }
 
+    /**
+     * Sets sizeBytes.
+     *
+     * @param value the size_bytes member
+     * @return this builder
+     */
     public Builder sizeBytes(Long value) {
       this.sizeBytes = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Sets topic.
+     *
+     * @param value the topic member
+     * @return this builder
+     */
     public Builder topic(String value) {
       this.topic = value;
       return this;
     }
 
+    /**
+     * Builds the EventsDurableMailboxClaimResponseClaimMessage.
+     *
+     * @return the value
+     */
     public EventsDurableMailboxClaimResponseClaimMessage build() {
       return new EventsDurableMailboxClaimResponseClaimMessage(class_, payload, seq, sizeBytes, timestamp, topic);
     }

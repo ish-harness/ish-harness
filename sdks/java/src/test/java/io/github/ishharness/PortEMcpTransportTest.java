@@ -66,7 +66,7 @@ class PortEMcpTransportTest {
 
   @Test
   void stdioTransportRunsRustOwnedLifecycleAndRejectsClosedHandles() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String handle = call(ish, OpNames.MCP_TRANSPORT_START_STDIO, m("command", peerCommand())).path("handle").asText();
       assertFalse(handle.isEmpty());
       assertEquals("echo", call(ish, OpNames.MCP_TRANSPORT_CALL, m("handle", handle, "action", "list_tools", "params", Map.of()))
@@ -84,7 +84,7 @@ class PortEMcpTransportTest {
   @Test
   void transportTimeoutDefaultsAndExplicitOverridesAreAppliedByRust() {
     List<String> delayedPeer = peerCommand("100");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       Map<String, Object> defaults = m("command", delayedPeer);
       defaults.put("timeout", null);
       String handle = call(ish, OpNames.MCP_TRANSPORT_START_STDIO, defaults).path("handle").asText();
@@ -95,7 +95,7 @@ class PortEMcpTransportTest {
         call(ish, OpNames.MCP_TRANSPORT_CLOSE, m("handle", handle));
       }
     }
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       IshException timeout = assertThrows(IshException.class, () -> {
         String handle = call(ish, OpNames.MCP_TRANSPORT_START_STDIO, m("command", delayedPeer, "timeout", 0.01)).path("handle").asText();
         try {

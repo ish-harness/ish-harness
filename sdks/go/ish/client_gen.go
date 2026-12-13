@@ -9,36 +9,35 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/ish-harness/ish-harness/sdks/go/kernel"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/kernel"
 )
 
 // Error is a failure reported by the Rust core or by a host callback.
 // Its fields mirror the error envelope: {"ok":false,"error":...,"code":...,"details":...}.
 type Error struct {
-	Message string
+	message string
 	Code    string
 	Details json.RawMessage
-	// ResponseJSON is the raw envelope, when there was one.
-	ResponseJSON string
-	// Cause is the error of the host callback that failed the call (named by details.callback_id), or of the failed
+	// cause is the error of the host callback that failed the call (named by details.callback_id), or of the failed
 	// stream handler (code stream_handler_failed); nil otherwise.
-	Cause error
+	cause error
 }
 
-func (e *Error) Error() string { return e.Message }
+// Error returns Rust's message verbatim.
+func (e *Error) Error() string { return e.message }
 
-// Unwrap returns the host-callback failure, if any. errors.Is and errors.As also match the typed errors of the code
-// (ErrBudgetExceeded, *BudgetExceededError, ...) through Is and As in errors_gen.go.
-func (e *Error) Unwrap() error { return e.Cause }
+// Unwrap returns the cause: the host-callback failure, if any. errors.Is and errors.As also match the typed errors of
+// the code (ErrBudgetExceeded, *BudgetExceededError, ...) through Is and As in errors_gen.go.
+func (e *Error) Unwrap() error { return e.cause }
 
 // Client is a loaded ISH core.
 type Client struct{ k *kernel.Client }
 
-// Open returns a client of the process's native library, which is loaded and ABI-checked on first use (see
+// NewClient returns a client of the process's native library, which is loaded and ABI-checked on first use (see
 // native.Load). Library lookup, the same in every ISH SDK: the explicit path (loaded as given); else
 // ISH_NATIVE_LIBRARY, which must name an existing file; else the platform file name for the system loader. One library
 // is loaded per process: a later path naming another file fails. A load failure carries the loader's reason.
-func Open(libraryPath string) (*Client, error) {
+func NewClient(libraryPath string) (*Client, error) {
 	k, err := kernel.Open(libraryPath)
 	if err != nil {
 		return nil, err
@@ -53,7 +52,7 @@ func (c *Client) Close() error { return c.k.Close() }
 func (c *Client) ABIVersion() uint32 { return c.k.ABIVersion() }
 
 // Invoke calls any operation by name and returns the envelope's data. Prefer the typed methods.
-func (c *Client) Invoke(op string, payload any) (json.RawMessage, error) {
+func (c *Client) Invoke(operation string, payload any) (json.RawMessage, error) {
 	body, err := encodeJSON(payload)
 	if err != nil {
 		return nil, err
@@ -61,11 +60,18 @@ func (c *Client) Invoke(op string, payload any) (json.RawMessage, error) {
 	if bytes.Equal(body, []byte("null")) {
 		body = []byte("{}")
 	}
-	raw, err := c.k.Call(op, body)
+	raw, err := c.k.Call(operation, body)
 	if err != nil {
 		return nil, err
 	}
 	return c.finish(string(raw), nil, nil)
+}
+
+// InvokeAsync is the asynchronous form of Invoke: it runs on its own goroutine and returns a *Future.
+func (c *Client) InvokeAsync(operation string, payload any) *Future[json.RawMessage] {
+	return Go(func() (json.RawMessage, error) {
+		return c.Invoke(operation, payload)
+	})
 }
 
 func (c *Client) call(op string, req any, out any) error {
@@ -85,13 +91,13 @@ func decodeEnvelope(raw []byte) (json.RawMessage, error) {
 		Details json.RawMessage `json:"details"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, &Error{Message: fmt.Sprintf("invalid envelope: %v", err), ResponseJSON: string(raw), Cause: err}
+		return nil, &Error{message: fmt.Sprintf("invalid envelope: %v", err), cause: err}
 	}
 	if !env.OK {
-		return nil, &Error{Message: env.Message, Code: env.Code, Details: env.Details, ResponseJSON: string(raw)}
+		return nil, &Error{message: env.Message, Code: env.Code, Details: env.Details}
 	}
 	if env.Data == nil {
-		return nil, &Error{Message: "successful envelope without data", ResponseJSON: string(raw)}
+		return nil, &Error{message: "successful envelope without data"}
 	}
 	return env.Data, nil
 }
@@ -109,7 +115,7 @@ func (c *Client) finish(raw string, failures *kernel.Failures, err error) (json.
 			CallbackID *uint64 `json:"callback_id"`
 		}
 		if json.Unmarshal(ishErr.Details, &named) == nil && named.CallbackID != nil {
-			ishErr.Cause = kernel.Cause(failures, *named.CallbackID)
+			ishErr.cause = kernel.Cause(failures, *named.CallbackID)
 		}
 	}
 	return data, err
@@ -121,12 +127,12 @@ func (c *Client) discardHandle(data json.RawMessage) {
 		Handle string `json:"handle"`
 	}
 	if json.Unmarshal(data, &named) == nil && named.Handle != "" {
-		_ = c.CloseHandle(named.Handle)
+		_ = c.closeHandle(named.Handle)
 	}
 }
 
 // CloseHandle releases a Rust handle ('handle.close').
-func (c *Client) CloseHandle(id string) error {
-	_, err := c.Invoke(OpHandleClose, map[string]any{"handle": id})
+func (c *Client) closeHandle(id string) error {
+	_, err := c.Invoke(opHandleClose, map[string]any{"handle": id})
 	return err
 }

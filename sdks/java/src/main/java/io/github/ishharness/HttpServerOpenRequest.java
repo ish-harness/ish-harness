@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handlers The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame).
+ * @param options The server options (the SDK's HttpServerOptions); omitted: every default.
+ */
 public record HttpServerOpenRequest(
     @JsonProperty("handlers") @JsonInclude(JsonInclude.Include.ALWAYS) List<HttpServerOpenRequestHandlersItem> handlers,
     @JsonProperty("options") @JsonInclude(JsonInclude.Include.NON_NULL) HttpServerOptions options
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handlers = handlers;
@@ -28,16 +41,35 @@ public record HttpServerOpenRequest(
     private List<HttpServerOpenRequestHandlersItem> handlers = List.of();
     private HttpServerOptions options;
 
+    private Builder() {}
+
+    /**
+     * Sets handlers.
+     *
+     * @param value The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame).
+     * @return this builder
+     */
     public Builder handlers(List<HttpServerOpenRequestHandlersItem> value) {
       this.handlers = value;
       return this;
     }
 
+    /**
+     * Sets options.
+     *
+     * @param value The server options (the SDK's HttpServerOptions); omitted: every default.
+     * @return this builder
+     */
     public Builder options(HttpServerOptions value) {
       this.options = value;
       return this;
     }
 
+    /**
+     * Builds the HttpServerOpenRequest.
+     *
+     * @return the value
+     */
     public HttpServerOpenRequest build() {
       return new HttpServerOpenRequest(handlers, options);
     }

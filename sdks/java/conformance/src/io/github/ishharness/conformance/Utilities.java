@@ -29,7 +29,7 @@ final class DecisionsClient {
     request.put("input", input);
     request.put("questions", questions);
     options.fields().forEachRemaining(entry -> request.put(entry.getKey(), entry.getValue()));
-    return J.translate(() -> J.node(client.ops().modelDecide(IshJson.MAPPER.convertValue(request, ModelDecideRequest.class))));
+    return J.translate(() -> J.node(client.modelDecide(J.JSON.convertValue(request, ModelDecideRequest.class))));
   }
 }
 
@@ -44,7 +44,7 @@ final class PromptAssembler {
   }
 
   String assemble(String baseInstructions, List<Subagent> subagents, List<ContextProjection> projections, String contextBlock) {
-    return J.translate(() -> client.ops().promptAssemble(J.req(PromptAssembleRequest.class, "base_instructions", baseInstructions,
+    return J.translate(() -> client.promptAssemble(J.req(PromptAssembleRequest.class, "base_instructions", baseInstructions,
         "context_block", contextBlock, "subagents", subagents, "context_projections", projections)).prompt());
   }
 }
@@ -53,7 +53,7 @@ final class PromptCache {
   private PromptCache() {}
 
   static JsonNode markCacheableText(IshClient client, String content) {
-    return J.translate(() -> J.node(client.ops().modelCacheableText(J.req(ModelCacheableTextRequest.class, "content", content)))).path("block");
+    return J.translate(() -> J.node(client.modelCacheableText(J.req(ModelCacheableTextRequest.class, "content", content)))).path("block");
   }
 }
 
@@ -81,7 +81,7 @@ final class EvaluationClient {
 
   EvaluationClient(IshClient client) {
     this.client = client;
-    facade = new io.github.ishharness.EvaluationClient(client.ops());
+    facade = new io.github.ishharness.EvaluationClient(client);
   }
 
   JsonNode buildArtifact(List<JsonNode> cases) {
@@ -118,7 +118,7 @@ final class EvaluationClient {
 
   JsonNode getRun(String handle, String runId) {
     String encoded = J.translate(() -> facade.getRun(J.req(EvalRunGetRequest.class, "handle", handle, "run_id", runId)));
-    return encoded == null ? null : IshJson.parse(encoded);
+    return encoded == null ? null : J.parse(encoded);
   }
 
   List<JsonNode> listRuns(String handle) {
@@ -140,7 +140,7 @@ final class HttpServerPolicy {
   private final io.github.ishharness.HttpServerPolicy facade;
 
   HttpServerPolicy(IshClient client) {
-    facade = new io.github.ishharness.HttpServerPolicy(client.ops());
+    facade = new io.github.ishharness.HttpServerPolicy(client);
   }
 
   void validateBind() {

@@ -1,4 +1,4 @@
-import { HostSubagent, type AgentOptions, type SubagentDefinition } from "../../dist/index.js";
+import { HostSubagent, SubagentDefinition, type AgentRequest } from "../../dist/index.js";
 
 const hostChild = new HostSubagent({
   name: "reviewer",
@@ -6,12 +6,9 @@ const hostChild = new HostSubagent({
   execute: async (task, context, signal) => ({ task, context, cancelled: signal?.aborted ?? false }),
 });
 
-const childDefinition: SubagentDefinition = {
-  name: "parent",
-  subagents: [hostChild],
-};
+const childDefinition = new SubagentDefinition({ name: "parent" });
 
-const parentOptions: AgentOptions = {
+const parentOptions: Partial<AgentRequest> = {
   subagents: [childDefinition, hostChild],
 };
 

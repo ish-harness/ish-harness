@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param decision the decision member
+ * @param output Stored output (present only for replay)
+ * @param status Present only for unresolved
+ * @param extra members the schema does not name
+ */
 public record WorkflowStepDecisionResponse(
     @JsonProperty("decision") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowStepDecisionResponseDecision decision,
     @JsonProperty("output") @JsonInclude(JsonInclude.Include.NON_NULL) Object output,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.NON_NULL) String status,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.decision = decision;
@@ -40,26 +59,57 @@ public record WorkflowStepDecisionResponse(
     private String status;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets decision.
+     *
+     * @param value the decision member
+     * @return this builder
+     */
     public Builder decision(WorkflowStepDecisionResponseDecision value) {
       this.decision = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value Stored output (present only for replay)
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value Present only for unresolved
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowStepDecisionResponse.
+     *
+     * @return the value
+     */
     public WorkflowStepDecisionResponse build() {
       return new WorkflowStepDecisionResponse(decision, output, status, extra);
     }

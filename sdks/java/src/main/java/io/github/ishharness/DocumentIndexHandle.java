@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned document_index handle; close releases it in Rust (operation 'handle.close'). */
-public final class DocumentIndexHandle implements AutoCloseable {
-  private final Ops client;
+final class DocumentIndexHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  DocumentIndexHandle(Ops client, String id) {
+  DocumentIndexHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }

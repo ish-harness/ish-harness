@@ -23,7 +23,7 @@ func pending[T any](v T) *ish.Future[T] {
 
 func TestMcpServerAsyncHandlersAndCalls(t *testing.T) {
 	s := ish.NewMcpServer(open(t), "go-async", "1")
-	handler := ish.AsyncHandler(func(context.Context, map[string]any) *ish.Future[any] { return pending[any](5) })
+	handler := ish.AsyncHostFunc(func(context.Context, map[string]any) *ish.Future[any] { return pending[any](5) })
 	if err := s.AddTool(map[string]any{"name": "five", "inputSchema": map[string]any{"type": "object"}}, handler); err != nil {
 		t.Fatal(err)
 	}
@@ -39,12 +39,13 @@ func TestMcpServerAsyncHandlersAndCalls(t *testing.T) {
 }
 
 func TestACPServerAsyncRunner(t *testing.T) {
-	server, err := ish.NewACPServerAsync(open(t), func(_ context.Context, prompt, _ string) *ish.Future[string] {
-		return pending("answer: " + prompt)
-	})
+	server, err := ish.NewACPServer(open(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	server.SetRunnerAsync(func(_ context.Context, prompt, _ string) *ish.Future[string] {
+		return pending("answer: " + prompt)
+	})
 	t.Cleanup(func() { _ = server.Close() })
 	created, err := server.HandleRPCAsync(context.Background(), `{"jsonrpc":"2.0","id":2,"method":"session/create","params":{}}`).Wait()
 	if err != nil {
@@ -69,17 +70,17 @@ func TestWorkflowGraphAsyncSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	step := ish.AsyncStepHandler(func(context.Context, string, any) *ish.Future[any] {
+	step := ish.AsyncStepFunc(func(context.Context, string, any) *ish.Future[any] {
 		return pending[any](map[string]any{"ok": true})
 	})
 	run := func(id string) ish.WorkflowGraphRunRequest {
 		g := ish.NewWorkflowGraphBuilder().Entry("a").AddStep("a", "first").AddEdge("a", "END").Build()
 		return ish.WorkflowGraphRunRequest{Graph: g, Handle: store.Handle, WorkflowId: id, InitialState: map[string]any{}}
 	}
-	if _, err := c.WorkflowGraphRunHandlersAsync(context.Background(), run("async"), map[string]ish.StepHandler{"first": step.Step()}, nil).Wait(); err != nil {
+	if _, err := c.WorkflowGraphRunHandlersAsync(context.Background(), run("async"), map[string]ish.StepHandler{"first": step}, nil).Wait(); err != nil {
 		t.Fatalf("async run: %v", err)
 	}
-	_, err = c.WorkflowGraphRunHandlers(context.Background(), run("blocking"), map[string]ish.StepHandler{"first": step.Step()}, nil)
+	_, err = c.WorkflowGraphRunHandlers(context.Background(), run("blocking"), map[string]ish.StepHandler{"first": step}, nil)
 	if !errors.Is(err, ish.ErrAsyncHandlerInSyncCall) {
 		t.Fatalf("blocking run with a pending step: %v", err)
 	}
@@ -92,16 +93,16 @@ func TestDurableWorkflowAsyncHostStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	w, err := ish.NewDurableWorkflowWithPersistenceStore(store, "w-async")
+	w, err := ish.NewDurableWorkflow(nil, "w-async", ish.PersistenceCreateRequest{}, store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	execute := ish.AsyncExecutor(func(context.Context, any) *ish.Future[any] { return pending[any]("charged") })
-	out, err := w.RunHostStepAsync(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: "charge-1"}, execute.Executor()).Wait()
+	execute := ish.AsyncExecutorFunc(func(context.Context, any) *ish.Future[any] { return pending[any]("charged") })
+	out, err := w.RunHostStepAsync(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: "charge-1"}, execute).Wait()
 	if err != nil || !strings.Contains(asJSON(out), "charged") {
 		t.Fatalf("async host step: %v %v", out, err)
 	}
-	_, err = w.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: "charge-2"}, execute.Executor())
+	_, err = w.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: "charge-2"}, execute)
 	if !errors.Is(err, ish.ErrAsyncHandlerInSyncCall) {
 		t.Fatalf("blocking host step with a pending executor: %v", err)
 	}
@@ -180,40 +181,59 @@ func TestAsyncStorageConnectorIsAwaited(t *testing.T) {
 }
 
 func TestFleetAndHTTPAsyncAdapters(t *testing.T) {
-	handler := ish.AsyncSubagentFutureHandler(func(_ context.Context, prompt string) *ish.Future[string] { return pending("did " + prompt) }).Handler()
-	if out, err := handler(context.Background(), "x"); err != nil || out != "did x" {
+	handler := ish.AsyncSubagentFunc(func(_ context.Context, prompt string) *ish.Future[string] { return pending("did " + prompt) })
+	if out, err := handler.HandleSubagent(context.Background(), "x").Wait(); err != nil || out != "did x" {
 		t.Fatalf("fleet adapter: %q %v", out, err)
-	}
-	var got []any
-	producer := ish.AsyncHTTPProducer(func(_ context.Context, input string, emit ish.HTTPStreamWriter) *ish.Future[any] {
-		return ish.Go(func() (any, error) { return nil, emit(input) })
-	}).Producer()
-	if err := producer(context.Background(), "e", func(v any) error { got = append(got, v); return nil }); err != nil || len(got) != 1 {
-		t.Fatalf("producer adapter: %v %v", got, err)
-	}
-	notified := false
-	ish.AsyncApprovalNotifier(func(context.Context, *ish.ApprovalRequiredError) *ish.Future[any] {
-		return ish.Go(func() (any, error) { notified = true; return nil, nil })
-	}).Notifier()(context.Background(), nil)
-	if !notified {
-		t.Fatal("notifier adapter did not await")
 	}
 }
 
-// The raw handler-table call takes a HostHandlers table (HostHandlers.Handlers), whose handlers may be asynchronous.
+// The handler-table call takes a HostHandlers table, whose handlers may be asynchronous.
 func TestCallWithHandlersAsync(t *testing.T) {
 	c := open(t)
-	handlers := ish.HostHandlers{"tool:five": ish.AsyncHandler(func(context.Context, map[string]any) *ish.Future[any] { return pending[any](5) })}
-	req := ish.CallWithHandlersRequest{Operation: ish.CallWithHandlersRequestOperationMcpServerHandle, Payload: map[string]any{
-		"server_name": "go", "server_version": "1", "registered_handlers": []any{"tool:five"},
-		"tools":   []any{map[string]any{"name": "five", "inputSchema": map[string]any{"type": "object"}}},
-		"request": rpc(1, "tools/call", map[string]any{"name": "five", "arguments": map[string]any{}})}}
-	out, err := c.CallWithHandlersAsync(context.Background(), req, handlers.Handlers()).Wait()
-	if err != nil || !strings.Contains(asJSON(out), `"text":"5"`) {
-		t.Fatalf("async: %v %v", asJSON(out), err)
+	handlers := ish.HostHandlers{}
+	if err := handlers.Add("tool:five", ish.AsyncHostFunc(func(context.Context, map[string]any) *ish.Future[any] { return pending[any](5) })); err != nil {
+		t.Fatal(err)
 	}
-	out, err = c.CallWithHandlers(context.Background(), req, handlers.Handlers())
-	if err != nil || !strings.Contains(asJSON(out), "pending awaitable during a blocking call") {
-		t.Fatalf("blocking: %v %v", asJSON(out), err)
+	payload := map[string]any{
+		"server_name": "go", "server_version": "1",
+		"tools":   []any{map[string]any{"name": "five", "inputSchema": map[string]any{"type": "object"}}},
+		"request": rpc(1, "tools/call", map[string]any{"name": "five", "arguments": map[string]any{}})}
+	out, err := c.CallWithHandlersAsync(context.Background(), string(ish.CallWithHandlersRequestOperationMcpServerHandle), payload, handlers).Wait()
+	if err != nil || !strings.Contains(string(out), `"text":"5"`) {
+		t.Fatalf("async: %s %v", out, err)
+	}
+	out, err = c.CallWithHandlers(context.Background(), string(ish.CallWithHandlersRequestOperationMcpServerHandle), payload, handlers)
+	if err != nil || !strings.Contains(string(out), "pending awaitable during a blocking call") {
+		t.Fatalf("blocking: %s %v", out, err)
+	}
+}
+
+func TestHostSubagentAsyncHandler(t *testing.T) {
+	c := open(t)
+	request := func() ish.AgentRequest {
+		helper, err := ish.NewHostSubagent("helper", "Helps", ish.AsyncHostSubagentFunc(func(context.Context, string, *string) *ish.Future[any] {
+			return pending[any]("helper:ok")
+		}), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := 0
+		r := ish.AgentRequest{UserPrompt: ptr("go"), ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
+			turn++
+			if turn == 1 {
+				return modelReply("", toolCall("t", "task", map[string]any{"subagent_name": "helper", "prompt": "x"})), nil
+			}
+			return modelReply("done"), nil
+		})}
+		r.AddSubagent(helper)
+		return r
+	}
+	out, err := c.RunAsync(context.Background(), request()).Wait()
+	if err != nil || out.Content != "done" {
+		t.Fatalf("async run awaits the subagent: %v %v", out, err)
+	}
+	_, err = c.Run(context.Background(), request())
+	if !errors.Is(err, ish.ErrAsyncHandlerInSyncCall) {
+		t.Fatalf("a blocking run must refuse a pending host subagent: %v", err)
 	}
 }

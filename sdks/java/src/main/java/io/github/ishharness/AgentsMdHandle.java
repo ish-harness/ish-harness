@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned agents_md handle; close releases it in Rust (operation 'handle.close'). */
-public final class AgentsMdHandle implements AutoCloseable {
-  private final Ops client;
+final class AgentsMdHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  AgentsMdHandle(Ops client, String id) {
+  AgentsMdHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }

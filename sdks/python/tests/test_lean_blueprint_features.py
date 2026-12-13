@@ -1,4 +1,6 @@
-from mock_model import MockModel
+from ish.primitives.runner import RunnerOptions
+from ish import AgentRequest
+from mock_model import host_model, host_of, with_request, MockModel
 import asyncio
 import json
 import os
@@ -21,17 +23,16 @@ from ish import (
 
 
 def test_python_agent_and_runner_delegate_compaction_defaults_to_rust():
-    agent = Agent(model=MockModel())
-    runner = Runner(model=MockModel(), context_compaction=True)
+    agent = host_of(Agent(request=AgentRequest(model_provider=host_model(MockModel()))))
+    runner = Runner(RunnerOptions(model_provider=host_model(MockModel()), context_compaction=True))
     overridden = Runner(
-        model=MockModel(), context_compaction=True, compaction_turn_threshold=12
+        RunnerOptions(model_provider=host_model(MockModel()), context_compaction=True, compaction_turn_threshold=12)
     )
     try:
         assert agent.runner.compaction_turn_threshold is None
         assert runner.compaction_turn_threshold is None
         assert overridden.compaction_turn_threshold == 12
     finally:
-        agent.runner.close()
         runner.close()
         overridden.close()
 
@@ -64,7 +65,7 @@ async def test_automatic_virtual_data_plane_and_dereference():
         def __init__(self):
             self.turn = 0
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             nonlocal captured_handle
             self.turn += 1
             if self.turn == 1:
@@ -94,13 +95,13 @@ async def test_automatic_virtual_data_plane_and_dereference():
                 )
             return ModelResponse(content="Bulk pipeline finished.")
 
-    agent = Agent(
-        name="virtual_data_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="virtual_data_agent",
         tools=[fetch_bulk_records, process_records],
-        model=VirtualModelCaller(),
+        model_provider=host_model(VirtualModelCaller()),
         auto_virtualize=True,
         virtualize_threshold=600,
-    )
+    ))
 
     res = await agent.run_async("Run bulk pipeline")
     assert res.content == "Bulk pipeline finished."
@@ -122,10 +123,10 @@ async def test_ephemeral_observation_tombstoning():
             self.turn = 0
             self.received_messages_per_turn = []
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             self.turn += 1
             # Copy messages seen by the LLM
-            self.received_messages_per_turn.append([m.model_copy() for m in messages])
+            self.received_messages_per_turn.append([type(m)(m) for m in messages])
             if self.turn == 1:
                 return ModelResponse(
                     content="Turn 1 query",
@@ -140,13 +141,13 @@ async def test_ephemeral_observation_tombstoning():
                 return ModelResponse(content="Final synthesis completed.")
 
     model = MultiTurnTombstoneModel()
-    agent = Agent(
-        name="tombstone_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="tombstone_agent",
         tools=[heavy_query],
-        model=model,
+        model_provider=host_model(model),
         tombstone_observations=True,
         tombstone_threshold=100,
-    )
+    ))
 
     res = await agent.run_async("Execute multi-turn query")
     assert res.content == "Final synthesis completed."
@@ -176,12 +177,12 @@ async def test_two_tier_memory_disclosure():
     assert "`region`" in prompt_block
     assert "recall_memory" in prompt_block
 
-    agent = Agent(
-        name="memory_indexed_agent",
-        model=MockModel([ModelResponse(content="Config acknowledged.")]),
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="memory_indexed_agent",
+        model_provider=host_model(MockModel([ModelResponse(content="Config acknowledged.")])),
         instructions=prompt_block,
         tools=mem_store.agent_tools(),
-    )
+    )))
 
     assert agent.instructions == prompt_block
     assert "recall_memory" in agent.primitives
@@ -197,11 +198,11 @@ async def test_two_tier_memory_disclosure():
 @pytest.mark.asyncio
 async def test_nano_preset_configuration():
     """Verify the Rust-owned nano preset runs without Python-side default overrides."""
-    agent = Agent(
-        name="nano_worker",
-        model=MockModel([ModelResponse(content="Nano work done.")]),
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="nano_worker",
+        model_provider=host_model(MockModel([ModelResponse(content="Nano work done.")])),
         preset="nano",
-    )
+    )))
 
     assert agent.preset == "nano"
     assert agent.runner.preset == "nano"
@@ -228,11 +229,11 @@ async def test_realtime_stream_and_sse_dispatch():
         ]
     )
 
-    agent = Agent(
-        name="streaming_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="streaming_agent",
         tools=[quick_calc],
-        model=mock_model,
-    )
+        model_provider=host_model(mock_model),
+    ))
 
     events = []
     async for event in agent.stream_async("What is 21 * 2?"):
@@ -302,12 +303,12 @@ async def test_native_object_table_ref_resolution():
         ]
     )
 
-    agent = Agent(
-        name="ref_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="ref_agent",
         tools=[consume_object],
-        model=mock_model,
-        object_table=table,
-    )
+        model_provider=host_model(mock_model),
+        object_table_handle=table,
+    ))
 
     res = await agent.run_async("Process in-memory object")
     assert res.content == "Done."
@@ -334,7 +335,7 @@ async def test_tool_callback_error_is_shown_to_the_model_and_the_run_continues()
             self.turn = 0
             self.error_received = ""
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             self.turn += 1
             if self.turn == 1:
                 return ModelResponse(
@@ -350,7 +351,7 @@ async def test_tool_callback_error_is_shown_to_the_model_and_the_run_continues()
             return ModelResponse(content="Service ready.")
 
     model = ScriptedModel()
-    agent = Agent(name="error_agent", tools=[configure_service], model=model)
+    agent = Agent(request=AgentRequest(agent_name="error_agent", tools=[configure_service], model_provider=host_model(model)))
     result = await agent.run_async("Configure service")
     assert result.content == "Service ready."
     assert received_port == 80
@@ -376,12 +377,12 @@ async def test_realtime_budget_controller():
         ]
     )
 
-    agent_exit = Agent(
-        name="budget_agent",
-        model=mock_model_exit,
+    agent_exit = Agent(request=AgentRequest(
+        agent_name="budget_agent",
+        model_provider=host_model(mock_model_exit),
         max_total_tokens=500,  # Turn 1 total = 600 > 500
         on_budget_exceeded="summarize_and_exit",
-    )
+    ))
 
     res = await agent_exit.run_async("Compute report")
     assert res.total_tokens >= 600
@@ -397,12 +398,12 @@ async def test_realtime_budget_controller():
         ]
     )
 
-    agent_raise = Agent(
-        name="budget_agent_raise",
-        model=mock_model_raise,
+    agent_raise = Agent(request=AgentRequest(
+        agent_name="budget_agent_raise",
+        model_provider=host_model(mock_model_raise),
         max_total_tokens=500,
         on_budget_exceeded="raise",
-    )
+    ))
 
     with pytest.raises(BudgetExceededError) as exc_info:
         await agent_raise.run_async("Compute report")
@@ -414,9 +415,9 @@ async def test_budget_error_preserves_exact_tokens_and_cost():
     from ish import BudgetExceededError
 
     exact_cost = 0.123456789
-    agent = Agent(
-        name="precise_budget_agent",
-        model=MockModel(
+    agent = Agent(request=AgentRequest(
+        agent_name="precise_budget_agent",
+        model_provider=host_model(MockModel(
             [
                 ModelResponse(
                     content="Over budget.",
@@ -425,10 +426,10 @@ async def test_budget_error_preserves_exact_tokens_and_cost():
                     estimated_cost_usd=exact_cost,
                 )
             ]
-        ),
+        )),
         max_total_tokens=100,
         on_budget_exceeded="raise",
-    )
+    ))
 
     with pytest.raises(BudgetExceededError) as exc_info:
         await agent.run_async("Check the budget")
@@ -455,22 +456,28 @@ async def test_process_sandbox_resource_limits(tmp_path):
     """Verify ProcessSandbox with OS-level resource limits (Round 34)."""
     from ish import ProcessSandbox
 
+    import sys
+
     sandbox = ProcessSandbox(root_dir=tmp_path, max_cpu_seconds=5, default_timeout=5.0)
+    if sys.platform == "win32":
+        # Rust has no CPU limit on Windows and refuses an explicit one instead of ignoring it.
+        with pytest.raises(IshError, match="process resource limits are unavailable"):
+            await sandbox.execute("echo Hello Sandbox")
+        return
 
     # Basic echo
-    out = await sandbox.execute("echo 'Hello Sandbox'")
+    out = await sandbox.execute("echo Hello Sandbox")
     assert "Hello Sandbox" in out
 
     # Timeout handling
     slow_out = await sandbox.execute(
-        "python3 -c 'import time; time.sleep(10)'", timeout=0.5
+        f'{sys.executable} -c "import time; time.sleep(10)"', timeout=0.5
     )
     assert "timed out after 0.5 seconds" in slow_out
 
 
 @pytest.mark.asyncio
 async def test_process_sandbox_zero_memory_limit_is_normalized_by_rust(tmp_path):
-    import shlex
     import sys
     from ish import ProcessSandbox
 
@@ -478,8 +485,9 @@ async def test_process_sandbox_zero_memory_limit_is_normalized_by_rust(tmp_path)
     # Rust normalizes zero to an omitted limit, so this is a portable check
     # that the child still runs without an address-space limit.
     sandbox = ProcessSandbox(root_dir=tmp_path, max_memory_bytes=0)
-    code = f"open({str(marker)!r}, 'w').close()"
-    await sandbox.execute(f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}")
+    # Double quotes only, none leading: the command runs under /bin/sh or cmd.exe.
+    code = "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()"
+    await sandbox.execute(f'{sys.executable} -c "{code}" "{marker}"')
 
     assert marker.exists()
 
@@ -495,7 +503,10 @@ async def test_process_sandbox_delegates_platform_limit_enforcement_to_rust(tmp_
     assert (defaults.max_cpu_seconds, defaults.max_memory_bytes) == (15, 512 * 1024 * 1024)
     disabled = ProcessSandbox(root_dir=tmp_path, max_memory_bytes=0, default_timeout=0.5)
     assert (disabled.max_memory_bytes, disabled.default_timeout) == (None, 0.5)
-    assert "timed out after 0.5" in await disabled.execute("sleep 5")
+    import sys
+
+    sleeper = f'{sys.executable} -c "import time; time.sleep(5)"'
+    assert "timed out after 0.5" in await disabled.execute(sleeper)
 
 
 @pytest.mark.asyncio
@@ -515,7 +526,7 @@ async def test_declarative_semantic_circuit_breaker():
             self.turns = 0
             self.interventions_seen = 0
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             self.turns += 1
             tool_msgs = [m for m in messages if m.role == "tool"]
             for m in tool_msgs:
@@ -533,12 +544,12 @@ async def test_declarative_semantic_circuit_breaker():
             )
 
     model = LoopingModel()
-    agent = Agent(
-        name="breaker_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="breaker_agent",
         tools=[flaky_query],
-        model=model,
+        model_provider=host_model(model),
         enable_circuit_breaker=True,
-    )
+    ))
     res = await agent.run_async("Find record")
 
     assert res.content == "Circuit breaker acknowledged. Pivoting to manual search."
@@ -562,15 +573,15 @@ def test_python_replay_model_is_removed_pending_rust_implementation():
 async def test_kernel_sandbox_and_network_policy(tmp_path):
     """Verify KernelSandbox and domain checks through their Rust-owned entry points."""
     from ish import KernelSandbox
-    from ish.abi import abi_invoke
+    from ish.functions import abi_invoke
 
     # Round 42: KernelSandbox execution
     ks = KernelSandbox(root_dir=tmp_path, network=True)
-    out = await ks.execute("echo 'Kernel Sandbox Alive'")
     if ks.isolation_backend is None:
-        assert "Kernel isolation is unavailable" in out
+        with pytest.raises(IshError, match="Kernel isolation is unavailable"):
+            await ks.execute("echo 'Kernel Sandbox Alive'")
     else:
-        assert "Kernel Sandbox Alive" in out
+        assert "Kernel Sandbox Alive" in await ks.execute("echo 'Kernel Sandbox Alive'")
 
     # Domain checking is a shared Rust operation, not a Python policy object.
     rules = ["*.pypi.org", "github.com"]
@@ -615,11 +626,11 @@ async def test_kernel_sandbox_fails_closed_when_kernel_backend_is_missing(
         raise AssertionError("command escaped the requested kernel sandbox")
 
     monkeypatch.setattr(sandbox_module.ProcessSandbox, "execute", must_not_execute)
-    result = await sandbox.execute("echo unsafe")
     if sandbox.isolation_backend is None:
-        assert "Kernel isolation is unavailable" in result
+        with pytest.raises(IshError, match="Kernel isolation is unavailable"):
+            await sandbox.execute("echo unsafe")
     else:
-        assert "unsafe" in result
+        assert "unsafe" in await sandbox.execute("echo unsafe")
 
 
 @pytest.mark.asyncio
@@ -656,7 +667,7 @@ async def test_sovereign_mode_automatic_protection(monkeypatch):
     @tool(
         name='use_token',
         description='Test helper for use_token.',
-        parameters_schema={
+        parameters={
             "type": "object",
             "properties": {
                 "token": {"type": "string", "x-ish-secret-input": True}
@@ -674,7 +685,7 @@ async def test_sovereign_mode_automatic_protection(monkeypatch):
             self.turn = 0
             self.masked_token = None
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             self.turn += 1
             if self.turn == 1:
                 return ModelResponse(
@@ -703,11 +714,11 @@ async def test_sovereign_mode_automatic_protection(monkeypatch):
                 )
             return ModelResponse(content="Done")
 
-    agent = Agent(
-        name="sovereign_agent",
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="sovereign_agent",
         tools=[leak_tool, use_token],
-        model=SovereignModel(),
-    )
+        model_provider=host_model(SovereignModel()),
+    )))
     assert agent.sovereign is None
     assert agent.secret_masker is None
     assert agent.persistence is None
@@ -731,7 +742,7 @@ async def test_resilient_whitespace_tolerant_patching(tmp_path):
     y = 20
     return x + y
 """,
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
 
     # LLM passes target with 2 spaces instead of 4 spaces
@@ -804,12 +815,12 @@ async def test_speculative_tool_drafting_and_tiered_gating():
         [ModelResponse(content="Frontier final response", tool_calls=[])]
     )
 
-    agent_spec_ro = Agent(
-        model=frontier_model,
-        speculative_draft_model=draft_model_ro,
+    agent_spec_ro = Agent(request=AgentRequest(
+        model_provider=host_model(frontier_model),
+        draft_model_provider=host_model(draft_model_ro),
         speculative_gate="read_only",
         tools=[read_metrics, delete_cache],
-    )
+    ))
 
     res = await agent_spec_ro.run_async("Check system metrics")
     # Verified: read_only tool executed speculatively
@@ -833,12 +844,12 @@ async def test_speculative_tool_drafting_and_tiered_gating():
         ]
     )
 
-    agent_spec_mut = Agent(
-        model=frontier_model_safe,
-        speculative_draft_model=draft_model_mut,
+    agent_spec_mut = Agent(request=AgentRequest(
+        model_provider=host_model(frontier_model_safe),
+        draft_model_provider=host_model(draft_model_mut),
         speculative_gate="read_only",
         tools=[read_metrics, delete_cache],
-    )
+    ))
 
     res_mut = await agent_spec_mut.run_async("Clear cache safely")
     # Mutating tool was gated and NOT executed by speculative draft
@@ -866,15 +877,15 @@ async def test_custom_python_draft_uses_shared_rust_tool_guardrails():
         ]
     )
     primary = MockModel([ModelResponse(content="done")])
-    agent = Agent(
-        model=primary,
-        speculative_draft_model=draft,
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(primary),
+        draft_model_provider=host_model(draft),
         speculative_gate="read_only",
         tools=[read_private_status],
         guardrails={
             "tool_output": [{"blocked_keywords": ["blocked-draft-observation"]}]
         },
-    )
+    ))
 
     with pytest.raises(GuardrailViolationError) as error:
         await agent.run_async("Check status")
@@ -1081,12 +1092,12 @@ async def test_multimodal_blob_plane(tmp_path):
         ]
     )
 
-    agent = Agent(
-        model=mock_model,
-        blob_table=blob_table,
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(mock_model),
+        blob_table_handle=blob_table,
         resolve_source_data_in_rust=True,
         tools=[inspect_image],
-    )
+    ))
 
     result = await agent.run_async("Please inspect the uploaded screenshot.")
     assert received_bytes == list(sample_image_bytes)
@@ -1106,25 +1117,21 @@ async def test_round66_turnkey_thread_persistence_session_id(tmp_path):
             ),
         ]
     )
-    agent1 = Agent(model=mock_1, persistence=PersistenceStore(path=db_file))
-    res1 = await agent1.run_async(
-        "My favorite language is Rust.", session_id="user_thread_42"
-    )
+    agent1 = Agent(request=AgentRequest(model_provider=host_model(mock_1), persistence_handle=PersistenceStore(path=db_file)))
+    res1 = await with_request(agent1, session_id="user_thread_42").run_async("My favorite language is Rust.")
     assert "Rust" in res1.content
 
     # Instance 2 (simulating fresh process restart with same session_id)
     history_seen_by_model = None
 
     class InspectHistoryModel:
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             nonlocal history_seen_by_model
             history_seen_by_model = list(messages)
             return ModelResponse(content="Your favorite language is Rust!")
 
-    agent2 = Agent(model=InspectHistoryModel(), persistence=PersistenceStore(path=db_file))
-    res2 = await agent2.run_async(
-        "What is my favorite programming language?", session_id="user_thread_42"
-    )
+    agent2 = Agent(request=AgentRequest(model_provider=host_model(InspectHistoryModel()), persistence_handle=PersistenceStore(path=db_file)))
+    res2 = await with_request(agent2, session_id="user_thread_42").run_async("What is my favorite programming language?")
     assert "Rust" in res2.content
 
     # Verify that agent2 auto-hydrated turn 1 from SQLite WAL without manual passing
@@ -1186,7 +1193,7 @@ async def test_round68_schema_structured_output_with_self_healing():
     turn_counter = 0
 
     class HealingModel:
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             nonlocal turn_counter
             turn_counter += 1
             if turn_counter == 1:
@@ -1198,10 +1205,8 @@ async def test_round68_schema_structured_output_with_self_healing():
                     content='{"version": "1.2.0", "commits_count": 42, "ready_for_deploy": true}'
                 )
 
-    agent = Agent(model=HealingModel())
-    result = await agent.run_async(
-        "Generate release report",
-        structured_output_schema={
+    agent = Agent(request=AgentRequest(model_provider=host_model(HealingModel())))
+    result = await with_request(agent, structured_output_schema={
             "type": "object",
             "properties": {
                 "version": {"type": "string"},
@@ -1209,8 +1214,7 @@ async def test_round68_schema_structured_output_with_self_healing():
                 "ready_for_deploy": {"type": "boolean"},
             },
             "required": ["version", "commits_count", "ready_for_deploy"],
-        },
-    )
+        }).run_async("Generate release report")
 
     assert result.content == (
         '{"version": "1.2.0", "commits_count": 42, "ready_for_deploy": true}'
@@ -1221,7 +1225,7 @@ async def test_round68_schema_structured_output_with_self_healing():
 
 
 def test_rust_owned_w3c_traceparent_parse_and_format():
-    from ish.primitives import (
+    from ish.functions import (
         derive_child_trace_context,
         format_traceparent,
         parse_trace_context,
@@ -1229,7 +1233,7 @@ def test_rust_owned_w3c_traceparent_parse_and_format():
     )
 
     expected = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-    parsed = parse_traceparent(expected.upper())
+    parsed = parse_traceparent(traceparent=expected.upper())
     assert parsed == {
         "version": "00",
         "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -1238,19 +1242,19 @@ def test_rust_owned_w3c_traceparent_parse_and_format():
     }
     assert (
         format_traceparent(
-            parsed["trace_id"], parsed["parent_id"], parsed["trace_flags"]
+            trace_id=parsed["trace_id"], parent_id=parsed["parent_id"], trace_flags=parsed["trace_flags"]
         )
         == expected
     )
-    context = parse_trace_context(expected, "vendor=value")
-    child = derive_child_trace_context(expected, "b7ad6b7169203331", "vendor=value")
+    context = parse_trace_context(traceparent=expected, tracestate="vendor=value")
+    child = derive_child_trace_context(traceparent=expected, child_span_id="b7ad6b7169203331", tracestate="vendor=value")
     assert child["traceparent"]["parent_id"] == "b7ad6b7169203331"
     assert child["traceparent"]["parent_id"] != context["traceparent"]["parent_id"]
     assert child["tracestate"] == "vendor=value"
     with pytest.raises(IshError, match="traceparent trace and parent IDs must be non-zero"):
-        parse_traceparent("00-00000000000000000000000000000000-00f067aa0ba902b7-01")
+        parse_traceparent(traceparent="00-00000000000000000000000000000000-00f067aa0ba902b7-01")
     with pytest.raises(IshError, match="tracestate member key or value is invalid"):
-        parse_trace_context(expected, "vendor=one,vendor=two")
+        parse_trace_context(traceparent=expected, tracestate="vendor=one,vendor=two")
 
 
 
@@ -1260,7 +1264,7 @@ def test_rust_owned_w3c_traceparent_parse_and_format():
 
 
 def test_offline_eval_artifact_is_versioned_repeatable_and_validated():
-    from ish.evaluation import build_eval_artifact
+    from ish.functions import run_eval_suite
 
     captured = [
         {
@@ -1279,8 +1283,8 @@ def test_offline_eval_artifact_is_versioned_repeatable_and_validated():
             "expected": {"expected_output_contains": "42"},
         },
     ]
-    first = build_eval_artifact(captured)
-    second = build_eval_artifact(captured)
+    first = run_eval_suite(cases=captured)
+    second = run_eval_suite(cases=captured)
 
     assert first == second
     assert first["artifact_version"] == 2
@@ -1291,11 +1295,11 @@ def test_offline_eval_artifact_is_versioned_repeatable_and_validated():
     assert len(first["input_sha256"]) == len(first["report_sha256"]) == 64
 
     with pytest.raises(TypeError, match="not JSON serializable"):
-        build_eval_artifact(
+        run_eval_suite(cases=
             [{"id": "object", "observed": {"value": object()}, "expected": {}}]
         )
     with pytest.raises(InvalidArgumentError, match=r"payload contains a non-finite number \(NaN or Infinity\)"):
-        build_eval_artifact(
+        run_eval_suite(cases=
             [{"id": "nan", "observed": {"value": float("nan")}, "expected": {}}]
         )
 
@@ -1321,19 +1325,17 @@ async def test_round73_dual_horizon_anchored_context_compaction():
     seen_messages = None
 
     class CompactionInspectingModel:
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             nonlocal seen_messages
             seen_messages = list(messages)
             return ModelResponse(content="Final compacted response.")
 
-    agent = Agent(
-        model=CompactionInspectingModel(),
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(CompactionInspectingModel()),
         context_compaction=True,
         compaction_turn_threshold=15,
-    )
-    result = await agent.run_async(
-        "What is the current summary?", history=synthetic_history
-    )
+    ))
+    result = await with_request(agent, history=synthetic_history).run_async("What is the current summary?")
     assert result.content == "Final compacted response."
 
     # Verify compaction took place
@@ -1358,15 +1360,15 @@ async def test_context_compaction_uses_strictly_greater_than_threshold():
     observed = []
 
     class ThresholdInspectingModel:
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             observed.append(list(messages))
             return ModelResponse(content="threshold check complete")
 
-    agent = Agent(
-        model=ThresholdInspectingModel(),
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(ThresholdInspectingModel()),
         context_compaction=True,
         compaction_turn_threshold=5,
-    )
+    ))
     at_threshold = [
         ChatMessage(role="system", content="System anchor"),
         ChatMessage(role="user", content="Root objective"),
@@ -1377,8 +1379,8 @@ async def test_context_compaction_uses_strictly_greater_than_threshold():
         *at_threshold,
         ChatMessage(role="assistant", content="Another prior step"),
     ]
-    await agent.run_async("Current question", history=at_threshold)
-    await agent.run_async("Current question", history=above_threshold)
+    await with_request(agent, history=at_threshold).run_async("Current question")
+    await with_request(agent, history=above_threshold).run_async("Current question")
 
     assert len(observed[0]) == 5
     assert all(
@@ -1428,20 +1430,20 @@ async def test_round75_subagent_nesting_depth_and_circular_deadlock_prevention()
 
     # 1. Circular Delegation Guard: Agent A delegates to B, B delegates back to A
     mock = MockModel([ModelResponse(content="delegating...")])
-    agent_a = Agent(name="agent_a", model=mock)
-    agent_b = Agent(name="agent_b", model=mock, subagents=[agent_a])
+    agent_a = Agent(request=AgentRequest(agent_name="agent_a", model_provider=host_model(mock)))
+    agent_b = Agent(request=AgentRequest(agent_name="agent_b", model_provider=host_model(mock), subagents=[agent_a]))
 
     # When agent_a calls agent_b, and agent_b calls agent_a, CircularDelegationError must halt immediately
     with pytest.raises(CircularDelegationError) as exc_info:
         # Simulate A in call chain delegating to B
-        await agent_a.run_async("Infinite loop attempt", delegation={"depth": 2, "chain": ["agent_a", "agent_b"]})
+        await with_request(agent_a, delegation={"depth": 2, "chain": ["agent_a", "agent_b"]}).run_async("Infinite loop attempt")
 
     assert "Circular subagent delegation detected" in str(exc_info.value)
     assert "agent_a" in str(exc_info.value)
 
     # 2. Maximum Depth Guard: max_depth=3 halts on depth 3 -> 4
-    agent_deep = Agent(name="agent_deep", model=mock, max_depth=3)
+    agent_deep = Agent(request=AgentRequest(agent_name="agent_deep", model_provider=host_model(mock), max_depth=3))
     with pytest.raises(RecursionDepthExceededError) as depth_exc:
-        await agent_deep.run_async("Exceed depth limit", delegation={"depth": 3, "chain": ["root", "sub1", "sub2"]})
+        await with_request(agent_deep, delegation={"depth": 3, "chain": ["root", "sub1", "sub2"]}).run_async("Exceed depth limit")
 
     assert "Subagent recursion depth 4 exceeded max_depth=3" in str(depth_exc.value)

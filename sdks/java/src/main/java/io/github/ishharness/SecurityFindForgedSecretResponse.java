@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param path Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SecurityFindForgedSecretResponse(
     @JsonProperty("path") @JsonInclude(JsonInclude.Include.ALWAYS) String path
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.path = path;
@@ -26,11 +38,24 @@ public record SecurityFindForgedSecretResponse(
   public static final class Builder {
     private String path = "";
 
+    private Builder() {}
+
+    /**
+     * Sets path.
+     *
+     * @param value Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityFindForgedSecretResponse.
+     *
+     * @return the value
+     */
     public SecurityFindForgedSecretResponse build() {
       return new SecurityFindForgedSecretResponse(path);
     }

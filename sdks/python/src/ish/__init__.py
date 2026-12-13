@@ -11,6 +11,7 @@ from .facades import (
     ControlPlaneServer,
     DataPlanePolicy,
     DecisionsClient,
+    DecisionsClientDefaults,
     DocumentIndex,
     DurableWorkflow,
     EvaluationClient,
@@ -41,14 +42,25 @@ from .facades import (
     TransactionalSideEffect,
     WebTools,
     WorkflowGraphBuilder,
+    WorkflowStepOptions
 )
 from .client import AgentRequest, CancellationToken, IshClient
-from .dto import ModelConfig
+from .dto import (
+    AsyncJob,
+    ContextEntry,
+    EvalCase,
+    LifecycleRequest,
+    MessageClass,
+    ModelConfig,
+    PermissionRule,
+    PolicyDecision,
+    RegisterAccessRule,
+)
 from .primitives import (
     Agent,
     AgentResult,
+    HostPersistence,
     ApprovalRequiredError,
-    AsyncJob,
     AsyncJobStore,
     AsyncDelegationFleet,
     BasePrimitive,
@@ -59,27 +71,32 @@ from .primitives import (
     DataPlanePolicyViolationError,
     EntityType,
     GuardrailViolationError,
+    HostSubagent,
     LifecycleContext,
     LifecycleObserver,
     ModelResponse,
-    PermissionRule,
     Plan,
-    PolicyDecision,
     RecursionDepthExceededError,
-    RegisterAccessRule,
     Runner,
+    RunnerOptions,
+    RunnerRunRequest,
     SecretMasker,
     StreamEvent,
+    AgentStream,
+    AsyncAgentStream,
+    AsyncSseStream,
+    AsyncStream,
+    SseStream,
     Subagent,
     SubagentDefinition,
     Tool,
     ToolCall,
     Workflow,
     Condition,
-    condition,
     subagent,
     tool,
     workflow,
+    DelegationScope,
     delegation_from_context,
     with_delegation,
 )
@@ -87,70 +104,79 @@ from .context import (
     BM25Index,
     BlobTable,
     ContextCompactor,
-    ContextEntry,
-    mark_prompt_cacheable,
 )
 from .memory import AgentsMdMemory
 from .events import (
     DurableMailbox,
     EventBus,
-    MessageClass,
 )
 from .skills import (
     Skill,
-    SkillActivation,
-    SkillLoadResult,
 )
 from .integrations import (
     A2ARouter,
-    ACPMessage,
     ACPServer,
     AGUIEvent,
     AGUIStream,
-    EnvironmentDriftError,
     HostModelProvider,
     HostModelRequest,
     AgentHttpServer,
     HttpAgentAdapter,
     HttpServerOptions,
-    open_storage_connector,
-    open_workflow_adapter,
     KernelSandbox,
     LocalSandbox,
-    MCPProtocol,
     McpServer,
     ModelCascade,
     ModelProvider,
-    PersistenceProvider,
+    AsyncModelProvider,
+    ModelChunks,
     ProcessSandbox,
+    AsyncStorageConnector,
+    AsyncStorageQuerier,
+    AsyncWorkflowStepStore,
     StorageConnector,
-    assess_sandbox_profile,
-    capture_environment_fingerprint,
+    StorageQuerier,
+    WorkflowStepStore,
     filesystem_tools,
     resolve_persistence,
+)
+from .functions import (
+    HAS_RUST_CORE,
+    __version__,
+    abi_invoke,
+    abi_schema,
+    abi_validate,
+    accepts_secret_path,
+    aggregate_eval_artifact_by_tag,
+    aggregate_eval_results,
+    assert_eval_case,
+    assess_sandbox_profile,
+    build_otlp_span,
+    capture_environment_fingerprint,
+    crypto_info,
+    derive_child_trace_context,
+    diff_eval_artifacts,
+    evaluate_eval_case,
+    evaluate_eval_quality_gate,
+    finish_eval_run,
+    format_eval_scoreboard,
+    format_traceparent,
+    generate_id,
+    mark_prompt_cacheable,
+    model_supports_temperature,
+    normalize_eval_concurrency,
+    parse_eval_jsonl,
+    parse_skill_markdown,
+    parse_trace_context,
+    parse_traceparent,
+    prepare_eval_run,
+    project_otel_value,
+    record_eval_run_case,
+    replay_eval_artifact,
+    run_eval_suite,
     run_wasi_module,
+    sha256,
+    tool_schema_from_signature,
+    validate_eval_cases,
     verify_environment_integrity,
 )
-from .evaluation import (
-    CaseResult,
-    EvalCase,
-    EvalSuiteResult,
-    aggregate_eval_artifact_by_tag,
-    build_eval_artifact,
-    diff_eval_artifacts,
-    evaluate_eval_quality_gate,
-    replay_eval_artifact,
-)
-__version__, HAS_RUST_CORE = ("0.1.3", True)
-
-
-def model_supports_temperature(model):
-    return abi_invoke(_Op.ModelSupportsTemperature, {"model": model})["supported"]
-
-
-from .crypto import crypto_info, sha256
-from .abi import abi_invoke, abi_schema, abi_validate
-
-
-def __getattr__(name: str) -> Any:
-    raise AttributeError(f"module 'ish' has no attribute '{name}'")
