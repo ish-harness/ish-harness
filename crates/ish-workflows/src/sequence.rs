@@ -162,8 +162,12 @@ pub async fn run_sequence(
     run_sequence_cancelable(store, workflow_id, state, steps, handler, None).await
 }
 
+/// The error of a sequence run whose cancellation token was cancelled.
+const SEQUENCE_CANCELLED_ERROR: &str = "workflow sequence cancelled";
+
 /// Cancellation-aware form of [`run_sequence`]. Cancellation is observed at
-/// step boundaries and by the durable step retry state machine.
+/// step boundaries and by the durable step retry state machine; a run cancelled
+/// while a step ran fails with "workflow sequence cancelled" even when that step failed.
 pub async fn run_sequence_cancelable(
     store: &dyn DurableStepStore,
     workflow_id: &str,
@@ -176,13 +180,24 @@ pub async fn run_sequence_cancelable(
         return Err("workflow sequence initial state must be a JSON object".into());
     }
 
-    let mut positions = WorkflowStepPositions::default();
-    for step in steps {
-        if cancellation
+    // A step that fails while the run is cancelled (abandoned at the cancel, or it cancelled the
+    // run itself) fails the run as cancelled: whether it finished before Rust noticed is a race.
+    let cancelled = || {
+        cancellation
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled)
-        {
-            return Err("workflow sequence cancelled".into());
+    };
+    let run_error = |error: String| {
+        if cancelled() {
+            SEQUENCE_CANCELLED_ERROR.to_string()
+        } else {
+            error
+        }
+    };
+    let mut positions = WorkflowStepPositions::default();
+    for step in steps {
+        if cancelled() {
+            return Err(SEQUENCE_CANCELLED_ERROR.into());
         }
         if step.durable {
             let position = positions.next_position(Some(&step.name));
@@ -208,7 +223,8 @@ pub async fn run_sequence_cancelable(
                 &callback,
                 cancellation.clone(),
             )
-            .await?;
+            .await
+            .map_err(run_error)?;
             if outcome.status == "pending_approval" {
                 let snapshot_id = outcome.snapshot_id.unwrap_or_default();
                 return Ok(WorkflowSequenceOutcome::PendingApproval {
@@ -220,7 +236,10 @@ pub async fn run_sequence_cancelable(
             }
             state = outcome.output.unwrap_or(Value::Null);
         } else {
-            state = handler.execute(&step.handler_id, state).await?;
+            state = handler
+                .execute(&step.handler_id, state)
+                .await
+                .map_err(run_error)?;
         }
     }
 
@@ -471,5 +490,37 @@ mod tests {
         assert_eq!(handler.count("plain"), 2);
         let claims = store.get_workflow_step_claims("sequence-plain").unwrap();
         assert!(claims.is_empty());
+    }
+
+    /// Cancels its token and fails, as a host step Rust abandoned at the cancel.
+    struct CancelThenFail(CancellationToken);
+
+    #[async_trait]
+    impl WorkflowSequenceHandler for CancelThenFail {
+        async fn execute(&self, _handler_id: &str, _state: Value) -> Result<Value, String> {
+            self.0.cancel();
+            Err("operation cancelled".into())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_step_that_fails_after_the_cancel_fails_the_sequence_as_cancelled() {
+        let store = SqliteWalLogger::in_memory().unwrap();
+        for durable in [true, false] {
+            let token = CancellationToken::new();
+            let mut step = durable_step("cancel", "cancel");
+            step.durable = durable;
+            let error = run_sequence_cancelable(
+                &store,
+                &format!("sequence-cancel-{durable}"),
+                json!({}),
+                &[step],
+                &CancelThenFail(token.clone()),
+                Some(token),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error, SEQUENCE_CANCELLED_ERROR);
+        }
     }
 }

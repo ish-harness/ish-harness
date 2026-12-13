@@ -4066,22 +4066,33 @@ pub fn abi_fault_injected(op: &str) -> bool {
 /// Conformance uses it to prove every ABI operation is exercised by a case.
 #[doc(hidden)]
 pub fn trace_abi_operation(op: &str, payload_json: &str) {
-    use std::io::Write;
     static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let Some(path) = TRACE_FILE
+    if let Some(path) = TRACE_FILE
         .get_or_init(|| std::env::var_os("ISH_ABI_TRACE_FILE").map(std::path::PathBuf::from))
-    else {
-        return;
-    };
+    {
+        append_trace_line(path, op, payload_json);
+    }
+}
+
+/// Appends one `operation<TAB>compact JSON` line as a single write under a process-wide lock.
+/// Operations run on many threads at once (streams, async steps); a line written in pieces
+/// interleaves with another thread's line and leaves rows whose operation name is empty or garbled.
+fn append_trace_line(path: &std::path::Path, op: &str, json: &str) {
+    use std::io::Write;
+    static TRACE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let compact = serde_json::from_str::<Value>(json)
+        .map(|value| value.to_string())
+        .unwrap_or_else(|_| json.replace(['\n', '\r'], " "));
+    let line = format!("{op}\t{compact}\n");
+    let _guard = TRACE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
     {
-        let compact = serde_json::from_str::<Value>(payload_json)
-            .map(|value| value.to_string())
-            .unwrap_or_else(|_| payload_json.replace('\n', " "));
-        let _ = writeln!(file, "{op}\t{compact}");
+        let _ = file.write_all(line.as_bytes());
     }
 }
 
@@ -4091,23 +4102,13 @@ pub fn trace_abi_operation(op: &str, payload_json: &str) {
 /// closed response schemas.
 #[doc(hidden)]
 pub fn trace_abi_response(op: &str, response_json: &str) {
-    use std::io::Write;
     static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     let Some(path) = TRACE_FILE.get_or_init(|| {
         std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
     }) else {
         return;
     };
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let compact = serde_json::from_str::<Value>(response_json)
-            .map(|value| value.to_string())
-            .unwrap_or_else(|_| response_json.replace('\n', " "));
-        let _ = writeln!(file, "{op}\t{compact}");
-    }
+    append_trace_line(path, op, response_json);
 }
 
 /// JSON-in / JSON-out entry point for language bindings.
@@ -8785,5 +8786,39 @@ mod subagent_guard_enforce_tests {
             guard(json!({"target_agent": "b", "depth": 0, "max_depth": 2, "enforce": 1}))["code"],
             "invalid_type"
         );
+    }
+}
+
+#[cfg(test)]
+mod trace_line_tests {
+    /// Operations traced from many threads at once (a stream's pulls beside its run) must stay
+    /// whole lines: a line written in pieces left rows with an empty operation name, which the
+    /// fault-injection sweep then failed to attribute.
+    #[test]
+    fn concurrent_trace_lines_stay_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trace.tsv");
+        std::thread::scope(|scope| {
+            for thread in 0..8 {
+                let path = &path;
+                scope.spawn(move || {
+                    for row in 0..200 {
+                        let payload = format!(
+                            r#"{{"thread":{thread},"row":{row},"pad":"{}"}}"#,
+                            "x".repeat(512)
+                        );
+                        super::append_trace_line(path, "agent.stream.advance", &payload);
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 8 * 200);
+        for line in lines {
+            let (op, payload) = line.split_once('\t').expect("operation<TAB>payload");
+            assert_eq!(op, "agent.stream.advance");
+            serde_json::from_str::<serde_json::Value>(payload).expect("whole JSON payload");
+        }
     }
 }

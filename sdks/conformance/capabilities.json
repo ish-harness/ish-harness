@@ -1957,7 +1957,6 @@
         "temperature_minimum",
         "temperature_maximum",
         "rust_default_system_prompt",
-        "model_given_by_name",
         "provider_retry_default",
         "fractional_model_options_rejected",
         "provider_retry_one_override",
@@ -3074,7 +3073,7 @@
     "mapped_item_count": 2616,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "e11a4f91668a6fdd13eb13676cda9dcfce947c963e40cfdf476d15d39faded76"
+    "surface_fingerprint": "3f6f17e290b649b01f26ebdb69dfd6027bf7cbbb48c898895ba437ba4738c92f"
   },
   "abi_version": "1.122",
   "case_inventory": []

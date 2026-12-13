@@ -360,8 +360,9 @@ impl WorkflowGraph {
 
     /// Cancellation-aware form of [`WorkflowGraph::run`]. A cancelled token stops the run before
     /// its next step (node) with [`GRAPH_CANCELLED_ERROR`]; a step already running finishes (or
-    /// fails) first. A cancelled run is not compensated: compensation calls the host handlers the
-    /// caller has just cancelled.
+    /// fails) first, and a run cancelled while a step ran fails with [`GRAPH_CANCELLED_ERROR`]
+    /// even when that step failed. A cancelled run is not compensated: compensation calls the
+    /// host handlers the caller has just cancelled.
     pub async fn run_cancelable(
         &self,
         logger: &SqliteWalLogger,
@@ -394,7 +395,14 @@ impl WorkflowGraph {
             if executed >= self.max_steps {
                 let error = format!("workflow graph max_steps exceeded ({})", self.max_steps);
                 let error = self
-                    .fail_with_compensation(logger, workflow_id, handlers, &completed, error)
+                    .fail_with_compensation(
+                        cancellation.as_ref(),
+                        logger,
+                        workflow_id,
+                        handlers,
+                        &completed,
+                        error,
+                    )
                     .await;
                 return Err(error);
             }
@@ -411,7 +419,14 @@ impl WorkflowGraph {
                     node.max_visits.unwrap()
                 );
                 let error = self
-                    .fail_with_compensation(logger, workflow_id, handlers, &completed, error)
+                    .fail_with_compensation(
+                        cancellation.as_ref(),
+                        logger,
+                        workflow_id,
+                        handlers,
+                        &completed,
+                        error,
+                    )
                     .await;
                 return Err(error);
             }
@@ -419,7 +434,14 @@ impl WorkflowGraph {
                 Ok(cost) => cost,
                 Err(error) => {
                     let error = self
-                        .fail_with_compensation(logger, workflow_id, handlers, &completed, error)
+                        .fail_with_compensation(
+                            cancellation.as_ref(),
+                            logger,
+                            workflow_id,
+                            handlers,
+                            &completed,
+                            error,
+                        )
                         .await;
                     return Err(error);
                 }
@@ -427,14 +449,28 @@ impl WorkflowGraph {
             let Some(next_executed) = executed.checked_add(node_cost) else {
                 let error = format!("workflow graph max_steps exceeded ({})", self.max_steps);
                 let error = self
-                    .fail_with_compensation(logger, workflow_id, handlers, &completed, error)
+                    .fail_with_compensation(
+                        cancellation.as_ref(),
+                        logger,
+                        workflow_id,
+                        handlers,
+                        &completed,
+                        error,
+                    )
                     .await;
                 return Err(error);
             };
             if next_executed > self.max_steps {
                 let error = format!("workflow graph max_steps exceeded ({})", self.max_steps);
                 let error = self
-                    .fail_with_compensation(logger, workflow_id, handlers, &completed, error)
+                    .fail_with_compensation(
+                        cancellation.as_ref(),
+                        logger,
+                        workflow_id,
+                        handlers,
+                        &completed,
+                        error,
+                    )
                     .await;
                 return Err(error);
             }
@@ -481,6 +517,7 @@ impl WorkflowGraph {
                             completed.push((node.compensate.clone(), state.clone()));
                             let error = self
                                 .fail_with_compensation(
+                                    cancellation.as_ref(),
                                     logger,
                                     workflow_id,
                                     handlers,
@@ -499,6 +536,7 @@ impl WorkflowGraph {
                     }
                     let error = self
                         .fail_with_compensation(
+                            cancellation.as_ref(),
                             logger,
                             workflow_id,
                             handlers,
@@ -518,6 +556,7 @@ impl WorkflowGraph {
                         let error = format!("workflow graph node '{target}' does not exist");
                         let error = self
                             .fail_with_compensation(
+                                cancellation.as_ref(),
                                 logger,
                                 workflow_id,
                                 handlers,
@@ -540,6 +579,7 @@ impl WorkflowGraph {
                         );
                         let error = self
                             .fail_with_compensation(
+                                cancellation.as_ref(),
                                 logger,
                                 workflow_id,
                                 handlers,
@@ -554,6 +594,7 @@ impl WorkflowGraph {
                         Err(error) => {
                             let error = self
                                 .fail_with_compensation(
+                                    cancellation.as_ref(),
                                     logger,
                                     workflow_id,
                                     handlers,
@@ -569,6 +610,7 @@ impl WorkflowGraph {
                             format!("workflow graph max_steps exceeded ({})", self.max_steps);
                         let error = self
                             .fail_with_compensation(
+                                cancellation.as_ref(),
                                 logger,
                                 workflow_id,
                                 handlers,
@@ -583,6 +625,7 @@ impl WorkflowGraph {
                             format!("workflow graph max_steps exceeded ({})", self.max_steps);
                         let error = self
                             .fail_with_compensation(
+                                cancellation.as_ref(),
                                 logger,
                                 workflow_id,
                                 handlers,
@@ -678,7 +721,14 @@ impl WorkflowGraph {
                 }
                 if let Some(error) = branch_error {
                     let error = self
-                        .fail_with_compensation(logger, workflow_id, handlers, &completed, error)
+                        .fail_with_compensation(
+                            cancellation.as_ref(),
+                            logger,
+                            workflow_id,
+                            handlers,
+                            &completed,
+                            error,
+                        )
                         .await;
                     return Err(error);
                 }
@@ -694,6 +744,7 @@ impl WorkflowGraph {
                 let Some(next) = branch_join else {
                     let error = self
                         .fail_with_compensation(
+                            cancellation.as_ref(),
                             logger,
                             workflow_id,
                             handlers,
@@ -707,6 +758,7 @@ impl WorkflowGraph {
                 if !node_map.get(current.as_str()).is_some_and(|join| join.join) {
                     let error = self
                         .fail_with_compensation(
+                            cancellation.as_ref(),
                             logger,
                             workflow_id,
                             handlers,
@@ -724,6 +776,7 @@ impl WorkflowGraph {
                 let Some(targets) = self.edges.get(&current) else {
                     let error = self
                         .fail_with_compensation(
+                            cancellation.as_ref(),
                             logger,
                             workflow_id,
                             handlers,
@@ -736,6 +789,7 @@ impl WorkflowGraph {
                 if targets.len() != 1 {
                     let error = self
                         .fail_with_compensation(
+                            cancellation.as_ref(),
                             logger,
                             workflow_id,
                             handlers,
@@ -776,14 +830,23 @@ impl WorkflowGraph {
         failures
     }
 
+    /// The error of a run that failed with `primary_error`, after compensating its completed
+    /// steps. A run whose token was cancelled fails with [`GRAPH_CANCELLED_ERROR`] and is not
+    /// compensated, also when the failure is a step that saw the cancellation while it ran (a
+    /// host step abandoned at the cancel, or one that cancelled the run itself): whether the
+    /// step finished before Rust noticed the token is a race, the run's outcome is not.
     async fn fail_with_compensation(
         &self,
+        cancellation: Option<&CancellationToken>,
         logger: &SqliteWalLogger,
         workflow_id: &str,
         handlers: &dyn GraphStepHandler,
         completed: &[(Option<String>, Value)],
         primary_error: String,
     ) -> String {
+        if cancellation.is_some_and(CancellationToken::is_cancelled) {
+            return GRAPH_CANCELLED_ERROR.into();
+        }
         let failures = self
             .compensate(logger, workflow_id, handlers, completed)
             .await;
@@ -1851,6 +1914,51 @@ mod tests {
             handlers.calls.load(Ordering::SeqCst),
             1,
             "a cancelled run starts no step"
+        );
+    }
+
+    /// Cancels its token inside "second" and then fails it, as a host step does when Rust
+    /// abandons it at the cancel before its completion arrives.
+    struct CancelThenFail {
+        calls: std::sync::Mutex<Vec<String>>,
+        token: CancellationToken,
+    }
+
+    #[async_trait]
+    impl GraphStepHandler for CancelThenFail {
+        async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
+            self.calls.lock().unwrap().push(handler.to_string());
+            if handler == "second" {
+                self.token.cancel();
+                return Err("operation cancelled".into());
+            }
+            Ok(input)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_step_that_fails_after_the_cancel_fails_the_run_as_cancelled() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let token = CancellationToken::new();
+        let handlers = CancelThenFail {
+            calls: std::sync::Mutex::new(Vec::new()),
+            token: token.clone(),
+        };
+        let graph: WorkflowGraph = serde_json::from_value(json!({
+            "entry":"first",
+            "nodes":[{"id":"first","handler":"first","compensate":"undo_first"},{"id":"second","handler":"second"}],
+            "edges":{"first":["second"],"second":["END"]}
+        }))
+        .unwrap();
+        let error = graph
+            .run_cancelable(&logger, "cancel-fail", json!({}), &handlers, Some(token))
+            .await
+            .unwrap_err();
+        assert_eq!(error, GRAPH_CANCELLED_ERROR);
+        assert_eq!(
+            *handlers.calls.lock().unwrap(),
+            vec!["first".to_string(), "second".to_string()],
+            "a cancelled run is not compensated"
         );
     }
 }

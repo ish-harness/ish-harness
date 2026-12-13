@@ -75,71 +75,76 @@ func agentStreamForms(c *ish.Client) any {
 			onEvent := func(e ish.StreamEvent) error { add(e.EventType); return nil }
 			onFrame := func(f string) error { add(frameEvent(f)); return nil }
 			var out *ish.AgentRunResponse
+			var err error
 			switch {
 			case form == "stream" && k.agent != nil:
 				s := k.agent.Stream(ctx, "go")
 				for e := range s.All() {
 					onEvent(e)
 				}
-				out, _ = s.Result()
+				out, err = s.Result()
 			case form == "stream":
 				s := k.client.Stream(ctx, k.r)
 				for e := range s.All() {
 					onEvent(e)
 				}
-				out, _ = s.Result()
+				out, err = s.Result()
 			case form == "stream_async" && k.agent != nil:
 				s := k.agent.StreamAsync(ctx, "go")
 				for e := range s.Items() {
 					onEvent(e)
 				}
-				out, _ = s.Result().Wait()
+				out, err = s.Result().Wait()
 			case form == "stream_async":
 				s := k.client.StreamAsync(ctx, k.r)
 				for e := range s.Items() {
 					onEvent(e)
 				}
-				out, _ = s.Result().Wait()
+				out, err = s.Result().Wait()
 			case form == "stream_to" && k.agent != nil:
-				out, _ = k.agent.StreamTo(ctx, "go", ish.EventFunc(onEvent))
+				out, err = k.agent.StreamTo(ctx, "go", ish.EventFunc(onEvent))
 			case form == "stream_to":
-				out, _ = k.client.StreamTo(ctx, k.r, ish.EventFunc(onEvent))
+				out, err = k.client.StreamTo(ctx, k.r, ish.EventFunc(onEvent))
 			case form == "stream_to_async" && k.agent != nil:
-				out, _ = k.agent.StreamToAsync(ctx, "go", ish.EventFunc(onEvent)).Wait()
+				out, err = k.agent.StreamToAsync(ctx, "go", ish.EventFunc(onEvent)).Wait()
 			case form == "stream_to_async":
-				out, _ = k.client.StreamToAsync(ctx, k.r, ish.EventFunc(onEvent)).Wait()
+				out, err = k.client.StreamToAsync(ctx, k.r, ish.EventFunc(onEvent)).Wait()
 			case form == "stream_sse" && k.agent != nil:
 				s := k.agent.StreamSse(ctx, "go")
 				for f := range s.All() {
 					onFrame(f)
 				}
-				out, _ = s.Result()
+				out, err = s.Result()
 			case form == "stream_sse":
 				s := k.client.StreamSse(ctx, k.r)
 				for f := range s.All() {
 					onFrame(f)
 				}
-				out, _ = s.Result()
+				out, err = s.Result()
 			case form == "stream_sse_async" && k.agent != nil:
 				s := k.agent.StreamSseAsync(ctx, "go")
 				for f := range s.Items() {
 					onFrame(f)
 				}
-				out, _ = s.Result().Wait()
+				out, err = s.Result().Wait()
 			case form == "stream_sse_async":
 				s := k.client.StreamSseAsync(ctx, k.r)
 				for f := range s.Items() {
 					onFrame(f)
 				}
-				out, _ = s.Result().Wait()
+				out, err = s.Result().Wait()
 			case form == "stream_sse_to" && k.agent != nil:
-				out, _ = k.agent.StreamSseTo(ctx, "go", ish.FrameFunc(onFrame))
+				out, err = k.agent.StreamSseTo(ctx, "go", ish.FrameFunc(onFrame))
 			case form == "stream_sse_to":
-				out, _ = k.client.StreamSseTo(ctx, k.r, ish.FrameFunc(onFrame))
+				out, err = k.client.StreamSseTo(ctx, k.r, ish.FrameFunc(onFrame))
 			case form == "stream_sse_to_async" && k.agent != nil:
-				out, _ = k.agent.StreamSseToAsync(ctx, "go", ish.FrameFunc(onFrame)).Wait()
+				out, err = k.agent.StreamSseToAsync(ctx, "go", ish.FrameFunc(onFrame)).Wait()
 			case form == "stream_sse_to_async":
-				out, _ = k.client.StreamSseToAsync(ctx, k.r, ish.FrameFunc(onFrame)).Wait()
+				out, err = k.client.StreamSseToAsync(ctx, k.r, ish.FrameFunc(onFrame)).Wait()
+			}
+			if err != nil {
+				// A failed form is the case's failure, not an outcome every form could share.
+				return map[string]any{"error": object + " " + form + ": " + err.Error()}
 			}
 			if events == nil {
 				events = got
@@ -217,23 +222,28 @@ func agentPolicyForms(c *ish.Client) any {
 					return nil
 				}
 				var out *ish.AgentRunResponse
+				var err error
 				switch {
 				case form == "run_with_policy" && k.agent != nil:
-					out, _ = k.agent.RunWithPolicy(ctx, "go", policy)
+					out, err = k.agent.RunWithPolicy(ctx, "go", policy)
 				case form == "run_with_policy":
-					out, _ = k.client.RunWithPolicy(ctx, k.r, policy)
+					out, err = k.client.RunWithPolicy(ctx, k.r, policy)
 				case form == "run_with_policy_async" && k.agent != nil:
-					out, _ = k.agent.RunWithPolicyAsync(ctx, "go", policy).Wait()
+					out, err = k.agent.RunWithPolicyAsync(ctx, "go", policy).Wait()
 				case form == "run_with_policy_async":
-					out, _ = k.client.RunWithPolicyAsync(ctx, k.r, policy).Wait()
+					out, err = k.client.RunWithPolicyAsync(ctx, k.r, policy).Wait()
 				case form == "stream_with_policy" && k.agent != nil:
-					out, _ = k.agent.StreamWithPolicy(ctx, "go", ish.EventFunc(onEvent), policy)
+					out, err = k.agent.StreamWithPolicy(ctx, "go", ish.EventFunc(onEvent), policy)
 				case form == "stream_with_policy":
-					out, _ = k.client.StreamWithPolicy(ctx, k.r, ish.EventFunc(onEvent), policy)
+					out, err = k.client.StreamWithPolicy(ctx, k.r, ish.EventFunc(onEvent), policy)
 				case form == "stream_with_policy_async" && k.agent != nil:
-					out, _ = k.agent.StreamWithPolicyAsync(ctx, "go", ish.EventFunc(onEvent), policy).Wait()
+					out, err = k.agent.StreamWithPolicyAsync(ctx, "go", ish.EventFunc(onEvent), policy).Wait()
 				case form == "stream_with_policy_async":
-					out, _ = k.client.StreamWithPolicyAsync(ctx, k.r, ish.EventFunc(onEvent), policy).Wait()
+					out, err = k.client.StreamWithPolicyAsync(ctx, k.r, ish.EventFunc(onEvent), policy).Wait()
+				}
+				if err != nil {
+					// A failed form is the case's failure, not an outcome every form could share.
+					return map[string]any{"error": object + " " + form + " " + kind + ": " + err.Error()}
 				}
 				got := &outcome{Content: content(out), Requests: calls.Load()}
 				if strings.HasPrefix(form, "stream") {

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"iter"
 	"runtime"
+	"sync"
 
 	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
@@ -57,6 +58,31 @@ func (c *Client) streamResult(handle string) (*AgentRunResponse, error) {
 	return decodeRun(raw, err)
 }
 
+// streamFailure keeps the first Rust failure a stream member could not return itself (Next and Event of AgentStream,
+// Frame of SseStream, Items of AsyncStream): the stream then ends, and Err, Result and Close report it, so a failed
+// Rust operation is never read as the end of the stream or an empty event.
+type streamFailure struct {
+	mu  sync.Mutex
+	err error
+}
+
+// keep records err (the first one wins) and returns it.
+func (f *streamFailure) keep(err error) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err == nil {
+		f.err = err
+	}
+	return err
+}
+
+// failed is the kept failure, or nil.
+func (f *streamFailure) failed() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
+}
+
 // releaseStream closes the Rust handle of a stream object once it is collected.
 func releaseStream[T any](c *Client, owner *T, handle string) {
 	if handle != "" {
@@ -72,6 +98,7 @@ type AsyncStream[T any] struct {
 	handle string
 	setup  error
 	item   func(map[string]any) (T, error)
+	fail   streamFailure
 }
 
 func newAsyncStream[T any](c *Client, handle string, setup error, item func(map[string]any) (T, error)) *AsyncStream[T] {
@@ -91,17 +118,25 @@ func (s *AsyncStream[T]) Next() *Future[*T] {
 			return nil, err
 		}
 		item, err := s.item(advanced.Event)
-		return &item, err
+		if err != nil {
+			return nil, err
+		}
+		return &item, nil
 	})
 }
 
-// Items is the channel of the stream's items; it is closed after the last one.
+// Items is the channel of the stream's items; it is closed after the last one, or at a failure, which Result and Close
+// then report.
 func (s *AsyncStream[T]) Items() <-chan T {
 	items := make(chan T)
 	Go(func() (any, error) {
 		defer close(items)
-		for item, _ := s.Next().Wait(); item != nil; item, _ = s.Next().Wait() {
+		item, err := s.Next().Wait()
+		for ; err == nil && item != nil; item, err = s.Next().Wait() {
 			items <- *item
+		}
+		if err != nil {
+			s.fail.keep(err) // Result and Close report it
 		}
 		return nil, nil
 	})
@@ -114,6 +149,9 @@ func (s *AsyncStream[T]) Result() *Future[*AgentRunResponse] {
 		if s.setup != nil {
 			return nil, s.setup
 		}
+		if err := s.fail.failed(); err != nil {
+			return nil, err
+		}
 		return s.c.streamResult(s.handle)
 	})
 }
@@ -124,10 +162,14 @@ func (s *AsyncStream[T]) Close() error {
 	if s.setup != nil {
 		return s.setup
 	}
-	if _, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle}); err != nil {
+	_, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle})
+	if failed := s.fail.failed(); failed != nil {
+		return failed
+	}
+	if err != nil {
 		return err
 	}
-	_, err := s.c.streamResult(s.handle)
+	_, err = s.c.streamResult(s.handle)
 	return err
 }
 
@@ -139,6 +181,7 @@ type AgentStream struct {
 	c      *Client
 	handle string
 	setup  error
+	fail   streamFailure
 }
 
 func newAgentStream(c *Client, handle string, setup error) *AgentStream {
@@ -147,23 +190,32 @@ func newAgentStream(c *Client, handle string, setup error) *AgentStream {
 	return s
 }
 
-// Next waits for the next event (agent.stream.advance) and reports whether there is one. At the end of the stream it
-// returns false; Err then reports the run's failure.
+// Next waits for the next event (agent.stream.advance) and reports whether there is one. At the end of the stream, or
+// when Rust fails an operation of the stream, it returns false; Err then reports the run's (or that operation's) failure.
 func (s *AgentStream) Next() bool {
-	if s.setup != nil {
+	if s.setup != nil || s.fail.failed() != nil {
 		return false
 	}
 	advanced, err := s.c.AgentStreamAdvance(AgentStreamAdvanceRequest{Stream: s.handle})
-	return err == nil && advanced.Event != nil
+	if err != nil {
+		s.fail.keep(err)
+		return false
+	}
+	return advanced.Event != nil
 }
 
-// Event returns the event of the last successful Next (agent.stream.event).
+// Event returns the event of the last successful Next (agent.stream.event). If Rust fails it, it returns the zero
+// event, the next Next returns false and Err reports the failure.
 func (s *AgentStream) Event() StreamEvent {
 	current, err := s.c.AgentStreamEvent(AgentStreamEventRequest{Stream: s.handle})
 	if err != nil {
+		s.fail.keep(err)
 		return StreamEvent{}
 	}
-	event, _ := streamEventOf(current.Event)
+	event, err := streamEventOf(current.Event)
+	if err != nil {
+		s.fail.keep(err)
+	}
 	return event
 }
 
@@ -179,6 +231,9 @@ func (s *AgentStream) Result() (*AgentRunResponse, error) {
 	if s.setup != nil {
 		return nil, s.setup
 	}
+	if err := s.fail.failed(); err != nil {
+		return nil, err
+	}
 	return s.c.streamResult(s.handle)
 }
 
@@ -186,7 +241,12 @@ func (s *AgentStream) Result() (*AgentRunResponse, error) {
 func (s *AgentStream) All() iter.Seq[StreamEvent] {
 	return func(yield func(StreamEvent) bool) {
 		for s.Next() {
-			if !yield(s.Event()) {
+			event := s.Event()
+			if s.fail.failed() != nil {
+				_ = s.Close() // Err reports the failure
+				return
+			}
+			if !yield(event) {
 				_ = s.Close()
 				return
 			}
@@ -200,7 +260,11 @@ func (s *AgentStream) Close() error {
 	if s.setup != nil {
 		return s.setup
 	}
-	if _, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle}); err != nil {
+	_, err := s.c.AgentStreamClose(AgentStreamCloseRequest{Stream: s.handle})
+	if failed := s.fail.failed(); failed != nil {
+		return failed
+	}
+	if err != nil {
 		return err
 	}
 	return s.Err()
@@ -264,9 +328,17 @@ type SseStream struct {
 // failure.
 func (f *SseStream) Next() bool { return f.s.Next() }
 
-// Frame returns the frame of the last successful Next: Rust's server.stream_record of the current event.
+// Frame returns the frame of the last successful Next: Rust's server.stream_record of the current event. If Rust fails
+// it, it returns "", the next Next returns false and Err reports the failure.
 func (f *SseStream) Frame() string {
-	frame, _ := f.c.sseFrame(f.s.Event())
+	event := f.s.Event()
+	if f.s.fail.failed() != nil {
+		return ""
+	}
+	frame, err := f.c.sseFrame(event)
+	if err != nil {
+		f.s.fail.keep(err)
+	}
 	return frame
 }
 
@@ -280,7 +352,12 @@ func (f *SseStream) Result() (*AgentRunResponse, error) { return f.s.Result() }
 func (f *SseStream) All() iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for f.Next() {
-			if !yield(f.Frame()) {
+			frame := f.Frame()
+			if f.s.fail.failed() != nil {
+				_ = f.Close() // Err reports the failure
+				return
+			}
+			if !yield(frame) {
 				_ = f.Close()
 				return
 			}

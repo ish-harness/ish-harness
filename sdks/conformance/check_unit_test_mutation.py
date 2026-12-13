@@ -77,7 +77,8 @@ def units(sdk: str) -> list[tuple[str, list[str], Path]]:
     raise SystemExit(f"unknown sdk {sdk}")
 
 
-def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> tuple[int, float, list[str]]:
+def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> tuple[int, float, list[str], str]:
+    """(exit code, seconds, operations sent to Rust, the tail of the unit's output)."""
     trace = Path(tempfile.gettempdir()) / f"ish-unit-mut-{uuid.uuid4().hex}.tsv"
     env = {**os.environ, "ANTHROPIC_BASE_URL": "", "ISH_NATIVE_LIBRARY": str(LIB),
            "DOTNET_ROLL_FORWARD": "Major", "ISH_ABI_TRACE_FILE": str(trace), **extra}
@@ -87,13 +88,14 @@ def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> 
         command = [shutil.which(command[0]) or command[0], *command[1:]]
         done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
         code = done.returncode
+        output = (done.stdout or "") + (done.stderr or "")
     except subprocess.TimeoutExpired:
-        code = 124
+        code, output = 124, "timed out after 600 s"
     rows = []
     if trace.exists():
         rows = [row[0] for row in operation_exercise.parse_trace(trace.read_text(errors="replace"))]
         trace.unlink()
-    return code, time.time() - started, rows
+    return code, time.time() - started, rows, "\n".join(output.splitlines()[-40:])
 
 
 def main(argv: list[str]) -> int:
@@ -132,9 +134,10 @@ def main(argv: list[str]) -> int:
         with ThreadPoolExecutor(workers) as pool:
             baseline = list(pool.map(lambda u: run_unit(sdk, u[1], u[2], {}), test_units))
         reach: dict[str, list[tuple[float, int]]] = {}
-        for index, (code, seconds, ops) in enumerate(baseline):
+        for index, (code, seconds, ops, output) in enumerate(baseline):
             if code != 0:
                 errors.append(f"{sdk}: unit {test_units[index][0]} fails without mutation")
+                print(f"{sdk}: unit {test_units[index][0]} fails without mutation; its output ends:\n{output}", flush=True)
                 continue
             for op in set(ops):
                 reach.setdefault(op, []).append((seconds, index))
@@ -150,7 +153,7 @@ def main(argv: list[str]) -> int:
             outcome = "SURVIVED"
             for _seconds, index in candidates:
                 unit_id, command, cwd = test_units[index]
-                code, _s, rows = run_unit(sdk, command, cwd, {"ISH_ABI_MUTATE": op})
+                code, _s, rows, _out = run_unit(sdk, command, cwd, {"ISH_ABI_MUTATE": op})
                 if code != 0:
                     outcome = f"killed by {unit_id}"
                     break

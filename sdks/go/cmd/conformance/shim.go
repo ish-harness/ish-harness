@@ -31,6 +31,15 @@ func newClient() (*IshClient, error) {
 
 func (c *IshClient) Close() error { return c.c.Close() }
 
+// closeInto closes c when the deferring function returns and reports c's Close failure (a Rust
+// error, such as a failed close operation) through *err unless the function already failed. A plain
+// `defer c.Close()` drops that error, so a case would pass while Rust failed the close.
+func closeInto(err *error, c interface{ Close() error }) {
+	if closeErr := c.Close(); closeErr != nil && *err == nil {
+		*err = closeErr
+	}
+}
+
 func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
 	raw, err := c.c.Invoke(op, payload)
 	if err != nil {

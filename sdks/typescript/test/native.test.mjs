@@ -6311,13 +6311,19 @@ test("Agent runs and streams through a host model callback in Rust", async () =>
 });
 
 test("a second client naming a different libish_core file fails instead of being ignored", async () => {
-  const { copyFileSync, mkdtempSync: mkdtemp, realpathSync } = await import("node:fs");
+  const { copyFileSync, mkdtempSync: mkdtemp, realpathSync, rmSync } = await import("node:fs");
   new IshClient();
   const loaded = realpathSync(process.env.ISH_NATIVE_LIBRARY);
-  const copy = join(mkdtemp(join(tmpdir(), "ish-lib-")), loaded.split(/[\\/]/).pop());
-  copyFileSync(loaded, copy);
-  assert.throws(() => new IshClient({ libraryPath: copy }), /already loaded from/);
-  assert.doesNotThrow(() => new IshClient({ libraryPath: loaded }));
+  const dir = mkdtemp(join(tmpdir(), "ish-lib-"));
+  try {
+    const copy = join(dir, loaded.split(/[\\/]/).pop());
+    copyFileSync(loaded, copy);
+    assert.throws(() => new IshClient({ libraryPath: copy }), /already loaded from/);
+    assert.doesNotThrow(() => new IshClient({ libraryPath: loaded }));
+  } finally {
+    // The copy is never loaded (the client refuses it), so it can go at once.
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("ACPServer answers a failed agent turn with a JSON-RPC error and keeps serving", async () => {

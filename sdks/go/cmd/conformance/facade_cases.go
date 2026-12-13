@@ -13,12 +13,12 @@ import (
 	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func runFacadeMethodSection(client *IshClient, kind string) (map[string]any, error) {
+func runFacadeMethodSection(client *IshClient, kind string) (_ map[string]any, closeErr error) {
 	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	defer store.Close()
+	defer closeInto(&closeErr, store)
 	switch kind {
 	case "persistence_diagnostics":
 		return runPersistenceDiagnosticsCase(store)

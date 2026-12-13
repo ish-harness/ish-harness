@@ -19807,9 +19807,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "3b1968aa32ffbf21e85c8e06f46e32eb57f863e2ca33fe912f54f42a32a8e6c2",
+      "id": "d7a46574a5ef0aee878f6f620a7d1b1398244b03ef0ba935015ab7f809e2e517",
       "kind": "function",
-      "line": 4116,
+      "line": 4117,
       "name": "ish_invoke_json",
       "signature": {
         "default_unstable": null,
@@ -22307,6 +22307,20 @@
     {
       "crate": "ish_core",
       "documentation_present": false,
+      "id": "074f087dbec5cd2edfa66f67d805b075f859dd74a65ab5bb8dca613ef3149152",
+      "kind": "use",
+      "line": 6920,
+      "name": null,
+      "signature": {
+        "is_glob": true,
+        "name": "c_api",
+        "source": "c_api"
+      },
+      "source": "crates/ish-core/src/ffi.rs"
+    },
+    {
+      "crate": "ish_core",
+      "documentation_present": false,
       "id": "0dc111bc45502f4085f8ad69dead23eb01227b7037d1c256f45cacddd364c1c9",
       "kind": "use",
       "line": 317,
@@ -22413,20 +22427,6 @@
         "is_glob": false,
         "name": "ish_ffi_pump_create",
         "source": "pump::ish_ffi_pump_create"
-      },
-      "source": "crates/ish-core/src/ffi.rs"
-    },
-    {
-      "crate": "ish_core",
-      "documentation_present": false,
-      "id": "7b368f850aa6b4fd6e3fd76e738487bc316e7a842a7b4109efdf9f3bf6317cf8",
-      "kind": "use",
-      "line": 6919,
-      "name": null,
-      "signature": {
-        "is_glob": true,
-        "name": "c_api",
-        "source": "c_api"
       },
       "source": "crates/ish-core/src/ffi.rs"
     },
@@ -117743,9 +117743,9 @@
     {
       "crate": "ish_workflows",
       "documentation_present": false,
-      "id": "ecdf3c8ea4a33e32f0f8d95574c3e097ad7b70edc04eb1d1cd98c30a5097e827",
+      "id": "0d5c8f5a5b76732e859fef0353045de1eaf28df60ab6f9ed18ee6cd77713d77a",
       "kind": "enum",
-      "line": 823,
+      "line": 886,
       "name": "GraphRunOutcome",
       "signature": {
         "generics": {
@@ -117844,9 +117844,9 @@
     {
       "crate": "ish_workflows",
       "documentation_present": false,
-      "id": "fa4067ee6c122921608842bda3c8773a6dc55d455887e4bb4cb8a9eb56f7e2b4",
+      "id": "ac4189dccafdf50663ab40d423d5e6a389cd5857a7b6c67877cf2fa387684e47",
       "kind": "function",
-      "line": 1040,
+      "line": 1103,
       "name": "evaluate",
       "signature": {
         "default_unstable": null,
@@ -117902,9 +117902,9 @@
     {
       "crate": "ish_workflows",
       "documentation_present": false,
-      "id": "b566745d7ca42b864c639dc32b23d29dd23723f38e6ab2a13b14a68c16572ed9",
+      "id": "cf5d4c95e924acb23e402b180b46844121155ffcd30af820969e18571e31a9a4",
       "kind": "function",
-      "line": 818,
+      "line": 881,
       "name": "execute",
       "signature": {
         "default_unstable": null,
@@ -118189,9 +118189,9 @@
     {
       "crate": "ish_workflows",
       "documentation_present": false,
-      "id": "713596689db6f891f7866f0df4dfea8eaf93530d5f4a1423d4cec5f2bd346254",
+      "id": "825c9ed2c22967bed3e16a7ba827ba3dbf5fd06f805f0f756c3c422ba62b24d3",
       "kind": "trait",
-      "line": 817,
+      "line": 880,
       "name": "GraphStepHandler",
       "signature": {
         "bounds": [
@@ -118308,9 +118308,9 @@
     {
       "crate": "ish_workflows",
       "documentation_present": false,
-      "id": "7ec7ad5dc4518a5aa6dac3f6b8e6f125bc9c252f46376a874dab6765c93f1a64",
+      "id": "50506d4bc0c14ff1cee83cb1923c6700bc53ba2f3abebe88a4816e26ae5c0ebc",
       "kind": "variant",
-      "line": 824,
+      "line": 887,
       "name": "Completed",
       "signature": {
         "discriminant": null,
@@ -118531,9 +118531,9 @@
     {
       "crate": "ish_workflows",
       "documentation_present": false,
-      "id": "279dc39c57769896ea2f7ecdf0e89b9020f1db968fbfe56c31d2cd7dd9525033",
+      "id": "9a54f3faeb8401b0c3556b3909b736cd075425c6e0c0df854c5d8d8cd78ad480",
       "kind": "variant",
-      "line": 828,
+      "line": 891,
       "name": "PendingApproval",
       "signature": {
         "discriminant": null,
@@ -126899,9 +126899,9 @@
     {
       "crate": "ish_workflows",
       "documentation_present": true,
-      "id": "5b5953a1aa549fd9bc7ad701b1778594ac84d2b0149780b92f695dde2cf037c6",
+      "id": "09cd790bfed1cf7a92833e22f0d385554a496a4bfc1a4f2528787bde4d94eaec",
       "kind": "function",
-      "line": 167,
+      "line": 171,
       "name": "run_sequence_cancelable",
       "signature": {
         "default_unstable": null,
@@ -128282,6 +128282,6 @@
   ],
   "public_item_count": 2616,
   "schema_version": 1,
-  "surface_fingerprint": "e11a4f91668a6fdd13eb13676cda9dcfce947c963e40cfdf476d15d39faded76",
+  "surface_fingerprint": "3f6f17e290b649b01f26ebdb69dfd6027bf7cbbb48c898895ba437ba4738c92f",
   "unmapped_item_count": 0
 }
