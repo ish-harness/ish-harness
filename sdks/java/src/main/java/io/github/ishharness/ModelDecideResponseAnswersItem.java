@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param answer the answer member
+ * @param confidence the confidence member
+ * @param name the name member
+ * @param probabilities Map of option to probability.
+ * @param extra members the schema does not name
+ */
 public record ModelDecideResponseAnswersItem(
     @JsonProperty("answer") @JsonInclude(JsonInclude.Include.ALWAYS) Object answer,
     @JsonProperty("confidence") @JsonInclude(JsonInclude.Include.ALWAYS) Double confidence,
@@ -13,18 +21,30 @@ public record ModelDecideResponseAnswersItem(
     @JsonProperty("probabilities") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> probabilities,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.answer = answer;
@@ -43,31 +63,68 @@ public record ModelDecideResponseAnswersItem(
     private Map<String, Object> probabilities = Map.of();
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets answer.
+     *
+     * @param value the answer member
+     * @return this builder
+     */
     public Builder answer(Object value) {
       this.answer = value;
       return this;
     }
 
+    /**
+     * Sets confidence.
+     *
+     * @param value the confidence member
+     * @return this builder
+     */
     public Builder confidence(Double value) {
       this.confidence = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets probabilities.
+     *
+     * @param value Map of option to probability.
+     * @return this builder
+     */
     public Builder probabilities(Map<String, Object> value) {
       this.probabilities = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ModelDecideResponseAnswersItem.
+     *
+     * @return the value
+     */
     public ModelDecideResponseAnswersItem build() {
       return new ModelDecideResponseAnswersItem(answer, confidence, name, probabilities, extra);
     }

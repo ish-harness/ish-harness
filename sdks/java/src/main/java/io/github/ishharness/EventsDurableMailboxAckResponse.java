@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param acknowledged the acknowledged member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsDurableMailboxAckResponse(
     @JsonProperty("acknowledged") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean acknowledged
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.acknowledged = acknowledged;
@@ -26,11 +38,24 @@ public record EventsDurableMailboxAckResponse(
   public static final class Builder {
     private Boolean acknowledged;
 
+    private Builder() {}
+
+    /**
+     * Sets acknowledged.
+     *
+     * @param value the acknowledged member
+     * @return this builder
+     */
     public Builder acknowledged(Boolean value) {
       this.acknowledged = value;
       return this;
     }
 
+    /**
+     * Builds the EventsDurableMailboxAckResponse.
+     *
+     * @return the value
+     */
     public EventsDurableMailboxAckResponse build() {
       return new EventsDurableMailboxAckResponse(acknowledged);
     }

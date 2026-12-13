@@ -56,8 +56,11 @@ public sealed class ACPServer : IDisposable
 {
     private readonly Gen.ACPServer _server;
 
-    public ACPServer(IshClient client, Func<string, Task<string>> runAgent) =>
-        _server = new Gen.ACPServer(client.G, (prompt, _, _) => runAgent(prompt).GetAwaiter().GetResult());
+    public ACPServer(IshClient client, Func<string, Task<string>> runAgent)
+    {
+        _server = new Gen.ACPServer(client.G);
+        _server.SetRunner((Gen.ACPAgentRunner)((prompt, _, _) => runAgent(prompt).GetAwaiter().GetResult()));
+    }
 
     public Task<JsonElement> HandleMessageAsync(string line) =>
         Task.FromResult(_server.HandleRPC(line) ?? throw new InvalidOperationException("Rust returned no ACP response"));
@@ -94,24 +97,24 @@ public sealed class McpServer
 
 public sealed class McpTransportClient : IDisposable
 {
-    private readonly McpTransportHandle _h;
-    private McpTransportClient(McpTransportHandle handle) => _h = handle;
+    private readonly RawHandle _h;
+    private McpTransportClient(RawHandle handle) => _h = handle;
 
     public static McpTransportClient Stdio(IshClient client, IReadOnlyList<string> command, double? timeoutSeconds = null) =>
-        new(client.G.McpTransportStartStdioHandle(J.Req<McpTransportStartStdioRequest>(new { command, timeout = timeoutSeconds })));
+        new(RawHandle.Open(client.G, "McpTransportStartStdio", J.Req<McpTransportStartStdioRequest>(new { command, timeout = timeoutSeconds })));
 
     public static McpTransportClient Http(IshClient client, string url, IReadOnlyDictionary<string, string>? headers = null, double? timeoutSeconds = null) =>
-        new(client.G.McpTransportStartHttpHandle(J.Req<McpTransportStartHttpRequest>(new { url, headers, timeout = timeoutSeconds })));
+        new(RawHandle.Open(client.G, "McpTransportStartHttp", J.Req<McpTransportStartHttpRequest>(new { url, headers, timeout = timeoutSeconds })));
 
     private JsonElement Call(string action, object? parameters = null) =>
-        J.El(_h.Call(J.Req<McpTransportCallRequest>(new { action, @params = parameters })));
+        J.El((object)_h.Call("Call", J.Req<McpTransportCallRequest>(new { action, @params = parameters })));
 
     public IReadOnlyList<JsonElement> ListTools() => Call("list_tools").GetProperty("tools").EnumerateArray().Select(item => item.Clone()).ToArray();
     public string CallTool(string name, object? arguments = null) => Call("call_tool", new { name, arguments }).GetProperty("text").GetString()!;
     public JsonElement Request(string method, object? parameters = null) => Call("request", new { method, @params = parameters }).GetProperty("result").Clone();
-    public void Notify(string method, object? parameters = null) => _h.Notify(J.Req<McpTransportNotifyRequest>(new { method, @params = parameters }));
+    public void Notify(string method, object? parameters = null) => _h.Call("Notify", J.Req<McpTransportNotifyRequest>(new { method, @params = parameters }));
     private bool _closed;
-    public void Dispose() { if (_closed) return; _closed = true; _h.Close(new McpTransportCloseRequest()); }
+    public void Dispose() { if (_closed) return; _closed = true; _h.Call("Close", new McpTransportCloseRequest()); }
 }
 
 /// <summary>The protocol probes every runner takes through its SDK's McpServer, A2ARouter and ACPServer (cases.json
@@ -122,7 +125,7 @@ public static class ProtocolHostProbes
     /// <summary>CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.</summary>
     public const string StdioInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n\n{bad\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"dup\",\"arguments\":{}}}";
 
-    public static (object DuplicateTools, object Stdio, JsonElement A2aSend) Run(IshClient client)
+    public static (object DuplicateTools, object Stdio, object StdioAsync, JsonElement A2aSend) Run(IshClient client)
     {
         var server = new Gen.McpServer(client.G);
         foreach (var description in new[] { "first", "second" })
@@ -134,6 +137,11 @@ public static class ProtocolHostProbes
         var handled = server.ServeStdio(input, output);
         var responses = System.Text.Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonDocument.Parse(line).RootElement.Clone()).ToArray();
+        using var asyncInput = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(StdioInput));
+        using var asyncOutput = new MemoryStream();
+        var asyncHandled = server.ServeStdioAsync(asyncInput, asyncOutput).GetAwaiter().GetResult();
+        var asyncResponses = System.Text.Encoding.UTF8.GetString(asyncOutput.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonDocument.Parse(line).RootElement.Clone()).ToArray();
         using var router = new Gen.A2ARouter(client.G);
         router.RegisterEndpoint("worker", (message, _) => $"received: {message.GetProperty("payload").GetProperty("task").GetString()}");
         var sent = J.El(router.Request("client", "worker", "delegate", new { task = "review" }));
@@ -141,6 +149,7 @@ public static class ProtocolHostProbes
             new { listed = listed.GetProperty("result").GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("description").GetString()).ToArray(),
                   called = called.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString() },
             new { handled, responses },
+            new { handled = asyncHandled, responses = asyncResponses },
             sent);
     }
 }

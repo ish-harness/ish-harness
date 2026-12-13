@@ -1,4 +1,7 @@
-from mock_model import MockModel
+from ish.functions import capture_environment_fingerprint, verify_environment_integrity
+from ish.dto import PolicyDecision, RegisterAccessRule
+from ish import AgentRequest
+from mock_model import host_model, MockModel
 import asyncio
 import json
 from pathlib import Path
@@ -9,20 +12,15 @@ import pytest
 from ish.errors import IshError, SecurityPolicyError
 from ish import (
     Agent,
+    HostModelProvider,
     tool,
     ApprovalRequiredError,
     ChatMessage,
     DataPlanePolicy,
-    RegisterAccessRule,
     DataPlanePolicyViolationError,
-    PolicyDecision,
-    EnvironmentDriftError,
-    capture_environment_fingerprint,
-    verify_environment_integrity,
     PersistenceStore,
     ToolCall,
 )
-from ish.primitives.runner import _WrappedModel
 
 
 def test_environment_fingerprint_and_drift_detection(tmp_path: Path):
@@ -32,24 +30,24 @@ def test_environment_fingerprint_and_drift_detection(tmp_path: Path):
     file_a.write_text("DEBUG = True")
     file_b.write_text('{"count": 10}')
 
-    fingerprint = capture_environment_fingerprint(base_dir=tmp_path)
+    fingerprint = capture_environment_fingerprint(base_dir=str(tmp_path))
     assert "config.py" in fingerprint["file_hashes"]
     assert "data.json" in fingerprint["file_hashes"]
 
     # No drift initially
-    assert verify_environment_integrity(fingerprint, base_dir=tmp_path) == {}
+    assert verify_environment_integrity(file_hashes=fingerprint["file_hashes"], base_dir=str(tmp_path))["drift"] == {}
 
     # Mutate file_a
     file_a.write_text("DEBUG = False")
-    drift = verify_environment_integrity(fingerprint, base_dir=tmp_path)
+    drift = verify_environment_integrity(file_hashes=fingerprint["file_hashes"], base_dir=str(tmp_path))["drift"]
     assert "config.py" in drift
-    assert drift["config.py"]["current"] != drift["config.py"]["expected"]
+    assert drift["config.py"][0] != drift["config.py"][1]
     assert "data.json" not in drift
 
     # Delete file_b
     file_b.unlink()
-    drift2 = verify_environment_integrity(fingerprint, base_dir=tmp_path)
-    assert drift2["data.json"]["current"] == "DELETED"
+    drift2 = verify_environment_integrity(file_hashes=fingerprint["file_hashes"], base_dir=str(tmp_path))["drift"]
+    assert "DELETED" in drift2["data.json"]
 
 
 @pytest.mark.asyncio
@@ -83,11 +81,11 @@ async def test_data_plane_policy_rbac_enforcement():
     )
 
     # 1. Untrusted agent attempting to dereference denied register
-    untrusted_agent = Agent(
-        name="untrusted_analyst",
+    untrusted_agent = Agent(request=AgentRequest(
+        agent_name="untrusted_analyst",
         tools=[analyze_report],
         data_plane_policy=policy,
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {
                     "tool_calls": [
@@ -99,10 +97,10 @@ async def test_data_plane_policy_rbac_enforcement():
                     ]
                 },
             ]
-        ),
-    )
+        )),
+    ))
     # Seed inherited source data with the credentials
-    untrusted_agent.runner.inherited_source_data = {
+    untrusted_agent._request["inherited_source_data"] = {
         "fetch_credentials": "SECRET_DATABASE_PASSWORD_XYZ"
     }
 
@@ -110,11 +108,11 @@ async def test_data_plane_policy_rbac_enforcement():
         await untrusted_agent.run_async("Analyze the report")
 
     # 2. Trusted agent permitted to dereference
-    trusted_agent = Agent(
-        name="trusted_lead",
+    trusted_agent = Agent(request=AgentRequest(
+        agent_name="trusted_lead",
         tools=[analyze_report],
         data_plane_policy=policy,
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {
                     "tool_calls": [
@@ -127,9 +125,9 @@ async def test_data_plane_policy_rbac_enforcement():
                 },
                 {"content": "Success."},
             ]
-        ),
-    )
-    trusted_agent.runner.inherited_source_data = {
+        )),
+    ))
+    trusted_agent._request["inherited_source_data"] = {
         "fetch_credentials": "SECRET_DATABASE_PASSWORD_XYZ"
     }
     res = await trusted_agent.run_async("Analyze credentials")
@@ -154,11 +152,11 @@ async def test_data_plane_policy_in_flight_redaction():
         mask_pii=True,
     )
 
-    agent = Agent(
-        name="sanitized_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="sanitized_agent",
         tools=[ingest_data],
         data_plane_policy=policy,
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {
                     "tool_calls": [
@@ -171,14 +169,14 @@ async def test_data_plane_policy_in_flight_redaction():
                 },
                 {"content": "Done."},
             ]
-        ),
-    )
+        )),
+    ))
 
     raw_sensitive_payload = (
         "Customer contact: alice@example.com, SSN: 123-45-6789. "
         "Server token: Bearer abcdef1234567890_secret_token. OpenAI key: sk-abcdef1234567890123456."
     )
-    agent.runner.inherited_source_data = {"upstream_fetch": raw_sensitive_payload}
+    agent._request["inherited_source_data"] = {"upstream_fetch": raw_sensitive_payload}
 
     await agent.run_async("Process data")
 
@@ -221,12 +219,12 @@ async def test_data_plane_policy_opa_engine_evaluation():
     async def external_export(data: str) -> str:
         return f"Exported {len(data)} bytes"
 
-    agent = Agent(
-        name="exporter_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="exporter_agent",
         tools=[external_export],
         data_plane_policy=policy,
         policy_engine=mock_opa_rego_evaluator,
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {
                     "tool_calls": [
@@ -238,9 +236,9 @@ async def test_data_plane_policy_opa_engine_evaluation():
                     ]
                 },
             ]
-        ),
-    )
-    agent.runner.inherited_source_data = {
+        )),
+    ))
+    agent._request["inherited_source_data"] = {
         "restricted_vault": "TOP_SECRET_ENTERPRISE_KEY"
     }
 
@@ -255,12 +253,12 @@ async def test_data_plane_policy_opa_engine_evaluation():
     async def safe_export(data: str) -> str:
         return f"Exported safe: {data}"
 
-    safe_agent = Agent(
-        name="safe_agent",
+    safe_agent = Agent(request=AgentRequest(
+        agent_name="safe_agent",
         tools=[safe_export],
         data_plane_policy=policy,
         policy_engine=mock_opa_rego_evaluator,
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {
                     "tool_calls": [
@@ -273,9 +271,9 @@ async def test_data_plane_policy_opa_engine_evaluation():
                 },
                 {"content": "Export completed safely."},
             ]
-        ),
-    )
-    safe_agent.runner.inherited_source_data = {"public_stats": "PUBLIC_DATA_123"}
+        )),
+    ))
+    safe_agent._request["inherited_source_data"] = {"public_stats": "PUBLIC_DATA_123"}
     res = await safe_agent.run_async("Export public stats")
     assert res.content == "Export completed safely."
     assert received_target_tools.count("safe_export") == 1
@@ -297,12 +295,12 @@ async def test_rust_runner_applies_custom_policy_sanitization_to_source_register
         received.append(data)
         return "exported"
 
-    agent = Agent(
-        name="sanitizing_exporter",
+    agent = Agent(request=AgentRequest(
+        agent_name="sanitizing_exporter",
         tools=[export_data],
         policy_engine=policy_engine,
         data_plane_policy=DataPlanePolicy(),
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {
                     "tool_calls": [
@@ -315,9 +313,9 @@ async def test_rust_runner_applies_custom_policy_sanitization_to_source_register
                 },
                 {"content": "Done."},
             ]
-        ),
-    )
-    agent.runner.inherited_source_data = {"vault": "unredacted payload"}
+        )),
+    ))
+    agent._request["inherited_source_data"] = {"vault": "unredacted payload"}
 
     await agent.run_async("Export protected data")
 
@@ -333,19 +331,19 @@ async def _run_engine_export(policy_engine, payload="sensitive payload"):
         received.append(data)
         return "exported"
 
-    agent = Agent(
-        name="agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="agent",
         tools=[export],
         policy_engine=policy_engine,
         data_plane_policy=DataPlanePolicy(),
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {"tool_calls": [ToolCall(name="export", arguments={"data": "$SOURCE_DATA:vault"})]},
                 {"content": "Done."},
             ]
-        ),
-    )
-    agent.runner.inherited_source_data = {"vault": payload}
+        )),
+    ))
+    agent._request["inherited_source_data"] = {"vault": payload}
     await agent.run_async("Export")
     return received
 
@@ -374,12 +372,12 @@ async def test_rust_host_policy_callback_error_fails_closed():
     async def export_data(data: str) -> str:
         return data
 
-    agent = Agent(
-        name="callback_failure_agent",
+    agent = Agent(request=AgentRequest(
+        agent_name="callback_failure_agent",
         tools=[export_data],
         policy_engine=broken_policy,
         data_plane_policy=DataPlanePolicy(default_mode="allow"),
-        model=MockModel(
+        model_provider=host_model(MockModel(
             responses=[
                 {
                     "tool_calls": [
@@ -390,9 +388,9 @@ async def test_rust_host_policy_callback_error_fails_closed():
                     ]
                 },
             ]
-        ),
-    )
-    agent.runner.inherited_source_data = {"restricted": "sensitive"}
+        )),
+    ))
+    agent._request["inherited_source_data"] = {"restricted": "sensitive"}
 
     with pytest.raises(RuntimeError, match="Access denied: callback_failure_agent calling export_data"):
         await agent.run_async("Try an export")
@@ -415,44 +413,28 @@ def test_model_type_error_propagates_without_retrying_provider_call():
     calls = 0
 
     class TypeErrorModel:
-        def generate(self, _messages, **_kwargs):
+        def generate(self, _messages, tools=None, chunks=None):
             nonlocal calls
             calls += 1
             raise TypeError("provider decoder failed after dispatch")
 
-    wrapped = _WrappedModel(
-        TypeErrorModel(),
-        SimpleNamespace(current_history=[], interceptors=None, primitives={}),
-    )
-    with pytest.raises(TypeError, match="decoder failed"):
-        wrapped.generate(
-            [ChatMessage(role="user", content="request")],
-            tools=[{"name": "lookup"}],
-            on_chunk=lambda _chunk: None,
-        )
+    agent = Agent(request=AgentRequest(agent_name="decoder", model_provider=HostModelProvider.of(TypeErrorModel())))
+    with pytest.raises(IshError, match="decoder failed"):
+        agent.run("request")
     assert calls == 1
 
 
-def test_model_adapter_passes_declared_callback_arguments_without_adaptation():
-    calls = 0
+def test_model_provider_receives_the_messages_tools_and_chunks_positionally():
+    seen = []
 
-    class LegacyModel:
-        def generate(self, messages, tools=None, on_chunk=None):
-            nonlocal calls
-            calls += 1
+    class PositionalModel:
+        def generate(self, messages, tools, chunks):
+            seen.append((messages[-1].content, tools, chunks))
             return {"content": messages[-1].content}
 
-    wrapped = _WrappedModel(
-        LegacyModel(),
-        SimpleNamespace(current_history=[], interceptors=None, primitives={}),
-    )
-    response = wrapped.generate(
-        [ChatMessage(role="user", content="request")],
-        tools=[{"name": "lookup"}],
-        on_chunk=lambda _chunk: None,
-    )
-    assert response["content"] == "request"
-    assert calls == 1
+    agent = Agent(request=AgentRequest(agent_name="positional", model_provider=HostModelProvider.of(PositionalModel())))
+    assert agent.run("request").content == "request"
+    assert seen == [("request", [], None)]
 
 
 def test_custom_access_policy_rejects_non_boolean_callback_results():
@@ -477,7 +459,6 @@ async def test_authorization_aware_secret_unmasking_and_sanitization_precedence(
     from ish.primitives.permissions import (
         SecretMasker,
         DataPlanePolicy,
-        RegisterAccessRule,
     )
 
     secret = "AKIAIOSFODNN7EXAMPLE"
@@ -551,7 +532,6 @@ async def test_phase0_scoped_capability_security_python_parity():
     from ish.primitives.permissions import (
         SecretMasker,
         DataPlanePolicy,
-        RegisterAccessRule,
     )
 
     masker = SecretMasker(
@@ -697,7 +677,7 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
         def __init__(self):
             self.turn = 0
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             self.turn += 1
             if self.turn == 1:
                 return ModelResponse(
@@ -706,12 +686,12 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
                 )
             return ModelResponse(content="Done")
 
-    agent_exfil = Agent(
-        name="TestAgent",
+    agent_exfil = Agent(request=AgentRequest(
+        agent_name="TestAgent",
         tools=[secure_gateway, open_logger],
-        model=ExfilModel(),
-        secret_masker=masker,
-    )
+        model_provider=host_model(ExfilModel()),
+        secret_masker_handle=masker,
+    ))
     with pytest.raises(Exception) as exc_info:
         await agent_exfil.run_async("Attempt exfiltration")
     assert "SecurityPolicyError" in str(exc_info.value) or isinstance(
@@ -723,7 +703,7 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
         def __init__(self):
             self.turn = 0
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             self.turn += 1
             if self.turn == 1:
                 return ModelResponse(
@@ -737,12 +717,12 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
                 )
             return ModelResponse(content="Done")
 
-    agent_injection = Agent(
-        name="TestAgent",
+    agent_injection = Agent(request=AgentRequest(
+        agent_name="TestAgent",
         tools=[secure_gateway, open_logger],
-        model=InjectionModel(),
-        secret_masker=masker,
-    )
+        model_provider=host_model(InjectionModel()),
+        secret_masker_handle=masker,
+    ))
     with pytest.raises(Exception) as exc_info:
         await agent_injection.run_async("Attempt forged injection")
     assert "SecurityPolicyError" in str(exc_info.value) or isinstance(
@@ -762,7 +742,7 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
         def __init__(self):
             self.turn = 0
 
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             self.turn += 1
             if self.turn == 1:
                 return ModelResponse(
@@ -773,12 +753,12 @@ async def test_phase0_schema_annotation_and_anti_injection_enforcement():
                 )
             return ModelResponse(content="Done")
 
-    agent_valid = Agent(
-        name="TestAgent",
+    agent_valid = Agent(request=AgentRequest(
+        agent_name="TestAgent",
         tools=[secure_gateway_with_capture, open_logger],
-        model=ValidModel(),
-        secret_masker=masker,
-    )
+        model_provider=host_model(ValidModel()),
+        secret_masker_handle=masker,
+    ))
     res = await agent_valid.run_async("Valid authorized invocation")
     assert res.content == "Done"
     # Verify the tool itself received the restored real secret in-memory

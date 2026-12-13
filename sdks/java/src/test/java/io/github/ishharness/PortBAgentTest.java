@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -63,10 +62,8 @@ class PortBAgentTest {
 
   private static IshClient.AgentRequest request(HttpServer server, String name, String prompt) {
     return new IshClient.AgentRequest(name, "Be concise.", prompt)
-        .provider("openai_chat")
-        .apiKey("test")
-        .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
-        .modelOptions(Map.of("retry_attempts", 0));
+        .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", name)
+            .put("api_key", "test").put("base_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1").put("retry_attempts", 0));
   }
 
   private static JsonNode lastToolObservation(JsonNode result) {
@@ -86,19 +83,19 @@ class PortBAgentTest {
     var policyCalls = new AtomicInteger();
     var thrown = new IllegalStateException("policy service unavailable");
     var server = serve("/v1/chat/completions", (call, body) -> toolCall("policy-failure-call", "lookup", "{\"value\":\"$SOURCE_DATA:restricted\"}"));
-    try (var ish = IshClient.load();
-        var policy = new DataPlanePolicyEngine(ish, request -> {
+    try (var ish = new IshClient();
+        var policy = new DataPlanePolicy(ish, null).withEngine(request -> {
           policyCalls.incrementAndGet();
           throw thrown;
         })) {
       var request = request(server, "policy-failure-model", "Try a protected lookup")
           .maxTurns(2)
           .initialSourceData(MAPPER.createObjectNode().put("restricted", "sensitive value"))
-          .addTool(IshClient.AgentTool.of("lookup", "Read a protected value", lookupSchema(), arguments -> {
+          .addTool(new IshClient.Tool("lookup").description("Read a protected value").parameters(lookupSchema()).execute(arguments -> {
             toolInvocations.incrementAndGet();
             return "should not execute";
           }));
-      IshException failure = assertThrows(IshException.class, () -> ish.runWithPolicy(request, policy));
+      IshException failure = assertThrows(IshException.class, () -> ish.run(request.dataPolicyHandle(policy.handle())));
       // Rust fails the run closed with its own policy text and names the failed policy callback: its exception is the cause.
       assertTrue(failure.getMessage().contains("Access denied"), failure.getMessage());
       assertInstanceOf(DataPlanePolicyViolationException.class, failure);
@@ -117,21 +114,21 @@ class PortBAgentTest {
     var policyStarted = new CountDownLatch(1);
     var never = new CompletableFuture<Object>();
     var server = serve("/v1/chat/completions", (call, body) -> toolCall("policy-cancel-call", "lookup", "{\"value\":\"$SOURCE_DATA:restricted\"}"));
-    var executor = Executors.newSingleThreadExecutor();
-    try (var ish = IshClient.load();
+    try (var ish = new IshClient();
         var token = ish.newCancellationToken();
-        var policy = new DataPlanePolicyEngine(ish, request -> {
+        var policy = new DataPlanePolicy(ish, null).withEngine(request -> {
           policyStarted.countDown();
           return never;
         })) {
       var request = request(server, "policy-cancel-model", "Try a protected lookup")
           .maxTurns(2)
           .initialSourceData(MAPPER.createObjectNode().put("restricted", "sensitive value"))
-          .addTool(IshClient.AgentTool.of("lookup", "Read a protected value", lookupSchema(), arguments -> {
+          .addTool(new IshClient.Tool("lookup").description("Read a protected value").parameters(lookupSchema()).execute(arguments -> {
             toolInvocations.incrementAndGet();
             return "should not execute";
           }));
-      var running = executor.submit(() -> ish.runWithPolicy(request, policy, token));
+      // A pending (async) policy handler belongs to the async call form; the blocking form refuses it.
+      var running = ish.runAsync(request.dataPolicyHandle(policy.handle()), token);
       assertTrue(policyStarted.await(5, TimeUnit.SECONDS), "authorization callback did not start");
       token.cancel();
       var failure = assertThrows(ExecutionException.class, () -> running.get(5, TimeUnit.SECONDS));
@@ -139,7 +136,6 @@ class PortBAgentTest {
       assertEquals(0, toolInvocations.get());
     } finally {
       never.cancel(true);
-      executor.shutdownNow();
       server.stop(0);
     }
   }
@@ -151,11 +147,11 @@ class PortBAgentTest {
       modelCalls.incrementAndGet();
       return call == 1 ? toolCall("known-secret-call", "reveal_secret", "{}") : text("done");
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = request(server, "known-secret-model", "Call the tool.")
           .maxTurns(3)
           .knownSecrets(List.of("private-token-456"))
-          .addTool(IshClient.AgentTool.of("reveal_secret", "Reveal a test token.", MAPPER.createObjectNode().put("type", "object"), arguments -> "private-token-456"));
+          .addTool(new IshClient.Tool("reveal_secret").description("Reveal a test token.").parameters(MAPPER.createObjectNode().put("type", "object")).execute(arguments -> "private-token-456"));
       JsonNode result = ish.run(request);
       JsonNode observation = lastToolObservation(result);
       assertEquals("done", result.path("content").asText());
@@ -174,7 +170,7 @@ class PortBAgentTest {
       observedMessages.set(body.path("messages"));
       return text("synthesized");
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var history = MAPPER.createArrayNode()
           .add(MAPPER.createObjectNode().put("role", "system").put("content", "System anchor"))
           .add(MAPPER.createObjectNode().put("role", "user").put("content", "Root objective"))
@@ -204,15 +200,14 @@ class PortBAgentTest {
       modelCalls.incrementAndGet();
       return call == 1 ? toolCall("large-output-call", "large_output", "{}") : text("done");
     });
-    try (var ish = IshClient.load();
-        var blobs = ish.ops().dataBlobCreateHandle()) {
+    try (var ish = new IshClient();
+        var blobs = ish.dataBlobCreateHandle()) {
       var request = request(server, "virtualization-test", "Call the large output tool.")
           .maxTurns(3)
           .blobTableHandle(blobs.id())
           .autoVirtualize(true)
           .virtualizeThreshold(32)
-          .addTool(IshClient.AgentTool.of("large_output", "Return a large observation.", MAPPER.createObjectNode().put("type", "object"),
-              arguments -> "observation-payload-" + "x".repeat(256)));
+          .addTool(new IshClient.Tool("large_output").description("Return a large observation.").parameters(MAPPER.createObjectNode().put("type", "object")).execute(arguments -> "observation-payload-" + "x".repeat(256)));
       JsonNode result = ish.run(request);
       JsonNode observation = lastToolObservation(result);
       var stored = MAPPER.readTree(observation.asText());
@@ -241,11 +236,11 @@ class PortBAgentTest {
       assertTrue(body.path("messages").toString().contains("[Circuit Breaker] Trip"));
       return text("Circuit breaker acknowledged.");
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = request(server, "circuit-breaker-test", "Find record.")
           .maxTurns(6)
           .enableCircuitBreaker(true)
-          .addTool(IshClient.AgentTool.of("flaky_query", "Look up a record.", MAPPER.createObjectNode().put("type", "object"), arguments -> {
+          .addTool(new IshClient.Tool("flaky_query").description("Look up a record.").parameters(MAPPER.createObjectNode().put("type", "object")).execute(arguments -> {
             executions.incrementAndGet();
             return "Not found";
           }));
@@ -269,7 +264,7 @@ class PortBAgentTest {
       providerCalls.incrementAndGet();
       return text("over budget");
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = request(server, "cost-budget-test", "Exceed the cost budget.")
           .maxCostUsd(0.5)
           .onBudgetExceeded("raise")
@@ -298,7 +293,7 @@ class PortBAgentTest {
       ((ObjectNode) reply.path("usage")).set("prompt_tokens_details", MAPPER.createObjectNode().put("cached_tokens", 1));
       return reply;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = request(server, "cached-cost-rate-test", "Use the cached prompt rate.")
           .maxCostUsd(0.5)
           .onBudgetExceeded("raise")
@@ -322,12 +317,10 @@ class PortBAgentTest {
       reply.set("usage", MAPPER.createObjectNode().put("input_tokens", 0).put("cache_creation_input_tokens", 1).put("output_tokens", 1));
       return reply;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = new IshClient.AgentRequest("cache-write-rate-test", "Be concise.", "Use the cache-write rate.")
-          .provider("anthropic")
-          .apiKey("test")
-          .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
-          .modelOptions(Map.of("retry_attempts", 0))
+          .model(MAPPER.createObjectNode().put("provider", "anthropic").put("model", "cache-write-rate-test")
+              .put("api_key", "test").put("base_url", "http://127.0.0.1:" + server.getAddress().getPort()).put("retry_attempts", 0))
           .maxCostUsd(0.5)
           .onBudgetExceeded("raise")
           .promptCostPerMillionTokens(1_000_000)
@@ -345,8 +338,8 @@ class PortBAgentTest {
   @Test
   void agentEnforcesTokenBudgetThroughSharedRustPolicy() throws Exception {
     var server = serve("/v1/chat/completions", (call, body) -> text("over budget"));
-    try (var ish = IshClient.load()) {
-      var request = request(server, "budget-test", "Exceed the token budget.").maxTokens(0).onBudgetExceeded("raise");
+    try (var ish = new IshClient()) {
+      var request = request(server, "budget-test", "Exceed the token budget.").maxTotalTokens(0).onBudgetExceeded("raise");
       var error = assertThrows(IshException.class, () -> ish.run(request));
       assertTrue(error.getMessage().contains("Token budget of 0 exceeded"), error.getMessage());
     } finally {

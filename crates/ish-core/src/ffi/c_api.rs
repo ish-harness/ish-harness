@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0001_0076
+    0x0002_0000
 }
 
 /// Pass operation and payload as UTF-8, NUL-terminated strings. The return
@@ -1346,7 +1346,61 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
     model_callbacks: Option<(IshModelCallCallback, IshModelResultFreeCallback)>,
     extras: super::HostRunExtras,
 ) -> *mut c_char {
-    let response = catch_unwind(AssertUnwindSafe(|| -> Result<Value, String> {
+    let response = agent_run_response(
+        payload_ptr,
+        on_event,
+        on_policy,
+        on_policy_decision,
+        user_data,
+        cancellation,
+        host_tool_callbacks,
+        lifecycle_callbacks,
+        model_callbacks,
+        extras,
+    );
+    record_stream_outcome(payload_ptr, &response);
+    response_envelope(response)
+}
+
+/// The agent stream a run request names (`stream_handle`) records the run's outcome
+/// (`agent.stream.result`).
+///
+/// # Safety
+/// `payload_ptr` must be null or a valid NUL-terminated string.
+unsafe fn record_stream_outcome(payload_ptr: *const c_char, response: &Result<Value, String>) {
+    if !payload_ptr.is_null() {
+        if let Ok(payload) = CStr::from_ptr(payload_ptr).to_str() {
+            super::stream::record_outcome_in(payload, response);
+        }
+    }
+}
+
+fn response_envelope(response: Result<Value, String>) -> *mut c_char {
+    let envelope = match response {
+        Ok(data) => json!({"ok": true, "data": data}),
+        Err(error) => error_envelope(error),
+    };
+    CString::new(envelope.to_string())
+        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .into_raw()
+}
+
+/// The response of one agent run through the classic callback family (see
+/// `ffi_agent_run_with_lifecycle_callbacks`).
+#[allow(clippy::too_many_arguments)] // This internal dispatcher preserves the C callback ABI families.
+unsafe fn agent_run_response(
+    payload_ptr: *const c_char,
+    on_event: Option<IshStreamEventCallback>,
+    on_policy: Option<IshPolicyCheckCallback>,
+    on_policy_decision: Option<(IshPolicyDecisionCallback, IshPolicyDecisionFreeCallback)>,
+    user_data: *mut c_void,
+    cancellation: Option<RunCancellation>,
+    host_tool_callbacks: Option<(IshToolCallCallback, IshToolResultFreeCallback, usize)>,
+    lifecycle_callbacks: Option<(IshLifecycleCallback, IshLifecycleResultFreeCallback)>,
+    model_callbacks: Option<(IshModelCallCallback, IshModelResultFreeCallback)>,
+    extras: super::HostRunExtras,
+) -> Result<Value, String> {
+    catch_unwind(AssertUnwindSafe(|| -> Result<Value, String> {
         let payload = if payload_ptr.is_null() {
             "{}"
         } else {
@@ -1439,11 +1493,11 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
                 };
                 let access_control = on_policy_decision
                     .map(|(callback, release)| {
-                        Arc::new(CJsonDataPlaneAccessControl {
+                        Arc::new(DecisionAccessControl(CJsonDataPlaneAccessControl {
                             callback,
                             release,
                             user_data: context,
-                        })
+                        }))
                             as Arc<dyn crate::permissions::DataPlaneAccessControl>
                     })
                     .or_else(|| {
@@ -1485,14 +1539,7 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
         }
         outcome
     }))
-    .unwrap_or_else(|_| Err("Rust core panicked while running the agent".into()));
-    let envelope = match response {
-        Ok(data) => json!({"ok": true, "data": data}),
-        Err(error) => error_envelope(error),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
-        .into_raw()
+    .unwrap_or_else(|_| Err("Rust core panicked while running the agent".into()))
 }
 
 #[allow(clippy::too_many_arguments)] // The v2 dispatcher adapts the stable C callback family.
@@ -2683,6 +2730,143 @@ unsafe fn open_fleet_envelope(
         .into_raw()
 }
 
+/// Registers a host callback that a Rust handle keeps, as a storage connector or an async fleet
+/// keeps its callbacks: the handler its operations call when a call registers none.
+/// options_json is {"owner": handle, "handler": name}. A data policy handle (data_policy.create)
+/// keeps its "policy_engine": the data_policy.engine.* operations ask it whenever the call itself
+/// registers no policy_engine (DataPlanePolicy.with_engine in every SDK). The tool callback
+/// receives (handler, arguments) on any Rust thread, possibly several at a time, and returns the
+/// handler's JSON result (nonzero status: the result text is the handler's error). Registering
+/// again for the same owner and handler replaces the callback. The close callback runs exactly
+/// once, after the owner is closed (or the callback replaced) and the last call using it has
+/// returned; the host must keep the callback state alive until then. The response data is
+/// {"owner", "handler"}. When an error is returned (an unknown owner or a handler the owner does
+/// not keep: invalid_argument) nothing is retained and the close callback does not run. The
+/// contract is published in crates/ish-core/schemas/host-callbacks.json
+/// (entry_points.ish_ffi_host_callback_open).
+///
+/// # Safety
+/// A non-null `options_json` must reference valid NUL-terminated UTF-8. The callbacks and
+/// `user_data` must stay valid and thread-safe until `on_close` has run.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_host_callback_open(
+    options_json: *const c_char,
+    on_call: Option<IshToolCallCallback>,
+    release_result: Option<IshToolResultFreeCallback>,
+    on_close: Option<IshStorageCloseCallback>,
+    user_data: *mut c_void,
+) -> *mut c_char {
+    open_host_callback_envelope(options_json, || {
+        let on_call = on_call.ok_or("host callback is required")?;
+        let release = release_result.ok_or("host callback result-free callback is required")?;
+        let on_close = on_close.ok_or("host callback close callback is required")?;
+        let user_data = user_data as usize;
+        let host: Arc<dyn super::host_ops::HostCall + Send> = Arc::new(CFleetHost {
+            callback: on_call,
+            release,
+            user_data,
+        });
+        let close: Box<dyn FnOnce() + Send> =
+            Box::new(move || unsafe { on_close(user_data as *mut c_void) });
+        Ok((host, close))
+    })
+}
+
+/// Completion form of ish_ffi_host_callback_open for hosts whose handlers are asynchronous
+/// (Python coroutines, JavaScript promises). The options and response are those of
+/// ish_ffi_host_callback_open. Each handler call is one completion request
+/// notify(id, handler, arguments_json), completed with ish_ffi_callback_complete (the JSON result)
+/// or ish_ffi_callback_fail (the handler's error). The callbacks outlive the call: once the owner
+/// is closed (or the callback replaced) and the last call using it has returned, Rust sends the
+/// reserved notice "__ish_host_callback_closed" (id 0) exactly once and never calls notify again;
+/// when an error is returned nothing is retained and that notice is not sent. A nonzero
+/// callback_timeout_ms fails a handler call that is not completed in time (0: no limit). The contract is published
+/// in crates/ish-core/schemas/host-callbacks.json
+/// (entry_points.ish_ffi_host_callback_open.completion_form).
+///
+/// # Safety
+/// A non-null `options_json` must reference valid NUL-terminated UTF-8. `notify` and `user_data`
+/// must stay valid and thread-safe until the "__ish_host_callback_closed" notice.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
+    options_json: *const c_char,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    callback_timeout_ms: u32,
+) -> *mut c_char {
+    open_host_callback_envelope(options_json, || {
+        let notify = notify.ok_or("completion callback is required")?;
+        let host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        let user_data = user_data as usize;
+        let host: Arc<dyn super::host_ops::HostCall + Send> =
+            Arc::new(super::completion::FleetCompletionHost(host));
+        let close: Box<dyn FnOnce() + Send> = Box::new(move || {
+            super::completion::send_notice(
+                notify,
+                user_data,
+                super::completion::HOST_CALLBACK_CLOSED_NOTICE,
+            )
+        });
+        Ok((host, close))
+    })
+}
+
+/// Parse the host-callback options, check that the owner keeps that handler, build the host with
+/// `host` and register it; the response envelope. Nothing is built (so no close runs) on an error.
+unsafe fn open_host_callback_envelope(
+    options_json: *const c_char,
+    host: impl FnOnce() -> Result<FleetHostParts, String>,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<serde_json::Value, String> {
+        let options = if options_json.is_null() {
+            json!({})
+        } else {
+            let text = CStr::from_ptr(options_json)
+                .to_str()
+                .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
+            serde_json::from_str::<serde_json::Value>(text)
+                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+        };
+        let field = |name: &str| {
+            options
+                .get(name)
+                .and_then(serde_json::Value::as_str)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| {
+                    super::invalid_argument(format!(
+                        "options_json requires a non-empty string {name}"
+                    ))
+                })
+        };
+        let (owner, handler) = (field("owner")?, field("handler")?);
+        let registry = super::global_registry();
+        super::host_ops::host_callback_owner(registry, &owner, &handler)?;
+        let (host, close) = host()?;
+        let kept = Arc::new(super::host_ops::RegisteredHostCallback::new(host, close));
+        registry
+            .host_callbacks
+            .insert((owner.clone(), handler.clone()), kept);
+        // An owner closed meanwhile keeps nothing.
+        if super::host_ops::host_callback_owner(registry, &owner, &handler).is_err() {
+            registry
+                .host_callbacks
+                .remove(&(owner.clone(), handler.clone()));
+        }
+        Ok(json!({"owner": owner, "handler": handler}))
+    }));
+    let envelope = match result {
+        Ok(Ok(data)) => json!({"ok":true,"data":data}),
+        Ok(Err(error)) => super::error_envelope(error),
+        Err(_) => {
+            json!({"ok":false,"error":"Rust core panicked while registering a host callback"})
+        }
+    };
+    CString::new(envelope.to_string())
+        .unwrap_or_else(|_| CString::new(r#"{"ok":false,"error":"CString null byte"}"#).unwrap())
+        .into_raw()
+}
+
 /// The synchronous handlers of an agent HTTP server (`ish_ffi_http_server_open`).
 struct CHttpHost {
     callback: IshToolCallCallback,
@@ -2709,7 +2893,7 @@ impl super::host_ops::HostCall for CHttpHost {
 /// handle. The tool callback receives (handler_name, args_json) on Rust
 /// connection threads, several at a time: run {prompt}, stream {prompt, ndjson}
 /// and events {topic} (each opens a producer), stream_next {max_events: 1} (answers
-/// {"events": [item], "done": bool}, as agent.stream.next), stream_close {}, approval_lookup
+/// {"events": [item], "done": bool}, one Rust stream pull), stream_close {}, approval_lookup
 /// {snapshot_id}, approval_resume {snapshot_id, approved, feedback} and
 /// on_approval_required {snapshot_id, reason, action}; every call carries the
 /// request's "request_id". Rust alone times the default handler deadline of
@@ -3027,9 +3211,12 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             ));
         }
         let host = completion_host(notify, user_data, token_arg(token).as_deref(), timeout_ms);
-        let outcome =
+        // The call's token also reaches a host callback a handle keeps (a data policy's engine).
+        let cancellation = token_arg(token).as_deref().map(|token| token.token.clone());
+        let outcome = super::with_call_cancellation(cancellation, || {
             super::host_ops::dispatch(operation, &payload, super::global_registry(), &host)
-                .ok_or_else(|| format!("operation '{operation}' does not take host handlers"))?;
+        })
+        .ok_or_else(|| format!("operation '{operation}' does not take host handlers"))?;
         if let Some(message) = token_arg(token).and_then(|token| token.failure.lock().clone()) {
             return Err(format!(
                 "{}{message}",
@@ -3165,33 +3352,45 @@ unsafe fn ffi_agent_completion_v2(
         | completion_mode::HANDLER_LIFECYCLE
         | completion_mode::HANDLER_MODEL
         | completion_mode::HANDLER_TOOL_STAGES
-        | completion_mode::HANDLER_DRAFT_MODEL;
+        | completion_mode::HANDLER_DRAFT_MODEL
+        | completion_mode::HANDLER_EVENT;
     if handlers & !known != 0 {
         return ffi_error(format!("unknown completion handler bits in {handlers:#x}"));
     }
     let token = token_arg(token);
     let token = token.as_deref();
+    let host_events = handlers & completion_mode::HANDLER_EVENT != 0;
+    // Host-served events report a failing handler on the run's token (a fresh one without `token`).
+    let cancellation = token
+        .map(IshCancellationToken::run_cancellation)
+        .or_else(|| {
+            host_events.then(|| super::RunCancellation {
+                token: tokio_util::sync::CancellationToken::new(),
+                failure: Arc::new(parking_lot::Mutex::new(None)),
+            })
+        });
     let run = Box::new(completion_mode::CompletionRun {
         host: completion_host(notify, user_data, token, u64::from(callback_timeout_ms)),
         on_event,
         event_user_data: user_data as usize,
+        events: cancellation.clone().filter(|_| host_events),
     });
     let run_ptr = &*run as *const completion_mode::CompletionRun;
     // A model or tool request thread can outlive the run (an abandoned request): `run` is closed
     // and retired, not freed, when the run returns.
-    let out = ffi_agent_run_with_lifecycle_callbacks(
+    let response = agent_run_response(
         payload_ptr,
-        on_event.map(|_| {
+        (on_event.is_some() || host_events).then_some(
             completion_mode::run_event_trampoline
-                as unsafe extern "C" fn(*const c_char, *mut c_void)
-        }),
+                as unsafe extern "C" fn(*const c_char, *mut c_void),
+        ),
         None,
         (handlers & completion_mode::HANDLER_POLICY_DECISION != 0).then_some((
             completion_mode::policy_decision_trampoline as IshPolicyDecisionCallback,
             completion_mode::json_result_release as IshPolicyDecisionFreeCallback,
         )),
         run_ptr as *mut c_void,
-        token.map(IshCancellationToken::run_cancellation),
+        cancellation,
         Some((
             completion_mode::tool_trampoline,
             completion_mode::tool_trampoline_release,
@@ -3214,9 +3413,12 @@ unsafe fn ffi_agent_completion_v2(
             )),
         },
     );
+    // The host hears of every request the run abandoned before the run's stream (if any) has its
+    // outcome: a consumer that waits for `agent.stream.result` sees those notices first.
     run.host.close();
     completion_mode::retire(run);
-    out
+    record_stream_outcome(payload_ptr, &response);
+    response_envelope(response)
 }
 
 /// As ish_ffi_agent_run_completion / ish_ffi_agent_stream_completion, and the
@@ -3238,11 +3440,14 @@ unsafe fn ffi_agent_completion_v2(
 /// A "staged" tool without bit 8 is an error. Bit 16: agent.run
 /// "speculative_draft_model": {"host": true} is served through
 /// "__ish_draft_model" with the "__ish_model" request/response JSON; without
-/// bit 16 it is an error.
+/// bit 16 it is an error. Bit 32: each stream event of the run is requested as
+/// ("__ish_event", <event>) and the run waits for its completion (the text is
+/// ignored); a failed completion cancels the run, which ends with code
+/// stream_handler_failed naming that request (details.callback_id).
 /// Tools and the other arguments are those of `ish_ffi_agent_run_completion`.
 /// With `"stream_handle"` (from agent.stream.open) in the request, any agent
 /// run entry point streams into that Rust pull stream: the run starts at the
-/// first agent.stream.next, blocks while the stream holds 64 events and marks
+/// first agent.stream.advance, blocks while the stream holds 64 events and marks
 /// it done when it ends; agent.stream.close cancels it. A token already
 /// cancelled when a run starts fails it with code stream_cancelled.
 ///
@@ -4831,11 +5036,11 @@ mod c_policy_callback_tests {
     #[test]
     fn json_policy_callback_supports_authorization_and_sanitization_decisions() {
         let data = JsonPolicyTestData;
-        let policy = CJsonDataPlaneAccessControl {
+        let policy = DecisionAccessControl(CJsonDataPlaneAccessControl {
             callback: json_decision_callback,
             release: json_decision_release,
             user_data: &data as *const _ as usize,
-        };
+        });
         assert!(policy.check_access("agent", "vault", "export", 4).unwrap());
         assert_eq!(
             policy
@@ -5477,7 +5682,7 @@ mod c_host_handler_tests {
 
     #[test]
     fn abi_minor_version_is_116() {
-        assert_eq!(ish_ffi_abi_version(), 0x0001_0076);
+        assert_eq!(ish_ffi_abi_version(), 0x0002_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }

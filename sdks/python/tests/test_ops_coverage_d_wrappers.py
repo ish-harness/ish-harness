@@ -1,12 +1,12 @@
 """Exercise public wrappers so the ABI-operation gate sees these operations."""
 
+from ish.functions import build_otlp_span, project_otel_value
 import json
 import os
 
 import pytest
 
-from ish import ContextStore, DurableMailbox, MCPProtocol, SecretMasker, SecurityClient, SkillCatalog
-from ish.primitives.types import build_otlp_span, project_otel_value
+from ish import ContextStore, DurableMailbox, IshClient, SecretMasker, SecurityClient, SkillCatalog
 
 
 def test_context_list_sections():
@@ -29,20 +29,21 @@ def test_durable_mailbox_close(tmp_path):
 
 
 def test_mcp_protocol_messages():
-    note = MCPProtocol.client_notification("notifications/initialized")
-    assert note["method"] == "notifications/initialized"
-    routed = MCPProtocol.route_response(json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"ok": 1}}))
-    assert routed["id"] == 1 and routed["result"] == {"ok": 1}
-    items = MCPProtocol.catalog({"tools": [{"name": "t", "inputSchema": {}}]}, "tools")
-    assert items[0]["name"] == "t"
-    err = MCPProtocol.server_error(7, -32000, "boom")
+    client = IshClient()
+    note = client.mcp_client_notification(method="notifications/initialized")
+    assert note.method == "notifications/initialized"
+    routed = client.mcp_client_route_response(response_json=json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"ok": 1}}))
+    assert routed.id == 1 and routed.result == {"ok": 1}
+    items = client.mcp_client_catalog(result={"tools": [{"name": "t", "inputSchema": {}}]}, kind="tools")
+    assert items["items"][0]["name"] == "t"
+    err = client.mcp_server_error(id=7, code=-32000, message="boom")
     assert err["error"]["code"] == -32000 and err["id"] == 7
 
 
 def test_otel_projection_and_span():
-    assert project_otel_value({"a": "secret"}, "full") == {"a": "secret"}
-    assert project_otel_value("secret", "none") != "secret"
-    span = build_otlp_span("tr_1", "sp_1", entity_type="tool", entity_name="x", attributes={"k": "v"}, now_ns=5)
+    assert project_otel_value(value={"a": "secret"}, mode="full") == {"a": "secret"}
+    assert project_otel_value(value="secret", mode="none") != "secret"
+    span = build_otlp_span(trace_id="tr_1", span_id="sp_1", entity_type="tool", entity_name="x", attributes={"k": "v"}, now_ns=5)
     assert span["name"] == "tool:x" and span["endTimeUnixNano"] == "5"
 
 

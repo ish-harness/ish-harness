@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param arguments the arguments member
+ * @param id the id member
+ * @param name the name member
+ */
 public record EvalAssertRequestObservedToolCallsItem(
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> arguments,
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) String id,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.arguments = arguments;
@@ -31,21 +45,46 @@ public record EvalAssertRequestObservedToolCallsItem(
     private String id = "";
     private String name = "";
 
+    private Builder() {}
+
+    /**
+     * Sets arguments.
+     *
+     * @param value the arguments member
+     * @return this builder
+     */
     public Builder arguments(Map<String, Object> value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Builds the EvalAssertRequestObservedToolCallsItem.
+     *
+     * @return the value
+     */
     public EvalAssertRequestObservedToolCallsItem build() {
       return new EvalAssertRequestObservedToolCallsItem(arguments, id, name);
     }

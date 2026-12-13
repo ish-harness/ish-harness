@@ -7,41 +7,41 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust context handle: the handle member of every request is filled by the facade and close releases it. */
 public final class ContextStore implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final String storageDirectory;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'context.create' and owns the returned handle. A null req is an empty request. */
-  public ContextStore(Ops client, ContextCreateRequest req, PersistenceStore persistenceHandle) {
-    this(client, open(client, req, persistenceHandle));
+  public ContextStore(IshClient client, ContextCreateRequest req, PersistenceStore persistence) {
+    this(client, open(client, req, persistence));
   }
 
-  private ContextStore(Ops client, ContextCreateResponse created) {
+  private ContextStore(IshClient client, ContextCreateResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.storageDirectory = created.storageDir();
   }
 
   /** Calls Rust operation 'context.create' with an empty request and owns the returned handle. */
-  public ContextStore(Ops client) {
+  public ContextStore(IshClient client) {
     this(client, (ContextCreateRequest) null, (PersistenceStore) null);
   }
 
-  private ContextStore(Ops client, String handle) {
+  private ContextStore(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.storageDirectory = null;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static ContextStore fromHandle(Ops client, String handle) {
+  public static ContextStore fromHandle(IshClient client, String handle) {
     return new ContextStore(client, handle);
   }
 
-  private static ContextCreateResponse open(Ops client, ContextCreateRequest source, PersistenceStore persistenceHandle) {
+  private static ContextCreateResponse open(IshClient client, ContextCreateRequest source, PersistenceStore persistence) {
     ContextCreateRequest request = source == null ? ContextCreateRequest.builder().build() : source;
-    request = request.toBuilder().persistenceHandle(persistenceHandle != null ? persistenceHandle.handle() : request.persistenceHandle()).build();
+    request = request.toBuilder().persistenceHandle(persistence != null ? persistence.handle() : request.persistenceHandle()).build();
     return client.contextCreate(request);
   }
 
@@ -52,7 +52,7 @@ public final class ContextStore implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 
@@ -73,7 +73,7 @@ public final class ContextStore implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'context.get'. The handle member is set by the facade. Returns the response's 'entry' field. */
-  public ContextGetResponseEntry get(ContextGetRequest req) {
+  public ContextEntry get(ContextGetRequest req) {
     return client.contextGet(req.toBuilder().handle(handle).build()).entry();
   }
 

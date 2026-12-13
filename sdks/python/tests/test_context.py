@@ -1,4 +1,6 @@
-from mock_model import MockModel
+from ish.functions import mark_prompt_cacheable
+from ish import AgentRequest
+from mock_model import host_model, host_of, MockModel
 import asyncio
 import json
 import pytest
@@ -13,7 +15,6 @@ from ish import (
     PersistenceStore,
     ToolCall,
     tool,
-    mark_prompt_cacheable,
 )
 from ish.context.document import ProgressiveContext
 from ish.errors import IshError, RevisionConflictError
@@ -113,12 +114,12 @@ async def test_context_and_memory_namespace_validation_surfaces_rust_error(tmp_p
 @pytest.mark.asyncio
 async def test_default_independent_agent():
     """Verify that an agent with no context has zero extra context tools and runs as a pure function."""
-    agent = Agent(
-        name="independent_agent",
-        model=MockModel(
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="independent_agent",
+        model_provider=host_model(MockModel(
             [ModelResponse(content="I am pure and independent.", tool_calls=[])]
-        ),
-    )
+        )),
+    )))
     assert agent.context is None
     assert "write_context" not in agent.primitives
     assert "read_context" not in agent.primitives
@@ -184,11 +185,11 @@ async def test_context_in_memory_kv():
             ModelResponse(content="Context updated successfully.", tool_calls=[]),
         ]
     )
-    agent = Agent(
-        name="updater",
-        model=agent_model,
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="updater",
+        model_provider=host_model(agent_model),
         context=ctx,
-    )
+    )))
     assert "write_context" in agent.primitives
     assert "read_context" in agent.primitives
     assert "list_context" in agent.primitives
@@ -231,11 +232,11 @@ async def test_context_storage_artifacts(tmp_path):
             ModelResponse(content="Read the file.", tool_calls=[]),
         ]
     )
-    agent = Agent(
-        name="reader_agent",
-        model=agent_model,
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="reader_agent",
+        model_provider=host_model(agent_model),
         context=ctx,
-    )
+    )))
     assert "write_artifact" in agent.primitives
     assert "read_artifact" in agent.primitives
     assert "list_artifacts" in agent.primitives
@@ -269,7 +270,7 @@ async def test_shared_context_multi_agent():
             ModelResponse(content="Subagent completed task.", tool_calls=[]),
         ]
     )
-    sub = Agent(name="specialist", model=sub_model, context=shared_ctx)
+    sub = Agent(request=AgentRequest(agent_name="specialist", model_provider=host_model(sub_model), context=shared_ctx))
 
     parent_model = MockModel(
         [
@@ -288,9 +289,9 @@ async def test_shared_context_multi_agent():
             ModelResponse(content="Parent finished.", tool_calls=[]),
         ]
     )
-    parent = Agent(
-        name="orchestrator", model=parent_model, subagents=[sub], context=shared_ctx
-    )
+    parent = Agent(request=AgentRequest(
+        agent_name="orchestrator", model_provider=host_model(parent_model), subagents=[sub], context=shared_ctx
+    ))
 
     await parent.run_async("Run investigation")
     assert shared_ctx.get("sub_finding")["value"] == "Found issue X"
@@ -303,17 +304,17 @@ async def test_isolated_subagent_boundary():
     shared_ctx.set("confidential", "secret_value")
 
     # Sub A has context=None -> isolated by definition
-    sub_a = Agent(name="isolated_worker", instructions="Worker")
+    sub_a = host_of(Agent(request=AgentRequest(agent_name="isolated_worker", instructions="Worker")))
     # Sub B explicitly mounts the shared context
-    sub_b = Agent(
-        name="collaborative_worker", instructions="Worker", context=shared_ctx
-    )
+    sub_b = host_of(Agent(request=AgentRequest(
+        agent_name="collaborative_worker", instructions="Worker", context=shared_ctx
+    )))
 
-    parent = Agent(
-        name="boss",
+    parent = Agent(request=AgentRequest(
+        agent_name="boss",
         context=shared_ctx,
         subagents=[sub_a, sub_b],
-    )
+    ))
 
     # Sub A has context=None: zero context tools, completely isolated
     assert sub_a.context is None
@@ -343,15 +344,15 @@ async def test_delegation_prompt_preparation_uses_rust_selected_source_data(monk
         capture,
         name="capture",
         description="Capture a delegated source value.",
-        parameters_schema={
+        parameters={
             "type": "object",
             "properties": {"payload": {"type": "string"}},
             "required": ["payload"],
         },
     )
-    specialist = Agent(
-        name="analyst",
-        model=MockModel(
+    specialist = host_of(Agent(request=AgentRequest(
+        agent_name="analyst",
+        model_provider=host_model(MockModel(
             [
                 ModelResponse(
                     tool_calls=[
@@ -363,16 +364,16 @@ async def test_delegation_prompt_preparation_uses_rust_selected_source_data(monk
                 ),
                 ModelResponse(content="done", tool_calls=[]),
             ]
-        ),
+        )),
         tools=[capture],
-    )
-    parent = Agent(
-        name="orchestrator",
-        model=MockModel(),
+    )))
+    parent = host_of(Agent(request=AgentRequest(
+        agent_name="orchestrator",
+        model_provider=host_model(MockModel()),
         subagents=[specialist],
         auto_virtualize=True,
         virtualize_threshold=1,
-    )
+    )))
     parent.runner.source_data = {
         "telemetry": "relevant telemetry value " + ("x" * 100),
         "billing_secret": "unrelated sensitive data",
@@ -425,7 +426,7 @@ async def test_event_bus_signaling():
             ModelResponse(content="Alert dispatched.", tool_calls=[]),
         ]
     )
-    agent = Agent(name="notifier", model=agent_model, tools=bus.agent_tools())
+    agent = Agent(request=AgentRequest(agent_name="notifier", model_provider=host_model(agent_model), tools=bus.agent_tools()))
 
     res = await agent.run_async("Trigger alert")
     assert res.content == "Alert dispatched."
@@ -475,7 +476,7 @@ async def test_event_bus_direct_messaging():
             ModelResponse(content="Received message from A.", tool_calls=[]),
         ]
     )
-    agent_b = Agent(name="agent_b", model=b_model, tools=b_tools)
+    agent_b = Agent(request=AgentRequest(agent_name="agent_b", model_provider=host_model(b_model), tools=b_tools))
 
     res = await agent_b.run_async("Check messages")
     assert res.content == "Received message from A."
@@ -664,7 +665,7 @@ async def test_dynamic_tool_visibility_gating():
         def __init__(self):
             self.turn = 0
 
-        async def generate(self, history, tools=None, **kwargs):
+        async def generate_async(self, history, tools=None, chunks=None, **kwargs):
             tool_names = []
             for t in tools or []:
                 if isinstance(t, dict) and "function" in t:
@@ -689,7 +690,7 @@ async def test_dynamic_tool_visibility_gating():
             return ModelResponse(content="Investigation complete.", tool_calls=[])
 
     model = InspectingModel()
-    agent = Agent(name="gate_tester", model=model, context=ctx)
+    agent = Agent(request=AgentRequest(agent_name="gate_tester", model_provider=host_model(model), context=ctx))
 
     res = await agent.run_async("Investigate CPU")
     assert res.content == "Investigation complete."
@@ -786,7 +787,7 @@ async def test_context_phase2_unified_blackboard_tool():
     bb = tools_by_name["blackboard"]
 
     # Test schema is domain-neutral and mechanical
-    schema = bb.parameters_schema
+    schema = bb.parameters
     assert schema["type"] == "object"
     props = schema["properties"]
     assert set(props["action"]["enum"]) >= {
@@ -848,7 +849,7 @@ async def test_context_phase3_blackboard_shared_actions():
     bb = tools_by_name["blackboard"]
 
     # 1. Schema check
-    schema = bb.parameters_schema
+    schema = bb.parameters
     assert schema["type"] == "object"
     props = schema["properties"]
     expected_actions = [
@@ -1005,7 +1006,7 @@ Common issues.
 
 @pytest.mark.asyncio
 async def test_progressive_document_tool_uses_shared_rust_schema_and_actions():
-    assert mark_prompt_cacheable("stable instructions") == {
+    assert mark_prompt_cacheable(content="stable instructions") == {
         "type": "text",
         "text": "stable instructions",
         "cache_control": {"type": "ephemeral"},
@@ -1016,7 +1017,7 @@ async def test_progressive_document_tool_uses_shared_rust_schema_and_actions():
         agent_name="reviewer", blackboard_only=True, default_key="source"
     )[0]
 
-    assert tool.parameters_schema["properties"]["action"]["enum"]
+    assert tool.parameters["properties"]["action"]["enum"]
     result = await tool(action="search", query="catalog service")
     assert "catalog service" in result
 

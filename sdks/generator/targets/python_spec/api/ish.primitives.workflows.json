@@ -33,7 +33,7 @@
    ]
   },
   {
-   "def": "condition",
+   "def": "_condition",
    "sig": "(op: str, path: str, value: Any=None) -> dict[str, Any]",
    "body": [
     "\"\"\"Build a JSON predicate evaluated by Rust during workflow routing.\"\"\"",
@@ -42,11 +42,11 @@
   },
   {
    "class": "Condition",
-   "bases": "",
+   "bases": "(dict)",
    "items": [
     {
      "stmt": [
-      "\"\"\"JSON predicate builders for Rust-owned workflow routing.\"\"\""
+      "\"\"\"A JSON predicate for Rust-owned workflow routing (a dict of the predicate), built with the static builders.\"\"\""
      ]
     },
     {
@@ -56,7 +56,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('eq', path, value)"
+      "return Condition(_condition('eq', path, value))"
      ]
     },
     {
@@ -66,7 +66,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('ne', path, value)"
+      "return Condition(_condition('ne', path, value))"
      ]
     },
     {
@@ -76,7 +76,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('gt', path, value)"
+      "return Condition(_condition('gt', path, value))"
      ]
     },
     {
@@ -86,7 +86,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('gte', path, value)"
+      "return Condition(_condition('gte', path, value))"
      ]
     },
     {
@@ -96,7 +96,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('lt', path, value)"
+      "return Condition(_condition('lt', path, value))"
      ]
     },
     {
@@ -106,7 +106,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('lte', path, value)"
+      "return Condition(_condition('lte', path, value))"
      ]
     },
     {
@@ -116,7 +116,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('contains', path, value)"
+      "return Condition(_condition('contains', path, value))"
      ]
     },
     {
@@ -124,9 +124,9 @@
      "decorators": [
       "staticmethod"
      ],
-     "sig": "(path, values)",
+     "sig": "(path, value)",
      "body": [
-      "return condition('in', path, values)"
+      "return Condition(_condition('in', path, value))"
      ]
     },
     {
@@ -134,9 +134,9 @@
      "decorators": [
       "staticmethod"
      ],
-     "sig": "(path, values)",
+     "sig": "(path, value)",
      "body": [
-      "return condition('not_in', path, values)"
+      "return Condition(_condition('not_in', path, value))"
      ]
     },
     {
@@ -146,7 +146,7 @@
      ],
      "sig": "(path, value)",
      "body": [
-      "return condition('starts_with', path, value)"
+      "return Condition(_condition('starts_with', path, value))"
      ]
     },
     {
@@ -156,7 +156,7 @@
      ],
      "sig": "(path)",
      "body": [
-      "return condition('exists', path)"
+      "return Condition(_condition('exists', path))"
      ]
     },
     {
@@ -166,7 +166,7 @@
      ],
      "sig": "(path)",
      "body": [
-      "return condition('is_empty', path)"
+      "return Condition(_condition('is_empty', path))"
      ]
     },
     {
@@ -176,7 +176,7 @@
      ],
      "sig": "(*items)",
      "body": [
-      "return {'all': list(items)}"
+      "return Condition({'all': list(items)})"
      ]
     },
     {
@@ -186,7 +186,7 @@
      ],
      "sig": "(*items)",
      "body": [
-      "return {'any': list(items)}"
+      "return Condition({'any': list(items)})"
      ]
     },
     {
@@ -194,9 +194,19 @@
      "decorators": [
       "staticmethod"
      ],
-     "sig": "(item)",
+     "sig": "(not_)",
      "body": [
-      "return {'not': item}"
+      "return Condition({'not': not_})"
+     ]
+    },
+    {
+     "def": "value",
+     "decorators": [
+      "property"
+     ],
+     "sig": "(self)",
+     "body": [
+      "return dict(self)"
      ]
     }
    ]

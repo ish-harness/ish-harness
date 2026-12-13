@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param activeSkills the active_skills member
+ * @param handle the handle member
+ * @param maxActive the max_active member (optional)
+ * @param name the name member
+ */
 public record SkillsActivateStatelessRequest(
     @JsonProperty("active_skills") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> activeSkills,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("max_active") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxActive,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.activeSkills = activeSkills;
@@ -34,26 +49,57 @@ public record SkillsActivateStatelessRequest(
     private Long maxActive;
     private String name = "";
 
+    private Builder() {}
+
+    /**
+     * Sets activeSkills.
+     *
+     * @param value the active_skills member
+     * @return this builder
+     */
     public Builder activeSkills(List<String> value) {
       this.activeSkills = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets maxActive.
+     *
+     * @param value the max_active member (optional)
+     * @return this builder
+     */
     public Builder maxActive(Long value) {
       this.maxActive = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsActivateStatelessRequest.
+     *
+     * @return the value
+     */
     public SkillsActivateStatelessRequest build() {
       return new SkillsActivateStatelessRequest(activeSkills, handle, maxActive, name);
     }

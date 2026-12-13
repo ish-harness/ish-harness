@@ -303,11 +303,9 @@ public static class PortHostTests
     {
         using var client = new IshClient();
         var order = new List<string>();
-        var handlers = new HostHandlers
-        {
-            ["tool:a"] = (_, _) => { order.Add("a"); return "A"; },
-            ["tool:b"] = (_, _) => { order.Add("b"); return "B"; },
-        };
+        var handlers = new HostHandlers();
+        handlers.Add("tool:a", (_, _) => { order.Add("a"); return "A"; });
+        handlers.Add("tool:b", (_, _) => { order.Add("b"); return "B"; });
         var request = new McpServerHandleRequest { Tools = [Tool("a"), Tool("b")], Request = J(CallTool("b", id: 1)) };
         Check.Equal("B", El(client.McpServerHandle(request, handlers).Response).GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString(), "handler b");
         Check.That(order.SequenceEqual(["b"]), $"only the selected handler runs: {string.Join(",", order)}");
@@ -340,9 +338,9 @@ public static class PortHostTests
         Check.Equal("delegate", received[0].GetProperty("action").GetString(), "action");
         Check.Equal(1, router.History().Count, "Rust recorded the message");
 
-        var reply = router.Send(router.CreateMessage("a", "worker", "ping", new { task = "again" }).Message);
+        var reply = router.Send(router.CreateMessage("a", "worker", "ping", new { task = "again" }));
         Check.Equal("received: again", El(reply.Result).GetString(), "Send of a created message");
-        Check.Equal("received: async", El(router.SendAsync(router.CreateMessage("a", "worker", "ping", new { task = "async" }).Message).GetAwaiter().GetResult().Result).GetString(), "SendAsync");
+        Check.Equal("received: async", El(router.SendAsync(router.CreateMessage("a", "worker", "ping", new { task = "async" })).GetAwaiter().GetResult().Result).GetString(), "SendAsync");
     }
 
     [Test]
@@ -379,8 +377,8 @@ public static class PortHostTests
         Check.That(router.UnregisterEndpoint("worker"), "Rust did not remove the registered A2A endpoint");
         Check.That(!router.UnregisterEndpoint("worker"), "Rust reported removing an A2A endpoint twice");
         var message = router.CreateMessage("a", "b", "ping", new { n = 1 }, "corr-1");
-        Check.Equal("corr-1", El(message.Message).GetProperty("correlation_id").GetString(), "correlation id");
-        Check.That(router.AppendMessage(message.Message), "Rust did not append the A2A message");
+        Check.Equal("corr-1", El(message).GetProperty("correlation_id").GetString(), "correlation id");
+        Check.That(router.AppendMessage(message), "Rust did not append the A2A message");
         Check.Equal(1, router.History().Count, "Rust did not retain the A2A message");
         Check.Equal(1, router.History("corr-1").Count, "history by correlation id");
         Check.Equal(0, router.History("other").Count, "history of another correlation id");
@@ -422,7 +420,8 @@ public static class PortHostTests
     {
         using var client = new IshClient();
         var turns = new List<(string Prompt, string Session)>();
-        using var acp = new ACPServer(client, (prompt, session, _) => { turns.Add((prompt, session)); return $"handled: {prompt}"; });
+        using var acp = new ACPServer(client);
+        acp.SetRunner((prompt, session, _) => { turns.Add((prompt, session)); return $"handled: {prompt}"; });
         var initialized = acp.HandleRPC("""{"jsonrpc":"2.0","id":3,"method":"initialize"}""")!.Value;
         Check.Equal(3, initialized.GetProperty("id").GetInt32(), "initialize id");
         var created = acp.HandleRPC("""{"jsonrpc":"2.0","id":4,"method":"session/create"}""")!.Value;
@@ -441,7 +440,8 @@ public static class PortHostTests
     public static void PortAcpServerInvalidRequestAndRunnerFailureAreRustAnswers()
     {
         using var client = new IshClient();
-        using var acp = new ACPServer(client, (_, _, _) => throw new InvalidOperationException("agent exploded"));
+        using var acp = new ACPServer(client);
+        acp.SetRunner((ACPAgentRunner)((_, _, _) => throw new InvalidOperationException("agent exploded")));
         var invalid = acp.HandleRPC("{}")!.Value;
         Check.That(invalid.TryGetProperty("error", out _), $"invalid request: {invalid}");
         var sessionId = acp.HandleRPC("""{"jsonrpc":"2.0","id":4,"method":"session/create"}""")!.Value.GetProperty("result").GetProperty("sessionId").GetString()!;
@@ -453,6 +453,6 @@ public static class PortHostTests
         Check.That(error.GetProperty("message").GetString()!.Contains("agent exploded", StringComparison.Ordinal), $"failure text: {failed}");
         Check.That(!failed.TryGetProperty("result", out _), $"a failed turn has no result: {failed}");
         Check.That(acp.HandleRPC(prompt)!.Value.TryGetProperty("error", out _), "the server keeps serving");
-        Check.Throws<ArgumentNullException>(() => new ACPServer(client, null!), "runner is required");
+        Check.Throws<ArgumentNullException>(() => acp.SetRunner((ACPAgentRunner)null!), "runner is required");
     }
 }

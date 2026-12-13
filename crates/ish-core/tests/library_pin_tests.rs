@@ -107,7 +107,7 @@ fn a_host_unloading_the_library_after_calling_in_leaves_it_mapped() {
     assert!(!version.is_null(), "ish_ffi_abi_version is not exported");
     // SAFETY: the export's C signature is `uint32_t ish_ffi_abi_version(void)`.
     let version: extern "C" fn() -> u32 = unsafe { std::mem::transmute(version) };
-    assert_eq!(version() >> 16, 1);
+    assert_eq!(version() >> 16, ish_data_plane::abi::C_ABI_VERSION >> 16);
     // What koffi does at environment teardown: release every reference it took.
     os::close(module);
     assert!(

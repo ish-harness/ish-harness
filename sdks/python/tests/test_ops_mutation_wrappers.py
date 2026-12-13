@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from ish.context import ContextStore
-from ish.decisions import DecisionsClient
+from ish.decisions import DecisionsClient, DecisionsClientDefaults
 from ish.events import EventBus
 from ish.integrations.protocols import A2ARouter
 from ish.memory import MemoryStore
@@ -60,8 +60,8 @@ def test_decisions_client_returns_rust_parsed_answers():
     proc = subprocess.Popen([sys.executable, "-c", _SERVER], stdout=subprocess.PIPE, text=True)
     try:
         port = int(proc.stdout.readline())
-        client = DecisionsClient.with_defaults(provider="openai", model="m1", api_key="k",
-                                               base_url=f"http://127.0.0.1:{port}")
+        client = DecisionsClient(defaults=DecisionsClientDefaults(provider="openai", model="m1", api_key="k",
+                                                                 base_url=f"http://127.0.0.1:{port}"))
         result = client.decide("is it fine?", [{"type": "predicate", "name": "ok", "instructions": "fine?"}])
     finally:
         proc.kill()

@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param durationMs the duration_ms member (optional)
+ * @param error the error member (optional)
+ * @param inputJson the input_json member (optional)
+ * @param outputJson the output_json member (optional)
+ * @param snapshotId the snapshot_id member (optional)
+ * @param status the status member (optional)
+ * @param stepKey the step_key member (optional)
+ * @param stepName the step_name member (optional)
+ * @param workflowId the workflow_id member (optional)
+ * @param extra members the schema does not name
+ */
 public record PersistenceStepResultResponseStep(
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Double durationMs,
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
@@ -18,24 +31,30 @@ public record PersistenceStepResultResponseStep(
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.NON_NULL) String workflowId,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return durationMs == null ? null : java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.durationMs = durationMs;
@@ -64,56 +83,123 @@ public record PersistenceStepResultResponseStep(
     private String workflowId;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member (optional)
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets inputJson.
+     *
+     * @param value the input_json member (optional)
+     * @return this builder
+     */
     public Builder inputJson(String value) {
       this.inputJson = value;
       return this;
     }
 
+    /**
+     * Sets outputJson.
+     *
+     * @param value the output_json member (optional)
+     * @return this builder
+     */
     public Builder outputJson(String value) {
       this.outputJson = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member (optional)
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member (optional)
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value the step_key member (optional)
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member (optional)
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member (optional)
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceStepResultResponseStep.
+     *
+     * @return the value
+     */
     public PersistenceStepResultResponseStep build() {
       return new PersistenceStepResultResponseStep(durationMs, error, inputJson, outputJson, snapshotId, status, stepKey, stepName, workflowId, extra);
     }

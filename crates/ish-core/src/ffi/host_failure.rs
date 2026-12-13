@@ -313,23 +313,37 @@ pub(crate) fn annotate(envelope: &mut Value, failure: Option<u64>) {
     let Some(failure) = failure else {
         return;
     };
-    let found = NOTED
-        .lock()
-        .iter()
-        .rev()
-        .find(|noted| noted.id == failure)
-        .map(|noted| {
-            (
-                noted.id,
-                noted.kind,
-                noted.name.clone(),
-                noted.named,
-                noted.outcome.clone(),
-            )
-        });
-    let Some((id, kind, name, named, outcome)) = found else {
+    let lookup = |failure: u64| {
+        NOTED
+            .lock()
+            .iter()
+            .rev()
+            .find(|noted| noted.id == failure)
+            .map(|noted| {
+                (
+                    noted.id,
+                    noted.kind,
+                    noted.name.clone(),
+                    noted.named,
+                    noted.outcome.clone(),
+                )
+            })
+    };
+    let Some((mut id, kind, name, named, mut outcome)) = lookup(failure) else {
         return;
     };
+    // A host callback that failed with the error of a native call it made (the policy decision a
+    // data policy's kept engine answers), which itself named a failed host callback, failed as that
+    // callback did: the envelope names the root callback with its outcome, as if it had failed here.
+    let cause = outcome
+        .as_ref()
+        .and_then(|outcome| outcome.details.get("callback_id").and_then(Value::as_u64))
+        .filter(|cause| *cause != id)
+        .and_then(lookup);
+    if let Some((cause_id, _, _, true, cause_outcome)) = cause {
+        id = cause_id;
+        outcome = cause_outcome;
+    }
     if let Some(outcome) = outcome {
         envelope["code"] = json!(outcome.code);
         if let Some(error) = outcome.error {

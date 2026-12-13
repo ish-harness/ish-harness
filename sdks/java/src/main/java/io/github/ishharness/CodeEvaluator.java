@@ -7,9 +7,9 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle. */
 public final class CodeEvaluator {
-  private final Ops client;
+  private final IshClient client;
 
-  public CodeEvaluator(Ops client) {
+  public CodeEvaluator(IshClient client) {
     this.client = client;
   }
 

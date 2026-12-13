@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) budget_exceeded (crates/ish-core/schemas/error-codes.json). agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd. */
+/** The failure of error code(s) budget_exceeded (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd. */
 public final class BudgetExceededException extends IshException {
   private static final long serialVersionUID = 1L;
 

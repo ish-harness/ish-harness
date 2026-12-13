@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param registered False when the fleet already served the name.
+ * @param subagents Every subagent name the fleet now serves, in registration order.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncFleetRegisterSubagentResponse(
     @JsonProperty("registered") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean registered,
     @JsonProperty("subagents") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> subagents
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.registered = registered;
@@ -29,16 +42,35 @@ public record AsyncFleetRegisterSubagentResponse(
     private Boolean registered;
     private List<String> subagents = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets registered.
+     *
+     * @param value False when the fleet already served the name.
+     * @return this builder
+     */
     public Builder registered(Boolean value) {
       this.registered = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value Every subagent name the fleet now serves, in registration order.
+     * @return this builder
+     */
     public Builder subagents(List<String> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetRegisterSubagentResponse.
+     *
+     * @return the value
+     */
     public AsyncFleetRegisterSubagentResponse build() {
       return new AsyncFleetRegisterSubagentResponse(registered, subagents);
     }

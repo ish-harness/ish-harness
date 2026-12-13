@@ -7,19 +7,19 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle; the constructor's request members fill requests that leave them unset. */
 public final class RemoteAgent {
-  private final Ops client;
+  private final IshClient client;
   private final String url;
   private final String apiKey;
   private final Double timeout;
 
-  public RemoteAgent(Ops client, String url, String apiKey, Double timeout) {
+  public RemoteAgent(IshClient client, String url, String apiKey, Double timeout) {
     this.client = Objects.requireNonNull(client, "client");
     this.url = url;
     this.apiKey = apiKey;
     this.timeout = timeout;
   }
 
-  public RemoteAgent(Ops client, String url) {
+  public RemoteAgent(IshClient client, String url) {
     this(client, url, (String) null, (Double) null);
   }
 

@@ -39,15 +39,8 @@
   },
   {
    "stmt": [
+    "from ish.dto import Skill",
     "from ish.primitives.base import Tool, tool"
-   ]
-  },
-  {
-   "def": "parse_skill_markdown",
-   "sig": "(content)",
-   "body": [
-    "parsed = _invoke(Op.SkillsParseMarkdown, {\"content\": content})",
-    "return parsed[\"frontmatter\"], parsed[\"body\"]"
    ]
   },
   {
@@ -55,77 +48,6 @@
    "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
    "body": [
     "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
-   ]
-  },
-  {
-   "class": "Skill",
-   "bases": "",
-   "items": [
-    {
-     "def": "__init__",
-     "sig": "(self, name: str, description: str='', content: str='', directory: Optional[Path]=None)",
-     "body": [
-      "self.name, self.description, self.content, self.directory = (",
-      "    name,",
-      "    description,",
-      "    content,",
-      "    directory,",
-      ")"
-     ]
-    }
-   ]
-  },
-  {
-   "class": "SkillLoadResult",
-   "decorators": [
-    "dataclass(frozen=True)"
-   ],
-   "bases": "",
-   "items": [
-    {
-     "stmt": [
-      "loaded: list[str]"
-     ]
-    },
-    {
-     "stmt": [
-      "diagnostics: list[tuple[str, str]]"
-     ]
-    }
-   ]
-  },
-  {
-   "class": "SkillActivation",
-   "decorators": [
-    "dataclass(frozen=True)"
-   ],
-   "bases": "",
-   "items": [
-    {
-     "stmt": [
-      "name: str"
-     ]
-    },
-    {
-     "stmt": [
-      "description: str"
-     ]
-    },
-    {
-     "stmt": [
-      "content: str"
-     ]
-    },
-    {
-     "stmt": [
-      "active_skills: list[str]"
-     ]
-    },
-    {
-     "stmt": [
-      "evicted: list[str]"
-     ]
-    }
    ]
   },
   {

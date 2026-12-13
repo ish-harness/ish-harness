@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param content the content member
+ * @param directory the directory member (optional)
+ * @param record_ With `record: true`: the named skill's record, or null.
+ * @param references the references member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SkillsGetResponse(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.ALWAYS) String content,
@@ -13,12 +20,20 @@ public record SkillsGetResponse(
     @JsonProperty("record") @JsonInclude(JsonInclude.Include.NON_NULL) SkillsGetResponseRecord record_,
     @JsonProperty("references") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> references
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -35,26 +50,57 @@ public record SkillsGetResponse(
     private SkillsGetResponseRecord record_;
     private List<String> references;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets directory.
+     *
+     * @param value the directory member (optional)
+     * @return this builder
+     */
     public Builder directory(String value) {
       this.directory = value;
       return this;
     }
 
+    /**
+     * Sets record_.
+     *
+     * @param value With `record: true`: the named skill's record, or null.
+     * @return this builder
+     */
     public Builder record_(SkillsGetResponseRecord value) {
       this.record_ = value;
       return this;
     }
 
+    /**
+     * Sets references.
+     *
+     * @param value the references member (optional)
+     * @return this builder
+     */
     public Builder references(List<String> value) {
       this.references = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsGetResponse.
+     *
+     * @return the value
+     */
     public SkillsGetResponse build() {
       return new SkillsGetResponse(content, directory, record_, references);
     }

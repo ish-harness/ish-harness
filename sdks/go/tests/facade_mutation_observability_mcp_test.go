@@ -111,7 +111,7 @@ func fmObservabilityMcpProbes(P map[string]fmProbe) {
 	}
 	// ---------------- McpToolSet ----------------
 	P["McpToolSet.tools"] = func(e *fmEnv) (any, error) {
-		set, err := ish.NewMcpToolSet(e.c, e.mcpStart())
+		set, err := ish.NewMcpToolSet(e.c, e.mcpStart(), nil)
 		e.must(err)
 		defer set.Close()
 		tools, err := set.Tools()

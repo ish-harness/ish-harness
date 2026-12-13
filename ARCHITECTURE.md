@@ -71,7 +71,7 @@ or HTTP/MCP transport adapters.
 
 ## ABI checks
 
-The synchronized C ABI is version 1.118 with 461 registered operations and 461
+The synchronized C ABI is version 2.0 with 467 registered operations and 467
 published request schemas. The declared differential suite contains 162 cases
 across six SDKs (959 comparisons). The strict gate also checks the two API
 inventories: 2,438 Rust declarations and 2,396 Python and TypeScript declarations are mapped

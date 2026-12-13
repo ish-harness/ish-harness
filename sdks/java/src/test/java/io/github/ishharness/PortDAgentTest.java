@@ -70,10 +70,8 @@ class PortDAgentTest {
 
   private static IshClient.AgentRequest request(HttpServer server, String name, String prompt) {
     return new IshClient.AgentRequest(name, "Be concise.", prompt)
-        .provider("openai_chat")
-        .apiKey("test")
-        .baseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1")
-        .modelOptions(Map.of("retry_attempts", 0));
+        .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", name)
+            .put("api_key", "test").put("base_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1").put("retry_attempts", 0));
   }
 
   @Test
@@ -85,7 +83,7 @@ class PortDAgentTest {
       exchange.sendResponseHeaders(500, payload.length);
       exchange.getResponseBody().write(payload);
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var request = request(server, "lifecycle-error-model", "Exercise model-error observer handling.")
           .lifecycle(event -> {
             String name = event.path("event").asText();
@@ -113,9 +111,9 @@ class PortDAgentTest {
       message.set("tool_calls", MAPPER.createArrayNode().add(makeToolCall("lifecycle-tool-" + call, "effect", "{}")));
       return message;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var beforeFailure = request(server, "lifecycle-tool-model", "Stop before effect.")
-          .addTool(IshClient.AgentTool.of("effect", "Record an effect", MAPPER.createObjectNode().put("type", "object"), args -> {
+          .addTool(new IshClient.Tool("effect").description("Record an effect").parameters(MAPPER.createObjectNode().put("type", "object")).execute(args -> {
             toolCalls.incrementAndGet();
             return "effect recorded";
           }))
@@ -134,7 +132,7 @@ class PortDAgentTest {
 
       events.clear();
       var afterFailure = request(server, "lifecycle-tool-model", "Stop after effect.")
-          .addTool(IshClient.AgentTool.of("effect", "Record an effect", MAPPER.createObjectNode().put("type", "object"), args -> {
+          .addTool(new IshClient.Tool("effect").description("Record an effect").parameters(MAPPER.createObjectNode().put("type", "object")).execute(args -> {
             toolCalls.incrementAndGet();
             return "effect recorded";
           }))
@@ -169,13 +167,13 @@ class PortDAgentTest {
       }
       return message;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       List<String> lifecycleEvents = new CopyOnWriteArrayList<>();
       AtomicReference<String> lifecycleToolArgument = new AtomicReference<>();
       var request = request(server, "context-offload-model", "Run the large output tool.")
           .maxTurns(3)
-          .contextOffload(16, directory.toString(), 8)
-          .addTool(IshClient.AgentTool.of("large_output", "Return a large test payload.", MAPPER.createObjectNode().put("type", "object"), arguments -> {
+          .contextOffload(MAPPER.createObjectNode().put("max_bytes", 16).put("offload_dir", directory.toString()).put("preview_chars", 8))
+          .addTool(new IshClient.Tool("large_output").description("Return a large test payload.").parameters(MAPPER.createObjectNode().put("type", "object")).execute(arguments -> {
             lifecycleToolArgument.set(arguments.path("lifecycle_marker").asText());
             return "payload-" + "x".repeat(256);
           }))
@@ -229,9 +227,9 @@ class PortDAgentTest {
               + "data: [DONE]\n\n").getBytes(StandardCharsets.UTF_8));
       exchange.getResponseBody().flush();
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var lifecycleEvents = new CopyOnWriteArrayList<String>();
-      var streamEvents = new CopyOnWriteArrayList<JsonNode>();
+      var streamEvents = new CopyOnWriteArrayList<StreamEvent>();
       var request = request(server, "java-best-effort-chunk", "Stream a response.")
           .maxTurns(1)
           .lifecycle(event -> {
@@ -240,10 +238,10 @@ class PortDAgentTest {
             if (eventName.equals("model_chunk")) throw new IllegalStateException("chunk observer failed");
             return null;
           });
-      JsonNode result = ish.stream(request, streamEvents::add);
+      JsonNode result = ish.streamTo(request, streamEvents::add);
       assertEquals("chunk-survives", result.path("content").asText());
       assertTrue(lifecycleEvents.contains("model_chunk"));
-      assertTrue(streamEvents.stream().anyMatch(event -> event.path("event_type").asText().equals("token")));
+      assertTrue(streamEvents.stream().anyMatch(event -> event.eventType().equals("token")));
     } finally {
       server.stop(0);
     }
@@ -267,23 +265,23 @@ class PortDAgentTest {
       }
       return message;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var pairSchema = MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"left\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"right\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}");
       var hashSchema = MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}");
       var request = request(server, "fanout-model", "Exercise fan-out")
           .maxTurns(3)
           .maxUnfoldedCalls(8)
-          .addTool(IshClient.AgentTool.of("zip_values", "Zip the arrays", pairSchema, args -> {
+          .addTool(new IshClient.Tool("zip_values").description("Zip the arrays").parameters(pairSchema).execute(args -> {
             String value = args.path("left").asText() + args.path("right").asText();
             hostCalls.add(value);
             return value;
-          }).options(new IshClient.AgentToolOptions().unfoldable(true).unfoldStrategy("zip")))
-          .addTool(IshClient.AgentTool.of("product_values", "Cross the arrays", pairSchema, args -> {
+          }).unfoldable(true).unfoldStrategy("zip"))
+          .addTool(new IshClient.Tool("product_values").description("Cross the arrays").parameters(pairSchema).execute(args -> {
             String value = args.path("left").asText() + args.path("right").asText();
             hostCalls.add(value);
             return value;
-          }).options(new IshClient.AgentToolOptions().unfoldable(true).unfoldStrategy("cartesian_product")))
-          .operationTool("hash_values", "crypto.sha256", "Hash each input", hashSchema, Map.of(), Map.of("unfoldable", true));
+          }).unfoldable(true).unfoldStrategy("cartesian_product"))
+          .addTool(new IshClient.Tool("hash_values").operation("crypto.sha256").description("Hash each input").parameters(hashSchema).unfoldable(true));
       JsonNode result = ish.run(request);
       assertEquals("done", result.path("content").asText());
       assertEquals(List.of("a1", "b2", "a1", "a2", "b1", "b2"), hostCalls);
@@ -313,14 +311,14 @@ class PortDAgentTest {
       }
       return message;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var schema = MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"values\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}");
       var request = request(server, "fanout-error-model", "Process both values")
-          .addTool(IshClient.AgentTool.of("process_values", "Process each value", schema, args -> {
+          .addTool(new IshClient.Tool("process_values").description("Process each value").parameters(schema).execute(args -> {
             String value = args.path("values").asText();
             if (value.equals("bad")) throw new IllegalArgumentException("bad input");
             return "processed " + value;
-          }).options(new IshClient.AgentToolOptions().unfoldable(true)));
+          }).unfoldable(true));
       JsonNode result = ish.run(request);
       assertEquals("recovered", result.path("content").asText());
       var composite = MAPPER.readTree(result.path("history").findValuesAsText("content").stream()
@@ -344,14 +342,14 @@ class PortDAgentTest {
       message.set("tool_calls", MAPPER.createArrayNode().add(makeToolCall("too-many", "batch_values", "{\"values\":[\"a\",\"b\",\"c\"]}")));
       return message;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var schema = MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"values\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}");
       var request = request(server, "fanout-limit-model", "Exercise fan-out limit.")
           .maxUnfoldedCalls(2)
-          .addTool(IshClient.AgentTool.of("batch_values", "Batch values", schema, args -> {
+          .addTool(new IshClient.Tool("batch_values").description("Batch values").parameters(schema).execute(args -> {
             hostCalls.incrementAndGet();
             return "unexpected";
-          }).options(new IshClient.AgentToolOptions().unfoldable(true)));
+          }).unfoldable(true));
       var error = assertThrows(IshException.class, () -> ish.run(request));
       assertTrue(error.getMessage().contains("FanOutLimitExceededError: Unfolded calls count (3) exceeds limit of 2"), error.getMessage());
       assertEquals(0, hostCalls.get());
@@ -368,13 +366,13 @@ class PortDAgentTest {
       message.set("tool_calls", MAPPER.createArrayNode().add(makeToolCall("approval-call", "protected_batch", "{\"values\":[\"a\",\"b\"]}")));
       return message;
     });
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var schema = MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"values\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}");
       var request = request(server, "fanout-approval-model", "Exercise approval gate.")
-          .addTool(IshClient.AgentTool.of("protected_batch", "Protected batch", schema, args -> {
+          .addTool(new IshClient.Tool("protected_batch").description("Protected batch").parameters(schema).execute(args -> {
             hostCalls.incrementAndGet();
             return "unexpected";
-          }).options(new IshClient.AgentToolOptions().unfoldable(true).requiresApproval(true)));
+          }).unfoldable(true).requiresApproval(true));
       var error = assertThrows(IshException.class, () -> ish.run(request));
       assertEquals("approval_required", error.code());
       assertTrue(error.details().path("reason").asText().contains("Action 'protected_batch' requires manual approval"));

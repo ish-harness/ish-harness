@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param graph the graph member
+ * @param handle Persistence handle that stores step snapshots.
+ * @param initialState Initial workflow state (any JSON value, normally an object).
+ * @param raiseOnPendingApproval When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: &lt;reason&gt;' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false.
+ * @param registeredHandlers Handler names the host can service. When present, Rust fails with "no callback registered for workflow step '&lt;name&gt;'" before any step runs if a node's handler is not listed. Omit it when the host answers every name.
+ * @param stateOverrides Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty.
+ * @param workflowId the workflow_id member
+ */
 public record WorkflowGraphRunRequest(
     @JsonProperty("graph") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowGraph graph,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -15,12 +25,20 @@ public record WorkflowGraphRunRequest(
     @JsonProperty("state_overrides") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> stateOverrides,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workflowId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.graph = graph;
@@ -43,41 +61,90 @@ public record WorkflowGraphRunRequest(
     private Map<String, Object> stateOverrides;
     private String workflowId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets graph.
+     *
+     * @param value the graph member
+     * @return this builder
+     */
     public Builder graph(WorkflowGraph value) {
       this.graph = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence handle that stores step snapshots.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets initialState.
+     *
+     * @param value Initial workflow state (any JSON value, normally an object).
+     * @return this builder
+     */
     public Builder initialState(Object value) {
       this.initialState = value;
       return this;
     }
 
+    /**
+     * Sets raiseOnPendingApproval.
+     *
+     * @param value When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: &lt;reason&gt;' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false.
+     * @return this builder
+     */
     public Builder raiseOnPendingApproval(Boolean value) {
       this.raiseOnPendingApproval = value;
       return this;
     }
 
+    /**
+     * Sets registeredHandlers.
+     *
+     * @param value Handler names the host can service. When present, Rust fails with "no callback registered for workflow step '&lt;name&gt;'" before any step runs if a node's handler is not listed. Omit it when the host answers every name.
+     * @return this builder
+     */
     public Builder registeredHandlers(List<String> value) {
       this.registeredHandlers = value;
       return this;
     }
 
+    /**
+     * Sets stateOverrides.
+     *
+     * @param value Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty.
+     * @return this builder
+     */
     public Builder stateOverrides(Map<String, Object> value) {
       this.stateOverrides = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowGraphRunRequest.
+     *
+     * @return the value
+     */
     public WorkflowGraphRunRequest build() {
       return new WorkflowGraphRunRequest(graph, handle, initialState, raiseOnPendingApproval, registeredHandlers, stateOverrides, workflowId);
     }

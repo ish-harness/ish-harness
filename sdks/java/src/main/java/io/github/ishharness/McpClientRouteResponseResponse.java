@@ -5,25 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param error error message (also when the id is missing)
+ * @param id the id member
+ * @param result the result member (optional)
+ * @param extra members the schema does not name
+ */
 public record McpClientRouteResponseResponse(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) Object id,
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.NON_NULL) Object result,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -40,26 +59,57 @@ public record McpClientRouteResponseResponse(
     private Object result;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value error message (also when the id is missing)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member (optional)
+     * @return this builder
+     */
     public Builder result(Object value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientRouteResponseResponse.
+     *
+     * @return the value
+     */
     public McpClientRouteResponseResponse build() {
       return new McpClientRouteResponseResponse(error, id, result, extra);
     }

@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param metadata the metadata member
+ * @param reference the reference member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataBlobStoreResponse(
     @JsonProperty("metadata") @JsonInclude(JsonInclude.Include.ALWAYS) DataBlobStoreResponseMetadata metadata,
     @JsonProperty("reference") @JsonInclude(JsonInclude.Include.ALWAYS) String reference
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.metadata = metadata;
@@ -29,16 +42,35 @@ public record DataBlobStoreResponse(
     private DataBlobStoreResponseMetadata metadata;
     private String reference = "";
 
+    private Builder() {}
+
+    /**
+     * Sets metadata.
+     *
+     * @param value the metadata member
+     * @return this builder
+     */
     public Builder metadata(DataBlobStoreResponseMetadata value) {
       this.metadata = value;
       return this;
     }
 
+    /**
+     * Sets reference.
+     *
+     * @param value the reference member
+     * @return this builder
+     */
     public Builder reference(String value) {
       this.reference = value;
       return this;
     }
 
+    /**
+     * Builds the DataBlobStoreResponse.
+     *
+     * @return the value
+     */
     public DataBlobStoreResponse build() {
       return new DataBlobStoreResponse(metadata, reference);
     }

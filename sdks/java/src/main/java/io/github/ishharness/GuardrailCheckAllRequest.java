@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handles the handles member
+ * @param payload the payload member
+ * @param stage the stage member
+ */
 public record GuardrailCheckAllRequest(
     @JsonProperty("handles") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> handles,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.ALWAYS) String payload,
     @JsonProperty("stage") @JsonInclude(JsonInclude.Include.ALWAYS) GuardrailCheckAllRequestStage stage
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handles = handles;
@@ -31,21 +45,46 @@ public record GuardrailCheckAllRequest(
     private String payload = "";
     private GuardrailCheckAllRequestStage stage;
 
+    private Builder() {}
+
+    /**
+     * Sets handles.
+     *
+     * @param value the handles member
+     * @return this builder
+     */
     public Builder handles(List<String> value) {
       this.handles = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member
+     * @return this builder
+     */
     public Builder payload(String value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets stage.
+     *
+     * @param value the stage member
+     * @return this builder
+     */
     public Builder stage(GuardrailCheckAllRequestStage value) {
       this.stage = value;
       return this;
     }
 
+    /**
+     * Builds the GuardrailCheckAllRequest.
+     *
+     * @return the value
+     */
     public GuardrailCheckAllRequest build() {
       return new GuardrailCheckAllRequest(handles, payload, stage);
     }

@@ -6,8 +6,25 @@ using System.Text.Json.Serialization;
 
 namespace Ish.Harness;
 
-/// <summary>One hook call of a host persistence object: the hook name and that hook's fields (host-callbacks.json callbacks.host_persistence). Times are seconds since the Unix epoch.</summary>
-public sealed record HostPersistenceCall
+/// <summary>The values of HostPersistenceRequestHook (a string the Rust schema restricts to these).</summary>
+public enum HostPersistenceRequestHook
+{
+    [JsonStringEnumMemberName("start_trace")] StartTrace = 1,
+    [JsonStringEnumMemberName("get_session_history")] GetSessionHistory,
+    [JsonStringEnumMemberName("log_span")] LogSpan,
+    [JsonStringEnumMemberName("end_trace")] EndTrace,
+    [JsonStringEnumMemberName("save_session_message")] SaveSessionMessage,
+}
+
+/// <summary>The values of HostPersistenceRequestEntityType (a string the Rust schema restricts to these).</summary>
+public enum HostPersistenceRequestEntityType
+{
+    [JsonStringEnumMemberName("model")] Model = 1,
+    [JsonStringEnumMemberName("tool")] Tool,
+}
+
+/// <summary>One hook call of a host persistence object: the hook and that hook's fields (host-callbacks.json callbacks.host_persistence). Times are seconds since the Unix epoch.</summary>
+public sealed record HostPersistenceRequest
 {
     [JsonPropertyName("agent_name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AgentName { get; init; }
@@ -25,13 +42,13 @@ public sealed record HostPersistenceCall
     public string? EntityName { get; init; }
 
     [JsonPropertyName("entity_type"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? EntityType { get; init; }
+    public HostPersistenceRequestEntityType? EntityType { get; init; }
 
     [JsonPropertyName("error"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Error { get; init; }
 
     [JsonPropertyName("hook")]
-    public required string Hook { get; init; }
+    public required HostPersistenceRequestHook Hook { get; init; }
 
     [JsonPropertyName("input_payload"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? InputPayload { get; init; }
@@ -76,67 +93,83 @@ public sealed record HostPersistenceCall
     public string? TraceId { get; init; }
 }
 
-/// <summary>The hook names of a host persistence object.</summary>
-public static class HostPersistenceHooks
+/// <summary>A persistence object implemented by the host, set as AgentRequest.HostPersistence. Rust decides when each
+/// hook runs, the trace and span ids, the order and which failures fail the run; the host only stores what it is
+/// given. Each hook has a blocking property and an asynchronous one (<c>...Async</c>; it serves when both are set).
+/// The run declares the hooks that are set (a hook with neither is never called), and Rust refuses an object with
+/// none. Each hook takes the HostPersistenceRequest Rust sent; a thrown exception is the hook's failure.</summary>
+public sealed record HostPersistence
 {
-    public const string StartTrace = "start_trace";
-    public const string GetSessionHistory = "get_session_history";
-    public const string LogSpan = "log_span";
-    public const string EndTrace = "end_trace";
-    public const string SaveSessionMessage = "save_session_message";
+    /// <summary>The `start_trace` hook.</summary>
+    public Action<HostPersistenceRequest>? StartTrace { get; init; }
 
-    /// <summary>Every hook, in the order Rust documents them.</summary>
-    public static IReadOnlyList<string> All { get; } = [StartTrace, GetSessionHistory, LogSpan, EndTrace, SaveSessionMessage];
+    /// <summary>The `start_trace` hook, asynchronously (serves instead of StartTrace when both are set).</summary>
+    public Func<HostPersistenceRequest, ValueTask>? StartTraceAsync { get; init; }
 
-    /// <summary>The hooks persistence implements: the IHostPersistence methods its type overrides (a default
-    /// method is not implemented; either the synchronous or the asynchronous form counts). Rust refuses an object that
-    /// implements none.</summary>
-    public static IReadOnlyList<string> Implemented(IHostPersistence persistence)
-    {
-        var map = persistence.GetType().GetInterfaceMap(typeof(IHostPersistence));
-        bool Own(string method) => map.TargetMethods[Array.FindIndex(map.InterfaceMethods, m => m.Name == method)].DeclaringType != typeof(IHostPersistence);
-        return [.. All.Where(hook => Own(Method(hook)) || Own(Method(hook) + "Async"))];
-    }
+    /// <summary>The `get_session_history` hook: the session's earlier chat messages (a list of {role, content, ...}) or null; the run continues them.</summary>
+    public Func<HostPersistenceRequest, object?>? GetSessionHistory { get; init; }
 
-    private static string Method(string hook) => string.Concat(hook.Split('_').Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
+    /// <summary>The `get_session_history` hook, asynchronously (serves instead of GetSessionHistory when both are set).</summary>
+    public Func<HostPersistenceRequest, ValueTask<object?>>? GetSessionHistoryAsync { get; init; }
+
+    /// <summary>The `log_span` hook.</summary>
+    public Action<HostPersistenceRequest>? LogSpan { get; init; }
+
+    /// <summary>The `log_span` hook, asynchronously (serves instead of LogSpan when both are set).</summary>
+    public Func<HostPersistenceRequest, ValueTask>? LogSpanAsync { get; init; }
+
+    /// <summary>The `end_trace` hook.</summary>
+    public Action<HostPersistenceRequest>? EndTrace { get; init; }
+
+    /// <summary>The `end_trace` hook, asynchronously (serves instead of EndTrace when both are set).</summary>
+    public Func<HostPersistenceRequest, ValueTask>? EndTraceAsync { get; init; }
+
+    /// <summary>The `save_session_message` hook.</summary>
+    public Action<HostPersistenceRequest>? SaveSessionMessage { get; init; }
+
+    /// <summary>The `save_session_message` hook, asynchronously (serves instead of SaveSessionMessage when both are set).</summary>
+    public Func<HostPersistenceRequest, ValueTask>? SaveSessionMessageAsync { get; init; }
 }
 
-/// <summary>A persistence object implemented by the host set as
-/// AgentRunRequest.HostPersistence. Rust decides when each hook runs, the trace and span ids, the order and which
-/// failures fail the run; the host only stores what it is given. Implement the hooks you need: the run declares
-/// those the type implements (an unimplemented hook is never called). Each hook has a synchronous and an
-/// asynchronous form; implement either (the asynchronous one answers with the synchronous one by default).
-/// get_session_history returns the session's earlier chat messages (a list of {role, content, ...}) or null; the
-/// other hooks' results are ignored. A thrown exception is the hook's failure.</summary>
-public interface IHostPersistence
+internal static class HostPersistenceHooks
 {
-    /// <summary>The `start_trace` hook, synchronously. The default does nothing and returns null.</summary>
-    object? StartTrace(HostPersistenceCall call) => null;
+    /// <summary>The hooks persistence implements (those with a blocking or an asynchronous form set), by their wire names.</summary>
+    public static IReadOnlyList<string> Implemented(HostPersistence persistence)
+    {
+        var hooks = new List<string>();
+        if (persistence.StartTrace is not null || persistence.StartTraceAsync is not null) hooks.Add("start_trace");
+        if (persistence.GetSessionHistory is not null || persistence.GetSessionHistoryAsync is not null) hooks.Add("get_session_history");
+        if (persistence.LogSpan is not null || persistence.LogSpanAsync is not null) hooks.Add("log_span");
+        if (persistence.EndTrace is not null || persistence.EndTraceAsync is not null) hooks.Add("end_trace");
+        if (persistence.SaveSessionMessage is not null || persistence.SaveSessionMessageAsync is not null) hooks.Add("save_session_message");
+        return hooks;
+    }
 
-    /// <summary>The `start_trace` hook, asynchronously. The default answers with StartTrace.</summary>
-    ValueTask<object?> StartTraceAsync(HostPersistenceCall call) => ValueTask.FromResult(StartTrace(call));
+    public static ValueTask<object?> Call(HostPersistence persistence, HostPersistenceRequest request) =>
+        request.Hook switch
+        {
+            HostPersistenceRequestHook.StartTrace when persistence.StartTraceAsync is { } hook => Await(hook(request)),
+            HostPersistenceRequestHook.StartTrace when persistence.StartTrace is { } hook => Run(hook, request),
+            HostPersistenceRequestHook.GetSessionHistory when persistence.GetSessionHistoryAsync is { } hook => hook(request),
+            HostPersistenceRequestHook.GetSessionHistory when persistence.GetSessionHistory is { } hook => ValueTask.FromResult(hook(request)),
+            HostPersistenceRequestHook.LogSpan when persistence.LogSpanAsync is { } hook => Await(hook(request)),
+            HostPersistenceRequestHook.LogSpan when persistence.LogSpan is { } hook => Run(hook, request),
+            HostPersistenceRequestHook.EndTrace when persistence.EndTraceAsync is { } hook => Await(hook(request)),
+            HostPersistenceRequestHook.EndTrace when persistence.EndTrace is { } hook => Run(hook, request),
+            HostPersistenceRequestHook.SaveSessionMessage when persistence.SaveSessionMessageAsync is { } hook => Await(hook(request)),
+            HostPersistenceRequestHook.SaveSessionMessage when persistence.SaveSessionMessage is { } hook => Run(hook, request),
+            _ => throw new IshException($"host persistence does not implement {request.Hook}"),
+        };
 
-    /// <summary>The `get_session_history` hook, synchronously. The default does nothing and returns null.</summary>
-    object? GetSessionHistory(HostPersistenceCall call) => null;
+    private static ValueTask<object?> Run(Action<HostPersistenceRequest> hook, HostPersistenceRequest request)
+    {
+        hook(request);
+        return ValueTask.FromResult<object?>(null);
+    }
 
-    /// <summary>The `get_session_history` hook, asynchronously. The default answers with GetSessionHistory.</summary>
-    ValueTask<object?> GetSessionHistoryAsync(HostPersistenceCall call) => ValueTask.FromResult(GetSessionHistory(call));
-
-    /// <summary>The `log_span` hook, synchronously. The default does nothing and returns null.</summary>
-    object? LogSpan(HostPersistenceCall call) => null;
-
-    /// <summary>The `log_span` hook, asynchronously. The default answers with LogSpan.</summary>
-    ValueTask<object?> LogSpanAsync(HostPersistenceCall call) => ValueTask.FromResult(LogSpan(call));
-
-    /// <summary>The `end_trace` hook, synchronously. The default does nothing and returns null.</summary>
-    object? EndTrace(HostPersistenceCall call) => null;
-
-    /// <summary>The `end_trace` hook, asynchronously. The default answers with EndTrace.</summary>
-    ValueTask<object?> EndTraceAsync(HostPersistenceCall call) => ValueTask.FromResult(EndTrace(call));
-
-    /// <summary>The `save_session_message` hook, synchronously. The default does nothing and returns null.</summary>
-    object? SaveSessionMessage(HostPersistenceCall call) => null;
-
-    /// <summary>The `save_session_message` hook, asynchronously. The default answers with SaveSessionMessage.</summary>
-    ValueTask<object?> SaveSessionMessageAsync(HostPersistenceCall call) => ValueTask.FromResult(SaveSessionMessage(call));
+    private static async ValueTask<object?> Await(ValueTask hook)
+    {
+        await hook.ConfigureAwait(false);
+        return null;
+    }
 }

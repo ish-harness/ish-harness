@@ -23,7 +23,11 @@ function iterate(events: Iterable<JsonValue> | AsyncIterable<JsonValue>): Iterat
 }
 
 /** The adapter as the server's handlers: the names Rust may call and the tool callback serving them. */
-export function serveHttpAgent(agent: HttpAgentAdapter, Approval: typeof ApprovalRequiredError) {
+export function serveHttpAgent(adapter: HttpAgentAdapter, Approval: typeof ApprovalRequiredError) {
+  // Each callback in the form set (the blocking one when both are); the handlers await either answer.
+  const agent = { run: adapter.run ?? adapter.runAsync, stream: adapter.stream ?? adapter.streamAsync, events: adapter.events ?? adapter.eventsAsync,
+    lookupApproval: adapter.lookupApproval ?? adapter.lookupApprovalAsync, resume: adapter.resume ?? adapter.resumeAsync,
+    onApprovalRequired: adapter.onApprovalRequired ?? adapter.onApprovalRequiredAsync };
   const producers = new Map<string, Producer>();
   const text = (value: JsonValue | undefined): string => (typeof value === "string" ? value : "");
   const open = (start: (args: JsonObject, signal: AbortSignal) => Iterable<JsonValue> | AsyncIterable<JsonValue>): Handler => (args, _signal, id) => {
@@ -32,7 +36,7 @@ export function serveHttpAgent(agent: HttpAgentAdapter, Approval: typeof Approva
     return null;
   };
   const handlers: Record<string, Handler | undefined> = {
-    "{{server.run}}": async (args, signal) => agent.run(text(args["prompt"]), signal),
+    "{{server.run}}": agent.run && (async (args, signal) => agent.run!(text(args["prompt"]), signal)),
     "{{server.stream}}": agent.stream && open((args, signal) => agent.stream!(text(args["prompt"]), signal)),
     "{{server.events}}": agent.events && open((args, signal) => agent.events!(text(args["topic"]), signal)),
     "{{server.lookup}}": agent.lookupApproval && ((args, signal) => agent.lookupApproval!(text(args["snapshot_id"]), signal)),
@@ -83,7 +87,3 @@ export function holdEventLoop(): () => void {
   return () => port1.close();
 }
 
-/** Each item of an async stream mapped as it arrives (Agent.streamSse: Rust frames each event). */
-export async function* mapItems<T, U>(items: AsyncIterable<T>, map: (item: T) => U): AsyncIterable<U> {
-  for await (const item of items) yield map(item);
-}

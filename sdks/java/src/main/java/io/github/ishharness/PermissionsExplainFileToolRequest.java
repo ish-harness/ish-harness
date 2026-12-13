@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param path the path member
+ * @param toolName the tool_name member
+ */
 public record PermissionsExplainFileToolRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("path") @JsonInclude(JsonInclude.Include.ALWAYS) String path,
     @JsonProperty("tool_name") @JsonInclude(JsonInclude.Include.ALWAYS) String toolName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record PermissionsExplainFileToolRequest(
     private String path = "";
     private String toolName = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value the path member
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Sets toolName.
+     *
+     * @param value the tool_name member
+     * @return this builder
+     */
     public Builder toolName(String value) {
       this.toolName = value;
       return this;
     }
 
+    /**
+     * Builds the PermissionsExplainFileToolRequest.
+     *
+     * @return the value
+     */
     public PermissionsExplainFileToolRequest build() {
       return new PermissionsExplainFileToolRequest(handle, path, toolName);
     }

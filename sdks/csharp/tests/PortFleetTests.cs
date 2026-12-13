@@ -9,7 +9,7 @@ namespace Ish.Harness.Tests;
 /// close. See sdks/generator/TEST_PORT_LEDGER.md.</summary>
 public static class PortFleetTests
 {
-    private static IReadOnlyDictionary<string, Func<CancellationToken, string, ValueTask<string>>> Subagents(params (string Name, Func<CancellationToken, string, ValueTask<string>> Handler)[] items) =>
+    private static IReadOnlyDictionary<string, AsyncSubagentHandler> Subagents(params (string Name, AsyncSubagentHandler Handler)[] items) =>
         items.ToDictionary(item => item.Name, item => item.Handler);
 
     private static void WaitFor(Func<bool> condition, string what)
@@ -30,7 +30,7 @@ public static class PortFleetTests
     {
         using var client = new IshClient();
         var prompt = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("fleet_worker", (_, text) =>
+        using var fleet = new AsyncDelegationFleet(Subagents(("fleet_worker", (_, text) =>
         {
             prompt.TrySetResult(text);
             return ValueTask.FromResult("fleet callback result");
@@ -49,7 +49,7 @@ public static class PortFleetTests
     public static void PortFleetRegisterSubagentAddsANameToTheRunningRustFleet()
     {
         using var client = new IshClient();
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("echo", (_, text) => ValueTask.FromResult(text))));
+        using var fleet = new AsyncDelegationFleet(Subagents(("echo", (_, text) => ValueTask.FromResult(text))));
         var added = client.AsyncFleetRegisterSubagent(new AsyncFleetRegisterSubagentRequest { Handle = fleet.Handle, Name = "late" });
         Check.That(added.Registered, "first registration");
         Check.Equal("echo,late", string.Join(",", added.Subagents), "served names");
@@ -64,7 +64,7 @@ public static class PortFleetTests
     public static void PortFleetLaunchRunsTheHandlerAndRustRecordsTheResult()
     {
         using var client = new IshClient();
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("echo", (_, text) => ValueTask.FromResult("echo:" + text))));
+        using var fleet = new AsyncDelegationFleet(Subagents(("echo", (_, text) => ValueTask.FromResult("echo:" + text))));
         Check.That(fleet.Handle.Length > 0 && fleet.StoreHandle.Length > 0, "the fleet and its job store have Rust handles");
         var launched = fleet.Launch("echo", "ping");
         Check.Equal("echo", launched.Job.SubagentName, "launched subagent");
@@ -81,7 +81,7 @@ public static class PortFleetTests
     public static void PortFleetHandlerFailureFailsTheJobWithItsMessage()
     {
         using var client = new IshClient();
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("boom", (_, _) => throw new InvalidOperationException("subagent exploded"))));
+        using var fleet = new AsyncDelegationFleet(Subagents(("boom", (_, _) => throw new InvalidOperationException("subagent exploded"))));
         var job = fleet.Launch("boom", "x").Job;
         Check.That(fleet.Drain(10).Idle, "fleet idle");
         var done = fleet.Get(job.JobId)!;
@@ -95,7 +95,7 @@ public static class PortFleetTests
         using var client = new IshClient();
         var started = new ManualResetEventSlim();
         var tokenCancelled = new ManualResetEventSlim();
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("slow", async (token, _) =>
+        using var fleet = new AsyncDelegationFleet(Subagents(("slow", async (token, _) =>
         {
             started.Set();
             try { await Task.Delay(Timeout.Infinite, token); }
@@ -118,7 +118,7 @@ public static class PortFleetTests
         using var client = new IshClient();
         var started = new ManualResetEventSlim();
         var tokenCancelled = new ManualResetEventSlim();
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("slow", async (token, _) =>
+        using var fleet = new AsyncDelegationFleet(Subagents(("slow", async (token, _) =>
         {
             started.Set();
             try { await Task.Delay(Timeout.Infinite, token); }
@@ -148,7 +148,7 @@ public static class PortFleetTests
     {
         using var client = new IshClient();
         var release = new TaskCompletionSource();
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("held", async (_, _) =>
+        using var fleet = new AsyncDelegationFleet(Subagents(("held", async (_, _) =>
         {
             await release.Task;
             return "released";
@@ -168,7 +168,7 @@ public static class PortFleetTests
     public static void PortFleetListAndGetReturnRustJobRecords()
     {
         using var client = new IshClient();
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("one", (_, text) => ValueTask.FromResult("1:" + text)), ("two", (_, text) => ValueTask.FromResult("2:" + text))));
+        using var fleet = new AsyncDelegationFleet(Subagents(("one", (_, text) => ValueTask.FromResult("1:" + text)), ("two", (_, text) => ValueTask.FromResult("2:" + text))));
         Check.Equal(0, fleet.List().Count, "no jobs before a launch");
         var a = fleet.Launch("one", "x").Job.JobId;
         var b = fleet.Launch("two", "y").Job.JobId;
@@ -186,7 +186,7 @@ public static class PortFleetTests
     {
         using var client = new IshClient();
         var ran = false;
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("known", (_, _) => { ran = true; return ValueTask.FromResult(""); })));
+        using var fleet = new AsyncDelegationFleet(Subagents(("known", (_, _) => { ran = true; return ValueTask.FromResult(""); })));
         var failure = Check.Throws<IshException>(() => fleet.Launch("stranger", "x"), "launching an unregistered subagent");
         Check.That(failure.Message.Length > 0, "Rust explains the refusal");
         Check.That(!ran, "no handler ran");
@@ -199,7 +199,7 @@ public static class PortFleetTests
         using var client = new IshClient();
         var started = new ManualResetEventSlim();
         var finished = new ManualResetEventSlim();
-        var fleet = new AsyncDelegationFleet(client, Subagents(("slow", async (token, _) =>
+        var fleet = new AsyncDelegationFleet(Subagents(("slow", async (token, _) =>
         {
             started.Set();
             try { await Task.Delay(Timeout.Infinite, token); }
@@ -222,13 +222,13 @@ public static class PortFleetTests
         var path = System.IO.Path.Combine(temp.Path, "jobs.db");
         using var client = new IshClient();
         string jobId;
-        using (var fleet = new AsyncDelegationFleet(client, Subagents(("echo", (_, text) => ValueTask.FromResult("echo:" + text))), path))
+        using (var fleet = new AsyncDelegationFleet(Subagents(("echo", (_, text) => ValueTask.FromResult("echo:" + text))), path))
         {
             jobId = fleet.Launch("echo", "kept").Job.JobId;
             fleet.Drain(10);
         }
         Check.That(File.Exists(path), "Rust created the SQLite job store");
-        using var reopened = new AsyncDelegationFleet(client, Subagents(("echo", (_, text) => ValueTask.FromResult(text))), path);
+        using var reopened = new AsyncDelegationFleet(Subagents(("echo", (_, text) => ValueTask.FromResult(text))), path);
         Check.Equal("echo:kept", reopened.Get(jobId)?.Result, "the finished job survived the restart");
     }
 
@@ -238,7 +238,7 @@ public static class PortFleetTests
         using var client = new IshClient();
         var inside = new ConcurrentDictionary<int, bool>();
         var barrier = new Barrier(3);
-        using var fleet = new AsyncDelegationFleet(client, Subagents(("meet", (_, _) =>
+        using var fleet = new AsyncDelegationFleet(Subagents(("meet", (_, _) =>
         {
             inside[Environment.CurrentManagedThreadId] = true;
             Check.That(barrier.SignalAndWait(TimeSpan.FromSeconds(10)), "three handlers were running at the same time");
@@ -253,7 +253,7 @@ public static class PortFleetTests
     public static void PortFleetServesSynchronousSubagentHandlers()
     {
         using var client = new IshClient();
-        using var fleet = new AsyncDelegationFleet(client, new Dictionary<string, Func<CancellationToken, string, string>> { ["echo"] = (_, text) => "sync:" + text });
+        using var fleet = new AsyncDelegationFleet(new Dictionary<string, SubagentHandler> { ["echo"] = (_, text) => "sync:" + text });
         fleet.RegisterSubagent("late", (_, text) => "late:" + text);
         var first = fleet.Launch("echo", "ping").Job.JobId;
         var second = fleet.Launch("late", "pong").Job.JobId;

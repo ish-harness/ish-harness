@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param additionalProperties the additionalProperties member (optional)
+ * @param properties the properties member (optional)
+ * @param required the required member (optional)
+ * @param type the type member (optional)
+ * @param extra members the schema does not name
+ */
 public record SubagentTaskSchemaResponseParameters(
     @JsonProperty("additionalProperties") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean additionalProperties,
     @JsonProperty("properties") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> properties,
@@ -13,18 +21,30 @@ public record SubagentTaskSchemaResponseParameters(
     @JsonProperty("type") @JsonInclude(JsonInclude.Include.NON_NULL) String type,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.additionalProperties = additionalProperties;
@@ -43,31 +63,68 @@ public record SubagentTaskSchemaResponseParameters(
     private String type;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets additionalProperties.
+     *
+     * @param value the additionalProperties member (optional)
+     * @return this builder
+     */
     public Builder additionalProperties(Boolean value) {
       this.additionalProperties = value;
       return this;
     }
 
+    /**
+     * Sets properties.
+     *
+     * @param value the properties member (optional)
+     * @return this builder
+     */
     public Builder properties(Map<String, Object> value) {
       this.properties = value;
       return this;
     }
 
+    /**
+     * Sets required.
+     *
+     * @param value the required member (optional)
+     * @return this builder
+     */
     public Builder required(List<String> value) {
       this.required = value;
       return this;
     }
 
+    /**
+     * Sets type.
+     *
+     * @param value the type member (optional)
+     * @return this builder
+     */
     public Builder type(String value) {
       this.type = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskSchemaResponseParameters.
+     *
+     * @return the value
+     */
     public SubagentTaskSchemaResponseParameters build() {
       return new SubagentTaskSchemaResponseParameters(additionalProperties, properties, required, type, extra);
     }

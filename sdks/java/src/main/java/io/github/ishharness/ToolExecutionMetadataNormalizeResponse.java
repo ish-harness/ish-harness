@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param mutates the mutates member
+ * @param parallelSafe The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only).
+ * @param readOnly the read_only member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ToolExecutionMetadataNormalizeResponse(
     @JsonProperty("mutates") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean mutates,
     @JsonProperty("parallel_safe") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean parallelSafe,
     @JsonProperty("read_only") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean readOnly
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.mutates = mutates;
@@ -32,21 +46,46 @@ public record ToolExecutionMetadataNormalizeResponse(
     private Boolean parallelSafe;
     private Boolean readOnly;
 
+    private Builder() {}
+
+    /**
+     * Sets mutates.
+     *
+     * @param value the mutates member
+     * @return this builder
+     */
     public Builder mutates(Boolean value) {
       this.mutates = value;
       return this;
     }
 
+    /**
+     * Sets parallelSafe.
+     *
+     * @param value The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only).
+     * @return this builder
+     */
     public Builder parallelSafe(Boolean value) {
       this.parallelSafe = value;
       return this;
     }
 
+    /**
+     * Sets readOnly.
+     *
+     * @param value the read_only member
+     * @return this builder
+     */
     public Builder readOnly(Boolean value) {
       this.readOnly = value;
       return this;
     }
 
+    /**
+     * Builds the ToolExecutionMetadataNormalizeResponse.
+     *
+     * @return the value
+     */
     public ToolExecutionMetadataNormalizeResponse build() {
       return new ToolExecutionMetadataNormalizeResponse(mutates, parallelSafe, readOnly);
     }

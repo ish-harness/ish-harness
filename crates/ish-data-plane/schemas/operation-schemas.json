@@ -195,7 +195,15 @@
             }
           },
           "model": {
-            "$ref": "#/$defs/ModelConfig"
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A model name: the shorthand of {\"name\": <string>}, resolved by agent.run."
+              },
+              {
+                "$ref": "#/$defs/ModelConfig"
+              }
+            ]
           },
           "reasoning_effort": {
             "type": [
@@ -413,8 +421,16 @@
             "description": "Use local in-memory persistence and default secret masking when explicit handles are not supplied."
           },
           "speculative_draft_model": {
-            "type": "object",
-            "description": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2)."
+            "description": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A draft model name: the shorthand of {\"name\": <string>}, resolved by agent.run."
+              },
+              {
+                "$ref": "#/$defs/ModelConfig"
+              }
+            ]
           },
           "speculative_gate": {
             "type": "string",
@@ -1107,7 +1123,7 @@
               "string",
               "null"
             ],
-            "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.next, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point."
+            "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point."
           },
           "context_tools": {
             "type": "array",
@@ -1206,7 +1222,7 @@
           },
           "ModelConfig": {
             "type": "object",
-            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider.",
+            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. A bare string is the shorthand of {\"name\": <string>}: agent.run resolves it.",
             "properties": {
               "connect_timeout": {
                 "type": [
@@ -1465,7 +1481,8 @@
                 "description": "Ask the provider to store the response (Responses API)."
               }
             },
-            "additionalProperties": true
+            "additionalProperties": true,
+            "x-ish-string-shorthand": "name"
           }
         }
       },

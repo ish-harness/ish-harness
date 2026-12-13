@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param input the input member (optional)
+ * @param output the output member (optional)
+ * @param toolInput the tool_input member (optional)
+ * @param toolOutput the tool_output member (optional)
+ */
 public record AgentRunRequestGuardrails(
     @JsonProperty("input") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestGuardrailsInputItem> input,
     @JsonProperty("output") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestGuardrailsOutputItem> output,
     @JsonProperty("tool_input") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestGuardrailsToolInputItem> toolInput,
     @JsonProperty("tool_output") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestGuardrailsToolOutputItem> toolOutput
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.input = input;
@@ -34,26 +49,57 @@ public record AgentRunRequestGuardrails(
     private List<AgentRunRequestGuardrailsToolInputItem> toolInput;
     private List<AgentRunRequestGuardrailsToolOutputItem> toolOutput;
 
+    private Builder() {}
+
+    /**
+     * Sets input.
+     *
+     * @param value the input member (optional)
+     * @return this builder
+     */
     public Builder input(List<AgentRunRequestGuardrailsInputItem> value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member (optional)
+     * @return this builder
+     */
     public Builder output(List<AgentRunRequestGuardrailsOutputItem> value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets toolInput.
+     *
+     * @param value the tool_input member (optional)
+     * @return this builder
+     */
     public Builder toolInput(List<AgentRunRequestGuardrailsToolInputItem> value) {
       this.toolInput = value;
       return this;
     }
 
+    /**
+     * Sets toolOutput.
+     *
+     * @param value the tool_output member (optional)
+     * @return this builder
+     */
     public Builder toolOutput(List<AgentRunRequestGuardrailsToolOutputItem> value) {
       this.toolOutput = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunRequestGuardrails.
+     *
+     * @return the value
+     */
     public AgentRunRequestGuardrails build() {
       return new AgentRunRequestGuardrails(input, output, toolInput, toolOutput);
     }

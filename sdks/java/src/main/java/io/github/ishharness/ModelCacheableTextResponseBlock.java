@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param cacheControl the cache_control member
+ * @param text the text member
+ * @param type the type member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ModelCacheableTextResponseBlock(
     @JsonProperty("cache_control") @JsonInclude(JsonInclude.Include.ALWAYS) ModelCacheableTextResponseBlockCacheControl cacheControl,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text,
     @JsonProperty("type") @JsonInclude(JsonInclude.Include.ALWAYS) String type
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.cacheControl = cacheControl;
@@ -32,21 +46,46 @@ public record ModelCacheableTextResponseBlock(
     private String text = "";
     private String type = "";
 
+    private Builder() {}
+
+    /**
+     * Sets cacheControl.
+     *
+     * @param value the cache_control member
+     * @return this builder
+     */
     public Builder cacheControl(ModelCacheableTextResponseBlockCacheControl value) {
       this.cacheControl = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value the text member
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Sets type.
+     *
+     * @param value the type member
+     * @return this builder
+     */
     public Builder type(String value) {
       this.type = value;
       return this;
     }
 
+    /**
+     * Builds the ModelCacheableTextResponseBlock.
+     *
+     * @return the value
+     */
     public ModelCacheableTextResponseBlock build() {
       return new ModelCacheableTextResponseBlock(cacheControl, text, type);
     }

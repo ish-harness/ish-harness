@@ -16,6 +16,9 @@ public final class WorkflowGraphBuilder {
   private final Map<String, StateReducer> _reducers = new LinkedHashMap<>();
   private Boolean _compensateOnFailure;
 
+  /** An empty graph definition. */
+  public WorkflowGraphBuilder() {}
+
   /** Sets entry. */
   public WorkflowGraphBuilder entry(String value) {
     _entry = value;
@@ -80,25 +83,13 @@ public final class WorkflowGraphBuilder {
         .build();
   }
 
-  /** Appends a step node. configure sets optional members (outputKey, itemsPath, maxConcurrency, maxVisits, requiresApproval, compensate, join), for example `node -&gt; node.toBuilder().x(y).build()`. */
-  public WorkflowGraphBuilder addStep(String id, String handler, java.util.function.UnaryOperator<GraphNode> configure) {
-    GraphNode node = GraphNode.builder().id(id).handler(handler).kind(GraphNodeKind.STEP).build();
-    return addNode(configure == null ? node : configure.apply(node));
-  }
-
-  /** Appends a step node with default optional members. */
+  /** Appends a step node (addNode sets its optional members). */
   public WorkflowGraphBuilder addStep(String id, String handler) {
-    return addStep(id, handler, null);
+    return addNode(GraphNode.builder().id(id).handler(handler).kind(GraphNodeKind.STEP).build());
   }
 
-  /** Appends a map_fan_out node. configure sets optional members (outputKey, itemsPath, maxConcurrency, maxVisits, requiresApproval, compensate, join), for example `node -&gt; node.toBuilder().x(y).build()`. */
-  public WorkflowGraphBuilder addMapFanOut(String id, String handler, java.util.function.UnaryOperator<GraphNode> configure) {
-    GraphNode node = GraphNode.builder().id(id).handler(handler).kind(GraphNodeKind.MAP_FAN_OUT).build();
-    return addNode(configure == null ? node : configure.apply(node));
-  }
-
-  /** Appends a map_fan_out node with default optional members. */
+  /** Appends a map_fan_out node (addNode sets its optional members). */
   public WorkflowGraphBuilder addMapFanOut(String id, String handler) {
-    return addMapFanOut(id, handler, null);
+    return addNode(GraphNode.builder().id(id).handler(handler).kind(GraphNodeKind.MAP_FAN_OUT).build());
   }
 }

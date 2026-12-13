@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param promptBlock the prompt_block member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record MemoryPromptResponse(
     @JsonProperty("prompt_block") @JsonInclude(JsonInclude.Include.ALWAYS) String promptBlock
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.promptBlock = promptBlock;
@@ -26,11 +38,24 @@ public record MemoryPromptResponse(
   public static final class Builder {
     private String promptBlock = "";
 
+    private Builder() {}
+
+    /**
+     * Sets promptBlock.
+     *
+     * @param value the prompt_block member
+     * @return this builder
+     */
     public Builder promptBlock(String value) {
       this.promptBlock = value;
       return this;
     }
 
+    /**
+     * Builds the MemoryPromptResponse.
+     *
+     * @return the value
+     */
     public MemoryPromptResponse build() {
       return new MemoryPromptResponse(promptBlock);
     }

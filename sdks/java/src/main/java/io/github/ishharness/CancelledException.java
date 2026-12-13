@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) stream_cancelled (crates/ish-core/schemas/error-codes.json). The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'. */
+/** The failure of error code(s) stream_cancelled (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'. */
 public final class CancelledException extends IshException {
   private static final long serialVersionUID = 1L;
 

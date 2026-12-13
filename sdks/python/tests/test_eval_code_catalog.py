@@ -6,7 +6,7 @@ from ish import CodeEvaluator
 def test_eval_code_tool_metadata_comes_from_the_rust_catalog():
     (tool,) = CodeEvaluator().agent_tools()
     assert tool.name == "eval_code"
-    assert tool.parameters_schema["required"] == ["code"]
+    assert tool.parameters["required"] == ["code"]
 
 
 def test_eval_code_evaluates_through_rust():

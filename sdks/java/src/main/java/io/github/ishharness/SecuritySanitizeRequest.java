@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param maskPii the mask_pii member (optional)
+ * @param maskSecrets the mask_secrets member (optional)
+ * @param payload the payload member (optional)
+ */
 public record SecuritySanitizeRequest(
     @JsonProperty("mask_pii") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean maskPii,
     @JsonProperty("mask_secrets") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean maskSecrets,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.NON_NULL) String payload
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maskPii = maskPii;
@@ -31,21 +45,46 @@ public record SecuritySanitizeRequest(
     private Boolean maskSecrets;
     private String payload;
 
+    private Builder() {}
+
+    /**
+     * Sets maskPii.
+     *
+     * @param value the mask_pii member (optional)
+     * @return this builder
+     */
     public Builder maskPii(Boolean value) {
       this.maskPii = value;
       return this;
     }
 
+    /**
+     * Sets maskSecrets.
+     *
+     * @param value the mask_secrets member (optional)
+     * @return this builder
+     */
     public Builder maskSecrets(Boolean value) {
       this.maskSecrets = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member (optional)
+     * @return this builder
+     */
     public Builder payload(String value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Builds the SecuritySanitizeRequest.
+     *
+     * @return the value
+     */
     public SecuritySanitizeRequest build() {
       return new SecuritySanitizeRequest(maskPii, maskSecrets, payload);
     }

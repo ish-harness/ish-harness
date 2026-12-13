@@ -7,44 +7,44 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust mcp_transport handle that McpClient owns: the handle member of every request is filled by the facade. Constructed over a McpClient, it borrows that handle and close leaves it open; created (or wrapped with fromHandle), it owns the handle and close releases it. */
 public final class McpToolSet implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final boolean ownsHandle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  private McpToolSet(boolean ownsHandle, Ops client, String handle) {
+  private McpToolSet(boolean ownsHandle, IshClient client, String handle) {
     this.client = Objects.requireNonNull(client, "client");
     this.handle = handle;
     this.ownsHandle = ownsHandle;
   }
 
-  private static String open(Ops client, McpTransportStartRequest source) {
+  private static String open(IshClient client, McpTransportStartRequest source) {
     McpTransportStartRequest request = source == null ? McpTransportStartRequest.builder().build() : source;
     return client.mcpTransportStart(request).handle();
   }
 
   /** Calls Rust operation 'mcp.transport.start' and owns the returned mcp_transport handle. A null req is an empty request. */
-  public McpToolSet(Ops client, McpTransportStartRequest req) {
+  public McpToolSet(IshClient client, McpTransportStartRequest req) {
     this(true, client, open(client, req));
   }
 
   /** Calls Rust operation 'mcp.transport.start' with an empty request and owns the returned mcp_transport handle. */
-  public McpToolSet(Ops client) {
+  public McpToolSet(IshClient client) {
     this(client, (McpTransportStartRequest) null);
   }
 
-  /** Borrows the mcp_transport handle of owner; close leaves it open. */
-  public McpToolSet(Ops client, McpClient owner) {
-    this(false, client, Objects.requireNonNull(owner, "owner").handle());
+  /** Borrows the mcp_transport handle of mcpTransport; close leaves it open. */
+  public McpToolSet(IshClient client, McpClient mcpTransport) {
+    this(false, client, Objects.requireNonNull(mcpTransport, "mcpTransport").handle());
   }
 
-  /** Borrows the mcp_transport handle of owner and calls through owner's client; close leaves the handle open. */
-  public McpToolSet(McpClient owner) {
-    this(false, Objects.requireNonNull(owner, "owner").ops(), owner.handle());
+  /** Borrows the mcp_transport handle of mcpTransport and calls through its client; close leaves the handle open. */
+  public McpToolSet(McpClient mcpTransport) {
+    this(false, Objects.requireNonNull(mcpTransport, "mcpTransport").ops(), mcpTransport.handle());
   }
 
   /** Wraps a mcp_transport handle Rust already issued; close releases it. */
-  public static McpToolSet fromHandle(Ops client, String handle) {
+  public static McpToolSet fromHandle(IshClient client, String handle) {
     return new McpToolSet(true, client, handle);
   }
 
@@ -55,7 +55,7 @@ public final class McpToolSet implements AutoCloseable, RustHandle {
   }
 
   /** True when close releases the handle (this facade created or wrapped it). */
-  public boolean ownsHandle() {
+  boolean ownsHandle() {
     return ownsHandle;
   }
 

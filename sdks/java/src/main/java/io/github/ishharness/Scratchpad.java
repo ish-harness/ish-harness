@@ -7,39 +7,39 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust scratchpad handle: the handle member of every request is filled by the facade and close releases it. */
 public final class Scratchpad implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final String nodeId;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'scratchpad.create' and owns the returned handle. A null req is an empty request. */
-  public Scratchpad(Ops client, ScratchpadCreateRequest req) {
+  public Scratchpad(IshClient client, ScratchpadCreateRequest req) {
     this(client, open(client, req));
   }
 
-  private Scratchpad(Ops client, ScratchpadCreateResponse created) {
+  private Scratchpad(IshClient client, ScratchpadCreateResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.nodeId = created.nodeId();
   }
 
   /** Calls Rust operation 'scratchpad.create' with an empty request and owns the returned handle. */
-  public Scratchpad(Ops client) {
+  public Scratchpad(IshClient client) {
     this(client, (ScratchpadCreateRequest) null);
   }
 
-  private Scratchpad(Ops client, String handle) {
+  private Scratchpad(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.nodeId = null;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static Scratchpad fromHandle(Ops client, String handle) {
+  public static Scratchpad fromHandle(IshClient client, String handle) {
     return new Scratchpad(client, handle);
   }
 
-  private static ScratchpadCreateResponse open(Ops client, ScratchpadCreateRequest source) {
+  private static ScratchpadCreateResponse open(IshClient client, ScratchpadCreateRequest source) {
     ScratchpadCreateRequest request = source == null ? ScratchpadCreateRequest.builder().build() : source;
     return client.scratchpadCreate(request);
   }
@@ -51,7 +51,7 @@ public final class Scratchpad implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

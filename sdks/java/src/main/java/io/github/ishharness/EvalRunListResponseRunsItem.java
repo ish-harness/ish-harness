@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param createdAt the created_at member
+ * @param failed the failed member
+ * @param inputSha256 the input_sha256 member
+ * @param passed the passed member
+ * @param reportSha256 the report_sha256 member
+ * @param runId the run_id member
+ * @param total the total member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalRunListResponseRunsItem(
     @JsonProperty("created_at") @JsonInclude(JsonInclude.Include.ALWAYS) Double createdAt,
@@ -16,12 +26,20 @@ public record EvalRunListResponseRunsItem(
     @JsonProperty("run_id") @JsonInclude(JsonInclude.Include.ALWAYS) String runId,
     @JsonProperty("total") @JsonInclude(JsonInclude.Include.ALWAYS) Long total
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.createdAt = createdAt;
@@ -44,41 +62,90 @@ public record EvalRunListResponseRunsItem(
     private String runId = "";
     private Long total;
 
+    private Builder() {}
+
+    /**
+     * Sets createdAt.
+     *
+     * @param value the created_at member
+     * @return this builder
+     */
     public Builder createdAt(Double value) {
       this.createdAt = value;
       return this;
     }
 
+    /**
+     * Sets failed.
+     *
+     * @param value the failed member
+     * @return this builder
+     */
     public Builder failed(Long value) {
       this.failed = value;
       return this;
     }
 
+    /**
+     * Sets inputSha256.
+     *
+     * @param value the input_sha256 member
+     * @return this builder
+     */
     public Builder inputSha256(String value) {
       this.inputSha256 = value;
       return this;
     }
 
+    /**
+     * Sets passed.
+     *
+     * @param value the passed member
+     * @return this builder
+     */
     public Builder passed(Long value) {
       this.passed = value;
       return this;
     }
 
+    /**
+     * Sets reportSha256.
+     *
+     * @param value the report_sha256 member
+     * @return this builder
+     */
     public Builder reportSha256(String value) {
       this.reportSha256 = value;
       return this;
     }
 
+    /**
+     * Sets runId.
+     *
+     * @param value the run_id member
+     * @return this builder
+     */
     public Builder runId(String value) {
       this.runId = value;
       return this;
     }
 
+    /**
+     * Sets total.
+     *
+     * @param value the total member
+     * @return this builder
+     */
     public Builder total(Long value) {
       this.total = value;
       return this;
     }
 
+    /**
+     * Builds the EvalRunListResponseRunsItem.
+     *
+     * @return the value
+     */
     public EvalRunListResponseRunsItem build() {
       return new EvalRunListResponseRunsItem(createdAt, failed, inputSha256, passed, reportSha256, runId, total);
     }

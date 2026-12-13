@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param arguments the arguments member
+ * @param standalone Require the named host tool's task argument and preserve its optional context string.
+ */
 public record SubagentTaskNormalizeRequest(
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> arguments,
     @JsonProperty("standalone") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean standalone
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.arguments = arguments;
@@ -28,16 +41,35 @@ public record SubagentTaskNormalizeRequest(
     private Map<String, Object> arguments = Map.of();
     private Boolean standalone;
 
+    private Builder() {}
+
+    /**
+     * Sets arguments.
+     *
+     * @param value the arguments member
+     * @return this builder
+     */
     public Builder arguments(Map<String, Object> value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets standalone.
+     *
+     * @param value Require the named host tool's task argument and preserve its optional context string.
+     * @return this builder
+     */
     public Builder standalone(Boolean value) {
       this.standalone = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskNormalizeRequest.
+     *
+     * @return the value
+     */
     public SubagentTaskNormalizeRequest build() {
       return new SubagentTaskNormalizeRequest(arguments, standalone);
     }

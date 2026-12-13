@@ -5,7 +5,94 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param agentName the agent_name member (optional)
+ * @param approvedActions the approved_actions member (optional)
+ * @param artifactBarrier the artifact_barrier member (optional)
+ * @param autoVirtualize the auto_virtualize member (optional)
+ * @param blobTableHandle the blob_table_handle member (optional)
+ * @param cacheWriteCostPerMillionTokens the cache_write_cost_per_million_tokens member (optional)
+ * @param cachedPromptCostPerMillionTokens the cached_prompt_cost_per_million_tokens member (optional)
+ * @param catalogFormat the catalog_format member (optional)
+ * @param checkpointRunId Stable identifier for a durable runner checkpoint.
+ * @param circuitBreakerThreshold Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).
+ * @param compactionTurnThreshold the compaction_turn_threshold member (optional)
+ * @param completionCostPerMillionTokens the completion_cost_per_million_tokens member (optional)
+ * @param contextCompaction the context_compaction member (optional)
+ * @param contextDefaultKey the context_default_key member (optional)
+ * @param contextHandle ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage directory the handle was created with; hosts send only the handle.
+ * @param contextHostEntries the context_host_entries member (optional)
+ * @param contextKeys Context keys projected into the system prompt instead of the full context block.
+ * @param contextOffload Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.
+ * @param contextProjections the context_projections member (optional)
+ * @param contextPrompt the context_prompt member (optional)
+ * @param contextStorageDir Optional override. Omit it: Rust resolves the directory from context_handle.
+ * @param contextTools the context_tools member (optional)
+ * @param contextWindowTokens the context_window_tokens member (optional)
+ * @param costRateProvenance the cost_rate_provenance member (optional)
+ * @param dataPlanePolicy the data_plane_policy member (optional)
+ * @param dataPolicyHandle the data_policy_handle member (optional)
+ * @param delegation Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`.
+ * @param enableCircuitBreaker the enable_circuit_breaker member (optional)
+ * @param executionFingerprint Stable host callback/model identity; secrets must not be included.
+ * @param expectedArtifacts the expected_artifacts member (optional)
+ * @param guardrails the guardrails member (optional)
+ * @param history the history member (optional)
+ * @param hostPersistence A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle.
+ * @param hostSubagents Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent '&lt;name&gt;'. Available: &lt;names&gt;", refuses circular delegation, and calls the host tool callback under the reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description as 'Subagent &lt;name&gt;' in the prompt and a missing return_direct or requires_approval as false.
+ * @param inheritedSourceData the inherited_source_data member (optional)
+ * @param initialSourceData the initial_source_data member (optional)
+ * @param instructions Alias of system_prompt used when system_prompt is absent.
+ * @param knownSecrets the known_secrets member (optional)
+ * @param lifecycleObservers the lifecycle_observers member (optional)
+ * @param maxActiveSkills the max_active_skills member (optional)
+ * @param maxArtifactRetries the max_artifact_retries member (optional)
+ * @param maxCostUsd the max_cost_usd member (optional)
+ * @param maxDepth the max_depth member (optional)
+ * @param maxSkillPromptItems the max_skill_prompt_items member (optional)
+ * @param maxTotalTokens the max_total_tokens member (optional)
+ * @param maxTurns the max_turns member (optional)
+ * @param maxUnfoldedCalls the max_unfolded_calls member (optional)
+ * @param model the model member (optional)
+ * @param objectTableHandle the object_table_handle member (optional)
+ * @param onBudgetExceeded the on_budget_exceeded member (optional)
+ * @param passByReference the pass_by_reference member (optional)
+ * @param persistenceHandle the persistence_handle member (optional)
+ * @param preset Shared agent configuration preset. Currently supported preset: nano.
+ * @param promptCostPerMillionTokens the prompt_cost_per_million_tokens member (optional)
+ * @param reasoningEffort Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every member of a `providers` cascade). Omitted/null keeps the model configuration's own value.
+ * @param registeredTools Tool names the host tool callback can service. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: &lt;name&gt;').
+ * @param resolveSourceDataInRust the resolve_source_data_in_rust member (optional)
+ * @param resumeCheckpoint the resume_checkpoint member (optional)
+ * @param sanitizeLiteralArguments Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.
+ * @param secretMaskerHandle the secret_masker_handle member (optional)
+ * @param sessionId Optional durable conversation history key. Session load and append are handled by the Rust core when persistence_handle is supplied, or through the host's hooks when host_persistence is.
+ * @param skillCatalogHandle Optional handle to an active SkillCatalog for skill-gated tools.
+ * @param skillPrompt the skill_prompt member (optional)
+ * @param skipRustDeref the skip_rust_deref member (optional)
+ * @param sovereign Use local in-memory persistence and default secret masking when explicit handles are not supplied.
+ * @param speculativeDraftModel Optional provider-backed model configuration for one speculative read-only tool prefetch. `{"host": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {"name": &lt;string&gt;}, resolved by agent.run.
+ * @param speculativeGate Speculative tool execution gate. Only read_only tools without approval requirements are eligible.
+ * @param streamHandle An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point.
+ * @param structuredOutputRetries Maximum Rust-owned structured-output repair attempts after the initial model response.
+ * @param structuredOutputSchema JSON Schema used by the Rust runner to validate final structured output and construct bounded repair prompts.
+ * @param subagents the subagents member (optional)
+ * @param systemPrompt the system_prompt member (optional)
+ * @param timeout the timeout member (optional)
+ * @param tombstoneObservations the tombstone_observations member (optional)
+ * @param tombstoneThreshold the tombstone_threshold member (optional)
+ * @param toolErrors What a failed host tool callback does. "report" (the default): the model sees "Error executing tool '&lt;name&gt;': &lt;message&gt;" (an unfolded child counts as a failed call) and the run continues; Rust still ends the run for a fatal failure (a reported code approval_required, data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or stream_cancelled). "raise": every host tool failure ends the run with code host_callback_failed (a fatal code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's error as the cause.
+ * @param tools the tools member (optional)
+ * @param traceContext the trace_context member (optional)
+ * @param traceId the trace_id member (optional)
+ * @param userPrompt the user_prompt member (optional)
+ * @param virtualizeThreshold the virtualize_threshold member (optional)
+ * @param workerId Optional execution worker scope used to isolate source registers.
+ * @param workflows Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`) served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of `tool`. Omitted/null: none.
+ * @param extra members the schema does not name
+ */
 public record AgentRunRequest(
     @JsonProperty("agent_name") @JsonInclude(JsonInclude.Include.NON_NULL) String agentName,
     @JsonProperty("approved_actions") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestApprovedActionsItem> approvedActions,
@@ -38,7 +125,7 @@ public record AgentRunRequest(
     @JsonProperty("execution_fingerprint") @JsonInclude(JsonInclude.Include.NON_NULL) String executionFingerprint,
     @JsonProperty("expected_artifacts") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> expectedArtifacts,
     @JsonProperty("guardrails") @JsonInclude(JsonInclude.Include.NON_NULL) AgentRunRequestGuardrails guardrails,
-    @JsonProperty("history") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestHistoryItem> history,
+    @JsonProperty("history") @JsonInclude(JsonInclude.Include.NON_NULL) List<ChatMessage> history,
     @JsonProperty("host_persistence") @JsonInclude(JsonInclude.Include.NON_NULL) Object hostPersistence,
     @JsonProperty("host_subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestHostSubagentsItem> hostSubagents,
     @JsonProperty("inherited_source_data") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, String> inheritedSourceData,
@@ -72,7 +159,7 @@ public record AgentRunRequest(
     @JsonProperty("skill_prompt") @JsonInclude(JsonInclude.Include.NON_NULL) String skillPrompt,
     @JsonProperty("skip_rust_deref") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean skipRustDeref,
     @JsonProperty("sovereign") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean sovereign,
-    @JsonProperty("speculative_draft_model") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> speculativeDraftModel,
+    @JsonProperty("speculative_draft_model") @JsonInclude(JsonInclude.Include.NON_NULL) ModelConfig speculativeDraftModel,
     @JsonProperty("speculative_gate") @JsonInclude(JsonInclude.Include.NON_NULL) String speculativeGate,
     @JsonProperty("stream_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String streamHandle,
     @JsonProperty("structured_output_retries") @JsonInclude(JsonInclude.Include.NON_NULL) Long structuredOutputRetries,
@@ -92,24 +179,30 @@ public record AgentRunRequest(
     @JsonProperty("workflows") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestWorkflowsItem> workflows,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentName = agentName;
@@ -232,7 +325,7 @@ public record AgentRunRequest(
     private String executionFingerprint;
     private List<String> expectedArtifacts;
     private AgentRunRequestGuardrails guardrails;
-    private List<AgentRunRequestHistoryItem> history;
+    private List<ChatMessage> history;
     private Object hostPersistence;
     private List<AgentRunRequestHostSubagentsItem> hostSubagents;
     private Map<String, String> inheritedSourceData;
@@ -266,7 +359,7 @@ public record AgentRunRequest(
     private String skillPrompt;
     private Boolean skipRustDeref;
     private Boolean sovereign;
-    private Map<String, Object> speculativeDraftModel;
+    private ModelConfig speculativeDraftModel;
     private String speculativeGate;
     private String streamHandle;
     private Long structuredOutputRetries;
@@ -286,444 +379,937 @@ public record AgentRunRequest(
     private List<AgentRunRequestWorkflowsItem> workflows;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets agentName.
+     *
+     * @param value the agent_name member (optional)
+     * @return this builder
+     */
     public Builder agentName(String value) {
       this.agentName = value;
       return this;
     }
 
+    /**
+     * Sets approvedActions.
+     *
+     * @param value the approved_actions member (optional)
+     * @return this builder
+     */
     public Builder approvedActions(List<AgentRunRequestApprovedActionsItem> value) {
       this.approvedActions = value;
       return this;
     }
 
+    /**
+     * Sets artifactBarrier.
+     *
+     * @param value the artifact_barrier member (optional)
+     * @return this builder
+     */
     public Builder artifactBarrier(Boolean value) {
       this.artifactBarrier = value;
       return this;
     }
 
+    /**
+     * Sets autoVirtualize.
+     *
+     * @param value the auto_virtualize member (optional)
+     * @return this builder
+     */
     public Builder autoVirtualize(Boolean value) {
       this.autoVirtualize = value;
       return this;
     }
 
+    /**
+     * Sets blobTableHandle.
+     *
+     * @param value the blob_table_handle member (optional)
+     * @return this builder
+     */
     public Builder blobTableHandle(String value) {
       this.blobTableHandle = value;
       return this;
     }
 
+    /**
+     * Sets cacheWriteCostPerMillionTokens.
+     *
+     * @param value the cache_write_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder cacheWriteCostPerMillionTokens(Double value) {
       this.cacheWriteCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets cachedPromptCostPerMillionTokens.
+     *
+     * @param value the cached_prompt_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder cachedPromptCostPerMillionTokens(Double value) {
       this.cachedPromptCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets catalogFormat.
+     *
+     * @param value the catalog_format member (optional)
+     * @return this builder
+     */
     public Builder catalogFormat(String value) {
       this.catalogFormat = value;
       return this;
     }
 
+    /**
+     * Sets checkpointRunId.
+     *
+     * @param value Stable identifier for a durable runner checkpoint.
+     * @return this builder
+     */
     public Builder checkpointRunId(String value) {
       this.checkpointRunId = value;
       return this;
     }
 
+    /**
+     * Sets circuitBreakerThreshold.
+     *
+     * @param value Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).
+     * @return this builder
+     */
     public Builder circuitBreakerThreshold(Long value) {
       this.circuitBreakerThreshold = value;
       return this;
     }
 
+    /**
+     * Sets compactionTurnThreshold.
+     *
+     * @param value the compaction_turn_threshold member (optional)
+     * @return this builder
+     */
     public Builder compactionTurnThreshold(Long value) {
       this.compactionTurnThreshold = value;
       return this;
     }
 
+    /**
+     * Sets completionCostPerMillionTokens.
+     *
+     * @param value the completion_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder completionCostPerMillionTokens(Double value) {
       this.completionCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets contextCompaction.
+     *
+     * @param value the context_compaction member (optional)
+     * @return this builder
+     */
     public Builder contextCompaction(Boolean value) {
       this.contextCompaction = value;
       return this;
     }
 
+    /**
+     * Sets contextDefaultKey.
+     *
+     * @param value the context_default_key member (optional)
+     * @return this builder
+     */
     public Builder contextDefaultKey(String value) {
       this.contextDefaultKey = value;
       return this;
     }
 
+    /**
+     * Sets contextHandle.
+     *
+     * @param value ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage directory the handle was created with; hosts send only the handle.
+     * @return this builder
+     */
     public Builder contextHandle(String value) {
       this.contextHandle = value;
       return this;
     }
 
+    /**
+     * Sets contextHostEntries.
+     *
+     * @param value the context_host_entries member (optional)
+     * @return this builder
+     */
     public Builder contextHostEntries(List<Map<String, Object>> value) {
       this.contextHostEntries = value;
       return this;
     }
 
+    /**
+     * Sets contextKeys.
+     *
+     * @param value Context keys projected into the system prompt instead of the full context block.
+     * @return this builder
+     */
     public Builder contextKeys(List<String> value) {
       this.contextKeys = value;
       return this;
     }
 
+    /**
+     * Sets contextOffload.
+     *
+     * @param value Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.
+     * @return this builder
+     */
     public Builder contextOffload(Object value) {
       this.contextOffload = value;
       return this;
     }
 
+    /**
+     * Sets contextProjections.
+     *
+     * @param value the context_projections member (optional)
+     * @return this builder
+     */
     public Builder contextProjections(List<AgentRunRequestContextProjectionsItem> value) {
       this.contextProjections = value;
       return this;
     }
 
+    /**
+     * Sets contextPrompt.
+     *
+     * @param value the context_prompt member (optional)
+     * @return this builder
+     */
     public Builder contextPrompt(String value) {
       this.contextPrompt = value;
       return this;
     }
 
+    /**
+     * Sets contextStorageDir.
+     *
+     * @param value Optional override. Omit it: Rust resolves the directory from context_handle.
+     * @return this builder
+     */
     public Builder contextStorageDir(String value) {
       this.contextStorageDir = value;
       return this;
     }
 
+    /**
+     * Sets contextTools.
+     *
+     * @param value the context_tools member (optional)
+     * @return this builder
+     */
     public Builder contextTools(List<Map<String, Object>> value) {
       this.contextTools = value;
       return this;
     }
 
+    /**
+     * Sets contextWindowTokens.
+     *
+     * @param value the context_window_tokens member (optional)
+     * @return this builder
+     */
     public Builder contextWindowTokens(Long value) {
       this.contextWindowTokens = value;
       return this;
     }
 
+    /**
+     * Sets costRateProvenance.
+     *
+     * @param value the cost_rate_provenance member (optional)
+     * @return this builder
+     */
     public Builder costRateProvenance(AgentRunRequestCostRateProvenance value) {
       this.costRateProvenance = value;
       return this;
     }
 
+    /**
+     * Sets dataPlanePolicy.
+     *
+     * @param value the data_plane_policy member (optional)
+     * @return this builder
+     */
     public Builder dataPlanePolicy(Map<String, Object> value) {
       this.dataPlanePolicy = value;
       return this;
     }
 
+    /**
+     * Sets dataPolicyHandle.
+     *
+     * @param value the data_policy_handle member (optional)
+     * @return this builder
+     */
     public Builder dataPolicyHandle(String value) {
       this.dataPolicyHandle = value;
       return this;
     }
 
+    /**
+     * Sets delegation.
+     *
+     * @param value Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`.
+     * @return this builder
+     */
     public Builder delegation(AgentRunRequestDelegation value) {
       this.delegation = value;
       return this;
     }
 
+    /**
+     * Sets enableCircuitBreaker.
+     *
+     * @param value the enable_circuit_breaker member (optional)
+     * @return this builder
+     */
     public Builder enableCircuitBreaker(Boolean value) {
       this.enableCircuitBreaker = value;
       return this;
     }
 
+    /**
+     * Sets executionFingerprint.
+     *
+     * @param value Stable host callback/model identity; secrets must not be included.
+     * @return this builder
+     */
     public Builder executionFingerprint(String value) {
       this.executionFingerprint = value;
       return this;
     }
 
+    /**
+     * Sets expectedArtifacts.
+     *
+     * @param value the expected_artifacts member (optional)
+     * @return this builder
+     */
     public Builder expectedArtifacts(List<String> value) {
       this.expectedArtifacts = value;
       return this;
     }
 
+    /**
+     * Sets guardrails.
+     *
+     * @param value the guardrails member (optional)
+     * @return this builder
+     */
     public Builder guardrails(AgentRunRequestGuardrails value) {
       this.guardrails = value;
       return this;
     }
 
-    public Builder history(List<AgentRunRequestHistoryItem> value) {
+    /**
+     * Sets history.
+     *
+     * @param value the history member (optional)
+     * @return this builder
+     */
+    public Builder history(List<ChatMessage> value) {
       this.history = value;
       return this;
     }
 
+    /**
+     * Sets hostPersistence.
+     *
+     * @param value A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle.
+     * @return this builder
+     */
     public Builder hostPersistence(Object value) {
       this.hostPersistence = value;
       return this;
     }
 
+    /**
+     * Sets hostSubagents.
+     *
+     * @param value Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent '&lt;name&gt;'. Available: &lt;names&gt;", refuses circular delegation, and calls the host tool callback under the reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description as 'Subagent &lt;name&gt;' in the prompt and a missing return_direct or requires_approval as false.
+     * @return this builder
+     */
     public Builder hostSubagents(List<AgentRunRequestHostSubagentsItem> value) {
       this.hostSubagents = value;
       return this;
     }
 
+    /**
+     * Sets inheritedSourceData.
+     *
+     * @param value the inherited_source_data member (optional)
+     * @return this builder
+     */
     public Builder inheritedSourceData(Map<String, String> value) {
       this.inheritedSourceData = value;
       return this;
     }
 
+    /**
+     * Sets initialSourceData.
+     *
+     * @param value the initial_source_data member (optional)
+     * @return this builder
+     */
     public Builder initialSourceData(Map<String, String> value) {
       this.initialSourceData = value;
       return this;
     }
 
+    /**
+     * Sets instructions.
+     *
+     * @param value Alias of system_prompt used when system_prompt is absent.
+     * @return this builder
+     */
     public Builder instructions(String value) {
       this.instructions = value;
       return this;
     }
 
+    /**
+     * Sets knownSecrets.
+     *
+     * @param value the known_secrets member (optional)
+     * @return this builder
+     */
     public Builder knownSecrets(List<String> value) {
       this.knownSecrets = value;
       return this;
     }
 
+    /**
+     * Sets lifecycleObservers.
+     *
+     * @param value the lifecycle_observers member (optional)
+     * @return this builder
+     */
     public Builder lifecycleObservers(List<LifecycleObserver> value) {
       this.lifecycleObservers = value;
       return this;
     }
 
+    /**
+     * Sets maxActiveSkills.
+     *
+     * @param value the max_active_skills member (optional)
+     * @return this builder
+     */
     public Builder maxActiveSkills(Long value) {
       this.maxActiveSkills = value;
       return this;
     }
 
+    /**
+     * Sets maxArtifactRetries.
+     *
+     * @param value the max_artifact_retries member (optional)
+     * @return this builder
+     */
     public Builder maxArtifactRetries(Long value) {
       this.maxArtifactRetries = value;
       return this;
     }
 
+    /**
+     * Sets maxCostUsd.
+     *
+     * @param value the max_cost_usd member (optional)
+     * @return this builder
+     */
     public Builder maxCostUsd(Double value) {
       this.maxCostUsd = value;
       return this;
     }
 
+    /**
+     * Sets maxDepth.
+     *
+     * @param value the max_depth member (optional)
+     * @return this builder
+     */
     public Builder maxDepth(Long value) {
       this.maxDepth = value;
       return this;
     }
 
+    /**
+     * Sets maxSkillPromptItems.
+     *
+     * @param value the max_skill_prompt_items member (optional)
+     * @return this builder
+     */
     public Builder maxSkillPromptItems(Long value) {
       this.maxSkillPromptItems = value;
       return this;
     }
 
+    /**
+     * Sets maxTotalTokens.
+     *
+     * @param value the max_total_tokens member (optional)
+     * @return this builder
+     */
     public Builder maxTotalTokens(Long value) {
       this.maxTotalTokens = value;
       return this;
     }
 
+    /**
+     * Sets maxTurns.
+     *
+     * @param value the max_turns member (optional)
+     * @return this builder
+     */
     public Builder maxTurns(Long value) {
       this.maxTurns = value;
       return this;
     }
 
+    /**
+     * Sets maxUnfoldedCalls.
+     *
+     * @param value the max_unfolded_calls member (optional)
+     * @return this builder
+     */
     public Builder maxUnfoldedCalls(Long value) {
       this.maxUnfoldedCalls = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member (optional)
+     * @return this builder
+     */
     public Builder model(ModelConfig value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets objectTableHandle.
+     *
+     * @param value the object_table_handle member (optional)
+     * @return this builder
+     */
     public Builder objectTableHandle(String value) {
       this.objectTableHandle = value;
       return this;
     }
 
+    /**
+     * Sets onBudgetExceeded.
+     *
+     * @param value the on_budget_exceeded member (optional)
+     * @return this builder
+     */
     public Builder onBudgetExceeded(AgentRunRequestOnBudgetExceeded value) {
       this.onBudgetExceeded = value;
       return this;
     }
 
+    /**
+     * Sets passByReference.
+     *
+     * @param value the pass_by_reference member (optional)
+     * @return this builder
+     */
     public Builder passByReference(Boolean value) {
       this.passByReference = value;
       return this;
     }
 
+    /**
+     * Sets persistenceHandle.
+     *
+     * @param value the persistence_handle member (optional)
+     * @return this builder
+     */
     public Builder persistenceHandle(String value) {
       this.persistenceHandle = value;
       return this;
     }
 
+    /**
+     * Sets preset.
+     *
+     * @param value Shared agent configuration preset. Currently supported preset: nano.
+     * @return this builder
+     */
     public Builder preset(String value) {
       this.preset = value;
       return this;
     }
 
+    /**
+     * Sets promptCostPerMillionTokens.
+     *
+     * @param value the prompt_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder promptCostPerMillionTokens(Double value) {
       this.promptCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets reasoningEffort.
+     *
+     * @param value Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every member of a `providers` cascade). Omitted/null keeps the model configuration's own value.
+     * @return this builder
+     */
     public Builder reasoningEffort(String value) {
       this.reasoningEffort = value;
       return this;
     }
 
+    /**
+     * Sets registeredTools.
+     *
+     * @param value Tool names the host tool callback can service. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: &lt;name&gt;').
+     * @return this builder
+     */
     public Builder registeredTools(List<String> value) {
       this.registeredTools = value;
       return this;
     }
 
+    /**
+     * Sets resolveSourceDataInRust.
+     *
+     * @param value the resolve_source_data_in_rust member (optional)
+     * @return this builder
+     */
     public Builder resolveSourceDataInRust(Boolean value) {
       this.resolveSourceDataInRust = value;
       return this;
     }
 
+    /**
+     * Sets resumeCheckpoint.
+     *
+     * @param value the resume_checkpoint member (optional)
+     * @return this builder
+     */
     public Builder resumeCheckpoint(Boolean value) {
       this.resumeCheckpoint = value;
       return this;
     }
 
+    /**
+     * Sets sanitizeLiteralArguments.
+     *
+     * @param value Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.
+     * @return this builder
+     */
     public Builder sanitizeLiteralArguments(Boolean value) {
       this.sanitizeLiteralArguments = value;
       return this;
     }
 
+    /**
+     * Sets secretMaskerHandle.
+     *
+     * @param value the secret_masker_handle member (optional)
+     * @return this builder
+     */
     public Builder secretMaskerHandle(String value) {
       this.secretMaskerHandle = value;
       return this;
     }
 
+    /**
+     * Sets sessionId.
+     *
+     * @param value Optional durable conversation history key. Session load and append are handled by the Rust core when persistence_handle is supplied, or through the host's hooks when host_persistence is.
+     * @return this builder
+     */
     public Builder sessionId(String value) {
       this.sessionId = value;
       return this;
     }
 
+    /**
+     * Sets skillCatalogHandle.
+     *
+     * @param value Optional handle to an active SkillCatalog for skill-gated tools.
+     * @return this builder
+     */
     public Builder skillCatalogHandle(String value) {
       this.skillCatalogHandle = value;
       return this;
     }
 
+    /**
+     * Sets skillPrompt.
+     *
+     * @param value the skill_prompt member (optional)
+     * @return this builder
+     */
     public Builder skillPrompt(String value) {
       this.skillPrompt = value;
       return this;
     }
 
+    /**
+     * Sets skipRustDeref.
+     *
+     * @param value the skip_rust_deref member (optional)
+     * @return this builder
+     */
     public Builder skipRustDeref(Boolean value) {
       this.skipRustDeref = value;
       return this;
     }
 
+    /**
+     * Sets sovereign.
+     *
+     * @param value Use local in-memory persistence and default secret masking when explicit handles are not supplied.
+     * @return this builder
+     */
     public Builder sovereign(Boolean value) {
       this.sovereign = value;
       return this;
     }
 
-    public Builder speculativeDraftModel(Map<String, Object> value) {
+    /**
+     * Sets speculativeDraftModel.
+     *
+     * @param value Optional provider-backed model configuration for one speculative read-only tool prefetch. `{"host": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {"name": &lt;string&gt;}, resolved by agent.run.
+     * @return this builder
+     */
+    public Builder speculativeDraftModel(ModelConfig value) {
       this.speculativeDraftModel = value;
       return this;
     }
 
+    /**
+     * Sets speculativeGate.
+     *
+     * @param value Speculative tool execution gate. Only read_only tools without approval requirements are eligible.
+     * @return this builder
+     */
     public Builder speculativeGate(String value) {
       this.speculativeGate = value;
       return this;
     }
 
+    /**
+     * Sets streamHandle.
+     *
+     * @param value An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance, blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point.
+     * @return this builder
+     */
     public Builder streamHandle(String value) {
       this.streamHandle = value;
       return this;
     }
 
+    /**
+     * Sets structuredOutputRetries.
+     *
+     * @param value Maximum Rust-owned structured-output repair attempts after the initial model response.
+     * @return this builder
+     */
     public Builder structuredOutputRetries(Long value) {
       this.structuredOutputRetries = value;
       return this;
     }
 
+    /**
+     * Sets structuredOutputSchema.
+     *
+     * @param value JSON Schema used by the Rust runner to validate final structured output and construct bounded repair prompts.
+     * @return this builder
+     */
     public Builder structuredOutputSchema(Map<String, Object> value) {
       this.structuredOutputSchema = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value the subagents member (optional)
+     * @return this builder
+     */
     public Builder subagents(List<AgentRunRequestSubagentsItem> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Sets systemPrompt.
+     *
+     * @param value the system_prompt member (optional)
+     * @return this builder
+     */
     public Builder systemPrompt(String value) {
       this.systemPrompt = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value the timeout member (optional)
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
+    /**
+     * Sets tombstoneObservations.
+     *
+     * @param value the tombstone_observations member (optional)
+     * @return this builder
+     */
     public Builder tombstoneObservations(Boolean value) {
       this.tombstoneObservations = value;
       return this;
     }
 
+    /**
+     * Sets tombstoneThreshold.
+     *
+     * @param value the tombstone_threshold member (optional)
+     * @return this builder
+     */
     public Builder tombstoneThreshold(Long value) {
       this.tombstoneThreshold = value;
       return this;
     }
 
+    /**
+     * Sets toolErrors.
+     *
+     * @param value What a failed host tool callback does. "report" (the default): the model sees "Error executing tool '&lt;name&gt;': &lt;message&gt;" (an unfolded child counts as a failed call) and the run continues; Rust still ends the run for a fatal failure (a reported code approval_required, data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or stream_cancelled). "raise": every host tool failure ends the run with code host_callback_failed (a fatal code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's error as the cause.
+     * @return this builder
+     */
     public Builder toolErrors(AgentRunRequestToolErrors value) {
       this.toolErrors = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value the tools member (optional)
+     * @return this builder
+     */
     public Builder tools(List<AgentRunRequestToolsItem> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Sets traceContext.
+     *
+     * @param value the trace_context member (optional)
+     * @return this builder
+     */
     public Builder traceContext(AgentRunRequestTraceContext value) {
       this.traceContext = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member (optional)
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Sets userPrompt.
+     *
+     * @param value the user_prompt member (optional)
+     * @return this builder
+     */
     public Builder userPrompt(String value) {
       this.userPrompt = value;
       return this;
     }
 
+    /**
+     * Sets virtualizeThreshold.
+     *
+     * @param value the virtualize_threshold member (optional)
+     * @return this builder
+     */
     public Builder virtualizeThreshold(Long value) {
       this.virtualizeThreshold = value;
       return this;
     }
 
+    /**
+     * Sets workerId.
+     *
+     * @param value Optional execution worker scope used to isolate source registers.
+     * @return this builder
+     */
     public Builder workerId(Long value) {
       this.workerId = value;
       return this;
     }
 
+    /**
+     * Sets workflows.
+     *
+     * @param value Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`) served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of `tool`. Omitted/null: none.
+     * @return this builder
+     */
     public Builder workflows(List<AgentRunRequestWorkflowsItem> value) {
       this.workflows = value;
       return this;
     }
 
-    /** Sets {@code contextProjections} from a string map. */
-    public Builder contextProjectionsMap(Map<String, String> value) {
-      if (value == null) {
-        this.contextProjections = null;
-        return this;
-      }
-      List<AgentRunRequestContextProjectionsItem> items = new ArrayList<>(value.size());
-      value.forEach((k, v) -> items.add(new AgentRunRequestContextProjectionsItem(k, v)));
-      this.contextProjections = items;
-      return this;
-    }
-
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunRequest.
+     *
+     * @return the value
+     */
     public AgentRunRequest build() {
       return new AgentRunRequest(agentName, approvedActions, artifactBarrier, autoVirtualize, blobTableHandle, cacheWriteCostPerMillionTokens, cachedPromptCostPerMillionTokens, catalogFormat, checkpointRunId, circuitBreakerThreshold, compactionTurnThreshold, completionCostPerMillionTokens, contextCompaction, contextDefaultKey, contextHandle, contextHostEntries, contextKeys, contextOffload, contextProjections, contextPrompt, contextStorageDir, contextTools, contextWindowTokens, costRateProvenance, dataPlanePolicy, dataPolicyHandle, delegation, enableCircuitBreaker, executionFingerprint, expectedArtifacts, guardrails, history, hostPersistence, hostSubagents, inheritedSourceData, initialSourceData, instructions, knownSecrets, lifecycleObservers, maxActiveSkills, maxArtifactRetries, maxCostUsd, maxDepth, maxSkillPromptItems, maxTotalTokens, maxTurns, maxUnfoldedCalls, model, objectTableHandle, onBudgetExceeded, passByReference, persistenceHandle, preset, promptCostPerMillionTokens, reasoningEffort, registeredTools, resolveSourceDataInRust, resumeCheckpoint, sanitizeLiteralArguments, secretMaskerHandle, sessionId, skillCatalogHandle, skillPrompt, skipRustDeref, sovereign, speculativeDraftModel, speculativeGate, streamHandle, structuredOutputRetries, structuredOutputSchema, subagents, systemPrompt, timeout, tombstoneObservations, tombstoneThreshold, toolErrors, tools, traceContext, traceId, userPrompt, virtualizeThreshold, workerId, workflows, extra);
     }

@@ -20,7 +20,7 @@ final class ObservabilityMcpCases {
 
   private static <T> T req(Class<T> type, String json) {
     try {
-      return IshJson.MAPPER.readValue(json, type);
+      return J.JSON.readValue(json, type);
     } catch (Exception error) {
       throw new IllegalArgumentException("bad request literal " + json, error);
     }
@@ -51,7 +51,7 @@ final class ObservabilityMcpCases {
   }
 
   private static List<String> mcpCommand() throws Exception {
-    return IshJson.MAPPER.readValue(System.getenv("ISH_CONFORMANCE_MCP_SERVER_COMMAND"), new TypeReference<List<String>>() {});
+    return J.JSON.readValue(System.getenv("ISH_CONFORMANCE_MCP_SERVER_COMMAND"), new TypeReference<List<String>>() {});
   }
 
   private static ArrayNode column(List<?> rows, String field) {
@@ -61,7 +61,7 @@ final class ObservabilityMcpCases {
   }
 
   static JsonNode run(IshClient client, JsonNode testCase) throws Exception {
-    Ops ops = client.ops();
+    IshClient ops = client;
     String kind = testCase.path("kind").asText();
     return switch (kind) {
       case "metrics_interceptor_facade" -> metrics(ops, testCase);
@@ -74,7 +74,7 @@ final class ObservabilityMcpCases {
   }
 
   // ModelProviders: per-provider constructors and resolve, all resolved and validated by Rust (model.config).
-  private static JsonNode providers(Ops ops) {
+  private static JsonNode providers(IshClient ops) {
     var providers = new ModelProviders(ops);
     ObjectNode out = J.JSON.createObjectNode();
     out.set("anthropic", J.node(providers.anthropic(ModelConfigRequest.builder().model("claude-sonnet-4-5").maxOutputTokens(256L).build())));
@@ -90,7 +90,7 @@ final class ObservabilityMcpCases {
     return out;
   }
 
-  private static JsonNode metrics(Ops ops, JsonNode testCase) {
+  private static JsonNode metrics(IshClient ops, JsonNode testCase) {
     var metrics = new io.github.ishharness.MetricsInterceptor(ops);
     for (String request : lifecycleRequests(testCase)) {
       metrics.onLifecycle(req(MetricsOnLifecycleRequest.class, "{\"handle\":\"\",\"request\":" + request + "}"));
@@ -118,7 +118,7 @@ final class ObservabilityMcpCases {
     return out;
   }
 
-  private static JsonNode otel(Ops ops, JsonNode testCase) {
+  private static JsonNode otel(IshClient ops, JsonNode testCase) {
     try (var exporter = new io.github.ishharness.OTelInterceptor(ops, J.req(OtelExporterCreateRequest.class,
             "service_name", "conformance-otel-facade", "headers", Map.of("x-facade", "kept"), "trace_export_data", "full",
             "export_to_memory", true, "genai", true));
@@ -152,7 +152,7 @@ final class ObservabilityMcpCases {
     }
   }
 
-  private static JsonNode mcpClient(Ops ops) throws Exception {
+  private static JsonNode mcpClient(IshClient ops) throws Exception {
     List<String> command = mcpCommand();
     String url = System.getenv("ISH_CONFORMANCE_MOCK_URL") + "/mcp";
     String missing = code(() -> new McpClient(ops).close());
@@ -179,7 +179,7 @@ final class ObservabilityMcpCases {
     return out;
   }
 
-  private static JsonNode toolSet(Ops ops) throws Exception {
+  private static JsonNode toolSet(IshClient ops) throws Exception {
     List<String> command = mcpCommand();
     List<McpTransportAgentToolsResponseToolsItem> ownedTools;
     try (var owned = new McpToolSet(ops, J.req(McpTransportStartRequest.class, "command", command, "timeout", 5.0))) {

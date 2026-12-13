@@ -53,37 +53,41 @@ func TestMcpTransportAgentToolsRunInsideAgentRunWithoutHostCallback(t *testing.T
 	var mu sync.Mutex
 	var calls []map[string]any
 	srv := mcpEchoServer(t, &calls, &mu)
-	tr, _, err := c.McpTransportStartHttpHandle(ish.McpTransportStartHttpRequest{Url: srv.URL, Timeout: ptr(5.0)})
+	tr, _, err := handleOf(c)(c.McpTransportStartHttp(ish.McpTransportStartHttpRequest{Url: srv.URL, Timeout: ptr(5.0)}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tr.Close()
-	listed, err := tr.AgentTools(ish.McpTransportAgentToolsRequest{})
+	listed, err := tr.c.McpTransportAgentTools(ish.McpTransportAgentToolsRequest{Handle: tr.ID})
 	if err != nil || len(listed.Tools) != 1 {
 		t.Fatalf("agent tools=%+v err=%v", listed, err)
 	}
 	d := listed.Tools[0]
-	if d.Name != "echo" || d.Operation != ish.OpMcpTransportCall || d.BasePayload["handle"] != tr.ID || d.ArgumentsField != "params.arguments" {
+	if d.Name != "echo" || d.Operation != "mcp.transport.call" || d.BasePayload["handle"] != tr.ID || d.ArgumentsField != "params.arguments" {
 		t.Fatalf("descriptor=%+v", d)
 	}
 	// The descriptors go to agent.run as they are.
 	raw, _ := json.Marshal(listed.Tools)
-	var tools []ish.AgentRunRequestToolsItem
-	if err := json.Unmarshal(raw, &tools); err != nil {
+	var rawTools []ish.AgentRunRequestToolsItem
+	if err := json.Unmarshal(raw, &rawTools); err != nil {
+		t.Fatal(err)
+	}
+	tools, err := ish.ToolFromDescriptors(rawTools)
+	if err != nil {
 		t.Fatal(err)
 	}
 	turn := 0
 	var seen string
 	res, err := c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: ptr("go"), Tools: tools},
-		Model: func(_ context.Context, req map[string]any) (map[string]any, error) {
+		UserPrompt: ptr("go"), Tools: tools,
+		ModelProvider: mapModel(func(_ context.Context, req map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("m1", "echo", map[string]any{"x": 1})), nil
 			}
 			seen = toolMessages(req)["echo"]
 			return modelReply("ok"), nil
-		},
+		}),
 	})
 	if err != nil || res.Content != "ok" {
 		t.Fatalf("res=%+v err=%v", res, err)
@@ -101,8 +105,8 @@ func TestMcpTransportAgentToolsRunInsideAgentRunWithoutHostCallback(t *testing.T
 func TestPersistenceResolveCreatesReusesAndRefuses(t *testing.T) {
 	c := open(t)
 	path := filepath.Join(t.TempDir(), "ish.db")
-	store, out, err := c.PersistenceResolveHandle(ish.PersistenceResolveRequest{Path: &path})
-	if err != nil || !out.Created || out.Memory || out.DbPath == nil || *out.DbPath != path || store.ID != out.Handle {
+	store, out, err := handleOf(c)(c.PersistenceResolve(ish.PersistenceResolveRequest{Path: &path}))
+	if o := out.(*ish.PersistenceResolveResponse); err != nil || !o.Created || o.Memory || o.DbPath == nil || *o.DbPath != path || store.ID != o.Handle {
 		t.Fatalf("resolve path: %+v err=%v", out, err)
 	}
 	defer store.Close()

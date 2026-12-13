@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param markdown the markdown member
+ * @param tools the tools member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PlanMarkdownResponse(
     @JsonProperty("markdown") @JsonInclude(JsonInclude.Include.ALWAYS) String markdown,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.ALWAYS) List<PlanMarkdownResponseToolsItem> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.markdown = markdown;
@@ -29,16 +42,35 @@ public record PlanMarkdownResponse(
     private String markdown = "";
     private List<PlanMarkdownResponseToolsItem> tools = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets markdown.
+     *
+     * @param value the markdown member
+     * @return this builder
+     */
     public Builder markdown(String value) {
       this.markdown = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value the tools member
+     * @return this builder
+     */
     public Builder tools(List<PlanMarkdownResponseToolsItem> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the PlanMarkdownResponse.
+     *
+     * @return the value
+     */
     public PlanMarkdownResponse build() {
       return new PlanMarkdownResponse(markdown, tools);
     }

@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) manual_reconciliation_required (crates/ish-core/schemas/error-codes.json). A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message. */
+/** The failure of error code(s) manual_reconciliation_required (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message. */
 public final class ManualReconciliationRequiredException extends IshException {
   private static final long serialVersionUID = 1L;
 

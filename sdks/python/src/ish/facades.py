@@ -3,12 +3,19 @@
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import json
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from typing import TYPE_CHECKING
 
 from . import _ish_core, _kernel, dto
 from ._ops_gen import Op
+
+if TYPE_CHECKING:
+    from .client import IshClient
 
 __all__ = [
     'AGUIEvent',
@@ -27,6 +34,7 @@ __all__ = [
     'CycleDetector',
     'DataPlanePolicy',
     'DecisionsClient',
+    'DecisionsClientDefaults',
     'DocumentIndex',
     'DurableMailbox',
     'DurableWorkflow',
@@ -59,6 +67,7 @@ __all__ = [
     'TransactionalSideEffect',
     'WebTools',
     'WorkflowGraphBuilder',
+    'WorkflowStepOptions',
 ]
 
 
@@ -120,17 +129,33 @@ def _step(fn: Any, named: bool) -> Any:
 # glue:end
 
 
-def _graph_handlers(steps: dict, fallback: Any) -> dict:
-    """Inline node callbacks by handler name, plus the fallback serving every other name."""
-    handlers = {name: _step(fn, False) for name, fn in steps.items()}
-    if fallback is not None:
-        handlers["*"] = _step(fallback, True)
-    return handlers
+def _step_table(handlers: Any, fallback: Any, missing: str) -> dict:
+    """The completion handlers serving step requests by handler name, falling back to fallback (name, input)."""
+
+    def call(name: str, input: Any) -> Any:
+        fn = handlers.get(name) if handlers else None
+        if fn is not None:
+            return fn(input)
+        if fallback is not None:
+            return fallback(name, input)
+        raise RuntimeError(missing.replace("<name>", name))
+
+    return {"*": _step(call, True)}
 
 
-def _registered(steps: dict, fallback: Any) -> Any:
-    """Without a fallback Rust fails before running a step no inline callback serves."""
-    return list(steps) if fallback is None else None
+def _graph_handlers(steps: dict) -> dict:
+    """The node callbacks by handler name (the node id)."""
+    return {name: _step(fn, False) for name, fn in steps.items()}
+
+
+@dataclass
+class WorkflowStepOptions:
+    """Options of a workflow step node (Rust's WorkflowStepOptions); a field left None is not sent."""
+
+    max_visits: int | None = None
+    requires_approval: bool | None = None
+    compensate: str | None = None
+    output_key: str | None = None
 
 
 async def _run_entry(entry: str, payload: dict, handlers: dict) -> Any:
@@ -170,24 +195,23 @@ def _run_host_op_blocking(call: str, op: str, payload: dict, handlers: dict) -> 
 
 def _bound_tools(specs: list) -> list:
     """Rust tool specs: an operation-backed spec as a host Tool that runs it through Rust, any other spec as it is."""
-    from ._ish_core import _descriptor_tool, _operation_tool_call
     from .primitives.base import Tool
 
-    call = _operation_tool_call(_kernel.call)
-    return [_descriptor_tool(Tool, spec, call) if spec.get("operation") else spec for spec in specs]
+    return [Tool.from_descriptors([spec])[0] if spec.get("operation") else spec for spec in specs]
 
 
 class AGUIEvent:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self, event_type, data, timestamp):
+    def _setup(self, client, event_type, data, timestamp):
+        self._client = client
         self._event_type = event_type
         self._data = data
         self._timestamp = timestamp
 
-    def __init__(self, event_type, data=None, timestamp=None):
+    def __init__(self, event_type, data=None, timestamp=None, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup(event_type, data, timestamp)
+        self._setup(client, event_type, data, timestamp)
 
     @property
     def event_type(self):
@@ -217,20 +241,24 @@ class AGUIEvent:
 class AGUIStream:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust agui_stream handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """Calls Rust operation agui.stream.create and owns the returned handle."""
         data = _call(Op.AguiStreamCreate, {})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust agui_stream handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -242,6 +270,11 @@ class AGUIStream:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def emit(self, event_type, *, data=None, timestamp=None):
         """Calls Rust operation agui.stream.emit; returns its 'timestamp' field."""
@@ -260,22 +293,29 @@ class AGUIStream:
 class AgentsMdMemory:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust agents_md handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.path = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, path=None, file_path=None):
+    #: The 'path' the creating operation returned.
+    path: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._path = None
+
+    def __init__(self, *, client=None, path=None, file_path=None):
         """Calls Rust operation agents_md.create and owns the returned handle."""
         data = _call(Op.AgentsMdCreate, {'path': path, 'file_path': file_path})
-        self._setup(data['handle'], True)
-        self.path = data.get('path')
+        self._setup(client, data['handle'], True)
+        self._path = data.get('path')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust agents_md handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -287,6 +327,16 @@ class AgentsMdMemory:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def path(self):
+        """The 'path' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._path
 
     def load(self):
         """Calls Rust operation agents_md.load; returns its 'content' field."""
@@ -305,20 +355,24 @@ class AgentsMdMemory:
 class ApprovalResumeSession:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust approval_session handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, snapshot_id, *, expected_revision=None, approved=None, feedback=None, persistence=None):
+    def __init__(self, snapshot_id, *, client=None, persistence_handle=None, expected_revision=None, approved=None, feedback=None, persistence=None):
         """Calls Rust operation approval.resume.session.begin and owns the returned handle."""
-        data = _call(Op.ApprovalResumeSessionBegin, {'persistence_handle': _handle_of(persistence), 'snapshot_id': snapshot_id, 'expected_revision': expected_revision, 'approved': approved, 'feedback': feedback})
-        self._setup(data['handle'], True)
+        data = _call(Op.ApprovalResumeSessionBegin, {'persistence_handle': _fill(_handle_of(persistence), persistence_handle), 'snapshot_id': snapshot_id, 'expected_revision': expected_revision, 'approved': approved, 'feedback': feedback})
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust approval_session handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -330,6 +384,11 @@ class ApprovalResumeSession:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def state(self):
         """Calls Rust operation approval.resume.session.state; returns the response."""
@@ -351,29 +410,33 @@ class ApprovalResumeSession:
         """Calls Rust operation approval.resume.session.settle; returns the response."""
         return _as(dto.ApprovalResumeSessionSettleResponse, _call(Op.ApprovalResumeSessionSettle, {'handle': self.handle, 'outcome': outcome, 'history': history, 'action': action, 'previous_snapshot_id': previous_snapshot_id, 'next_snapshot_id': next_snapshot_id, 'trace_id': trace_id, 'source_data': source_data, 'inherited_source_data': inherited_source_data}))
 
-    def history(self, history, action_results, *, warning=None, actions=None):
+    def history(self, history, action_results, *, warning=None, actions=None, **extra):
         """Calls Rust operation approval.resume.history; returns its 'history' field."""
-        return _call(Op.ApprovalResumeHistory, {'history': history, 'warning': warning, 'actions': actions, 'action_results': action_results}).get('history')
+        return _call(Op.ApprovalResumeHistory, {'history': history, 'warning': warning, 'actions': actions, 'action_results': action_results, **extra}).get('history')
 
 
 
 class AsyncJobStore:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust async_jobs handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, sqlite_synchronous=None, db_path=None):
+    def __init__(self, *, client=None, sqlite_synchronous=None, db_path=None):
         """Calls Rust operation async_jobs.create and owns the returned handle."""
         data = _call(Op.AsyncJobsCreate, {'sqlite_synchronous': sqlite_synchronous, 'db_path': db_path})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust async_jobs handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -386,37 +449,42 @@ class AsyncJobStore:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def launch(self, *, subagent_name=None, prompt=None):
         """Calls Rust operation async_jobs.launch; returns its 'job' field."""
-        return _call(Op.AsyncJobsLaunch, {'handle': self.handle, 'subagent_name': subagent_name, 'prompt': prompt}).get('job')
+        return _as(dto.AsyncJobsLaunchResponseJob, _call(Op.AsyncJobsLaunch, {'handle': self.handle, 'subagent_name': subagent_name, 'prompt': prompt}).get('job'))
 
     def get(self, *, job_id=None):
         """Calls Rust operation async_jobs.get; returns its 'job' field."""
-        return _call(Op.AsyncJobsGet, {'handle': self.handle, 'job_id': job_id}).get('job')
+        return _as(dto.AsyncJobsGetResponseJob, _call(Op.AsyncJobsGet, {'handle': self.handle, 'job_id': job_id}).get('job'))
 
     def list(self):
         """Calls Rust operation async_jobs.list; returns its 'jobs' field."""
-        return _call(Op.AsyncJobsList, {'handle': self.handle}).get('jobs')
+        return _as_list(dto.AsyncJobsListResponseJobsItem, _call(Op.AsyncJobsList, {'handle': self.handle}).get('jobs'))
 
     def update(self, *, job_id=None, message=None):
         """Calls Rust operation async_jobs.update; returns its 'job' field."""
-        return _call(Op.AsyncJobsUpdate, {'handle': self.handle, 'job_id': job_id, 'message': message}).get('job')
+        return _as(dto.AsyncJobsUpdateResponseJob, _call(Op.AsyncJobsUpdate, {'handle': self.handle, 'job_id': job_id, 'message': message}).get('job'))
 
     def complete(self, *, job_id=None, result=None):
         """Calls Rust operation async_jobs.complete; returns its 'job' field."""
-        return _call(Op.AsyncJobsComplete, {'handle': self.handle, 'job_id': job_id, 'result': result}).get('job')
+        return _as(dto.AsyncJobsCompleteResponseJob, _call(Op.AsyncJobsComplete, {'handle': self.handle, 'job_id': job_id, 'result': result}).get('job'))
 
     def fail(self, *, job_id=None, error=None):
         """Calls Rust operation async_jobs.fail; returns its 'job' field."""
-        return _call(Op.AsyncJobsFail, {'handle': self.handle, 'job_id': job_id, 'error': error}).get('job')
+        return _as(dto.AsyncJobsFailResponseJob, _call(Op.AsyncJobsFail, {'handle': self.handle, 'job_id': job_id, 'error': error}).get('job'))
 
     def cancel(self, *, job_id=None):
         """Calls Rust operation async_jobs.cancel; returns its 'job' field."""
-        return _call(Op.AsyncJobsCancel, {'handle': self.handle, 'job_id': job_id}).get('job')
+        return _as(dto.AsyncJobsCancelResponseJob, _call(Op.AsyncJobsCancel, {'handle': self.handle, 'job_id': job_id}).get('job'))
 
     def reconcile(self, job_id, outcome, detail):
         """Calls Rust operation async_jobs.reconcile; returns its 'job' field."""
-        return _call(Op.AsyncJobsReconcile, {'handle': self.handle, 'job_id': job_id, 'outcome': outcome, 'detail': detail}).get('job')
+        return _as(dto.AsyncJobsReconcileResponseJob, _call(Op.AsyncJobsReconcile, {'handle': self.handle, 'job_id': job_id, 'outcome': outcome, 'detail': detail}).get('job'))
 
     def claim(self, worker_id, lease_seconds):
         """Calls Rust operation async_jobs.claim; returns its 'job' field."""
@@ -459,20 +527,24 @@ class AsyncJobStore:
 class BM25Index:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust bm25 handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, k1=None, b=None):
+    def __init__(self, *, client=None, k1=None, b=None):
         """Calls Rust operation bm25.create and owns the returned handle."""
         data = _call(Op.Bm25Create, {'k1': k1, 'b': b})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust bm25 handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -484,6 +556,11 @@ class BM25Index:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def add_document(self, text, *, metadata=None):
         """Calls Rust operation bm25.add; returns its 'doc_id' field."""
@@ -495,7 +572,7 @@ class BM25Index:
 
     def search(self, query, *, top_k=None):
         """Calls Rust operation bm25.search; returns its 'results' field."""
-        return _call(Op.Bm25Search, {'handle': self.handle, 'query': query, 'top_k': top_k}).get('results')
+        return _as_list(dto.Bm25SearchResponseResultsItem, _call(Op.Bm25Search, {'handle': self.handle, 'query': query, 'top_k': top_k}).get('results'))
 
     def tokenize(self, text):
         """Calls Rust operation bm25.tokenize; returns its 'tokens' field."""
@@ -506,20 +583,24 @@ class BM25Index:
 class BlobTable:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust blob_table handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, directory=None, cache_capacity_bytes=None):
+    def __init__(self, *, client=None, directory=None, cache_capacity_bytes=None, **extra):
         """Calls Rust operation data.blob.create and owns the returned handle."""
-        data = _call(Op.DataBlobCreate, {'directory': directory, 'cache_capacity_bytes': cache_capacity_bytes})
-        self._setup(data['handle'], True)
+        data = _call(Op.DataBlobCreate, {'directory': directory, 'cache_capacity_bytes': cache_capacity_bytes, **extra})
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust blob_table handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -532,6 +613,11 @@ class BlobTable:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def store(self, *, bytes=None, text=None, mime_type=None, filename=None):
         """Calls Rust operation data.blob.store; returns the response."""
         return _as(dto.DataBlobStoreResponse, _call(Op.DataBlobStore, {'handle': self.handle, 'bytes': bytes, 'text': text, 'mime_type': mime_type, 'filename': filename}))
@@ -542,15 +628,15 @@ class BlobTable:
 
     def metadata(self, reference):
         """Calls Rust operation data.blob.metadata; returns its 'metadata' field."""
-        return _call(Op.DataBlobMetadata, {'handle': self.handle, 'reference': reference}).get('metadata')
+        return _as(dto.DataBlobMetadataResponseMetadata, _call(Op.DataBlobMetadata, {'handle': self.handle, 'reference': reference}).get('metadata'))
 
-    def contains(self, reference):
+    def contains(self, reference, **extra):
         """Calls Rust operation data.blob.contains; returns its 'contains' field."""
-        return _call(Op.DataBlobContains, {'handle': self.handle, 'reference': reference}).get('contains')
+        return _call(Op.DataBlobContains, {'handle': self.handle, 'reference': reference, **extra}).get('contains')
 
-    def get_path(self, reference):
+    def get_path(self, reference, **extra):
         """Calls Rust operation data.blob.path; returns its 'path' field."""
-        return _call(Op.DataBlobPath, {'handle': self.handle, 'reference': reference}).get('path')
+        return _call(Op.DataBlobPath, {'handle': self.handle, 'reference': reference, **extra}).get('path')
 
     def delete(self, reference):
         """Calls Rust operation data.blob.delete; returns its 'deleted' field."""
@@ -593,20 +679,24 @@ class BlobTable:
 class BoundedMailbox:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust mailbox handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, max_queue_messages=None, max_queue_bytes=None, max_message_bytes=None, max_tenant_backlog_bytes=None, overflow_policy=None, tenant_id=None):
+    def __init__(self, *, client=None, max_queue_messages=None, max_queue_bytes=None, max_message_bytes=None, max_tenant_backlog_bytes=None, overflow_policy=None, tenant_id=None):
         """Calls Rust operation events.mailbox.create and owns the returned handle."""
         data = _call(Op.EventsMailboxCreate, {'max_queue_messages': max_queue_messages, 'max_queue_bytes': max_queue_bytes, 'max_message_bytes': max_message_bytes, 'max_tenant_backlog_bytes': max_tenant_backlog_bytes, 'overflow_policy': overflow_policy, 'tenant_id': tenant_id})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust mailbox handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -619,13 +709,18 @@ class BoundedMailbox:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def send(self, topic, *, payload=None, message_class=None):
         """Calls Rust operation events.mailbox.send; returns its 'sequence' field."""
         return _call(Op.EventsMailboxSend, {'handle': self.handle, 'topic': topic, 'payload': payload, 'message_class': message_class}).get('sequence')
 
     def pop(self):
         """Calls Rust operation events.mailbox.pop; returns its 'message' field."""
-        return _call(Op.EventsMailboxPop, {'handle': self.handle}).get('message')
+        return _as(dto.EventsMailboxPopResponseMessage, _call(Op.EventsMailboxPop, {'handle': self.handle}).get('message'))
 
     def stats(self):
         """Calls Rust operation events.mailbox.stats; returns the response."""
@@ -633,11 +728,11 @@ class BoundedMailbox:
 
     def drain_delivery_gaps(self):
         """Calls Rust operation events.mailbox.delivery_gaps; returns its 'delivery_gaps' field."""
-        return _call(Op.EventsMailboxDeliveryGaps, {'handle': self.handle}).get('delivery_gaps')
+        return _as_list(dto.EventsMailboxDeliveryGapsResponseDeliveryGapsItem, _call(Op.EventsMailboxDeliveryGaps, {'handle': self.handle}).get('delivery_gaps'))
 
     def static_telemetry_tags(self, message_class, status):
         """Calls Rust operation events.mailbox.telemetry_tags; returns its 'tags' field."""
-        return _call(Op.EventsMailboxTelemetryTags, {'message_class': message_class, 'status': status}).get('tags')
+        return _as(dto.EventsMailboxTelemetryTagsResponseTags, _call(Op.EventsMailboxTelemetryTags, {'message_class': message_class, 'status': status}).get('tags'))
 
     def len(self):
         """Calls Rust operation events.mailbox.stats; returns its 'len' field."""
@@ -653,7 +748,7 @@ class BoundedMailbox:
 
     def quota(self):
         """Calls Rust operation events.mailbox.stats; returns its 'quota' field."""
-        return _call(Op.EventsMailboxStats, {'handle': self.handle}).get('quota')
+        return _as(dto.EventsMailboxStatsResponseQuota, _call(Op.EventsMailboxStats, {'handle': self.handle}).get('quota'))
 
     def overflow_policy(self):
         """Calls Rust operation events.mailbox.stats; returns its 'overflow_policy' field."""
@@ -664,18 +759,18 @@ class BoundedMailbox:
 class CodeEvaluator:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def eval_code(self, code):
         """Calls Rust operation sandbox.eval_expression; returns its 'output' field."""
         return _call(Op.SandboxEvalExpression, {'code': code}).get('output')
 
-    def agent_tools(self, *, handle=None):
+    def agent_tools(self, *, handle=None, tool=None):
         """Calls Rust operation sandbox.tools; returns its 'tools' field, each operation tool bound to run through Rust."""
         return _bound_tools(_call(Op.SandboxTools, {'tool': 'eval_code', 'handle': handle}).get('tools'))
 
@@ -684,12 +779,12 @@ class CodeEvaluator:
 class ContextCompactor:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def compact(self, *, messages=None, max_messages=None, keep_first=None, keep_last=None):
         """Calls Rust operation context.compact_messages; returns the response."""
@@ -700,12 +795,12 @@ class ContextCompactor:
 class ContextOffloader:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def offload(self, output, *, max_bytes=None, directory=None, entity_name=None, span_id=None, preview_chars=None):
         """Calls Rust operation context.offload_output; returns its 'offloaded' field."""
@@ -716,22 +811,29 @@ class ContextOffloader:
 class ContextStore:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust context handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.storage_directory = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, document_max_output_chars=None, document_max_read_lines=None, document_full_read_chars=None, namespace=None, storage_dir=None, blackboard_only=None, persistence=None):
+    #: The 'storage_directory' the creating operation returned.
+    storage_directory: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._storage_directory = None
+
+    def __init__(self, *, client=None, document_max_output_chars=None, document_max_read_lines=None, document_full_read_chars=None, persistence_handle=None, namespace=None, storage_dir=None, blackboard_only=None, persistence=None):
         """Calls Rust operation context.create and owns the returned handle."""
-        data = _call(Op.ContextCreate, {'document_max_output_chars': document_max_output_chars, 'document_max_read_lines': document_max_read_lines, 'document_full_read_chars': document_full_read_chars, 'persistence_handle': _handle_of(persistence), 'namespace': namespace, 'storage_dir': storage_dir, 'blackboard_only': blackboard_only})
-        self._setup(data['handle'], True)
-        self.storage_directory = data.get('storage_dir')
+        data = _call(Op.ContextCreate, {'document_max_output_chars': document_max_output_chars, 'document_max_read_lines': document_max_read_lines, 'document_full_read_chars': document_full_read_chars, 'persistence_handle': _fill(_handle_of(persistence), persistence_handle), 'namespace': namespace, 'storage_dir': storage_dir, 'blackboard_only': blackboard_only})
+        self._setup(client, data['handle'], True)
+        self._storage_directory = data.get('storage_dir')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust context handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -744,13 +846,23 @@ class ContextStore:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def storage_directory(self):
+        """The 'storage_directory' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._storage_directory
+
     def set(self, key, value, *, author=None, description=None, timestamp=None, expected_rev=None):
         """Calls Rust operation context.set; returns its 'revision' field."""
         return _call(Op.ContextSet, {'handle': self.handle, 'key': key, 'value': value, 'author': author, 'description': description, 'timestamp': timestamp, 'expected_rev': expected_rev}).get('revision')
 
     def get(self, key):
         """Calls Rust operation context.get; returns its 'entry' field."""
-        return _call(Op.ContextGet, {'handle': self.handle, 'key': key}).get('entry')
+        return _as(dto.ContextEntry, _call(Op.ContextGet, {'handle': self.handle, 'key': key}).get('entry'))
 
     def has(self, key):
         """Calls Rust operation context.has; returns its 'exists' field."""
@@ -762,7 +874,7 @@ class ContextStore:
 
     def list(self):
         """Calls Rust operation context.list; returns its 'entries' field."""
-        return _call(Op.ContextList, {'handle': self.handle}).get('entries')
+        return _as_list(dto.ContextListResponseEntriesItem, _call(Op.ContextList, {'handle': self.handle}).get('entries'))
 
     def prompt(self, *, include_context=None, storage_dir=None):
         """Calls Rust operation context.prompt; returns its 'prompt' field."""
@@ -790,11 +902,11 @@ class ContextStore:
 
     def read_lines(self, key, *, start_line=None, end_line=None):
         """Calls Rust operation context.read_lines; returns its 'slice' field."""
-        return _call(Op.ContextReadLines, {'handle': self.handle, 'key': key, 'start_line': start_line, 'end_line': end_line}).get('slice')
+        return _as(dto.ContextReadLinesResponseSlice, _call(Op.ContextReadLines, {'handle': self.handle, 'key': key, 'start_line': start_line, 'end_line': end_line}).get('slice'))
 
     def read_bytes(self, key, *, offset=None, limit=None):
         """Calls Rust operation context.read_bytes; returns its 'slice' field."""
-        return _call(Op.ContextReadBytes, {'handle': self.handle, 'key': key, 'offset': offset, 'limit': limit}).get('slice')
+        return _as(dto.ContextReadBytesResponseSlice, _call(Op.ContextReadBytes, {'handle': self.handle, 'key': key, 'offset': offset, 'limit': limit}).get('slice'))
 
     def read_formatted_slice(self, key, *, start_line=None, end_line=None):
         """Calls Rust operation context.read_formatted; returns its 'output' field."""
@@ -810,7 +922,7 @@ class ContextStore:
 
     def grep(self, key, pattern, *, context_lines=None, max_matches=None):
         """Calls Rust operation context.grep; returns its 'matches' field."""
-        return _call(Op.ContextGrep, {'handle': self.handle, 'key': key, 'pattern': pattern, 'context_lines': context_lines, 'max_matches': max_matches}).get('matches')
+        return _as_list(dto.ContextGrepResponseMatchesItem, _call(Op.ContextGrep, {'handle': self.handle, 'key': key, 'pattern': pattern, 'context_lines': context_lines, 'max_matches': max_matches}).get('matches'))
 
     def append(self, key, content, *, author=None, expected_rev=None):
         """Calls Rust operation context.append; returns its 'revision' field."""
@@ -836,13 +948,13 @@ class ContextStore:
         """Calls Rust operation context.patch; returns its 'revision' field."""
         return _call(Op.ContextPatch, {'handle': self.handle, 'key': key, 'path': path, 'content': content, 'author': author, 'expected_rev': expected_rev}).get('revision')
 
-    def blackboard_action(self, action, *, agent_name=None):
+    def blackboard_action(self, action, *, agent_name=None, **extra):
         """Calls Rust operation context.blackboard.action; returns its 'output' field."""
-        return _call(Op.ContextBlackboardAction, {'handle': self.handle, 'agent_name': agent_name, 'action': action}).get('output')
+        return _call(Op.ContextBlackboardAction, {'handle': self.handle, 'agent_name': agent_name, 'action': action, **extra}).get('output')
 
-    def tool_action(self, tool, *, agent_name=None):
+    def tool_action(self, tool, *, agent_name=None, **extra):
         """Calls Rust operation context.tool_action; returns its 'output' field."""
-        return _call(Op.ContextToolAction, {'handle': self.handle, 'tool': tool, 'agent_name': agent_name}).get('output')
+        return _call(Op.ContextToolAction, {'handle': self.handle, 'tool': tool, 'agent_name': agent_name, **extra}).get('output')
 
     def clear(self):
         """Calls Rust operation context.clear; returns nothing."""
@@ -869,34 +981,59 @@ class ContextStore:
 class ControlPlaneServer:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust control_plane handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.url = None
-        self.address = None
-        self.host = None
-        self.port = None
-        self.database_path = None
-        self.workspace = None
-        self.admin_api_key = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, host=None, port=None, workspace=None, database_path=None, ui_dir=None, admin_api_key=None, cors_origin=None, rate_limit_enabled=None, default_rate_limit=None, decisions_rate_limit=None, max_body_bytes=None, blob_dir=None, provider_api_keys=None):
+    #: The 'url' the creating operation returned.
+    url: Any
+
+    #: The 'address' the creating operation returned.
+    address: Any
+
+    #: The 'host' the creating operation returned.
+    host: Any
+
+    #: The 'port' the creating operation returned.
+    port: Any
+
+    #: The 'database_path' the creating operation returned.
+    database_path: Any
+
+    #: The 'workspace' the creating operation returned.
+    workspace: Any
+
+    #: The 'admin_api_key' the creating operation returned.
+    admin_api_key: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._url = None
+        self._address = None
+        self._host = None
+        self._port = None
+        self._database_path = None
+        self._workspace = None
+        self._admin_api_key = None
+
+    def __init__(self, *, client=None, host=None, port=None, workspace=None, database_path=None, ui_dir=None, admin_api_key=None, cors_origin=None, rate_limit_enabled=None, default_rate_limit=None, decisions_rate_limit=None, max_body_bytes=None, blob_dir=None, provider_api_keys=None):
         """Calls Rust operation control_plane.start and owns the returned handle."""
         data = _call(Op.ControlPlaneStart, {'host': host, 'port': port, 'workspace': workspace, 'database_path': database_path, 'ui_dir': ui_dir, 'admin_api_key': admin_api_key, 'cors_origin': cors_origin, 'rate_limit_enabled': rate_limit_enabled, 'default_rate_limit': default_rate_limit, 'decisions_rate_limit': decisions_rate_limit, 'max_body_bytes': max_body_bytes, 'blob_dir': blob_dir, 'provider_api_keys': provider_api_keys})
-        self._setup(data['handle'], True)
-        self.url = data.get('url')
-        self.address = data.get('address')
-        self.host = data.get('host')
-        self.port = data.get('port')
-        self.database_path = data.get('database_path')
-        self.workspace = data.get('workspace')
-        self.admin_api_key = data.get('admin_api_key')
+        self._setup(client, data['handle'], True)
+        self._url = data.get('url')
+        self._address = data.get('address')
+        self._host = data.get('host')
+        self._port = data.get('port')
+        self._database_path = data.get('database_path')
+        self._workspace = data.get('workspace')
+        self._admin_api_key = data.get('admin_api_key')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust control_plane handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -909,33 +1046,77 @@ class ControlPlaneServer:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def url(self):
+        """The 'url' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._url
+
+    @property
+    def address(self):
+        """The 'address' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._address
+
+    @property
+    def host(self):
+        """The 'host' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._host
+
+    @property
+    def port(self):
+        """The 'port' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._port
+
+    @property
+    def database_path(self):
+        """The 'database_path' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._database_path
+
+    @property
+    def workspace(self):
+        """The 'workspace' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._workspace
+
+    @property
+    def admin_api_key(self):
+        """The 'admin_api_key' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._admin_api_key
+
     def status(self):
         """Calls Rust operation control_plane.status; returns the response."""
-        return _as(dto.ControlPlaneStatusResponse, _call(Op.ControlPlaneStatus, {'handle': self.handle}))
+        return _as(dto.ControlPlaneStatus, _call(Op.ControlPlaneStatus, {'handle': self.handle}))
 
     def stop(self, *, timeout_ms=None):
         """Calls Rust operation control_plane.stop; returns the response."""
-        return _as(dto.ControlPlaneStopResponse, _call(Op.ControlPlaneStop, {'handle': self.handle, 'timeout_ms': timeout_ms}))
+        return _as(dto.ControlPlaneStopResult, _call(Op.ControlPlaneStop, {'handle': self.handle, 'timeout_ms': timeout_ms}))
 
 
 
 class CycleDetector:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust cycle_detector handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, max_repeated_calls=None, window_size=None):
+    def __init__(self, *, client=None, max_repeated_calls=None, window_size=None):
         """Calls Rust operation cycle_detector.create and owns the returned handle."""
         data = _call(Op.CycleDetectorCreate, {'max_repeated_calls': max_repeated_calls, 'window_size': window_size})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust cycle_detector handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -947,6 +1128,11 @@ class CycleDetector:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def record(self, tool_name, *, payload_hash=None):
         """Calls Rust operation cycle_detector.record; returns the response."""
@@ -956,33 +1142,37 @@ class CycleDetector:
         """Calls Rust operation cycle_detector.record_event; returns the response."""
         return _as(dto.CycleDetectorRecordEventResponse, _call(Op.CycleDetectorRecordEvent, {'handle': self.handle, 'tool_name': tool_name, 'payload_json': payload_json}))
 
-    def before_tool(self, *, action=None, payload=None, tool_name=None):
+    def before_tool(self, *, action=None, payload=None, tool_name=None, **extra):
         """Calls Rust operation cycle_detector.before_tool; returns the response."""
-        return _call(Op.CycleDetectorBeforeTool, {'action': action, 'handle': self.handle, 'payload': payload, 'tool_name': tool_name})
+        return _as(dto.CycleDetectorBeforeToolResponse, _call(Op.CycleDetectorBeforeTool, {'action': action, 'handle': self.handle, 'payload': payload, 'tool_name': tool_name, **extra}))
 
     def history(self):
         """Calls Rust operation cycle_detector.history; returns its 'cycles' field."""
-        return _call(Op.CycleDetectorHistory, {'handle': self.handle}).get('cycles')
+        return _as_list(dto.CycleDetectorHistoryResponseCyclesItem, _call(Op.CycleDetectorHistory, {'handle': self.handle}).get('cycles'))
 
 
 
 class DataPlanePolicy:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust data_policy handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, default_mode=None, rules=None, mask_secrets=None, mask_pii=None, custom_patterns=None):
+    def __init__(self, *, client=None, default_mode=None, rules=None, mask_secrets=None, mask_pii=None, custom_patterns=None):
         """Calls Rust operation data_policy.create and owns the returned handle."""
         data = _call(Op.DataPolicyCreate, {'default_mode': default_mode, 'rules': rules, 'mask_secrets': mask_secrets, 'mask_pii': mask_pii, 'custom_patterns': custom_patterns})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust data_policy handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -994,6 +1184,17 @@ class DataPlanePolicy:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    def with_engine(self, engine: Callable[..., Any]):
+        """Installs the host policy_engine engine (a function of the handler arguments, or a coroutine function): Rust keeps it
+        on this handle (ish_ffi_host_callback_open) and the engine methods ask it when they are given no handler. Returns self."""
+        _ish_core._host_callback_open({'owner': self.handle, 'handler': 'policy_engine'}, {'policy_engine': _step(engine, False)})
+        return self
 
     def check(self, *, agent_name=None, source_tool=None, target_tool=None):
         """Calls Rust operation data_policy.check; returns its 'allowed' field."""
@@ -1009,7 +1210,7 @@ class DataPlanePolicy:
 
     def normalize_callback_result(self, action, result):
         """Calls Rust operation data_policy.normalize_callback_result; returns the response."""
-        return _as(dto.DataPolicyNormalizeCallbackResultResponse, _call(Op.DataPolicyNormalizeCallbackResult, {'action': action, 'result': result}))
+        return _as(dto.PolicyDecision, _call(Op.DataPolicyNormalizeCallbackResult, {'action': action, 'result': result}))
 
     def payload_length(self, *, payload=None):
         """Calls Rust operation data_policy.payload_length; returns its 'payload_length' field."""
@@ -1019,54 +1220,60 @@ class DataPlanePolicy:
         """Calls Rust operation data_policy.describe; returns the response."""
         return _as(dto.DataPolicyDescribeResponse, _call(Op.DataPolicyDescribe, {'handle': self.handle}))
 
-    def check_with_engine(self, *, agent_name=None, source_tool=None, target_tool=None, payload=None, policy_engine=None):
+    def check_with_engine(self, *, agent_name=None, source_tool=None, target_tool=None, payload=None, policy_engine: Callable[..., Any] | None=None):
         """Runs Rust operation data_policy.engine.check through ish_ffi_call_with_handlers, blocking; returns the response. policy_engine (a function of the handler arguments; None: not registered, Rust decides)
         serves the host handler of the same name and answers synchronously."""
         return _as(dto.DataPolicyEngineCheckResponse, (_run_host_op_blocking('DataPlanePolicy.check_with_engine', Op.DataPolicyEngineCheck, {'handle': self.handle, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool, 'payload': payload}, {'policy_engine': policy_engine})))
 
-    async def check_with_engine_async(self, *, agent_name=None, source_tool=None, target_tool=None, payload=None, policy_engine=None):
+    async def check_with_engine_async(self, *, agent_name=None, source_tool=None, target_tool=None, payload=None, policy_engine: Callable[..., Any] | None=None):
         """check_with_engine for a coroutine caller: a handler may be a coroutine function. Cancelling the awaiting
         task reaches Rust's cancellation token."""
         return _as(dto.DataPolicyEngineCheckResponse, (await _run_host_op(Op.DataPolicyEngineCheck, {'handle': self.handle, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool, 'payload': payload}, {'policy_engine': policy_engine})))
 
-    def sanitize_with_engine(self, *, payload=None, agent_name=None, source_tool=None, target_tool=None, policy_engine=None):
+    def sanitize_with_engine(self, *, payload=None, agent_name=None, source_tool=None, target_tool=None, policy_engine: Callable[..., Any] | None=None):
         """Runs Rust operation data_policy.engine.sanitize through ish_ffi_call_with_handlers, blocking; returns its 'sanitized' field. policy_engine (a function of the handler arguments; None: not registered, Rust decides)
         serves the host handler of the same name and answers synchronously."""
         return (_run_host_op_blocking('DataPlanePolicy.sanitize_with_engine', Op.DataPolicyEngineSanitize, {'handle': self.handle, 'payload': payload, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool}, {'policy_engine': policy_engine})).get('sanitized')
 
-    async def sanitize_with_engine_async(self, *, payload=None, agent_name=None, source_tool=None, target_tool=None, policy_engine=None):
+    async def sanitize_with_engine_async(self, *, payload=None, agent_name=None, source_tool=None, target_tool=None, policy_engine: Callable[..., Any] | None=None):
         """sanitize_with_engine for a coroutine caller: a handler may be a coroutine function. Cancelling the awaiting
         task reaches Rust's cancellation token."""
         return (await _run_host_op(Op.DataPolicyEngineSanitize, {'handle': self.handle, 'payload': payload, 'agent_name': agent_name, 'source_tool': source_tool, 'target_tool': target_tool}, {'policy_engine': policy_engine})).get('sanitized')
 
-    def unmask_with_engine(self, masker_handle, *, value=None, principal=None, target_tool=None, argument_path=None, fail_closed=None, policy_engine=None):
+    def unmask_with_engine(self, masker_handle, *, value=None, principal=None, target_tool=None, argument_path=None, fail_closed=None, policy_engine: Callable[..., Any] | None=None):
         """Runs Rust operation data_policy.engine.unmask through ish_ffi_call_with_handlers, blocking; returns its 'value' field. policy_engine (a function of the handler arguments; None: not registered, Rust decides)
         serves the host handler of the same name and answers synchronously."""
         return (_run_host_op_blocking('DataPlanePolicy.unmask_with_engine', Op.DataPolicyEngineUnmask, {'handle': self.handle, 'masker_handle': masker_handle, 'value': value, 'principal': principal, 'target_tool': target_tool, 'argument_path': argument_path, 'fail_closed': fail_closed}, {'policy_engine': policy_engine})).get('value')
 
-    async def unmask_with_engine_async(self, masker_handle, *, value=None, principal=None, target_tool=None, argument_path=None, fail_closed=None, policy_engine=None):
+    async def unmask_with_engine_async(self, masker_handle, *, value=None, principal=None, target_tool=None, argument_path=None, fail_closed=None, policy_engine: Callable[..., Any] | None=None):
         """unmask_with_engine for a coroutine caller: a handler may be a coroutine function. Cancelling the awaiting
         task reaches Rust's cancellation token."""
         return (await _run_host_op(Op.DataPolicyEngineUnmask, {'handle': self.handle, 'masker_handle': masker_handle, 'value': value, 'principal': principal, 'target_tool': target_tool, 'argument_path': argument_path, 'fail_closed': fail_closed}, {'policy_engine': policy_engine})).get('value')
 
 
 
+@dataclasses.dataclass
+class DecisionsClientDefaults:
+    """Request fields a DecisionsClient fills in when a request leaves them unset."""
+
+    provider: Any = None
+    model: Any = None
+    base_url: Any = None
+    api_key: Any = None
+
+
 class DecisionsClient:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
+    def _setup(self, client):
+        self._client = client
         self._defaults = {}
 
-    def __init__(self):
-        """The facade; it holds no Rust handle."""
-        self._setup()
-
-    @classmethod
-    def with_defaults(cls, *, provider=None, model=None, base_url=None, api_key=None):
-        """The facade with request fields it fills in when a request leaves them unset."""
-        facade = cls()
-        facade._defaults = _given({'provider': provider, 'model': model, 'base_url': base_url, 'api_key': api_key})
-        return facade
+    def __init__(self, *, client=None, defaults: DecisionsClientDefaults | None = None):
+        """The facade; it holds no Rust handle. `defaults` (DecisionsClientDefaults) are request fields it fills in when a
+        request leaves them unset."""
+        self._setup(client)
+        self._defaults = _given(dict(vars(defaults))) if defaults is not None else {}
 
     def decide(self, input, questions, *, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, provider=None, model=None, base_url=None, api_key=None, timeout=None, retry_attempts=None, max_tokens=None, temperature=None, anthropic_version=None, extra_headers=None):
         """Calls Rust operation model.decide; returns the response."""
@@ -1077,20 +1284,24 @@ class DecisionsClient:
 class DocumentIndex:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust document_index handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, source, *, max_output_chars=None, max_read_lines=None, full_read_chars=None, format_hint=None, handle=None):
+    def __init__(self, source, *, client=None, max_output_chars=None, max_read_lines=None, full_read_chars=None, format_hint=None, handle=None):
         """Calls Rust operation document_index.create and owns the returned handle."""
         data = _call(Op.DocumentIndexCreate, {'max_output_chars': max_output_chars, 'max_read_lines': max_read_lines, 'full_read_chars': full_read_chars, 'source': source, 'format_hint': format_hint, 'handle': handle})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust document_index handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1102,6 +1313,11 @@ class DocumentIndex:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def inspect(self):
         """Calls Rust operation document_index.inspect; returns its 'output' field."""
@@ -1128,20 +1344,24 @@ class DocumentIndex:
 class DurableMailbox:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust durable_mailbox handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, path, *, sqlite_synchronous=None, max_queue_messages=None, max_queue_bytes=None, max_message_bytes=None, max_tenant_backlog_bytes=None, tenant_id=None):
+    def __init__(self, path, *, client=None, sqlite_synchronous=None, max_queue_messages=None, max_queue_bytes=None, max_message_bytes=None, max_tenant_backlog_bytes=None, tenant_id=None):
         """Calls Rust operation events.durable_mailbox.open and owns the returned handle."""
         data = _call(Op.EventsDurableMailboxOpen, {'sqlite_synchronous': sqlite_synchronous, 'path': path, 'max_queue_messages': max_queue_messages, 'max_queue_bytes': max_queue_bytes, 'max_message_bytes': max_message_bytes, 'max_tenant_backlog_bytes': max_tenant_backlog_bytes, 'tenant_id': tenant_id})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust durable_mailbox handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1154,6 +1374,11 @@ class DurableMailbox:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def send(self, topic, payload):
         """Calls Rust operation events.durable_mailbox.send; returns its 'sequence' field."""
         return _call(Op.EventsDurableMailboxSend, {'handle': self.handle, 'topic': topic, 'payload': payload}).get('sequence')
@@ -1164,7 +1389,7 @@ class DurableMailbox:
 
     def claim(self, *, lease_seconds=None):
         """Calls Rust operation events.durable_mailbox.claim; returns its 'claim' field."""
-        return _call(Op.EventsDurableMailboxClaim, {'handle': self.handle, 'lease_seconds': lease_seconds}).get('claim')
+        return _as(dto.EventsDurableMailboxClaimResponseClaim, _call(Op.EventsDurableMailboxClaim, {'handle': self.handle, 'lease_seconds': lease_seconds}).get('claim'))
 
     def ack(self, seq, lease_token):
         """Calls Rust operation events.durable_mailbox.ack; returns its 'acknowledged' field."""
@@ -1188,38 +1413,38 @@ class DurableMailbox:
 
     def quota(self):
         """Calls Rust operation events.durable_mailbox.stats; returns its 'quota' field."""
-        return _call(Op.EventsDurableMailboxStats, {'handle': self.handle}).get('quota')
+        return _as(dto.EventsDurableMailboxStatsResponseQuota, _call(Op.EventsDurableMailboxStats, {'handle': self.handle}).get('quota'))
 
 
 
 class DurableWorkflow:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle, filled into every request that takes one; a DurableWorkflow borrowing a PersistenceStore's handle never releases it, one that created or was given its handle releases it on close()."""
 
-    def _setup(self, handle, owned, workflow_id):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned, workflow_id):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
         self._workflow_id = workflow_id
         self._graph = {'nodes': [], 'edges': {}, 'parallel_edges': {}, 'conditional_edges': {}, 'reducers': {}}
         self._steps = {}
         self._raise_on_pending_approval = None
 
-    def __init__(self, workflow_id, *, sqlite_synchronous=None, sqlite_busy_timeout_ms=None, path=None, mode=None, overflow_policy=None, capacity=None):
-        """Calls Rust operation persistence.create for a new persistence handle the facade owns: close() releases it."""
+    def __init__(self, workflow_id, *, client=None, sqlite_synchronous=None, sqlite_busy_timeout_ms=None, path=None, mode=None, overflow_policy=None, capacity=None, persistence=None):
+        """Calls Rust operation persistence.create for a new persistence handle the facade owns (close() releases it), or, with the persistence argument, borrows that PersistenceStore's handle (close() leaves it open)."""
+        if persistence is not None:
+            self._setup(persistence._client, persistence.handle, False, workflow_id)
+            return
         data = _call(Op.PersistenceCreate, {'sqlite_synchronous': sqlite_synchronous, 'sqlite_busy_timeout_ms': sqlite_busy_timeout_ms, 'path': path, 'mode': mode, 'overflow_policy': overflow_policy, 'capacity': capacity})
-        self._setup(data['handle'], True, workflow_id)
+        self._setup(client, data['handle'], True, workflow_id)
 
     @classmethod
-    def with_persistence_store(cls, owner, workflow_id):
-        """Borrows the PersistenceStore's handle; close() leaves it open (the PersistenceStore owns it)."""
-        facade = cls.__new__(cls)
-        facade._setup(owner.handle, False, workflow_id)
-        return facade
-
-    @classmethod
-    def from_handle(cls, handle, workflow_id):
+    def from_handle(cls, handle, workflow_id, client=None):
         """Wraps a Rust persistence handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True, workflow_id)
+        facade._setup(client, handle, True, workflow_id)
         return facade
 
     def close(self):
@@ -1231,6 +1456,11 @@ class DurableWorkflow:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     @property
     def workflow_id(self):
@@ -1267,18 +1497,18 @@ class DurableWorkflow:
 
     def steps(self, *, workflow_id=None):
         """Calls Rust operation persistence.workflow.steps; returns its 'steps' field."""
-        return _call(Op.PersistenceWorkflowSteps, {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id)}).get('steps')
+        return _as_list(dto.PersistenceWorkflowStepsResponseStepsItem, _call(Op.PersistenceWorkflowSteps, {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id)}).get('steps'))
 
     def execution_claims(self, *, workflow_id=None):
         """Calls Rust operation persistence.workflow.steps; returns its 'execution_claims' field."""
-        return _call(Op.PersistenceWorkflowSteps, {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id)}).get('execution_claims')
+        return _as_list(dto.PersistenceWorkflowStepsResponseExecutionClaimsItem, _call(Op.PersistenceWorkflowSteps, {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id)}).get('execution_claims'))
 
-    def run_host_step(self, step_name, step_key, execute, *, workflow_id=None, position=None, input=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None):
+    def run_host_step(self, step_name, step_key, execute: Callable[[Any], Any], *, workflow_id=None, position=None, input=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None):
         """Runs ish_ffi_workflow_callback_step_run with the facade's handle, blocking; execute(input) serves the step and answers
         synchronously; a failure of execute fails the step and is re-raised."""
         return _run_entry_blocking('DurableWorkflow.run_host_step', 'ish_ffi_workflow_callback_step_run', {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id), 'step_name': step_name, 'step_key': step_key, 'position': position, 'input': input, 'requires_approval': requires_approval, 'retries': retries, 'backoff_seconds': backoff_seconds, 'backoff_factor': backoff_factor}, {'*': _step(execute, False)})
 
-    async def run_host_step_async(self, step_name, step_key, execute, *, workflow_id=None, position=None, input=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None):
+    async def run_host_step_async(self, step_name, step_key, execute: Callable[[Any], Any], *, workflow_id=None, position=None, input=None, requires_approval=None, retries=None, backoff_seconds=None, backoff_factor=None):
         """run_host_step for a coroutine caller: execute may be a coroutine function. Cancelling the awaiting task
         reaches Rust's cancellation token; a failure of execute fails the step and is re-raised."""
         return (await _run_entry('ish_ffi_workflow_callback_step_run', {'handle': self.handle, 'workflow_id': _fill(workflow_id, self._workflow_id), 'step_name': step_name, 'step_key': step_key, 'position': position, 'input': input, 'requires_approval': requires_approval, 'retries': retries, 'backoff_seconds': backoff_seconds, 'backoff_factor': backoff_factor}, {'*': _step(execute, False)}))
@@ -1289,68 +1519,46 @@ class DurableWorkflow:
         self._raise_on_pending_approval = enabled
         return self
 
-    def _handler(self, step_id, handler):
-        """A handler name served by run()'s fallback, or the node's own callback registered under the node id."""
-        if isinstance(handler, str):
-            return handler
-        self._steps[step_id] = handler
-        return step_id
+    def _node(self, id, kind, handler, options, **fields):
+        """Appends a node served by handler (a function or coroutine function of the input), registered under the node id."""
+        if not callable(handler):
+            raise TypeError('handler must be a function of the step input')
+        self._steps[id] = handler
+        self._graph['nodes'].append({**_given(dataclasses.asdict(options) if options else {}), **fields, 'id': id, 'kind': kind, 'handler': id})
+        return self
 
     def entry(self, step_id):
         """Sets the entry node."""
         self._graph['entry'] = step_id
         return self
 
-    def add_step(self, step_id, handler, **options):
-        """Appends a step node; handler is a handler name (served by run()'s fallback) or the node's callback(input).
-        options are node fields (requires_approval, compensate, retries, ...)."""
-        self._graph['nodes'].append({'id': step_id, 'kind': 'step', 'handler': self._handler(step_id, handler), **options})
-        return self
+    def add_step(self, id, handler: Callable[[Any], Any], options: WorkflowStepOptions | None = None):
+        """Appends a step node served by handler(input) (a function or coroutine function), registered under the node id."""
+        return self._node(id, 'step', handler, options)
 
-    def add_node(self, step_id, handler, **options):
-        """add_step."""
-        return self.add_step(step_id, handler, **options)
-
-    def add_join_step(self, step_id, handler, **options):
+    def add_join_step(self, id, handler: Callable[[Any], Any], options: WorkflowStepOptions | None = None):
         """Appends a join step node: Rust runs it once every incoming parallel branch has finished."""
-        return self.add_step(step_id, handler, join=True, **options)
+        return self._node(id, 'step', handler, options, join=True)
 
-    def add_join_node(self, step_id, handler, **options):
-        """add_join_step."""
-        return self.add_join_step(step_id, handler, **options)
-
-    def add_map_step(self, step_id, handler, items_path, output_key, max_concurrency=None, **options):
+    def add_map_step(self, id, handler: Callable[[Any], Any], items_path, output_key, max_concurrency=None, options: WorkflowStepOptions | None = None):
         """Appends a map_fan_out node over the list at items_path, collecting results under output_key."""
-        options.update({'items_path': items_path, 'output_key': output_key, 'max_concurrency': max_concurrency})
-        self._graph['nodes'].append({'id': step_id, 'kind': 'map_fan_out', 'handler': self._handler(step_id, handler), **options})
+        return self._node(id, 'map_fan_out', handler, options, items_path=items_path, output_key=output_key,
+                          max_concurrency=max_concurrency)
+
+    def add_edge(self, from_, to):
+        """Adds an edge from_ -> to."""
+        self._graph['edges'].setdefault(from_, []).append(to)
         return self
 
-    def add_map_node(self, step_id, handler, items_path, output_key, max_concurrency=None, **options):
-        """add_map_step."""
-        return self.add_map_step(step_id, handler, items_path, output_key, max_concurrency, **options)
-
-    def add_edge(self, source, target):
-        """Adds an edge source -> target."""
-        self._graph['edges'].setdefault(source, []).append(target)
+    def add_parallel(self, from_, *targets):
+        """Adds parallel edges from_ -> targets."""
+        self._graph['parallel_edges'][from_] = list(targets)
         return self
 
-    def add_parallel(self, source, *targets):
-        """Adds parallel edges source -> targets."""
-        self._graph['parallel_edges'][source] = list(targets)
+    def add_conditional(self, from_, branches, default_to):
+        """Routes from from_ to the first branch whose condition holds (evaluated by Rust), else default_to."""
+        self._graph['conditional_edges'][from_] = {'branches': list(branches), 'default': default_to}
         return self
-
-    def add_parallel_edges(self, source, *targets):
-        """add_parallel."""
-        return self.add_parallel(source, *targets)
-
-    def add_conditional(self, source, branches, default):
-        """Routes from source to the first branch whose condition holds (evaluated by Rust), else default."""
-        self._graph['conditional_edges'][source] = {'branches': list(branches), 'default': default}
-        return self
-
-    def add_conditional_edges(self, source, branches, default):
-        """add_conditional."""
-        return self.add_conditional(source, branches, default)
 
     def set_reducer(self, field, reducer):
         """Sets how Rust merges a state field written by several steps."""
@@ -1361,10 +1569,6 @@ class DurableWorkflow:
         """Caps the number of steps Rust runs."""
         self._graph['max_steps'] = value
         return self
-
-    def with_max_steps(self, value):
-        """max_steps."""
-        return self.max_steps(value)
 
     def compensate_on_failure(self, enabled):
         """Asks Rust to run the compensation handlers of completed steps when the run fails."""
@@ -1380,41 +1584,40 @@ class DurableWorkflow:
         """Calls Rust operation workflow.graph.validate on the assembled graph."""
         return _call(Op.WorkflowGraphValidate, {'graph': self.graph()})
 
-    def run(self, initial_state, fallback=None):
-        """Runs the graph through ish_ffi_workflow_graph_run with the facade's handle, blocking: inline step callbacks serve their
-        nodes and fallback(name, input) (may be None) serves handler names, each answering synchronously; without a
-        fallback Rust fails before running a step nobody serves. A run paused for approval returns its response unless
+    def run(self, initial_state):
+        """Runs the graph through ish_ffi_workflow_graph_run with the facade's handle, blocking: each node's callback serves it,
+        answering synchronously. A run paused for approval returns its response unless
         raise_on_pending_approval(True) is set; then Rust fails it with ApprovalRequiredError."""
-        return _run_entry_blocking('DurableWorkflow.run', 'ish_ffi_workflow_graph_run', {'handle': self.handle, 'workflow_id': self._workflow_id, 'graph': self.graph(), 'initial_state': initial_state, 'registered_handlers': _registered(self._steps, fallback), 'raise_on_pending_approval': self._raise_on_pending_approval}, _graph_handlers(self._steps, fallback))
+        return _run_entry_blocking('DurableWorkflow.run', 'ish_ffi_workflow_graph_run', {'handle': self.handle, 'workflow_id': self._workflow_id, 'graph': self.graph(), 'initial_state': initial_state, 'registered_handlers': list(self._steps), 'raise_on_pending_approval': self._raise_on_pending_approval}, _graph_handlers(self._steps))
 
-    async def run_async(self, initial_state, fallback=None):
+    async def run_async(self, initial_state):
         """run() for a coroutine caller: callbacks may be coroutine functions and may run concurrently. Cancelling the
         awaiting task reaches Rust's cancellation token."""
-        return await _run_entry('ish_ffi_workflow_graph_run', {'handle': self.handle, 'workflow_id': self._workflow_id, 'graph': self.graph(), 'initial_state': initial_state, 'registered_handlers': _registered(self._steps, fallback), 'raise_on_pending_approval': self._raise_on_pending_approval}, _graph_handlers(self._steps, fallback))
+        return await _run_entry('ish_ffi_workflow_graph_run', {'handle': self.handle, 'workflow_id': self._workflow_id, 'graph': self.graph(), 'initial_state': initial_state, 'registered_handlers': list(self._steps), 'raise_on_pending_approval': self._raise_on_pending_approval}, _graph_handlers(self._steps))
 
 
 
 class EvaluationClient:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def parse_jsonl(self, text):
         """Calls Rust operation eval.parse_jsonl; returns its 'cases' field."""
-        return _call(Op.EvalParseJsonl, {'text': text}).get('cases')
+        return _as_list(dto.EvalParseJsonlResponseCasesItem, _call(Op.EvalParseJsonl, {'text': text}).get('cases'))
 
     def format_scoreboard(self, suite):
         """Calls Rust operation eval.format_scoreboard; returns its 'scoreboard' field."""
         return _call(Op.EvalFormatScoreboard, {'suite': suite}).get('scoreboard')
 
-    def case_id(self, *, input=None, id=None):
+    def case_id(self, *, input=None, id=None, **extra):
         """Calls Rust operation eval.case_id; returns its 'id' field."""
-        return _call(Op.EvalCaseId, {'input': input, 'id': id}).get('id')
+        return _call(Op.EvalCaseId, {'input': input, 'id': id, **extra}).get('id')
 
     def normalize_concurrency(self, *, concurrency=None):
         """Calls Rust operation eval.normalize_concurrency; returns its 'concurrency' field."""
@@ -1424,33 +1627,33 @@ class EvaluationClient:
         """Calls Rust operation eval.validate_cases; returns its 'cases' field."""
         return _call(Op.EvalValidateCases, {'cases': cases}).get('cases')
 
-    def evaluate_case(self, *, case=None, result=None, content=None, case_id=None, execution_error=None, cancelled=None, history=None, duration_ms=None, total_tokens=None, total_cost_usd=None, expected_tools=None, expected_tool_sequence=None, expected_tool_calls=None, forbidden_tools=None, expected_output_contains=None, expected_regex=None, expected_output_schema=None, max_turns=None, max_tokens=None, agent_result=None):
+    def evaluate_case(self, *, case=None, result=None, content=None, case_id=None, execution_error=None, cancelled=None, history=None, duration_ms=None, total_tokens=None, total_cost_usd=None, expected_tools=None, expected_tool_sequence=None, expected_tool_calls=None, forbidden_tools=None, expected_output_contains=None, expected_regex=None, expected_output_schema=None, max_turns=None, max_tokens=None, agent_result=None, **extra):
         """Calls Rust operation eval.case; returns the response."""
-        return _as(dto.EvalCaseResponse, _call(Op.EvalCase, {'case': case, 'result': result, 'content': content, 'case_id': case_id, 'execution_error': execution_error, 'cancelled': cancelled, 'history': history, 'duration_ms': duration_ms, 'total_tokens': total_tokens, 'total_cost_usd': total_cost_usd, 'expected_tools': expected_tools, 'expected_tool_sequence': expected_tool_sequence, 'expected_tool_calls': expected_tool_calls, 'forbidden_tools': forbidden_tools, 'expected_output_contains': expected_output_contains, 'expected_regex': expected_regex, 'expected_output_schema': expected_output_schema, 'max_turns': max_turns, 'max_tokens': max_tokens, 'agent_result': agent_result}))
+        return _as(dto.EvalCaseResponse, _call(Op.EvalCase, {'case': case, 'result': result, 'content': content, 'case_id': case_id, 'execution_error': execution_error, 'cancelled': cancelled, 'history': history, 'duration_ms': duration_ms, 'total_tokens': total_tokens, 'total_cost_usd': total_cost_usd, 'expected_tools': expected_tools, 'expected_tool_sequence': expected_tool_sequence, 'expected_tool_calls': expected_tool_calls, 'forbidden_tools': forbidden_tools, 'expected_output_contains': expected_output_contains, 'expected_regex': expected_regex, 'expected_output_schema': expected_output_schema, 'max_turns': max_turns, 'max_tokens': max_tokens, 'agent_result': agent_result, **extra}))
 
-    def assert_case(self, *, content=None, turns=None, total_tokens=None, tools_called=None, expected_tools=None, expected_tool_sequence=None, expected_tool_calls=None, observed_tool_calls=None, forbidden_tools=None, expected_output_contains=None, expected_regex=None, expected_output_schema=None, max_turns=None, max_tokens=None):
+    def assert_case(self, *, content=None, turns=None, total_tokens=None, tools_called=None, expected_tools=None, expected_tool_sequence=None, expected_tool_calls=None, observed_tool_calls=None, forbidden_tools=None, expected_output_contains=None, expected_regex=None, expected_output_schema=None, max_turns=None, max_tokens=None, **extra):
         """Calls Rust operation eval.assert; returns the response."""
-        return _as(dto.EvalAssertResponse, _call(Op.EvalAssert, {'content': content, 'turns': turns, 'total_tokens': total_tokens, 'tools_called': tools_called, 'expected_tools': expected_tools, 'expected_tool_sequence': expected_tool_sequence, 'expected_tool_calls': expected_tool_calls, 'observed_tool_calls': observed_tool_calls, 'forbidden_tools': forbidden_tools, 'expected_output_contains': expected_output_contains, 'expected_regex': expected_regex, 'expected_output_schema': expected_output_schema, 'max_turns': max_turns, 'max_tokens': max_tokens}))
+        return _as(dto.EvalAssertResponse, _call(Op.EvalAssert, {'content': content, 'turns': turns, 'total_tokens': total_tokens, 'tools_called': tools_called, 'expected_tools': expected_tools, 'expected_tool_sequence': expected_tool_sequence, 'expected_tool_calls': expected_tool_calls, 'observed_tool_calls': observed_tool_calls, 'forbidden_tools': forbidden_tools, 'expected_output_contains': expected_output_contains, 'expected_regex': expected_regex, 'expected_output_schema': expected_output_schema, 'max_turns': max_turns, 'max_tokens': max_tokens, **extra}))
 
-    def aggregate(self, *, results=None):
+    def aggregate(self, *, results=None, **extra):
         """Calls Rust operation eval.aggregate; returns the response."""
-        return _as(dto.EvalAggregateResponse, _call(Op.EvalAggregate, {'results': results}))
+        return _as(dto.EvalAggregateResponse, _call(Op.EvalAggregate, {'results': results, **extra}))
 
     def build_suite(self, cases, *, handle=None, run_id=None, captures=None, capture_artifact=None, capture_inputs=None):
         """Calls Rust operation eval.suite; returns the response."""
         return _as(dto.EvalSuiteResponse, _call(Op.EvalSuite, {'handle': handle, 'run_id': run_id, 'captures': captures, 'capture_artifact': capture_artifact, 'capture_inputs': capture_inputs, 'cases': cases}))
 
-    def prepare_run(self, cases, *, concurrency=None, handle=None, run_id=None, claimed_at=None, capture_artifact=None, capture_inputs=None, scheduler=None):
+    def prepare_run(self, cases, *, concurrency=None, handle=None, run_id=None, claimed_at=None, capture_artifact=None, capture_inputs=None, scheduler=None, **extra):
         """Calls Rust operation eval.run.prepare; returns the response."""
-        return _as(dto.EvalRunPrepareResponse, _call(Op.EvalRunPrepare, {'cases': cases, 'concurrency': concurrency, 'handle': handle, 'run_id': run_id, 'claimed_at': claimed_at, 'capture_artifact': capture_artifact, 'capture_inputs': capture_inputs, 'scheduler': scheduler}))
+        return _as(dto.EvalRunPrepareResponse, _call(Op.EvalRunPrepare, {'cases': cases, 'concurrency': concurrency, 'handle': handle, 'run_id': run_id, 'claimed_at': claimed_at, 'capture_artifact': capture_artifact, 'capture_inputs': capture_inputs, 'scheduler': scheduler, **extra}))
 
-    def record_run_case(self, *, start_timer=None, timer_handle=None, case=None, agent_result=None, duration_ms=None, result=None, run_handle=None, assignment_id=None):
+    def record_run_case(self, *, start_timer=None, timer_handle=None, case=None, agent_result=None, duration_ms=None, result=None, run_handle=None, assignment_id=None, **extra):
         """Calls Rust operation eval.run.record_case; returns the response."""
-        return _as(dto.EvalRunRecordCaseResponse, _call(Op.EvalRunRecordCase, {'start_timer': start_timer, 'timer_handle': timer_handle, 'case': case, 'agent_result': agent_result, 'duration_ms': duration_ms, 'result': result, 'run_handle': run_handle, 'assignment_id': assignment_id}))
+        return _as(dto.EvalRunRecordCaseResponse, _call(Op.EvalRunRecordCase, {'start_timer': start_timer, 'timer_handle': timer_handle, 'case': case, 'agent_result': agent_result, 'duration_ms': duration_ms, 'result': result, 'run_handle': run_handle, 'assignment_id': assignment_id, **extra}))
 
-    def finish_run(self, *, status=None, cases=None, captures=None, capture_artifact=None, capture_inputs=None, handle=None, run_id=None, run_handle=None):
+    def finish_run(self, *, status=None, cases=None, captures=None, capture_artifact=None, capture_inputs=None, handle=None, run_id=None, run_handle=None, **extra):
         """Calls Rust operation eval.run.finish; returns the response."""
-        return _as(dto.EvalRunFinishResponse, _call(Op.EvalRunFinish, {'status': status, 'cases': cases, 'captures': captures, 'capture_artifact': capture_artifact, 'capture_inputs': capture_inputs, 'handle': handle, 'run_id': run_id, 'run_handle': run_handle}))
+        return _as(dto.EvalRunFinishResponse, _call(Op.EvalRunFinish, {'status': status, 'cases': cases, 'captures': captures, 'capture_artifact': capture_artifact, 'capture_inputs': capture_inputs, 'handle': handle, 'run_id': run_id, 'run_handle': run_handle, **extra}))
 
     def replay_artifact(self, artifact, *, require_replayable=None):
         """Calls Rust operation eval.replay_artifact; returns the response."""
@@ -1490,29 +1693,36 @@ class EvaluationClient:
 
     def list_runs(self, handle, *, limit=None):
         """Calls Rust operation eval.run.list; returns its 'runs' field."""
-        return _call(Op.EvalRunList, {'handle': handle, 'limit': limit}).get('runs')
+        return _as_list(dto.EvalRunListResponseRunsItem, _call(Op.EvalRunList, {'handle': handle, 'limit': limit}).get('runs'))
 
 
 
 class EventBus:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust events handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.topic_grammar = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, subscription_buffer=None, grammar=None, diagnostic_capacity=None):
+    #: The 'topic_grammar' the creating operation returned.
+    topic_grammar: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._topic_grammar = None
+
+    def __init__(self, *, client=None, subscription_buffer=None, grammar=None, diagnostic_capacity=None):
         """Calls Rust operation events.create and owns the returned handle."""
         data = _call(Op.EventsCreate, {'subscription_buffer': subscription_buffer, 'grammar': grammar, 'diagnostic_capacity': diagnostic_capacity})
-        self._setup(data['handle'], True)
-        self.topic_grammar = data.get('grammar')
+        self._setup(client, data['handle'], True)
+        self._topic_grammar = data.get('grammar')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust events handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1525,13 +1735,23 @@ class EventBus:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def topic_grammar(self):
+        """The 'topic_grammar' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._topic_grammar
+
     def publish(self, topic, *, payload=None, source=None, payload_text=None):
         """Calls Rust operation events.publish; returns its 'event' field."""
-        return _call(Op.EventsPublish, {'handle': self.handle, 'topic': topic, 'payload': payload, 'source': source, 'payload_text': payload_text}).get('event')
+        return _as(dto.EventsPublishResponseEvent, _call(Op.EventsPublish, {'handle': self.handle, 'topic': topic, 'payload': payload, 'source': source, 'payload_text': payload_text}).get('event'))
 
     def publish_batch(self, events, *, source=None):
         """Calls Rust operation events.publish_batch; returns its 'events' field."""
-        return _call(Op.EventsPublishBatch, {'handle': self.handle, 'events': events, 'source': source}).get('events')
+        return _as_list(dto.EventsPublishBatchResponseEventsItem, _call(Op.EventsPublishBatch, {'handle': self.handle, 'events': events, 'source': source}).get('events'))
 
     def subscribe(self, *, pattern=None):
         """Calls Rust operation events.subscribe; returns its 'subscription' field."""
@@ -1551,7 +1771,7 @@ class EventBus:
 
     def history(self):
         """Calls Rust operation events.history; returns its 'events' field."""
-        return _call(Op.EventsHistory, {'handle': self.handle}).get('events')
+        return _as_list(dto.EventsHistoryResponseEventsItem, _call(Op.EventsHistory, {'handle': self.handle}).get('events'))
 
     def clear_history(self):
         """Calls Rust operation events.clear_history; returns nothing."""
@@ -1559,7 +1779,7 @@ class EventBus:
 
     def inbox(self, agent, *, since_timestamp=None, unread_only=None):
         """Calls Rust operation events.inbox; returns its 'events' field."""
-        return _call(Op.EventsInbox, {'handle': self.handle, 'agent': agent, 'since_timestamp': since_timestamp, 'unread_only': unread_only}).get('events')
+        return _as_list(dto.EventsInboxResponseEventsItem, _call(Op.EventsInbox, {'handle': self.handle, 'agent': agent, 'since_timestamp': since_timestamp, 'unread_only': unread_only}).get('events'))
 
     def matches_topic(self, topic, *, pattern=None):
         """Calls Rust operation events.matches_topic; returns its 'matches' field."""
@@ -1586,20 +1806,24 @@ class EventBus:
 class GuardrailChecker:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust guardrail handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, denied_commands=None, blocked_keywords=None):
+    def __init__(self, *, client=None, denied_commands=None, blocked_keywords=None):
         """Calls Rust operation guardrail.create and owns the returned handle."""
         data = _call(Op.GuardrailCreate, {'denied_commands': denied_commands, 'blocked_keywords': blocked_keywords})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust guardrail handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1612,37 +1836,42 @@ class GuardrailChecker:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def check(self, payload):
         """Calls Rust operation guardrail.check; returns its 'violation' field."""
-        return _call(Op.GuardrailCheck, {'handle': self.handle, 'payload': payload}).get('violation')
+        return _as(dto.GuardrailCheckResponseViolation, _call(Op.GuardrailCheck, {'handle': self.handle, 'payload': payload}).get('violation'))
 
     def check_all(self, handles, stage, payload):
         """Calls Rust operation guardrail.check_all; returns its 'violation' field."""
-        return _call(Op.GuardrailCheckAll, {'handles': handles, 'stage': stage, 'payload': payload}).get('violation')
+        return _as(dto.GuardrailCheckAllResponseViolation, _call(Op.GuardrailCheckAll, {'handles': handles, 'stage': stage, 'payload': payload}).get('violation'))
 
 
 
 class HttpServerPolicy:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
-    def validate_bind(self, *, host=None, has_auth_token=None, request_timeout_seconds=None, port=None, max_body_bytes=None, public_base_url=None, webhook_url=None, webhook_timeout_seconds=None, handler_timeout_ms=None, keepalive_seconds=None):
+    def validate_bind(self, *, host=None, has_auth_token=None, request_timeout_seconds=None, port=None, max_body_bytes=None, public_base_url=None, webhook_url=None, webhook_timeout_seconds=None, handler_timeout_ms=None, keepalive_seconds=None, **extra):
         """Calls Rust operation server.validate_bind; returns the response."""
-        return _as(dto.ServerValidateBindResponse, _call(Op.ServerValidateBind, {'host': host, 'has_auth_token': has_auth_token, 'request_timeout_seconds': request_timeout_seconds, 'port': port, 'max_body_bytes': max_body_bytes, 'public_base_url': public_base_url, 'webhook_url': webhook_url, 'webhook_timeout_seconds': webhook_timeout_seconds, 'handler_timeout_ms': handler_timeout_ms, 'keepalive_seconds': keepalive_seconds}))
+        return _as(dto.ServerValidateBindResponse, _call(Op.ServerValidateBind, {'host': host, 'has_auth_token': has_auth_token, 'request_timeout_seconds': request_timeout_seconds, 'port': port, 'max_body_bytes': max_body_bytes, 'public_base_url': public_base_url, 'webhook_url': webhook_url, 'webhook_timeout_seconds': webhook_timeout_seconds, 'handler_timeout_ms': handler_timeout_ms, 'keepalive_seconds': keepalive_seconds, **extra}))
 
-    def validate_request(self, *, auth_token=None, authorization=None, content_length=None, transfer_encoding=None, has_content_length=None, max_body_bytes=None):
+    def validate_request(self, *, auth_token=None, authorization=None, content_length=None, transfer_encoding=None, has_content_length=None, max_body_bytes=None, **extra):
         """Calls Rust operation server.validate_request; returns the response."""
-        return _as(dto.ServerValidateRequestResponse, _call(Op.ServerValidateRequest, {'auth_token': auth_token, 'authorization': authorization, 'content_length': content_length, 'transfer_encoding': transfer_encoding, 'has_content_length': has_content_length, 'max_body_bytes': max_body_bytes}))
+        return _as(dto.ServerValidateRequestResponse, _call(Op.ServerValidateRequest, {'auth_token': auth_token, 'authorization': authorization, 'content_length': content_length, 'transfer_encoding': transfer_encoding, 'has_content_length': has_content_length, 'max_body_bytes': max_body_bytes, **extra}))
 
-    def plan_route(self, method, target, *, body=None, accept=None):
+    def plan_route(self, method, target, *, body=None, accept=None, **extra):
         """Calls Rust operation server.route; returns the response."""
-        return _as(dto.ServerRouteResponse, _call(Op.ServerRoute, {'method': method, 'target': target, 'body': body, 'accept': accept}))
+        return _as(dto.HttpRoutePlan, _call(Op.ServerRoute, {'method': method, 'target': target, 'body': body, 'accept': accept, **extra}))
 
     def response_plan(self, *, outcome=None, data=None, error=None, path=None, snapshot_id=None, reason=None, action=None, resume_url=None, public_base_url=None, status=None):
         """Calls Rust operation server.response_plan; returns the response."""
@@ -1656,9 +1885,9 @@ class HttpServerPolicy:
         """Calls Rust operation server.stream_record; returns its 'record' field."""
         return _call(Op.ServerStreamRecord, {'format': format, 'event_type': event_type, 'data': data, 'comment': comment, 'event_source': event_source, 'chunked': chunked}).get('record')
 
-    def sse_frame(self, *, event_type=None, data=None, comment=None):
+    def sse_frame(self, *, event_type=None, data=None, comment=None, **extra):
         """Calls Rust operation server.sse_frame; returns its 'frame' field."""
-        return _call(Op.ServerSseFrame, {'event_type': event_type, 'data': data, 'comment': comment}).get('frame')
+        return _call(Op.ServerSseFrame, {'event_type': event_type, 'data': data, 'comment': comment, **extra}).get('frame')
 
     def json_body(self, data):
         """Calls Rust operation server.json_body; returns the response."""
@@ -1677,22 +1906,29 @@ class HttpServerPolicy:
 class McpClient:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust mcp_transport handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.transport = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, command=None, url=None, cwd=None, env=None, headers=None, timeout=None, client_name=None, client_version=None, max_catalog_pages=None):
+    #: The 'transport' the creating operation returned.
+    transport: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._transport = None
+
+    def __init__(self, *, client=None, command=None, url=None, cwd=None, env=None, headers=None, timeout=None, client_name=None, client_version=None, max_catalog_pages=None):
         """Calls Rust operation mcp.transport.start and owns the returned handle."""
         data = _call(Op.McpTransportStart, {'command': command, 'url': url, 'cwd': cwd, 'env': env, 'headers': headers, 'timeout': timeout, 'client_name': client_name, 'client_version': client_version, 'max_catalog_pages': max_catalog_pages})
-        self._setup(data['handle'], True)
-        self.transport = data.get('transport')
+        self._setup(client, data['handle'], True)
+        self._transport = data.get('transport')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust mcp_transport handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1704,6 +1940,16 @@ class McpClient:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def transport(self):
+        """The 'transport' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._transport
 
     def list_tools(self):
         """Calls Rust operation mcp.transport.list_tools; returns its 'tools' field, each operation tool bound to run through Rust."""
@@ -1746,27 +1992,27 @@ class McpClient:
 class McpToolSet:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust mcp_transport handle, filled into every request that takes one; a McpToolSet borrowing a McpClient's handle never releases it, one that created or was given its handle releases it on close()."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, command=None, url=None, cwd=None, env=None, headers=None, timeout=None, client_name=None, client_version=None, max_catalog_pages=None):
-        """Calls Rust operation mcp.transport.start for a new mcp_transport handle the facade owns: close() releases it."""
+    def __init__(self, *, client=None, command=None, url=None, cwd=None, env=None, headers=None, timeout=None, client_name=None, client_version=None, max_catalog_pages=None, mcp_transport=None):
+        """Calls Rust operation mcp.transport.start for a new mcp_transport handle the facade owns (close() releases it), or, with the mcp_transport argument, borrows that McpClient's handle (close() leaves it open)."""
+        if mcp_transport is not None:
+            self._setup(mcp_transport._client, mcp_transport.handle, False)
+            return
         data = _call(Op.McpTransportStart, {'command': command, 'url': url, 'cwd': cwd, 'env': env, 'headers': headers, 'timeout': timeout, 'client_name': client_name, 'client_version': client_version, 'max_catalog_pages': max_catalog_pages})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def with_mcp_client(cls, owner):
-        """Borrows the McpClient's handle; close() leaves it open (the McpClient owns it)."""
-        facade = cls.__new__(cls)
-        facade._setup(owner.handle, False)
-        return facade
-
-    @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust mcp_transport handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1779,6 +2025,11 @@ class McpToolSet:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def tools(self):
         """Calls Rust operation mcp.transport.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust."""
         return _bound_tools(_call(Op.McpTransportAgentTools, {'handle': self.handle}).get('tools'))
@@ -1788,20 +2039,24 @@ class McpToolSet:
 class MemoryStore:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust memory handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, default_scope=None, namespace=None, persistence=None):
+    def __init__(self, *, client=None, default_scope=None, persistence_handle=None, namespace=None, persistence=None):
         """Calls Rust operation memory.create and owns the returned handle."""
-        data = _call(Op.MemoryCreate, {'default_scope': default_scope, 'persistence_handle': _handle_of(persistence), 'namespace': namespace})
-        self._setup(data['handle'], True)
+        data = _call(Op.MemoryCreate, {'default_scope': default_scope, 'persistence_handle': _fill(_handle_of(persistence), persistence_handle), 'namespace': namespace})
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust memory handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1813,6 +2068,11 @@ class MemoryStore:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def store(self, key, content, *, scope=None):
         """Calls Rust operation memory.store; returns nothing."""
@@ -1847,20 +2107,24 @@ class MemoryStore:
 class MetricsInterceptor:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust metrics handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """Calls Rust operation metrics.create and owns the returned handle."""
         data = _call(Op.MetricsCreate, {})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust metrics handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1872,6 +2136,11 @@ class MetricsInterceptor:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def on_lifecycle(self, request):
         """Calls Rust operation metrics.on_lifecycle; returns nothing."""
@@ -1914,30 +2183,30 @@ class MetricsInterceptor:
 class ModelProviders:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
-    def anthropic(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None):
+    def anthropic(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None, provider=None):
         """Calls Rust operation model.config; returns its 'config' field."""
         return _as(dto.ModelConfig, _call(Op.ModelConfig, {'provider': 'anthropic', 'model': model, 'base_url': base_url, 'api_key': api_key, 'temperature': temperature, 'retry_attempts': retry_attempts, 'max_output_tokens': max_output_tokens, 'timeout': timeout, 'reasoning_effort': reasoning_effort, 'store': store, 'anthropic_prompt_caching': anthropic_prompt_caching, 'stream_options_include_usage': stream_options_include_usage, 'prompt_cost_per_million_tokens': prompt_cost_per_million_tokens, 'completion_cost_per_million_tokens': completion_cost_per_million_tokens, 'cached_prompt_cost_per_million_tokens': cached_prompt_cost_per_million_tokens, 'cache_write_cost_per_million_tokens': cache_write_cost_per_million_tokens, 'extra_headers': extra_headers, 'extra_body': extra_body, 'connect_timeout': connect_timeout, 'retry_backoff_base': retry_backoff_base, 'retry_backoff_max': retry_backoff_max, 'sse_max_line_bytes': sse_max_line_bytes}).get('config'))
 
-    def gemini(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None):
+    def gemini(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None, provider=None):
         """Calls Rust operation model.config; returns its 'config' field."""
         return _as(dto.ModelConfig, _call(Op.ModelConfig, {'provider': 'gemini', 'model': model, 'base_url': base_url, 'api_key': api_key, 'temperature': temperature, 'retry_attempts': retry_attempts, 'max_output_tokens': max_output_tokens, 'timeout': timeout, 'reasoning_effort': reasoning_effort, 'store': store, 'anthropic_prompt_caching': anthropic_prompt_caching, 'stream_options_include_usage': stream_options_include_usage, 'prompt_cost_per_million_tokens': prompt_cost_per_million_tokens, 'completion_cost_per_million_tokens': completion_cost_per_million_tokens, 'cached_prompt_cost_per_million_tokens': cached_prompt_cost_per_million_tokens, 'cache_write_cost_per_million_tokens': cache_write_cost_per_million_tokens, 'extra_headers': extra_headers, 'extra_body': extra_body, 'connect_timeout': connect_timeout, 'retry_backoff_base': retry_backoff_base, 'retry_backoff_max': retry_backoff_max, 'sse_max_line_bytes': sse_max_line_bytes}).get('config'))
 
-    def openai_chat(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None):
+    def openai_chat(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None, provider=None):
         """Calls Rust operation model.config; returns its 'config' field."""
         return _as(dto.ModelConfig, _call(Op.ModelConfig, {'provider': 'openai_chat', 'model': model, 'base_url': base_url, 'api_key': api_key, 'temperature': temperature, 'retry_attempts': retry_attempts, 'max_output_tokens': max_output_tokens, 'timeout': timeout, 'reasoning_effort': reasoning_effort, 'store': store, 'anthropic_prompt_caching': anthropic_prompt_caching, 'stream_options_include_usage': stream_options_include_usage, 'prompt_cost_per_million_tokens': prompt_cost_per_million_tokens, 'completion_cost_per_million_tokens': completion_cost_per_million_tokens, 'cached_prompt_cost_per_million_tokens': cached_prompt_cost_per_million_tokens, 'cache_write_cost_per_million_tokens': cache_write_cost_per_million_tokens, 'extra_headers': extra_headers, 'extra_body': extra_body, 'connect_timeout': connect_timeout, 'retry_backoff_base': retry_backoff_base, 'retry_backoff_max': retry_backoff_max, 'sse_max_line_bytes': sse_max_line_bytes}).get('config'))
 
-    def openai_responses(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None):
+    def openai_responses(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None, provider=None):
         """Calls Rust operation model.config; returns its 'config' field."""
         return _as(dto.ModelConfig, _call(Op.ModelConfig, {'provider': 'openai_responses', 'model': model, 'base_url': base_url, 'api_key': api_key, 'temperature': temperature, 'retry_attempts': retry_attempts, 'max_output_tokens': max_output_tokens, 'timeout': timeout, 'reasoning_effort': reasoning_effort, 'store': store, 'anthropic_prompt_caching': anthropic_prompt_caching, 'stream_options_include_usage': stream_options_include_usage, 'prompt_cost_per_million_tokens': prompt_cost_per_million_tokens, 'completion_cost_per_million_tokens': completion_cost_per_million_tokens, 'cached_prompt_cost_per_million_tokens': cached_prompt_cost_per_million_tokens, 'cache_write_cost_per_million_tokens': cache_write_cost_per_million_tokens, 'extra_headers': extra_headers, 'extra_body': extra_body, 'connect_timeout': connect_timeout, 'retry_backoff_base': retry_backoff_base, 'retry_backoff_max': retry_backoff_max, 'sse_max_line_bytes': sse_max_line_bytes}).get('config'))
 
-    def openai_compatible(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None):
+    def openai_compatible(self, *, model=None, base_url=None, api_key=None, temperature=None, retry_attempts=None, max_output_tokens=None, timeout=None, reasoning_effort=None, store=None, anthropic_prompt_caching=None, stream_options_include_usage=None, prompt_cost_per_million_tokens=None, completion_cost_per_million_tokens=None, cached_prompt_cost_per_million_tokens=None, cache_write_cost_per_million_tokens=None, extra_headers=None, extra_body=None, connect_timeout=None, retry_backoff_base=None, retry_backoff_max=None, sse_max_line_bytes=None, provider=None):
         """Calls Rust operation model.config; returns its 'config' field."""
         return _as(dto.ModelConfig, _call(Op.ModelConfig, {'provider': 'openai_compatible', 'model': model, 'base_url': base_url, 'api_key': api_key, 'temperature': temperature, 'retry_attempts': retry_attempts, 'max_output_tokens': max_output_tokens, 'timeout': timeout, 'reasoning_effort': reasoning_effort, 'store': store, 'anthropic_prompt_caching': anthropic_prompt_caching, 'stream_options_include_usage': stream_options_include_usage, 'prompt_cost_per_million_tokens': prompt_cost_per_million_tokens, 'completion_cost_per_million_tokens': completion_cost_per_million_tokens, 'cached_prompt_cost_per_million_tokens': cached_prompt_cost_per_million_tokens, 'cache_write_cost_per_million_tokens': cache_write_cost_per_million_tokens, 'extra_headers': extra_headers, 'extra_body': extra_body, 'connect_timeout': connect_timeout, 'retry_backoff_base': retry_backoff_base, 'retry_backoff_max': retry_backoff_max, 'sse_max_line_bytes': sse_max_line_bytes}).get('config'))
 
@@ -1950,34 +2219,59 @@ class ModelProviders:
 class OTelInterceptor:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust otel_exporter handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.endpoint = None
-        self.service_name = None
-        self.trace_export_data = None
-        self.export_to_memory = None
-        self.disabled = None
-        self.genai = None
-        self.preset = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, service_name=None, endpoint=None, headers=None, trace_export_data=None, export_to_memory=None, disabled=None, preset=None, api_key=None, secret_key=None, genai=None, export_timeout_ms=None):
+    #: The 'endpoint' the creating operation returned.
+    endpoint: Any
+
+    #: The 'service_name' the creating operation returned.
+    service_name: Any
+
+    #: The 'trace_export_data' the creating operation returned.
+    trace_export_data: Any
+
+    #: The 'export_to_memory' the creating operation returned.
+    export_to_memory: Any
+
+    #: The 'disabled' the creating operation returned.
+    disabled: Any
+
+    #: The 'genai' the creating operation returned.
+    genai: Any
+
+    #: The 'preset' the creating operation returned.
+    preset: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._endpoint = None
+        self._service_name = None
+        self._trace_export_data = None
+        self._export_to_memory = None
+        self._disabled = None
+        self._genai = None
+        self._preset = None
+
+    def __init__(self, *, client=None, service_name=None, endpoint=None, headers=None, trace_export_data=None, export_to_memory=None, disabled=None, preset=None, api_key=None, secret_key=None, genai=None, export_timeout_ms=None):
         """Calls Rust operation otel.exporter.create and owns the returned handle."""
         data = _call(Op.OtelExporterCreate, {'service_name': service_name, 'endpoint': endpoint, 'headers': headers, 'trace_export_data': trace_export_data, 'export_to_memory': export_to_memory, 'disabled': disabled, 'preset': preset, 'api_key': api_key, 'secret_key': secret_key, 'genai': genai, 'export_timeout_ms': export_timeout_ms})
-        self._setup(data['handle'], True)
-        self.endpoint = data.get('endpoint')
-        self.service_name = data.get('service_name')
-        self.trace_export_data = data.get('trace_export_data')
-        self.export_to_memory = data.get('export_to_memory')
-        self.disabled = data.get('disabled')
-        self.genai = data.get('genai')
-        self.preset = data.get('preset')
+        self._setup(client, data['handle'], True)
+        self._endpoint = data.get('endpoint')
+        self._service_name = data.get('service_name')
+        self._trace_export_data = data.get('trace_export_data')
+        self._export_to_memory = data.get('export_to_memory')
+        self._disabled = data.get('disabled')
+        self._genai = data.get('genai')
+        self._preset = data.get('preset')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust otel_exporter handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -1989,6 +2283,46 @@ class OTelInterceptor:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def endpoint(self):
+        """The 'endpoint' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._endpoint
+
+    @property
+    def service_name(self):
+        """The 'service_name' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._service_name
+
+    @property
+    def trace_export_data(self):
+        """The 'trace_export_data' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._trace_export_data
+
+    @property
+    def export_to_memory(self):
+        """The 'export_to_memory' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._export_to_memory
+
+    @property
+    def disabled(self):
+        """The 'disabled' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._disabled
+
+    @property
+    def genai(self):
+        """The 'genai' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._genai
+
+    @property
+    def preset(self):
+        """The 'preset' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._preset
 
     def on_lifecycle(self, request):
         """Calls Rust operation otel.exporter.on_lifecycle; returns nothing."""
@@ -2015,20 +2349,24 @@ class OTelInterceptor:
 class ObjectTable:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust object_table handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, capacity_bytes=None):
+    def __init__(self, *, client=None, capacity_bytes=None):
         """Calls Rust operation data.object.create and owns the returned handle."""
         data = _call(Op.DataObjectCreate, {'capacity_bytes': capacity_bytes})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust object_table handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2041,21 +2379,26 @@ class ObjectTable:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def store(self, *, bytes=None, text=None):
         """Calls Rust operation data.object.store; returns its 'reference' field."""
         return _call(Op.DataObjectStore, {'handle': self.handle, 'bytes': bytes, 'text': text}).get('reference')
 
-    def get(self, reference):
+    def get(self, reference, **extra):
         """Calls Rust operation data.object.get; returns the response (None when Rust finds no record)."""
-        return _as(dto.DataObjectGetResponse, _absent(_call(Op.DataObjectGet, {'handle': self.handle, 'reference': reference})))
+        return _as(dto.DataObjectGetResponse, _absent(_call(Op.DataObjectGet, {'handle': self.handle, 'reference': reference, **extra})))
 
-    def get_string(self, reference):
+    def get_string(self, reference, **extra):
         """Calls Rust operation data.object.get_str; returns its 'text' field."""
-        return _call(Op.DataObjectGetStr, {'handle': self.handle, 'reference': reference}).get('text')
+        return _call(Op.DataObjectGetStr, {'handle': self.handle, 'reference': reference, **extra}).get('text')
 
-    def contains(self, reference):
+    def contains(self, reference, **extra):
         """Calls Rust operation data.object.contains; returns its 'contains' field."""
-        return _call(Op.DataObjectContains, {'handle': self.handle, 'reference': reference}).get('contains')
+        return _call(Op.DataObjectContains, {'handle': self.handle, 'reference': reference, **extra}).get('contains')
 
     def delete(self, reference):
         """Calls Rust operation data.object.delete; returns its 'deleted' field."""
@@ -2074,20 +2417,24 @@ class ObjectTable:
 class PermissionsManager:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust permissions handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, default_mode=None, rules=None):
+    def __init__(self, *, client=None, default_mode=None, rules=None):
         """Calls Rust operation permissions.create and owns the returned handle."""
         data = _call(Op.PermissionsCreate, {'default_mode': default_mode, 'rules': rules})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust permissions handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2099,6 +2446,11 @@ class PermissionsManager:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def explain(self, *, operation=None, path=None):
         """Calls Rust operation permissions.check; returns the response."""
@@ -2116,9 +2468,9 @@ class PermissionsManager:
         """Calls Rust operation permissions.explain_file_tool; returns its 'decision' field."""
         return _call(Op.PermissionsExplainFileTool, {'handle': self.handle, 'tool_name': tool_name, 'path': path}).get('decision')
 
-    def check_tool_call(self, *, input_payload=None, tool_name=None):
+    def check_tool_call(self, *, input_payload=None, tool_name=None, **extra):
         """Calls Rust operation permissions.check_tool_call; returns the response."""
-        return _call(Op.PermissionsCheckToolCall, {'handle': self.handle, 'input_payload': input_payload, 'tool_name': tool_name})
+        return _as(dto.PermissionsCheckToolCallResponse, _call(Op.PermissionsCheckToolCall, {'handle': self.handle, 'input_payload': input_payload, 'tool_name': tool_name, **extra}))
 
     def describe(self):
         """Calls Rust operation permissions.describe; returns the response."""
@@ -2129,22 +2481,29 @@ class PermissionsManager:
 class PersistenceStore:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust persistence handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.db_path = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, sqlite_synchronous=None, sqlite_busy_timeout_ms=None, path=None, mode=None, overflow_policy=None, capacity=None):
+    #: The 'db_path' the creating operation returned.
+    db_path: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._db_path = None
+
+    def __init__(self, *, client=None, sqlite_synchronous=None, sqlite_busy_timeout_ms=None, path=None, mode=None, overflow_policy=None, capacity=None):
         """Calls Rust operation persistence.create and owns the returned handle."""
         data = _call(Op.PersistenceCreate, {'sqlite_synchronous': sqlite_synchronous, 'sqlite_busy_timeout_ms': sqlite_busy_timeout_ms, 'path': path, 'mode': mode, 'overflow_policy': overflow_policy, 'capacity': capacity})
-        self._setup(data['handle'], True)
-        self.db_path = data.get('db_path')
+        self._setup(client, data['handle'], True)
+        self._db_path = data.get('db_path')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust persistence handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2156,6 +2515,16 @@ class PersistenceStore:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def db_path(self):
+        """The 'db_path' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._db_path
 
     def await_durable_ack(self, seq, *, timeout_ms=None):
         """Calls Rust operation persistence.await_durable_ack; returns the response."""
@@ -2179,7 +2548,7 @@ class PersistenceStore:
 
     def list_traces(self, *, limit=None):
         """Calls Rust operation persistence.trace.list; returns its 'traces' field."""
-        return _call(Op.PersistenceTraceList, {'handle': self.handle, 'limit': limit}).get('traces')
+        return _as_list(dto.PersistenceTraceListResponseTracesItem, _call(Op.PersistenceTraceList, {'handle': self.handle, 'limit': limit}).get('traces'))
 
     def log_span(self, span_id, trace_id, name, *, entity_type=None, parent_span_id=None, output=None, duration_ms=None, output_text=None):
         """Calls Rust operation persistence.span.log; returns nothing."""
@@ -2187,7 +2556,7 @@ class PersistenceStore:
 
     def list_spans(self, trace_id):
         """Calls Rust operation persistence.span.list; returns its 'spans' field."""
-        return _call(Op.PersistenceSpanList, {'handle': self.handle, 'trace_id': trace_id}).get('spans')
+        return _as_list(dto.PersistenceSpanListResponseSpansItem, _call(Op.PersistenceSpanList, {'handle': self.handle, 'trace_id': trace_id}).get('spans'))
 
     def save_session_message(self, *, session_id=None, role=None, content=None, tool_calls=None, tool_call_id=None, name=None, created_at=None, tool_calls_text=None):
         """Calls Rust operation persistence.session.save_message; returns nothing."""
@@ -2195,7 +2564,7 @@ class PersistenceStore:
 
     def get_session_messages(self, *, session_id=None):
         """Calls Rust operation persistence.session.get_messages; returns its 'messages' field."""
-        return _call(Op.PersistenceSessionGetMessages, {'handle': self.handle, 'session_id': session_id}).get('messages')
+        return _as_list(dto.PersistenceSessionGetMessagesResponseMessagesItem, _call(Op.PersistenceSessionGetMessages, {'handle': self.handle, 'session_id': session_id}).get('messages'))
 
     def save_step(self, *, snapshot_id=None, workflow_id=None, step_name=None, step_key=None, status=None, input=None, output=None, error=None, duration_ms=None, created_at=None):
         """Calls Rust operation persistence.step.save; returns its 'snapshot_id' field."""
@@ -2203,7 +2572,7 @@ class PersistenceStore:
 
     def get_step(self, *, snapshot_id=None):
         """Calls Rust operation persistence.step.get; returns its 'step' field."""
-        return _call(Op.PersistenceStepGet, {'handle': self.handle, 'snapshot_id': snapshot_id}).get('step')
+        return _as(dto.PersistenceStepGetResponseStep, _call(Op.PersistenceStepGet, {'handle': self.handle, 'snapshot_id': snapshot_id}).get('step'))
 
     def get_workflow_steps(self, *, workflow_id=None):
         """Calls Rust operation persistence.workflow.steps; returns the response."""
@@ -2211,11 +2580,11 @@ class PersistenceStore:
 
     def execution_claims(self, *, workflow_id=None):
         """Calls Rust operation persistence.workflow.steps; returns its 'execution_claims' field."""
-        return _call(Op.PersistenceWorkflowSteps, {'handle': self.handle, 'workflow_id': workflow_id}).get('execution_claims')
+        return _as_list(dto.PersistenceWorkflowStepsResponseExecutionClaimsItem, _call(Op.PersistenceWorkflowSteps, {'handle': self.handle, 'workflow_id': workflow_id}).get('execution_claims'))
 
     def list_workflows(self, *, limit=None):
         """Calls Rust operation persistence.workflow.list; returns its 'workflows' field."""
-        return _call(Op.PersistenceWorkflowList, {'handle': self.handle, 'limit': limit}).get('workflows')
+        return _as_list(dto.PersistenceWorkflowListResponseWorkflowsItem, _call(Op.PersistenceWorkflowList, {'handle': self.handle, 'limit': limit}).get('workflows'))
 
     def save_intent(self, intent):
         """Calls Rust operation persistence.intent.save; returns its 'sequence' field."""
@@ -2227,11 +2596,11 @@ class PersistenceStore:
 
     def get_intent(self, *, intent_id=None):
         """Calls Rust operation persistence.intent.get; returns its 'intent' field."""
-        return _call(Op.PersistenceIntentGet, {'handle': self.handle, 'intent_id': intent_id}).get('intent')
+        return _as(dto.PersistenceIntentGetResponseIntent, _call(Op.PersistenceIntentGet, {'handle': self.handle, 'intent_id': intent_id}).get('intent'))
 
     def get_intent_by_idempotency_key(self, *, idempotency_key=None):
         """Calls Rust operation persistence.intent.get_by_key; returns its 'intent' field."""
-        return _call(Op.PersistenceIntentGetByKey, {'handle': self.handle, 'idempotency_key': idempotency_key}).get('intent')
+        return _as(dto.PersistenceIntentGetByKeyResponseIntent, _call(Op.PersistenceIntentGetByKey, {'handle': self.handle, 'idempotency_key': idempotency_key}).get('intent'))
 
     def update_intent_status(self, *, intent_id=None, status=None, result_json=None, result=None, error=None):
         """Calls Rust operation persistence.intent.update; returns its 'sequence' field."""
@@ -2259,35 +2628,35 @@ class PersistenceStore:
 
     def get_resume_claim(self, snapshot_id):
         """Calls Rust operation persistence.snapshot.get_resume_claim; returns its 'claim' field."""
-        return _call(Op.PersistenceSnapshotGetResumeClaim, {'handle': self.handle, 'snapshot_id': snapshot_id}).get('claim')
+        return _as(dto.PersistenceSnapshotGetResumeClaimResponseClaim, _call(Op.PersistenceSnapshotGetResumeClaim, {'handle': self.handle, 'snapshot_id': snapshot_id}).get('claim'))
 
     def reconcile_resume(self, snapshot_id, resolution, process_stopped, *, safe_to_retry=None):
         """Calls Rust operation persistence.snapshot.reconcile_resume; returns its 'reconciled' field."""
         return _call(Op.PersistenceSnapshotReconcileResume, {'handle': self.handle, 'snapshot_id': snapshot_id, 'resolution': resolution, 'process_stopped': process_stopped, 'safe_to_retry': safe_to_retry}).get('reconciled')
 
-    def set_diagnostic_capacity(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None):
+    def set_diagnostic_capacity(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None, action=None):
         """Calls Rust operation persistence.telemetry; returns nothing."""
         _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'configure', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms})
 
-    def diagnostics(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None):
+    def diagnostics(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None, action=None):
         """Calls Rust operation persistence.telemetry; returns the response."""
-        return _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'diagnostics', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms})
+        return _as(dto.PersistenceTelemetryResponse, _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'diagnostics', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms}))
 
-    def clear_diagnostics(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None):
+    def clear_diagnostics(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None, action=None):
         """Calls Rust operation persistence.telemetry; returns nothing."""
         _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'clear_diagnostics', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms})
 
-    def record_diagnostic(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None):
+    def record_diagnostic(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None, action=None):
         """Calls Rust operation persistence.telemetry; returns nothing."""
         _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'record_diagnostic', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms})
 
-    def record_commit_latency(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None):
+    def record_commit_latency(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None, action=None):
         """Calls Rust operation persistence.telemetry; returns nothing."""
         _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'record_latency', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms})
 
-    def get_commit_latency_percentiles(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None):
+    def get_commit_latency_percentiles(self, *, diagnostic_capacity=None, operation=None, error_type=None, message=None, timestamp=None, elapsed_ms=None, action=None):
         """Calls Rust operation persistence.telemetry; returns the response."""
-        return _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'latency_percentiles', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms})
+        return _as(dto.PersistenceTelemetryResponse, _call(Op.PersistenceTelemetry, {'handle': self.handle, 'action': 'latency_percentiles', 'diagnostic_capacity': diagnostic_capacity, 'operation': operation, 'error_type': error_type, 'message': message, 'timestamp': timestamp, 'elapsed_ms': elapsed_ms}))
 
     def wal_mode(self):
         """Calls Rust operation persistence.info; returns its 'wal_mode' field."""
@@ -2295,11 +2664,11 @@ class PersistenceStore:
 
     def get_step_result(self, workflow_id, step_name, *, step_key=None):
         """Calls Rust operation persistence.step.result; returns its 'step' field."""
-        return _call(Op.PersistenceStepResult, {'handle': self.handle, 'workflow_id': workflow_id, 'step_name': step_name, 'step_key': step_key}).get('step')
+        return _as(dto.PersistenceStepResultResponseStep, _call(Op.PersistenceStepResult, {'handle': self.handle, 'workflow_id': workflow_id, 'step_name': step_name, 'step_key': step_key}).get('step'))
 
     def list_spans_by_trace(self):
         """Calls Rust operation persistence.span.list_all; returns its 'traces' field."""
-        return _call(Op.PersistenceSpanListAll, {'handle': self.handle}).get('traces')
+        return _as_list(dto.PersistenceSpanListAllResponseTracesItem, _call(Op.PersistenceSpanListAll, {'handle': self.handle}).get('traces'))
 
     def commit_latency_samples(self):
         """Calls Rust operation persistence.latency_samples; returns its 'samples' field."""
@@ -2310,20 +2679,24 @@ class PersistenceStore:
 class Plan:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust plan handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """Calls Rust operation plan.create and owns the returned handle."""
         data = _call(Op.PlanCreate, {})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust plan handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2336,13 +2709,18 @@ class Plan:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def update_steps(self, steps):
         """Calls Rust operation plan.update; returns its 'markdown' field."""
         return _call(Op.PlanUpdate, {'handle': self.handle, 'steps': steps}).get('markdown')
 
     def steps(self):
         """Calls Rust operation plan.steps; returns its 'steps' field."""
-        return _call(Op.PlanSteps, {'handle': self.handle}).get('steps')
+        return _as_list(dto.PlanStepsResponseStepsItem, _call(Op.PlanSteps, {'handle': self.handle}).get('steps'))
 
     def to_markdown(self):
         """Calls Rust operation plan.markdown; returns its 'markdown' field."""
@@ -2357,20 +2735,24 @@ class Plan:
 class ProgressiveContext:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust context handle, filled into every request that takes one; a ProgressiveContext borrowing a ContextStore's handle never releases it, one that created or was given its handle releases it on close()."""
 
-    def _setup(self, handle, owned, default_key):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned, default_key):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
         self._default_key = default_key
 
-    def __init__(self, owner, default_key=None):
+    def __init__(self, context, default_key=None):
         """Borrows the ContextStore's handle; close() leaves it open (the ContextStore owns it)."""
-        self._setup(owner.handle, False, default_key)
+        self._setup(context._client, context.handle, False, default_key)
 
     @classmethod
-    def from_handle(cls, handle, default_key=None):
+    def from_handle(cls, handle, default_key=None, client=None):
         """Wraps a Rust context handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True, default_key)
+        facade._setup(client, handle, True, default_key)
         return facade
 
     def close(self):
@@ -2384,15 +2766,20 @@ class ProgressiveContext:
         self.close()
 
     @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
     def default_key(self):
         """The 'default_key' request field given to the constructor."""
         return self._default_key
 
-    def agent_tools(self, *, agent_name=None, default_key=None, storage_dir=None, specs_only_with_artifacts=None):
+    def agent_tools(self, *, agent_name=None, default_key=None, storage_dir=None, specs_only_with_artifacts=None, blackboard_only=None):
         """Calls Rust operation context.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust."""
         return _bound_tools(_call(Op.ContextAgentTools, {'handle': self.handle, 'agent_name': agent_name, 'default_key': _fill(default_key, self._default_key), 'blackboard_only': True, 'storage_dir': storage_dir, 'specs_only_with_artifacts': specs_only_with_artifacts}).get('tools'))
 
-    def get_tools(self, *, agent_name=None, default_key=None, storage_dir=None, specs_only_with_artifacts=None):
+    def get_tools(self, *, agent_name=None, default_key=None, storage_dir=None, specs_only_with_artifacts=None, blackboard_only=None):
         """Calls Rust operation context.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust."""
         return _bound_tools(_call(Op.ContextAgentTools, {'handle': self.handle, 'agent_name': agent_name, 'default_key': _fill(default_key, self._default_key), 'blackboard_only': True, 'storage_dir': storage_dir, 'specs_only_with_artifacts': specs_only_with_artifacts}).get('tools'))
 
@@ -2401,12 +2788,12 @@ class ProgressiveContext:
 class PromptAssembler:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def assemble(self, *, base_instructions=None, subagents=None, context_projections=None, context_block=None):
         """Calls Rust operation prompt.assemble; returns its 'prompt' field."""
@@ -2417,34 +2804,35 @@ class PromptAssembler:
 class PromptCache:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def mark_cacheable_text(self, content):
         """Calls Rust operation model.cacheable_text; returns its 'block' field."""
-        return _call(Op.ModelCacheableText, {'content': content}).get('block')
+        return _as(dto.ModelCacheableTextResponseBlock, _call(Op.ModelCacheableText, {'content': content}).get('block'))
 
     def mark_prompt_cacheable(self, content):
         """Calls Rust operation model.cacheable_text; returns its 'block' field."""
-        return _call(Op.ModelCacheableText, {'content': content}).get('block')
+        return _as(dto.ModelCacheableTextResponseBlock, _call(Op.ModelCacheableText, {'content': content}).get('block'))
 
 
 
 class RemoteAgent:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self, url, api_key, timeout):
+    def _setup(self, client, url, api_key, timeout):
+        self._client = client
         self._url = url
         self._api_key = api_key
         self._timeout = timeout
 
-    def __init__(self, url, api_key=None, timeout=None):
+    def __init__(self, url, api_key=None, timeout=None, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup(url, api_key, timeout)
+        self._setup(client, url, api_key, timeout)
 
     @property
     def url(self):
@@ -2470,27 +2858,27 @@ class RemoteAgent:
 class RunnerCheckpointStore:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle, filled into every request that takes one; a RunnerCheckpointStore borrowing a PersistenceStore's handle never releases it, one that created or was given its handle releases it on close()."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, sqlite_synchronous=None, sqlite_busy_timeout_ms=None, path=None, mode=None, overflow_policy=None, capacity=None):
-        """Calls Rust operation persistence.create for a new persistence handle the facade owns: close() releases it."""
+    def __init__(self, *, client=None, sqlite_synchronous=None, sqlite_busy_timeout_ms=None, path=None, mode=None, overflow_policy=None, capacity=None, persistence=None):
+        """Calls Rust operation persistence.create for a new persistence handle the facade owns (close() releases it), or, with the persistence argument, borrows that PersistenceStore's handle (close() leaves it open)."""
+        if persistence is not None:
+            self._setup(persistence._client, persistence.handle, False)
+            return
         data = _call(Op.PersistenceCreate, {'sqlite_synchronous': sqlite_synchronous, 'sqlite_busy_timeout_ms': sqlite_busy_timeout_ms, 'path': path, 'mode': mode, 'overflow_policy': overflow_policy, 'capacity': capacity})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def with_persistence_store(cls, owner):
-        """Borrows the PersistenceStore's handle; close() leaves it open (the PersistenceStore owns it)."""
-        facade = cls.__new__(cls)
-        facade._setup(owner.handle, False)
-        return facade
-
-    @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust persistence handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2502,6 +2890,11 @@ class RunnerCheckpointStore:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def get(self, run_id):
         """Calls Rust operation runner.checkpoint.get; returns its 'checkpoint' field."""
@@ -2520,24 +2913,34 @@ class RunnerCheckpointStore:
 class Sandbox:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust sandbox handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.kernel_isolation_backend = None
-        self.root_dir = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, default_timeout=None, max_cpu_seconds=None, max_memory_bytes=None, root_dir=None, process_sandbox=None, strict_cpu=None, strict_memory=None, kernel_isolation=None, network=None):
+    #: The 'kernel_isolation_backend' the creating operation returned.
+    kernel_isolation_backend: Any
+
+    #: The 'root_dir' the creating operation returned.
+    root_dir: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._kernel_isolation_backend = None
+        self._root_dir = None
+
+    def __init__(self, *, client=None, default_timeout=None, max_cpu_seconds=None, max_memory_bytes=None, root_dir=None, process_sandbox=None, strict_cpu=None, strict_memory=None, kernel_isolation=None, network=None):
         """Calls Rust operation sandbox.create and owns the returned handle."""
         data = _call(Op.SandboxCreate, {'default_timeout': default_timeout, 'max_cpu_seconds': max_cpu_seconds, 'max_memory_bytes': max_memory_bytes, 'root_dir': root_dir, 'process_sandbox': process_sandbox, 'strict_cpu': strict_cpu, 'strict_memory': strict_memory, 'kernel_isolation': kernel_isolation, 'network': network})
-        self._setup(data['handle'], True)
-        self.kernel_isolation_backend = data.get('kernel_isolation_backend')
-        self.root_dir = data.get('root_dir')
+        self._setup(client, data['handle'], True)
+        self._kernel_isolation_backend = data.get('kernel_isolation_backend')
+        self._root_dir = data.get('root_dir')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust sandbox handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2549,6 +2952,21 @@ class Sandbox:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    @property
+    def kernel_isolation_backend(self):
+        """The 'kernel_isolation_backend' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._kernel_isolation_backend
+
+    @property
+    def root_dir(self):
+        """The 'root_dir' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._root_dir
 
     def read_file(self, path, *, offset=None, limit=None):
         """Calls Rust operation sandbox.read_file; returns its 'output' field."""
@@ -2586,17 +3004,17 @@ class Sandbox:
         """Calls Rust operation sandbox.eval_expression; returns its 'output' field."""
         return _call(Op.SandboxEvalExpression, {'code': code}).get('output')
 
-    def process_options(self, *, default_timeout=None, max_cpu_seconds=None, max_memory_bytes=None, timeout_seconds=None):
+    def process_options(self, *, default_timeout=None, max_cpu_seconds=None, max_memory_bytes=None, timeout_seconds=None, **extra):
         """Calls Rust operation sandbox.process.options; returns the response."""
-        return _as(dto.SandboxProcessOptionsResponse, _call(Op.SandboxProcessOptions, {'default_timeout': default_timeout, 'max_cpu_seconds': max_cpu_seconds, 'max_memory_bytes': max_memory_bytes, 'timeout_seconds': timeout_seconds}))
+        return _as(dto.SandboxProcessOptionsResponse, _call(Op.SandboxProcessOptions, {'default_timeout': default_timeout, 'max_cpu_seconds': max_cpu_seconds, 'max_memory_bytes': max_memory_bytes, 'timeout_seconds': timeout_seconds, **extra}))
 
-    def format_process_output(self, *, exit_code=None, stderr=None, stdout=None, style=None, timed_out=None, timeout_seconds=None, error_type=None, error_message=None):
+    def format_process_output(self, *, exit_code=None, stderr=None, stdout=None, style=None, timed_out=None, timeout_seconds=None, error_type=None, error_message=None, **extra):
         """Calls Rust operation sandbox.process.format; returns the response."""
-        return _call(Op.SandboxProcessFormat, {'exit_code': exit_code, 'stderr': stderr, 'stdout': stdout, 'style': style, 'timed_out': timed_out, 'timeout_seconds': timeout_seconds, 'error_type': error_type, 'error_message': error_message})
+        return _as(dto.SandboxProcessFormatResponse, _call(Op.SandboxProcessFormat, {'exit_code': exit_code, 'stderr': stderr, 'stdout': stdout, 'style': style, 'timed_out': timed_out, 'timeout_seconds': timeout_seconds, 'error_type': error_type, 'error_message': error_message, **extra}))
 
     def execute_process(self, command, *, timeout_ms=None, cpu_time_seconds=None, memory_bytes=None, process_sandbox=None, disable_cpu_limit=None, disable_memory_limit=None, kernel_isolation=None, network=None, strict_cpu=None, strict_memory=None):
         """Calls Rust operation sandbox.process.execute; returns the response."""
-        return _as(dto.SandboxProcessExecuteResponse, _call(Op.SandboxProcessExecute, {'handle': self.handle, 'command': command, 'timeout_ms': timeout_ms, 'cpu_time_seconds': cpu_time_seconds, 'memory_bytes': memory_bytes, 'process_sandbox': process_sandbox, 'disable_cpu_limit': disable_cpu_limit, 'disable_memory_limit': disable_memory_limit, 'kernel_isolation': kernel_isolation, 'network': network, 'strict_cpu': strict_cpu, 'strict_memory': strict_memory}))
+        return _as(dto.ProcessExecution, _call(Op.SandboxProcessExecute, {'handle': self.handle, 'command': command, 'timeout_ms': timeout_ms, 'cpu_time_seconds': cpu_time_seconds, 'memory_bytes': memory_bytes, 'process_sandbox': process_sandbox, 'disable_cpu_limit': disable_cpu_limit, 'disable_memory_limit': disable_memory_limit, 'kernel_isolation': kernel_isolation, 'network': network, 'strict_cpu': strict_cpu, 'strict_memory': strict_memory}))
 
     def assess_profile(self, profile, capabilities):
         """Calls Rust operation sandbox.assess; returns the response."""
@@ -2619,22 +3037,29 @@ class Sandbox:
 class Scratchpad:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust scratchpad handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
-        self._owned, self._closed = owned, False
-        self.node_id = None
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
 
-    def __init__(self, *, node_id=None):
+    #: The 'node_id' the creating operation returned.
+    node_id: Any
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
+        self._owned, self._closed = owned, False
+        self._node_id = None
+
+    def __init__(self, *, client=None, node_id=None, **extra):
         """Calls Rust operation scratchpad.create and owns the returned handle."""
-        data = _call(Op.ScratchpadCreate, {'node_id': node_id})
-        self._setup(data['handle'], True)
-        self.node_id = data.get('node_id')
+        data = _call(Op.ScratchpadCreate, {'node_id': node_id, **extra})
+        self._setup(client, data['handle'], True)
+        self._node_id = data.get('node_id')
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust scratchpad handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2647,41 +3072,55 @@ class Scratchpad:
     def __exit__(self, *exc):
         self.close()
 
-    def set(self, key, value, *, timestamp=None):
-        """Calls Rust operation scratchpad.set; returns nothing."""
-        _call(Op.ScratchpadSet, {'handle': self.handle, 'key': key, 'value': value, 'timestamp': timestamp})
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
-    def get(self, key):
+    @property
+    def node_id(self):
+        """The 'node_id' the creating operation returned (None for a facade wrapping a handle)."""
+        return self._node_id
+
+    def set(self, key, value, *, timestamp=None, **extra):
+        """Calls Rust operation scratchpad.set; returns nothing."""
+        _call(Op.ScratchpadSet, {'handle': self.handle, 'key': key, 'value': value, 'timestamp': timestamp, **extra})
+
+    def get(self, key, **extra):
         """Calls Rust operation scratchpad.get; returns its 'value' field."""
-        return _call(Op.ScratchpadGet, {'handle': self.handle, 'key': key}).get('value')
+        return _call(Op.ScratchpadGet, {'handle': self.handle, 'key': key, **extra}).get('value')
 
     def export(self):
         """Calls Rust operation scratchpad.export; returns the response."""
-        return _call(Op.ScratchpadExport, {'handle': self.handle})
+        return _as(dto.ScratchpadExportResponse, _call(Op.ScratchpadExport, {'handle': self.handle}))
 
-    def merge(self, entries, *, node_id=None):
+    def merge(self, entries, *, node_id=None, **extra):
         """Calls Rust operation scratchpad.merge; returns the response."""
-        return _as(dto.ScratchpadMergeResponse, _call(Op.ScratchpadMerge, {'handle': self.handle, 'node_id': node_id, 'entries': entries}))
+        return _as(dto.ScratchpadMergeResponse, _call(Op.ScratchpadMerge, {'handle': self.handle, 'node_id': node_id, 'entries': entries, **extra}))
 
 
 
 class SecretMasker:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust secret_masker handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, *, known_secrets=None, session_id=None, tenant_id=None, default_ttl_secs=None):
+    def __init__(self, *, client=None, known_secrets=None, session_id=None, tenant_id=None, default_ttl_secs=None):
         """Calls Rust operation security.masker.create and owns the returned handle."""
         data = _call(Op.SecurityMaskerCreate, {'known_secrets': known_secrets, 'session_id': session_id, 'tenant_id': tenant_id, 'default_ttl_secs': default_ttl_secs})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust secret_masker handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2693,6 +3132,11 @@ class SecretMasker:
 
     def __exit__(self, *exc):
         self.close()
+
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
 
     def info(self):
         """Calls Rust operation security.masker.info; returns the response."""
@@ -2755,12 +3199,12 @@ class SecretMasker:
 class SecurityClient:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def sanitize(self, *, payload=None, mask_secrets=None, mask_pii=None):
         """Calls Rust operation security.sanitize; returns its 'sanitized' field."""
@@ -2779,20 +3223,24 @@ class SecurityClient:
 class SkillCatalog:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust skills handle, filled into every request; close() releases it."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """Calls Rust operation skills.create and owns the returned handle."""
         data = _call(Op.SkillsCreate, {})
-        self._setup(data['handle'], True)
+        self._setup(client, data['handle'], True)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust skills handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2805,13 +3253,18 @@ class SkillCatalog:
     def __exit__(self, *exc):
         self.close()
 
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
     def register(self, *, name=None, description=None, content=None):
         """Calls Rust operation skills.register; returns nothing."""
         _call(Op.SkillsRegister, {'handle': self.handle, 'name': name, 'description': description, 'content': content})
 
     def add_search_path(self, *, path=None):
         """Calls Rust operation skills.add_search_path; returns the response."""
-        return _as(dto.SkillsAddSearchPathResponse, _call(Op.SkillsAddSearchPath, {'handle': self.handle, 'path': path}))
+        return _as(dto.SkillLoadResult, _call(Op.SkillsAddSearchPath, {'handle': self.handle, 'path': path}))
 
     def remove(self, *, name=None):
         """Calls Rust operation skills.remove; returns its 'removed' field."""
@@ -2843,7 +3296,7 @@ class SkillCatalog:
 
     def activate(self, name, *, max_active=None):
         """Calls Rust operation skills.activate; returns the response."""
-        return _as(dto.SkillsActivateResponse, _call(Op.SkillsActivate, {'handle': self.handle, 'name': name, 'max_active': max_active}))
+        return _as(dto.SkillActivation, _call(Op.SkillsActivate, {'handle': self.handle, 'name': name, 'max_active': max_active}))
 
     def active_skills(self):
         """Calls Rust operation skills.active; returns its 'active_skills' field."""
@@ -2879,19 +3332,19 @@ class SkillCatalog:
 
     def bind_tool(self, tool, skill_name):
         """Calls Rust operation skills.bind_tool; returns its 'tool' field."""
-        return _call(Op.SkillsBindTool, {'handle': self.handle, 'tool': tool, 'skill_name': skill_name}).get('tool')
+        return _as(dto.SkillsBindToolResponseTool, _call(Op.SkillsBindTool, {'handle': self.handle, 'tool': tool, 'skill_name': skill_name}).get('tool'))
 
 
 
 class SubagentSupport:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def task_schema(self, *, standalone=None, subagents=None, include_description=None, unknown_name=None, host_subagents=None):
         """Calls Rust operation subagent.task.schema; returns the response."""
@@ -2914,35 +3367,39 @@ class SubagentSupport:
 class ToolDefinitions:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def to_openai_tool(self, name, *, description=None, parameters_schema=None, minify=None):
         """Calls Rust operation tool.openai_tool; returns its 'tool' field."""
-        return _call(Op.ToolOpenaiTool, {'name': name, 'description': description, 'parameters_schema': parameters_schema, 'minify': minify}).get('tool')
+        return _as(dto.ToolOpenaiToolResponseTool, _call(Op.ToolOpenaiTool, {'name': name, 'description': description, 'parameters_schema': parameters_schema, 'minify': minify}).get('tool'))
 
 
 
 class TransactionalSideEffect:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust persistence handle, filled into every request that takes one; a TransactionalSideEffect borrowing a PersistenceStore's handle never releases it, one that created or was given its handle releases it on close()."""
 
-    def _setup(self, handle, owned):
-        self.handle = self._handle = handle
+    #: The Rust handle id this facade fills into its requests.
+    handle: str
+
+    def _setup(self, client, handle, owned):
+        self._client = client
+        self._handle = handle
         self._owned, self._closed = owned, False
 
-    def __init__(self, owner):
+    def __init__(self, persistence):
         """Borrows the PersistenceStore's handle; close() leaves it open (the PersistenceStore owns it)."""
-        self._setup(owner.handle, False)
+        self._setup(persistence._client, persistence.handle, False)
 
     @classmethod
-    def from_handle(cls, handle):
+    def from_handle(cls, handle, client=None):
         """Wraps a Rust persistence handle the host already holds; close() releases it."""
         facade = cls.__new__(cls)
-        facade._setup(handle, True)
+        facade._setup(client, handle, True)
         return facade
 
     def close(self):
@@ -2955,20 +3412,25 @@ class TransactionalSideEffect:
     def __exit__(self, *exc):
         self.close()
 
-    def execute(self, intent_id, step_id, idempotency_key, tool_name, capability_tier, execute, *, arguments=None, status_lookup=None):
+    @property
+    def handle(self) -> str:
+        """The Rust handle id this facade sends."""
+        return self._handle
+
+    def execute(self, intent_id, step_id, idempotency_key, tool_name, capability_tier, execute: Callable[[Any], Any], *, arguments=None, registered_handlers=None, status_lookup=None):
         """Runs ish_ffi_transactional_side_effect_run with the facade's handle, blocking; execute(input) serves the callback and status_lookup (a function
         of the arguments; None: not registered, Rust decides) the reserved callback of the same name, each answering
         synchronously; a failure of a callback is re-raised."""
         reserved = {name: fn for name, fn in {'__ish_status_lookup': status_lookup}.items() if fn is not None}
-        payload = {**{'handle': self.handle, 'intent_id': intent_id, 'step_id': step_id, 'idempotency_key': idempotency_key, 'tool_name': tool_name, 'capability_tier': capability_tier, 'arguments': arguments}, 'registered_handlers': [tool_name, *reserved]}
+        payload = {**{'handle': self.handle, 'intent_id': intent_id, 'step_id': step_id, 'idempotency_key': idempotency_key, 'tool_name': tool_name, 'capability_tier': capability_tier, 'arguments': arguments}, 'registered_handlers': registered_handlers if registered_handlers is not None else [tool_name, *reserved]}
         handlers = {'*': _step(execute, False), **{name: _step(fn, False) for name, fn in reserved.items()}}
         return _run_entry_blocking('TransactionalSideEffect.execute', 'ish_ffi_transactional_side_effect_run', payload, handlers)
 
-    async def execute_async(self, intent_id, step_id, idempotency_key, tool_name, capability_tier, execute, *, arguments=None, status_lookup=None):
+    async def execute_async(self, intent_id, step_id, idempotency_key, tool_name, capability_tier, execute: Callable[[Any], Any], *, arguments=None, registered_handlers=None, status_lookup=None):
         """execute for a coroutine caller: a callback may be a coroutine function. Cancelling the awaiting
         task reaches Rust's cancellation token; a failure of a callback is re-raised."""
         reserved = {name: fn for name, fn in {'__ish_status_lookup': status_lookup}.items() if fn is not None}
-        payload = {**{'handle': self.handle, 'intent_id': intent_id, 'step_id': step_id, 'idempotency_key': idempotency_key, 'tool_name': tool_name, 'capability_tier': capability_tier, 'arguments': arguments}, 'registered_handlers': [tool_name, *reserved]}
+        payload = {**{'handle': self.handle, 'intent_id': intent_id, 'step_id': step_id, 'idempotency_key': idempotency_key, 'tool_name': tool_name, 'capability_tier': capability_tier, 'arguments': arguments}, 'registered_handlers': registered_handlers if registered_handlers is not None else [tool_name, *reserved]}
         handlers = {'*': _step(execute, False), **{name: _step(fn, False) for name, fn in reserved.items()}}
         return (await _run_entry('ish_ffi_transactional_side_effect_run', payload, handlers))
 
@@ -2977,12 +3439,12 @@ class TransactionalSideEffect:
 class WebTools:
     """Generated from sdks/c/abi/facades.json: each method forwards one Rust operation."""
 
-    def _setup(self):
-        pass
+    def _setup(self, client):
+        self._client = client
 
-    def __init__(self):
+    def __init__(self, *, client=None):
         """The facade; it holds no Rust handle."""
-        self._setup()
+        self._setup(client)
 
     def fetch_page(self, url, *, max_chars=None, timeout_seconds=None, allow_private_hosts=None, max_redirects=None, user_agent=None, max_response_bytes=None):
         """Calls Rust operation web.fetch_page; returns its 'output' field."""
@@ -3045,14 +3507,10 @@ class WorkflowGraphBuilder:
         self._graph['compensate_on_failure'] = value
         return self
 
-    def add_step(self, id, handler, *, output_key=None, items_path=None, max_concurrency=None, max_visits=None, requires_approval=None, compensate=None, join=None):
-        """Appends a step node; an option left None is not sent."""
-        node = {'id': id, 'handler': handler, 'kind': 'step'}
-        node.update({key: value for key, value in {'output_key': output_key, 'items_path': items_path, 'max_concurrency': max_concurrency, 'max_visits': max_visits, 'requires_approval': requires_approval, 'compensate': compensate, 'join': join}.items() if value is not None})
-        return self.add_node(node)
+    def add_step(self, id, handler):
+        """Appends a step node (add_node sets its optional members)."""
+        return self.add_node({'id': id, 'handler': handler, 'kind': 'step'})
 
-    def add_map_fan_out(self, id, handler, *, output_key=None, items_path=None, max_concurrency=None, max_visits=None, requires_approval=None, compensate=None, join=None):
-        """Appends a map_fan_out node; an option left None is not sent."""
-        node = {'id': id, 'handler': handler, 'kind': 'map_fan_out'}
-        node.update({key: value for key, value in {'output_key': output_key, 'items_path': items_path, 'max_concurrency': max_concurrency, 'max_visits': max_visits, 'requires_approval': requires_approval, 'compensate': compensate, 'join': join}.items() if value is not None})
-        return self.add_node(node)
+    def add_map_fan_out(self, id, handler):
+        """Appends a map_fan_out node (add_node sets its optional members)."""
+        return self.add_node({'id': id, 'handler': handler, 'kind': 'map_fan_out'})

@@ -1,6 +1,7 @@
 """Library lookup, the same in every ISH SDK (ish/_native.py, generated)."""
 
 import os
+import re
 import shutil
 
 import pytest
@@ -13,7 +14,7 @@ def test_lookup_uses_an_explicit_path_then_an_existing_environment_file_then_the
     assert _native.locate(" /explicit/libish_core.so ") == "/explicit/libish_core.so"
     missing = str(tmp_path / "missing" / _native.FILE)
     monkeypatch.setenv(_native.ENV, missing)
-    with pytest.raises(RuntimeError, match=f"ISH_NATIVE_LIBRARY={missing} is not a file"):
+    with pytest.raises(RuntimeError, match=re.escape(f"ISH_NATIVE_LIBRARY={missing} is not a file")):
         _native.locate()
     monkeypatch.delenv(_native.ENV)
     assert _native.locate().endswith(_native.FILE)

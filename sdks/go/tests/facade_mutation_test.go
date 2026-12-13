@@ -661,13 +661,13 @@ func fmProbes() map[string]fmProbe {
 		engine := func(_ context.Context, args map[string]any) (any, error) {
 			return map[string]any{"allowed": true, "sanitized_payload": fmt.Sprint("engine:", args["payload"])}, nil
 		}
-		return s.SanitizeWithEngine(context.Background(), fmReq[ish.DataPolicyEngineSanitizeRequest](e.t, `{"payload":"password=hunter2"}`), engine)
+		return s.SanitizeWithEngine(context.Background(), fmReq[ish.DataPolicyEngineSanitizeRequest](e.t, `{"payload":"password=hunter2"}`), ish.HostFunc(engine))
 	})
 	P["DataPlanePolicy.unmask_with_engine"] = dpol(func(e *fmEnv, s *ish.DataPlanePolicy) (any, error) {
-		masker, _, err := e.c.SecurityMaskerCreateHandle(ish.SecurityMaskerCreateRequest{})
+		masker, _, err := handleOf(e.c)(e.c.SecurityMaskerCreate(ish.SecurityMaskerCreateRequest{}))
 		e.must(err)
 		e.t.Cleanup(func() { _ = masker.Close() })
-		registered, err := masker.Register(ish.SecurityMaskerRegisterRequest{Secret: ptr("hunter2-secret")})
+		registered, err := masker.c.SecurityMaskerRegister(ish.SecurityMaskerRegisterRequest{Handle: masker.ID, Secret: ptr("hunter2-secret")})
 		e.must(err)
 		return s.UnmaskWithEngine(context.Background(), ish.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.ID, Value: map[string]any{"a": registered.Reference}}, nil)
 	})
@@ -795,7 +795,7 @@ func fmProbes() map[string]fmProbe {
 		// A host step that fails leaves an uncertain execution claim behind.
 		_, err := e.c.WorkflowCallbackStepRunHandler(context.Background(), ish.WorkflowCallbackStepRunRequest{
 			Handle: p.Handle, WorkflowId: "w1", StepName: "charge", StepKey: "charge-1", Input: map[string]any{"amount": 7},
-		}, func(context.Context, any) (any, error) { return nil, errors.New("boom") })
+		}, ish.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("boom") }))
 		if err == nil {
 			e.t.Fatal("expected the host step to fail")
 		}
@@ -808,7 +808,7 @@ func fmProbes() map[string]fmProbe {
 			_, _ = w.Write([]byte(`{"answers":[{"name":"c","choice":"yes","confidence":0.9}],"usage":{"input_tokens":5,"output_tokens":3}}`))
 		}))
 		defer srv.Close()
-		d := ish.NewDecisionsClientWithDefaults(e.c, ish.DecisionsClientDefaults{Provider: ptr("openai"), Model: ptr("m"), BaseUrl: ptr(srv.URL), ApiKey: ptr("k")})
+		d := ish.NewDecisionsClient(e.c, ish.DecisionsClientDefaults{Provider: ptr("openai"), Model: ptr("m"), BaseUrl: ptr(srv.URL), ApiKey: ptr("k")})
 		return d.Decide(ish.ModelDecideRequest{Input: "pick", Questions: []ish.ModelDecideRequestQuestionsItem{{Type: "choice", Name: "c", Instructions: "i", Choices: []string{"yes", "no"}}}})
 	}
 	session := func(e *fmEnv) *ish.ApprovalResumeSession {
@@ -877,7 +877,7 @@ func fmProbes() map[string]fmProbe {
 // ---------------- Restored 0.1.2 facades: DurableWorkflow, RunnerCheckpointStore, ProgressiveContext, BoundedMailbox, ... ----------------
 
 func (e *fmEnv) workflow() *ish.DurableWorkflow {
-	w, err := ish.NewDurableWorkflowWithPersistenceStore(e.persistence(), "w1")
+	w, err := ish.NewDurableWorkflow(nil, "w1", ish.PersistenceCreateRequest{}, e.persistence())
 	e.must(err)
 	return w
 }
@@ -885,7 +885,7 @@ func (e *fmEnv) workflow() *ish.DurableWorkflow {
 // gated runs a host step that needs approval and returns the snapshot Rust parked it under.
 func (e *fmEnv) gated(w *ish.DurableWorkflow, key string) string {
 	out, err := w.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: key, StepKey: key, RequiresApproval: ptr(true)},
-		func(context.Context, any) (any, error) { return 1, nil })
+		ish.ExecutorFunc(func(context.Context, any) (any, error) { return 1, nil }))
 	e.must(err)
 	if out.SnapshotId == nil {
 		e.t.Fatalf("gated step %s returned no snapshot: %+v", key, out)
@@ -897,20 +897,20 @@ func (e *fmEnv) gated(w *ish.DurableWorkflow, key string) string {
 func (e *fmEnv) ranWorkflow() *ish.DurableWorkflow {
 	w := e.workflow()
 	_, err := w.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: "charge-1", Input: map[string]any{"amount": 7}},
-		func(context.Context, any) (any, error) { return map[string]any{"ok": 1}, nil })
+		ish.ExecutorFunc(func(context.Context, any) (any, error) { return map[string]any{"ok": 1}, nil }))
 	e.must(err)
 	_, _ = w.RunHostStep(context.Background(), ish.WorkflowCallbackStepRunRequest{StepName: "flaky", StepKey: "flaky-1"},
-		func(context.Context, any) (any, error) { return nil, errors.New("boom") })
+		ish.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("boom") }))
 	return w
 }
 
 // checkpoints leaves an in-flight runner checkpoint for run-1 (its model call failed).
 func (e *fmEnv) checkpoints() *ish.RunnerCheckpointStore {
-	store, err := ish.NewRunnerCheckpointStoreWithPersistenceStore(e.persistence())
+	store, err := ish.NewRunnerCheckpointStore(nil, ish.PersistenceCreateRequest{}, e.persistence())
 	e.must(err)
 	_, _ = e.c.Run(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{AgentName: ptr("cp"), UserPrompt: ptr("run"), PersistenceHandle: ptr(store.Handle), CheckpointRunId: ptr("run-1")},
-		Model:   func(context.Context, map[string]any) (map[string]any, error) { return nil, errors.New("outage") }})
+		AgentName: ptr("cp"), UserPrompt: ptr("run"), PersistenceHandle: ptr(store.Handle), CheckpointRunId: ptr("run-1"),
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return nil, errors.New("outage") })})
 	return store
 }
 
@@ -957,7 +957,7 @@ func fmRestoredProbes(P map[string]fmProbe) {
 			`{"step_name":"flaky","step_key":"flaky-1","resolution":"retry","process_stopped":true,"safe_to_retry":true}`))
 	}
 	P["DurableWorkflow.steps"] = func(e *fmEnv) (any, error) {
-		steps, err := e.ranWorkflow().Steps()
+		steps, err := e.ranWorkflow().Steps(ish.PersistenceWorkflowStepsRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -972,7 +972,7 @@ func fmRestoredProbes(P map[string]fmProbe) {
 		return out, nil
 	}
 	P["DurableWorkflow.execution_claims"] = func(e *fmEnv) (any, error) {
-		claims, err := e.ranWorkflow().ExecutionClaims()
+		claims, err := e.ranWorkflow().ExecutionClaims(ish.PersistenceWorkflowStepsRequest{})
 		if err != nil {
 			return nil, err
 		}

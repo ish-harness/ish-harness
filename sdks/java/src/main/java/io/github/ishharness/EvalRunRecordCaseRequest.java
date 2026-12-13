@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param agentResult the agent_result member (optional)
+ * @param assignmentId the assignment_id member (optional)
+ * @param case_ the case member (optional)
+ * @param durationMs the duration_ms member (optional)
+ * @param result the result member (optional)
+ * @param runHandle the run_handle member (optional)
+ * @param startTimer When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call.
+ * @param timerHandle Consumes a timer created by this operation and uses its measured elapsed time as the case duration.
+ * @param extra members the schema does not name
+ */
 public record EvalRunRecordCaseRequest(
     @JsonProperty("agent_result") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> agentResult,
     @JsonProperty("assignment_id") @JsonInclude(JsonInclude.Include.NON_NULL) String assignmentId,
@@ -17,24 +29,30 @@ public record EvalRunRecordCaseRequest(
     @JsonProperty("timer_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String timerHandle,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return durationMs == null ? null : java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentResult = agentResult;
@@ -61,57 +79,112 @@ public record EvalRunRecordCaseRequest(
     private String timerHandle;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets agentResult.
+     *
+     * @param value the agent_result member (optional)
+     * @return this builder
+     */
     public Builder agentResult(Map<String, Object> value) {
       this.agentResult = value;
       return this;
     }
 
+    /**
+     * Sets assignmentId.
+     *
+     * @param value the assignment_id member (optional)
+     * @return this builder
+     */
     public Builder assignmentId(String value) {
       this.assignmentId = value;
       return this;
     }
 
+    /**
+     * Sets case_.
+     *
+     * @param value the case member (optional)
+     * @return this builder
+     */
     public Builder case_(Map<String, Object> value) {
       this.case_ = value;
       return this;
     }
 
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member (optional)
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member (optional)
+     * @return this builder
+     */
     public Builder result(Map<String, Object> value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets runHandle.
+     *
+     * @param value the run_handle member (optional)
+     * @return this builder
+     */
     public Builder runHandle(String value) {
       this.runHandle = value;
       return this;
     }
 
+    /**
+     * Sets startTimer.
+     *
+     * @param value When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call.
+     * @return this builder
+     */
     public Builder startTimer(Boolean value) {
       this.startTimer = value;
       return this;
     }
 
+    /**
+     * Sets timerHandle.
+     *
+     * @param value Consumes a timer created by this operation and uses its measured elapsed time as the case duration.
+     * @return this builder
+     */
     public Builder timerHandle(String value) {
       this.timerHandle = value;
       return this;
     }
 
-    /** Sets {@code durationMs} from a Duration. */
-    public Builder duration(java.time.Duration value) {
-      this.durationMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the EvalRunRecordCaseRequest.
+     *
+     * @return the value
+     */
     public EvalRunRecordCaseRequest build() {
       return new EvalRunRecordCaseRequest(agentResult, assignmentId, case_, durationMs, result, runHandle, startTimer, timerHandle, extra);
     }

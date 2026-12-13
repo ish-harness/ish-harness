@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Persistence (WAL) handle from persistence.create
+ * @param payload The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type.
+ * @param payloadText Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+ * @param snapshotId the snapshot_id member (optional)
+ * @param updatedAt Unix seconds; defaults to now
+ */
 public record PersistenceSnapshotSaveRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.NON_NULL) Object payload,
@@ -13,12 +21,20 @@ public record PersistenceSnapshotSaveRequest(
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.NON_NULL) String snapshotId,
     @JsonProperty("updated_at") @JsonInclude(JsonInclude.Include.NON_NULL) Double updatedAt
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -37,31 +53,68 @@ public record PersistenceSnapshotSaveRequest(
     private String snapshotId;
     private Double updatedAt;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence (WAL) handle from persistence.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type.
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets payloadText.
+     *
+     * @param value Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+     * @return this builder
+     */
     public Builder payloadText(String value) {
       this.payloadText = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member (optional)
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets updatedAt.
+     *
+     * @param value Unix seconds; defaults to now
+     * @return this builder
+     */
     public Builder updatedAt(Double value) {
       this.updatedAt = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSnapshotSaveRequest.
+     *
+     * @return the value
+     */
     public PersistenceSnapshotSaveRequest build() {
       return new PersistenceSnapshotSaveRequest(handle, payload, payloadText, snapshotId, updatedAt);
     }

@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param format the format member
+ * @param fullReadCalls the full_read_calls member
+ * @param fullReadCharacters the full_read_characters member
+ * @param indexedPassages the indexed_passages member
+ * @param inspectCalls the inspect_calls member
+ * @param readCalls the read_calls member
+ * @param returnedCharacters the returned_characters member
+ * @param searchCalls the search_calls member
+ * @param searchNoHits the search_no_hits member
+ * @param sourceCharacters the source_characters member
+ * @param extra members the schema does not name
+ */
 public record ContextDocumentStatsResponse(
     @JsonProperty("format") @JsonInclude(JsonInclude.Include.ALWAYS) String format,
     @JsonProperty("full_read_calls") @JsonInclude(JsonInclude.Include.ALWAYS) Long fullReadCalls,
@@ -19,18 +33,30 @@ public record ContextDocumentStatsResponse(
     @JsonProperty("source_characters") @JsonInclude(JsonInclude.Include.ALWAYS) Long sourceCharacters,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.format = format;
@@ -61,61 +87,134 @@ public record ContextDocumentStatsResponse(
     private Long sourceCharacters;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets format.
+     *
+     * @param value the format member
+     * @return this builder
+     */
     public Builder format(String value) {
       this.format = value;
       return this;
     }
 
+    /**
+     * Sets fullReadCalls.
+     *
+     * @param value the full_read_calls member
+     * @return this builder
+     */
     public Builder fullReadCalls(Long value) {
       this.fullReadCalls = value;
       return this;
     }
 
+    /**
+     * Sets fullReadCharacters.
+     *
+     * @param value the full_read_characters member
+     * @return this builder
+     */
     public Builder fullReadCharacters(Long value) {
       this.fullReadCharacters = value;
       return this;
     }
 
+    /**
+     * Sets indexedPassages.
+     *
+     * @param value the indexed_passages member
+     * @return this builder
+     */
     public Builder indexedPassages(Long value) {
       this.indexedPassages = value;
       return this;
     }
 
+    /**
+     * Sets inspectCalls.
+     *
+     * @param value the inspect_calls member
+     * @return this builder
+     */
     public Builder inspectCalls(Long value) {
       this.inspectCalls = value;
       return this;
     }
 
+    /**
+     * Sets readCalls.
+     *
+     * @param value the read_calls member
+     * @return this builder
+     */
     public Builder readCalls(Long value) {
       this.readCalls = value;
       return this;
     }
 
+    /**
+     * Sets returnedCharacters.
+     *
+     * @param value the returned_characters member
+     * @return this builder
+     */
     public Builder returnedCharacters(Long value) {
       this.returnedCharacters = value;
       return this;
     }
 
+    /**
+     * Sets searchCalls.
+     *
+     * @param value the search_calls member
+     * @return this builder
+     */
     public Builder searchCalls(Long value) {
       this.searchCalls = value;
       return this;
     }
 
+    /**
+     * Sets searchNoHits.
+     *
+     * @param value the search_no_hits member
+     * @return this builder
+     */
     public Builder searchNoHits(Long value) {
       this.searchNoHits = value;
       return this;
     }
 
+    /**
+     * Sets sourceCharacters.
+     *
+     * @param value the source_characters member
+     * @return this builder
+     */
     public Builder sourceCharacters(Long value) {
       this.sourceCharacters = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ContextDocumentStatsResponse.
+     *
+     * @return the value
+     */
     public ContextDocumentStatsResponse build() {
       return new ContextDocumentStatsResponse(format, fullReadCalls, fullReadCharacters, indexedPassages, inspectCalls, readCalls, returnedCharacters, searchCalls, searchNoHits, sourceCharacters, extra);
     }

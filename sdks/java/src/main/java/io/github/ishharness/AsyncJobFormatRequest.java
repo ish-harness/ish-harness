@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param action the action member
+ * @param available the available member (optional)
+ * @param job the job member (optional)
+ * @param jobId the job_id member (optional)
+ * @param jobs the jobs member (optional)
+ * @param now the now member (optional)
+ * @param outcome the outcome member (optional)
+ * @param skillName the skill_name member (optional)
+ * @param status the status member (optional)
+ * @param subagentName the subagent_name member (optional)
+ * @param extra members the schema does not name
+ */
 public record AsyncJobFormatRequest(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) String action,
     @JsonProperty("available") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> available,
@@ -19,18 +33,30 @@ public record AsyncJobFormatRequest(
     @JsonProperty("subagent_name") @JsonInclude(JsonInclude.Include.NON_NULL) String subagentName,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -61,61 +87,134 @@ public record AsyncJobFormatRequest(
     private String subagentName;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(String value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets available.
+     *
+     * @param value the available member (optional)
+     * @return this builder
+     */
     public Builder available(List<String> value) {
       this.available = value;
       return this;
     }
 
+    /**
+     * Sets job.
+     *
+     * @param value the job member (optional)
+     * @return this builder
+     */
     public Builder job(Map<String, Object> value) {
       this.job = value;
       return this;
     }
 
+    /**
+     * Sets jobId.
+     *
+     * @param value the job_id member (optional)
+     * @return this builder
+     */
     public Builder jobId(String value) {
       this.jobId = value;
       return this;
     }
 
+    /**
+     * Sets jobs.
+     *
+     * @param value the jobs member (optional)
+     * @return this builder
+     */
     public Builder jobs(List<Map<String, Object>> value) {
       this.jobs = value;
       return this;
     }
 
+    /**
+     * Sets now.
+     *
+     * @param value the now member (optional)
+     * @return this builder
+     */
     public Builder now(Double value) {
       this.now = value;
       return this;
     }
 
+    /**
+     * Sets outcome.
+     *
+     * @param value the outcome member (optional)
+     * @return this builder
+     */
     public Builder outcome(String value) {
       this.outcome = value;
       return this;
     }
 
+    /**
+     * Sets skillName.
+     *
+     * @param value the skill_name member (optional)
+     * @return this builder
+     */
     public Builder skillName(String value) {
       this.skillName = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member (optional)
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets subagentName.
+     *
+     * @param value the subagent_name member (optional)
+     * @return this builder
+     */
     public Builder subagentName(String value) {
       this.subagentName = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobFormatRequest.
+     *
+     * @return the value
+     */
     public AsyncJobFormatRequest build() {
       return new AsyncJobFormatRequest(action, available, job, jobId, jobs, now, outcome, skillName, status, subagentName, extra);
     }

@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param accepted the accepted member
+ * @param reason the reason member (optional)
+ * @param resumeUrl the resume_url member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerNotifyWebhookResponse(
     @JsonProperty("accepted") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean accepted,
     @JsonProperty("reason") @JsonInclude(JsonInclude.Include.NON_NULL) String reason,
     @JsonProperty("resume_url") @JsonInclude(JsonInclude.Include.NON_NULL) String resumeUrl
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.accepted = accepted;
@@ -32,21 +46,46 @@ public record ServerNotifyWebhookResponse(
     private String reason;
     private String resumeUrl;
 
+    private Builder() {}
+
+    /**
+     * Sets accepted.
+     *
+     * @param value the accepted member
+     * @return this builder
+     */
     public Builder accepted(Boolean value) {
       this.accepted = value;
       return this;
     }
 
+    /**
+     * Sets reason.
+     *
+     * @param value the reason member (optional)
+     * @return this builder
+     */
     public Builder reason(String value) {
       this.reason = value;
       return this;
     }
 
+    /**
+     * Sets resumeUrl.
+     *
+     * @param value the resume_url member (optional)
+     * @return this builder
+     */
     public Builder resumeUrl(String value) {
       this.resumeUrl = value;
       return this;
     }
 
+    /**
+     * Builds the ServerNotifyWebhookResponse.
+     *
+     * @return the value
+     */
     public ServerNotifyWebhookResponse build() {
       return new ServerNotifyWebhookResponse(accepted, reason, resumeUrl);
     }

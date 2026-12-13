@@ -17,7 +17,7 @@ def test_python_surface_excludes_inherited_runtime_methods_but_keeps_sdk_methods
 
     entity_type = next(
         row for row in rows
-        if row.get("module") == "ish.primitives.types" and row.get("type") == "EntityType"
+        if row.get("module") == "ish.dto" and row.get("type") == "EntityType"
     )
     assert "upper" not in {member["name"] for member in entity_type["members"]}
 

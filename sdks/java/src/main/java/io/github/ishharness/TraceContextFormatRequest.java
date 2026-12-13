@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param parentId 16 hex chars.
+ * @param traceFlags 2 hex chars.
+ * @param traceId 32 hex chars.
+ */
 public record TraceContextFormatRequest(
     @JsonProperty("parent_id") @JsonInclude(JsonInclude.Include.ALWAYS) String parentId,
     @JsonProperty("trace_flags") @JsonInclude(JsonInclude.Include.NON_NULL) String traceFlags,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.ALWAYS) String traceId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.parentId = parentId;
@@ -31,21 +45,46 @@ public record TraceContextFormatRequest(
     private String traceFlags;
     private String traceId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets parentId.
+     *
+     * @param value 16 hex chars.
+     * @return this builder
+     */
     public Builder parentId(String value) {
       this.parentId = value;
       return this;
     }
 
+    /**
+     * Sets traceFlags.
+     *
+     * @param value 2 hex chars.
+     * @return this builder
+     */
     public Builder traceFlags(String value) {
       this.traceFlags = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value 32 hex chars.
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Builds the TraceContextFormatRequest.
+     *
+     * @return the value
+     */
     public TraceContextFormatRequest build() {
       return new TraceContextFormatRequest(parentId, traceFlags, traceId);
     }

@@ -14,8 +14,6 @@ from targets.java_forms import async_twins
 
 TEMPLATES = Path(__file__).resolve().parent / "java_templates"
 
-RENAMES = {"messageCreate": "createMessage", "messageAppend": "appendMessage", "messageRoute": "route"}  # the canonical facade names
-NOT_DELEGATED = {"endpointRegister", "endpointUnregister"}  # the router keeps Rust's endpoint list and its handler table in step
 
 
 # MCP handler kinds whose byte[] result is binary content (Rust applies the descriptor's mimeType).
@@ -61,10 +59,10 @@ def ops_helper(spec):
 
   /** Runs operation through ish_ffi_call_with_completion_handlers. The names in handlers are always sent as '{field}' (also
    * when empty), so Rust never calls the host for a name it cannot serve. */
-  <T> T callHostOp(String operation, Object req, Map<String, HostHandler> handlers, Cancellation cancellation, Class<T> type) {{
-    Map<String, HostHandler> table = handlers == null ? Map.of() : Map.copyOf(handlers);
+  <T> T callHostOp(String operation, Object req, HostHandlers handlers, Cancellation cancellation, Class<T> type) {{
+    Map<String, HostHandler> table = handlers == null ? Map.of() : Map.copyOf(handlers.table());
     Map<String, Object> payload = new LinkedHashMap<>(IshJson.MAPPER.convertValue(req, JSON_OBJECT));
-    payload.put("{field}", new ArrayList<>(table.keySet()));
+    payload.put("{field}", handlers == null ? List.of() : handlers.names());
     CallWithHandlersResponse response = callWithHandlers(new CallWithHandlersRequest(CallWithHandlersRequestOperation.fromValue(operation), payload),
         hostTool(table), cancellation);
     try {{
@@ -78,34 +76,21 @@ def ops_helper(spec):
 
 def host_method(op, rq, rs, name, const):
     return [f"  /** Calls Rust operation {op!r}; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers). */",
-            f"  public {rs} {name}({rq} req, Map<String, HostHandler> handlers) {{",
-            f"    return callHostOp(OpNames.{const}, req, handlers, null, {rs}.class);", "  }", "",
+            f"  public {rs} {name}({rq} request, HostHandlers handlers) {{",
+            f"    return callHostOp(OpNames.{const}, request, handlers, null, {rs}.class);", "  }", "",
             f"  /** {name} with a cancellation token: cancelling it cancels the call in Rust. */",
-            f"  public {rs} {name}({rq} req, Map<String, HostHandler> handlers, Cancellation cancellation) {{",
-            f"    return callHostOp(OpNames.{const}, req, handlers, cancellation, {rs}.class);", "  }", ""] + async_twins(
-        name, rs, [f"{rq} req", "Map<String, HostHandler> handlers", "Cancellation cancellation"])
+            f"  public {rs} {name}({rq} request, HostHandlers handlers, Cancellation cancellation) {{",
+            f"    return callHostOp(OpNames.{const}, request, handlers, cancellation, {rs}.class);", "  }", ""] + async_twins(
+        name, rs, [f"{rq} request", "HostHandlers handlers", "Cancellation cancellation"])
 
 
 def host_taker(op, meth, rq, rs, opname, setter):
     return ["", f"  /** Calls {op!r} with this handle; handlers serves the host handlers Rust dispatches to. */",
-            f"  public {rs} {meth}({rq} req, Map<String, HostHandler> handlers) {{",
+            f"  public {rs} {meth}({rq} req, HostHandlers handlers) {{",
             f"    return client.{opname}(req.toBuilder().{setter}(id).build(), handlers);", "  }", "",
             f"  /** {meth} with a cancellation: cancelling it cancels the call in Rust. */",
-            f"  public {rs} {meth}({rq} req, Map<String, HostHandler> handlers, Cancellation cancellation) {{",
+            f"  public {rs} {meth}({rq} req, HostHandlers handlers, Cancellation cancellation) {{",
             f"    return client.{opname}(req.toBuilder().{setter}(id).build(), handlers, cancellation);", "  }"]
-
-
-def _delegators(info, handle_field, skip):
-    """Public methods of the owning class that forward the non-host operations of a handle (the Go struct embeds the handle)."""
-    L = []
-    for op, meth, rq, rs, no_args in info["takers"]:
-        if op in skip or meth in NOT_DELEGATED:
-            continue
-        name = RENAMES.get(meth, meth)
-        L += ["", f"  /** Calls {op!r} with this router's handle. */", f"  public {rs} {name}({rq} req) {{", f"    return {handle_field}.{meth}(req);", "  }"]
-        if no_args:
-            L += ["", f"  /** Calls {op!r} with this router's handle and no other member. */", f"  public {rs} {name}() {{", f"    return {handle_field}.{meth}();", "  }"]
-    return L
 
 
 def render(spec, T, typed, taker_info, add_file):
@@ -122,18 +107,18 @@ def render(spec, T, typed, taker_info, add_file):
          " * template, prompt and completion handlers it registers here. Every handler receives the JSON object Rust passes: a tool,",
          " * template or prompt its arguments object, a resource {uri}, the completion handler {reference, argument, context}. A",
          " * byte[] returned by a resource or template handler is sent as binary content with the descriptor's mimeType. */",
-         "public final class McpServer {", "  private final Ops client;", "  private final Object lock = new Object();",
+         "public final class McpServer {", "  private final IshClient client;", "  private final Object lock = new Object();",
          "  private final String serverName;", "  private final String serverVersion;", "  private String instructions;", "  private Long catalogPageSize;"]
     L += [f"  private final List<Map<String, Object>> {fld} = new ArrayList<>();" for _, fld, _ in fields]
     L += ["  private final Map<String, HostHandler> handlers = new HashMap<>();", "",
           "  /** Creates a server. name and version are reported by initialize; null or empty values leave Rust's defaults (Rust treats an empty value as unset). */",
-          "  public McpServer(Ops client, String name, String version) {", "    this.client = Objects.requireNonNull(client, \"client\");",
+          "  public McpServer(IshClient client, String name, String version) {", "    this.client = Objects.requireNonNull(client, \"client\");",
           "    this.serverName = name;", "    this.serverVersion = version;", "  }", "",
-          "  /** Creates a server with Rust's default name and version. */", "  public McpServer(Ops client) {", "    this(client, null, null);", "  }", "",
-          "  /** Sets the instructions text returned by initialize. */", "  public McpServer setInstructions(String text) {",
-          "    synchronized (lock) {", "      instructions = text;", "    }", "    return this;", "  }", "",
+          "  /** Creates a server with Rust's default name and version. */", "  public McpServer(IshClient client) {", "    this(client, null, null);", "  }", "",
+          "  /** Sets the instructions text returned by initialize. */", "  public void setInstructions(String text) {",
+          "    synchronized (lock) {", "      instructions = text;", "    }", "  }", "",
           "  /** Sets the items per tools/resources/prompts list page (Rust's default when never set). */",
-          "  public McpServer setCatalogPageSize(long size) {", "    synchronized (lock) {", "      catalogPageSize = size;", "    }", "    return this;", "  }", ""]
+          "  public void setCatalogPageSize(long size) {", "    synchronized (lock) {", "      catalogPageSize = size;", "    }", "  }", ""]
     for (kind, _, key), (_, fld, _) in zip(kinds, fields):
         name_expr = '"' + tmpl.replace("{kind}", kind).replace("{key}", '" + key')
         binary = kind in MCP_BINARY_KINDS
@@ -154,10 +139,10 @@ def render(spec, T, typed, taker_info, add_file):
               f"  public McpServer add{pascal(kind)}Async(Map<String, Object> descriptor, {atype} handler) {{",
               f"    return add{pascal(kind)}(descriptor, handler == null ? null : {async_wrap});", "  }", ""]
     for name in mcp["fixed"]:
-        L += [f"  /** Serves the {name} handler; it receives Rust's input object. */", f"  public McpServer set{pascal(name)}(HostHandler handler) {{", "    synchronized (lock) {",
-              f'      handlers.put("{name}", handler);', "    }", "    return this;", "  }", "",
+        L += [f"  /** Serves the {name} handler; it receives Rust's input object. */", f"  public void set{pascal(name)}(HostHandler handler) {{", "    synchronized (lock) {",
+              f'      handlers.put("{name}", handler);', "    }", "  }", "",
               f"  /** set{pascal(name)} with an asynchronous handler (see HostHandler.async). */",
-              f"  public McpServer set{pascal(name)}Async(HostHandler.Async handler) {{", f"    return set{pascal(name)}(HostHandler.async(handler));", "  }", ""]
+              f"  public void set{pascal(name)}Async(HostHandler.Async handler) {{", f"    set{pascal(name)}(HostHandler.async(handler));", "  }", ""]
     L += [
           "  // A byte[] resource or template result is binary content (Rust applies the descriptor's mimeType); anything else passes through.",
           "  private static Object binary(Object result) {", "    return result instanceof byte[] bytes ? binaryContent(bytes, null) : result;", "  }", "",
@@ -170,136 +155,159 @@ def render(spec, T, typed, taker_info, add_file):
           "  public Map<String, Object> handleRequest(Object request) {", "    return handleRequest(request, null);", "  }", "",
           "  /** handleRequest with a cancellation: cancelling it cancels the call in Rust. */",
           "  public Map<String, Object> handleRequest(Object request, Cancellation cancellation) {", f"    {mrq}.Builder builder = {mrq}.builder();",
-          "    Map<String, HostHandler> table;", "    synchronized (lock) {",
+          "    HostHandlers table;", "    synchronized (lock) {",
           f"      if (serverName != null) builder.{f(mrq, 'server_name')}(serverName);",
           f"      if (serverVersion != null) builder.{f(mrq, 'server_version')}(serverVersion);",
           f"      if (instructions != null) builder.{f(mrq, 'instructions')}(instructions);",
           f"      if (catalogPageSize != null) builder.{f(mrq, 'catalog_page_size')}(catalogPageSize);"]
     L += [f"      if (!{fld}.isEmpty()) builder.{fld}(List.copyOf({fld}));" for _, fld, _ in fields]
-    L += ["      table = Map.copyOf(handlers);", "    }", f"    return client.mcpServerHandle(builder.{f(mrq, 'request')}(request).build(), table, cancellation).{f(mrs, 'response')}();", "  }", ""]
+    L += ["      table = new HostHandlers(handlers);", "    }", f"    return client.mcpServerHandle(builder.{f(mrq, 'request')}(request).build(), table, cancellation).{f(mrs, 'response')}();", "  }", ""]
     L += async_twins("handleRequest", "Map<String, Object>", ["Object request", "Cancellation cancellation"])
     read, write = spec.host_ops["mcp.server.serve_stdio"]["reserved"]
     srq, srs = typed["mcp.server.serve_stdio"]
-    L += ["  /** Serves one JSON-RPC message per line from in, writing each response as one line to out, until in ends (Rust's",
+    L += ["  /** Serves one JSON-RPC message per line from input, writing each response as one line to output, until input ends (Rust's",
           "   * mcp.server.serve_stdio: framing, line limit and error responses are Rust's). A null stream is the process's standard",
           "   * input or output, read and written by Rust. Returns the number of messages handled; cancelling the token cancels the",
           "   * loop in Rust. */",
-          "  public long serveStdio(java.io.InputStream in, java.io.OutputStream out, Cancellation cancellation) {",
-          "    return serve(in == null ? null : args -> {",
+          "  public long serveStdio(java.io.InputStream input, java.io.OutputStream output, Cancellation cancellation) {",
+          "    return serve(input == null ? null : args -> {",
           '      byte[] buffer = new byte[((Number) args.get("max_bytes")).intValue()];',
-          "      int read = in.read(buffer);", "      return read <= 0 ? \"\" : Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(buffer, read));",
-          "    }, out == null ? null : args -> {",
-          '      out.write(String.valueOf(args.get("data")).getBytes(java.nio.charset.StandardCharsets.UTF_8));', "      out.flush();", "      return null;",
+          "      int read = input.read(buffer);", "      return read <= 0 ? \"\" : Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(buffer, read));",
+          "    }, output == null ? null : args -> {",
+          '      output.write(String.valueOf(args.get("data")).getBytes(java.nio.charset.StandardCharsets.UTF_8));', "      output.flush();", "      return null;",
           "    }, cancellation);", "  }", "",
           "  /** serveStdio without a cancellation token. */",
-          "  public long serveStdio(java.io.InputStream in, java.io.OutputStream out) {", "    return serveStdio(in, out, null);", "  }", "",
+          "  public long serveStdio(java.io.InputStream input, java.io.OutputStream output) {", "    return serveStdio(input, output, null);", "  }", "",
           "  /** serveStdio over the process's standard input and output, read and written by Rust. */",
           "  public long serveStdio() {", "    return serveStdio((java.io.InputStream) null, null, null);", "  }", "",
           "  /** serveStdio over text streams (UTF-8 on the wire). */",
-          "  public long serveStdio(java.io.Reader in, java.io.Writer out, Cancellation cancellation) {",
+          "  public long serveStdio(java.io.Reader input, java.io.Writer output, Cancellation cancellation) {",
           "    java.nio.charset.CharsetEncoder encoder = java.nio.charset.StandardCharsets.UTF_8.newEncoder();",
           "    return serve(args -> {",
           '      char[] chars = new char[((Number) args.get("max_bytes")).intValue() / 4 + 1];',
-          "      int read = in.read(chars);", "      if (read <= 0) return \"\";",
+          "      int read = input.read(chars);", "      if (read <= 0) return \"\";",
           "      java.nio.ByteBuffer bytes = encoder.encode(java.nio.CharBuffer.wrap(chars, 0, read));",
           "      byte[] data = new byte[bytes.remaining()];", "      bytes.get(data);", "      return Base64.getEncoder().encodeToString(data);",
-          "    }, args -> {", '      out.write(String.valueOf(args.get("data")));', "      out.flush();", "      return null;", "    }, cancellation);", "  }", "",
+          "    }, args -> {", '      output.write(String.valueOf(args.get("data")));', "      output.flush();", "      return null;", "    }, cancellation);", "  }", "",
           "  /** serveStdio over text streams without a cancellation token. */",
-          "  public long serveStdio(java.io.Reader in, java.io.Writer out) {", "    return serveStdio(in, out, null);", "  }", "",
-          *async_twins("serveStdio", "long", ["java.io.InputStream in", "java.io.OutputStream out", "Cancellation cancellation"]),
-          *async_twins("serveStdio", "long", ["java.io.Reader in", "java.io.Writer out", "Cancellation cancellation"]),
+          "  public long serveStdio(java.io.Reader input, java.io.Writer output) {", "    return serveStdio(input, output, null);", "  }", "",
+          *async_twins("serveStdio", "long", ["java.io.InputStream input", "java.io.OutputStream output", "Cancellation cancellation"]),
+          *async_twins("serveStdio", "long", ["java.io.Reader input", "java.io.Writer output", "Cancellation cancellation"]),
           "  /** serveStdioAsync over the process's standard input and output. */",
           "  public java.util.concurrent.CompletableFuture<Long> serveStdioAsync() {", "    return serveStdioAsync((java.io.InputStream) null, null, null);", "  }", "",
           "  private long serve(HostHandler read, HostHandler write, Cancellation cancellation) {",
-          f"    {srq}.Builder builder = {srq}.builder();", "    Map<String, HostHandler> table;", "    synchronized (lock) {",
+          f"    {srq}.Builder builder = {srq}.builder();", "    HostHandlers table;", "    synchronized (lock) {",
           f"      if (serverName != null) builder.{f(srq, 'server_name')}(serverName);",
           f"      if (serverVersion != null) builder.{f(srq, 'server_version')}(serverVersion);",
           f"      if (instructions != null) builder.{f(srq, 'instructions')}(instructions);",
           f"      if (catalogPageSize != null) builder.{f(srq, 'catalog_page_size')}(catalogPageSize);"]
     L += [f"      if (!{fld}.isEmpty()) builder.{fld}(List.copyOf({fld}));" for _, fld, _ in fields]
-    L += ["      table = new HashMap<>(handlers);", "    }",
-          f'    if (read != null) table.put("{read}", read);', f'    if (write != null) table.put("{write}", write);',
+    L += ["      table = new HostHandlers(handlers);", "    }",
+          f'    if (read != null) table.add("{read}", read);', f'    if (write != null) table.add("{write}", write);',
           f"    return client.mcpServerServeStdio(builder.build(), table, cancellation).{f(srs, 'messages')}();", "  }", "}"]
     files = {"McpServer": L}
 
     # ---- A2ARouter ----
-    ai = taker_info["a2a"]
-    crq, _ = typed["a2a.create"]
-    rrq, _ = typed["a2a.endpoint.register"]
-    urq, urs = typed["a2a.endpoint.unregister"]
+    t = lambda op: typed[op][0]
+    r = lambda op: typed[op][1]
+    b = lambda op: f"{t(op)}.builder().{f(t(op), 'handle')}(handle)"
+    crq, crs = typed["a2a.create"]
     srq, srs = typed["a2a.message.send"]
     mcrq, mcrs = typed["a2a.message.create"]
     A = [f"/** An A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; send routes through Rust, which",
-         " * calls the recipient's handler. The other a2a.* operations are forwarded to the handle. */",
-         "public final class A2ARouter implements AutoCloseable {", "  private final Ops client;", f"  private final {ai['type']} handle;",
+         " * calls the recipient's handler. */",
+         "public final class A2ARouter implements AutoCloseable {", "  private final IshClient client;", "  private final String handle;",
          "  private final Map<String, HostHandler> endpoints = new java.util.concurrent.ConcurrentHashMap<>();", "",
-         "  /** Creates the Rust message log; a null options is Rust's defaults. */",
-         f"  public A2ARouter(Ops client, {crq} options) {{", "    this.client = client;", f"    handle = client.a2aCreateHandle(options == null ? {crq}.builder().build() : options);", "  }", "",
-         "  /** Creates the Rust message log with its default history limits. */", "  public A2ARouter(Ops client) {", "    this(client, null);", "  }", "",
-         "  /** The Rust handle every operation of this router runs on. */", f"  public {ai['type']} handle() {{", "    return handle;", "  }", "",
+         "  /** Creates the Rust message log; null limits leave Rust's defaults. */",
+         "  public A2ARouter(IshClient client, Long maxMessages, Long maxBytes) {", "    this.client = Objects.requireNonNull(client, \"client\");",
+         f"    {crq}.Builder builder = {crq}.builder();",
+         f"    if (maxMessages != null) builder.{f(crq, 'max_messages')}(maxMessages);", f"    if (maxBytes != null) builder.{f(crq, 'max_bytes')}(maxBytes);",
+         f"    handle = client.a2aCreate(builder.build()).{f(crs, 'handle')}();", "  }", "",
+         "  /** Creates the Rust message log with its default history limits. */", "  public A2ARouter(IshClient client) {", "    this(client, null, null);", "  }", "",
+         "  /** The Rust handle id every operation of this router runs on. */", "  public String handle() {", "    return handle;", "  }", "",
          "  /** Registers the endpoint in Rust and serves it with handler (called with the message Rust dispatches). */",
          "  public void registerEndpoint(String name, HostHandler handler) {", '    if (handler == null) throw new IshException("endpoint handler is required");',
-         f"    handle.endpointRegister({rrq}.builder().{f(rrq, 'name')}(name).build());", "    endpoints.put(name, handler);", "  }", "",
+         f"    client.a2aEndpointRegister({b('a2a.endpoint.register')}.{f(t('a2a.endpoint.register'), 'name')}(name).build());", "    endpoints.put(name, handler);", "  }", "",
          "  /** registerEndpoint with an asynchronous handler (see HostHandler.async). */",
          "  public void registerEndpointAsync(String name, HostHandler.Async handler) {", "    registerEndpoint(name, HostHandler.async(handler));", "  }", "",
          "  /** Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint. */",
          "  public boolean unregisterEndpoint(String name) {",
-         f"    {urs} out = handle.endpointUnregister({urq}.builder().{f(urq, 'name')}(name).build());", "    endpoints.remove(name);",
-         f"    return Boolean.TRUE.equals(out.{f(urs, 'removed')}());", "  }", "",
+         f"    {r('a2a.endpoint.unregister')} out = client.a2aEndpointUnregister({b('a2a.endpoint.unregister')}.{f(t('a2a.endpoint.unregister'), 'name')}(name).build());", "    endpoints.remove(name);",
+         f"    return Boolean.TRUE.equals(out.{f(r('a2a.endpoint.unregister'), 'removed')}());", "  }", "",
          "  /** Routes message through Rust: {status: dispatched, result} with the recipient handler's result, or Rust's",
          "   * unknown_recipient / history_full answer. A failing handler fails the call; its exception is the IshException's cause. */",
          f"  public {srs} send(Map<String, Object> message) {{", "    return send(message, null);", "  }", "",
          "  /** send with a cancellation token: cancelling it cancels the call in Rust. */",
          f"  public {srs} send(Map<String, Object> message, Cancellation cancellation) {{",
-         f"    return client.a2aMessageSend({srq}.builder().handle(handle.id()).{f(srq, 'message')}(message).build(), Map.copyOf(endpoints), cancellation);", "  }", "",
+         f"    return client.a2aMessageSend({b('a2a.message.send')}.{f(srq, 'message')}(message).build(), new HostHandlers(endpoints), cancellation);", "  }", "",
          *async_twins("send", srs, ["Map<String, Object> message", "Cancellation cancellation"]),
          "  /** Creates one message (Rust assigns its identity) and sends it; returns what send returns. */",
          f"  public {srs} request(String sender, String recipient, String action, Object payload) {{",
          "    return request(sender, recipient, action, payload, null);", "  }", "",
          "  /** request with a cancellation: cancelling it cancels the call in Rust. */",
          f"  public {srs} request(String sender, String recipient, String action, Object payload, Cancellation cancellation) {{",
-         f"    Object message = createMessage({mcrq}.builder().{f(mcrq, 'sender')}(sender).{f(mcrq, 'recipient')}(recipient).{f(mcrq, 'action')}(action)"
-         f".{f(mcrq, 'payload')}(payload).build()).{f(mcrs, 'message')}();",
-         "    return send(IshJson.MAPPER.convertValue(message, JSON_OBJECT), cancellation);", "  }", "",
+         "    return send(createMessage(sender, recipient, action, payload, null), cancellation);", "  }", "",
          *async_twins("request", srs, ["String sender", "String recipient", "String action", "Object payload", "Cancellation cancellation"]),
-         "  private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> JSON_OBJECT = new com.fasterxml.jackson.core.type.TypeReference<>() {};"]
-    A += _delegators(ai, "handle", {"a2a.message.send"})
-    A += ["", "  /** Releases the Rust handle and drops every endpoint handler. */", "  @Override", "  public void close() {", "    handle.close();", "    endpoints.clear();", "  }", "}"]
+         "  /** Asks Rust to build a message (identity and timestamp are Rust's) and returns it for send. */",
+         "  public Map<String, Object> createMessage(String sender, String recipient, String action, Object payload, String correlationId) {",
+         f"    {mcrq}.Builder builder = {b('a2a.message.create')}.{f(mcrq, 'sender')}(sender).{f(mcrq, 'recipient')}(recipient).{f(mcrq, 'action')}(action).{f(mcrq, 'payload')}(payload);",
+         f"    if (correlationId != null) builder.{f(mcrq, 'correlation_id')}(correlationId);",
+         f"    return IshJson.MAPPER.convertValue(client.a2aMessageCreate(builder.build()).{f(mcrs, 'message')}(), JSON_OBJECT);", "  }", "",
+         "  /** Records and routes a message in Rust without running a handler; returns Rust's routing answer. */",
+         f"  public {r('a2a.message.route')} route(Map<String, Object> message) {{",
+         f"    return client.a2aMessageRoute({b('a2a.message.route')}.{f(t('a2a.message.route'), 'message')}(message).build());", "  }", "",
+         "  /** Appends a message to the Rust log; false when Rust refuses it. */",
+         "  public boolean appendMessage(Map<String, Object> message) {",
+         f"    return client.a2aMessageAppend({b('a2a.message.append')}.{f(t('a2a.message.append'), 'message')}(message).build()).{f(r('a2a.message.append'), 'appended')}();", "  }", "",
+         "  /** The logged messages, optionally of one correlation id (null: all) and at most limit of them (null: Rust's default). */",
+         f"  public List<Object> history(String correlationId, Long limit) {{",
+         f"    {t('a2a.history')}.Builder builder = {b('a2a.history')};",
+         f"    if (correlationId != null) builder.{f(t('a2a.history'), 'correlation_id')}(correlationId);",
+         f"    if (limit != null) builder.{f(t('a2a.history'), 'limit')}(limit);",
+         f"    return List.copyOf(client.a2aHistory(builder.build()).{f(r('a2a.history'), 'messages')}());", "  }", "",
+         "  /** Rust's message log statistics. */",
+         f"  public {r('a2a.stats')} stats() {{", f"    return client.a2aStats({b('a2a.stats')}.build());", "  }", "",
+         "  /** Empties the Rust message log. */",
+         "  public void clear() {", f"    client.a2aClear({b('a2a.clear')}.build());", "  }", "",
+         "  private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> JSON_OBJECT = new com.fasterxml.jackson.core.type.TypeReference<>() {};", "",
+         "  /** Releases the Rust handle and drops every endpoint handler. */", "  @Override", "  public void close() {", "    client.closeHandle(handle);", "    endpoints.clear();", "  }", "}"]
     files["A2ARouter"] = A
 
     # ---- ACPServer ----
-    ci = taker_info["acp"]
     (fixed,) = acp["fixed"]
     srq2, _ = typed["acp.serve_rpc"]
     ssrq, _ = typed["acp.session_status"]
-    P = ["/** Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner is called only when Rust asks for an agent turn",
-         " * (handler '" + fixed + "'). The other acp.* operations are forwarded to the handle. */",
+    P = ["/** Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner (setRunner) is called only when Rust",
+         " * asks for an agent turn (handler '" + fixed + "'). */",
          "public final class ACPServer implements AutoCloseable {", "  /** Runs the host agent turn Rust asks for; sessionId is empty when Rust names no session. */",
-         "  @FunctionalInterface", "  public interface Runner {", "    String run(String prompt, String sessionId) throws Exception;", "",
-         "    /** Adapts an asynchronous runner (the old SDK's CompletionStage form): the handler thread waits for the stage. */",
-         "    static Runner async(AsyncRunner runner) {", '      java.util.Objects.requireNonNull(runner, "runner");',
-         "      return (prompt, sessionId) -> {", "        try {", "          return runner.run(prompt, sessionId).toCompletableFuture().get();",
-         "        } catch (java.util.concurrent.ExecutionException failure) {", "          Throwable cause = failure.getCause();",
-         "          if (cause instanceof Exception exception) throw exception;", "          throw failure;", "        }", "      };", "    }", "  }", "",
-         "  /** An agent turn that completes asynchronously. */", "  @FunctionalInterface", "  public interface AsyncRunner {",
+         "  @FunctionalInterface", "  public interface TurnRunner {", "    String run(String prompt, String sessionId) throws Exception;", "  }", "",
+         "  /** An agent turn that completes asynchronously. */", "  @FunctionalInterface", "  public interface AsyncTurnRunner {",
          "    java.util.concurrent.CompletionStage<String> run(String prompt, String sessionId) throws Exception;", "  }", "",
-         f"  private final {ci['type']} handle;", "  private final Map<String, HostHandler> handlers;", "",
-         "  /** Creates the Rust ACP manager. */", "  public ACPServer(Ops client, Runner runner) {", '    if (runner == null) throw new IshException("agent runner is required");',
-         "    handle = client.acpCreateHandle();", f'    handlers = Map.of("{fixed}", args -> {{',
+         "  private final IshClient client;", "  private final String handle;", "  private final Map<String, HostHandler> handlers = new java.util.concurrent.ConcurrentHashMap<>();", "",
+         "  /** Creates the Rust ACP manager; setRunner (or setRunnerAsync) supplies the agent turns. */", "  public ACPServer(IshClient client) {",
+         "    this.client = Objects.requireNonNull(client, \"client\");",
+         f"    handle = client.acpCreate().{f(typed['acp.create'][1], 'handle')}();", "  }", "",
+         "  /** The Rust handle id every operation of this server runs on. */", "  public String handle() {", "    return handle;", "  }", "",
+         "  /** Serves the agent turns Rust asks for with runner. */",
+         "  public void setRunner(TurnRunner runner) {", '    if (runner == null) throw new IshException("agent runner is required");',
+         f'    handlers.put("{fixed}", args -> {{',
          '      Object prompt = args.get("prompt");', '      Object session = args.get("session_id");',
          '      return runner.run(prompt instanceof String text ? text : "", session instanceof String id ? id : "");', "    });", "  }", "",
-         "  /** The Rust handle every operation of this server runs on. */", f"  public {ci['type']} handle() {{", "    return handle;", "  }", "",
+         "  /** setRunner with an asynchronous runner: the handler thread waits for the stage. */",
+         "  public void setRunnerAsync(AsyncTurnRunner runner) {", '    if (runner == null) throw new IshException("agent runner is required");',
+         "    setRunner((prompt, sessionId) -> {", "      try {", "        return runner.run(prompt, sessionId).toCompletableFuture().get();",
+         "      } catch (java.util.concurrent.ExecutionException failure) {", "        Throwable cause = failure.getCause();",
+         "        if (cause instanceof Exception exception) throw exception;", "        throw failure;", "      }", "    });", "  }", "",
          "  /** Handles one ACP JSON-RPC request line and returns Rust's JSON-RPC response. */",
          "  public Map<String, Object> handleRPC(String request) {", "    return handleRPC(request, null);", "  }", "",
          "  /** handleRPC with a cancellation: cancelling it cancels the call in Rust. */", "  @SuppressWarnings(\"unchecked\")",
          "  public Map<String, Object> handleRPC(String request, Cancellation cancellation) {",
-         f"    Object response = handle.serveRpc({srq2}.builder().{f(srq2, 'request')}(request).build(), handlers, cancellation).{f(typed['acp.serve_rpc'][1], 'response')}();",
+         f"    Object response = client.acpServeRpc({srq2}.builder().{f(srq2, 'handle')}(handle).{f(srq2, 'request')}(request).build(), new HostHandlers(handlers), cancellation).{f(typed['acp.serve_rpc'][1], 'response')}();",
          "    return response instanceof Map<?, ?> map ? (Map<String, Object>) map : null;", "  }", "",
          *async_twins("handleRPC", "Map<String, Object>", ["String request", "Cancellation cancellation"]),
          "  /** The stored status of a session, or null when it has none. */", "  public String sessionStatus(String sessionId) {",
-         f"    return handle.sessionStatus({ssrq}.builder().{f(ssrq, 'session_id')}(sessionId).build()).{f(typed['acp.session_status'][1], 'status')}();", "  }"]
-    P += _delegators(ci, "handle", {"acp.serve_rpc", "acp.complete_turn", "acp.handle_rpc", "acp.session_status"})
-    P += ["", "  /** Releases the Rust handle. */", "  @Override", "  public void close() {", "    handle.close();", "  }", "}"]
+         f"    return client.acpSessionStatus({ssrq}.builder().{f(ssrq, 'handle')}(handle).{f(ssrq, 'session_id')}(sessionId).build()).{f(typed['acp.session_status'][1], 'status')}();", "  }", "",
+         "  /** Releases the Rust handle. */", "  @Override", "  public void close() {", "    client.closeHandle(handle);", "  }", "}"]
     files["ACPServer"] = P
 
     for name, body in files.items():

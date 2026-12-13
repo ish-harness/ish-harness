@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param failure For callback records containing event_id, topic, and handler, Rust fills a missing error_type with CallbackError and a missing timestamp with current Unix time in seconds.
+ * @param handle the handle member
+ */
 public record EventsRecordFailureRequest(
     @JsonProperty("failure") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> failure,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.failure = failure;
@@ -28,16 +41,35 @@ public record EventsRecordFailureRequest(
     private Map<String, Object> failure = Map.of();
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets failure.
+     *
+     * @param value For callback records containing event_id, topic, and handler, Rust fills a missing error_type with CallbackError and a missing timestamp with current Unix time in seconds.
+     * @return this builder
+     */
     public Builder failure(Map<String, Object> value) {
       this.failure = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Builds the EventsRecordFailureRequest.
+     *
+     * @return the value
+     */
     public EventsRecordFailureRequest build() {
       return new EventsRecordFailureRequest(failure, handle);
     }

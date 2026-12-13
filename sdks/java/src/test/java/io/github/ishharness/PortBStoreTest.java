@@ -15,8 +15,8 @@ class PortBStoreTest {
 
   @Test
   void persistenceStoreExposesSharedTraceSpanSessionAndWorkflowRecords() throws Exception {
-    try (var ish = IshClient.load();
-        var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient();
+        var store = new PersistenceStore(ish)) {
       store.awaitDurableAck(PersistenceAwaitDurableAckRequest.builder().seq(0L).timeoutMs(10_000.0).build());
       assertEquals(0L, store.getRingBufferStats().buffered());
       store.startTrace(PersistenceTraceStartRequest.builder().traceId("java-typed-trace").agentName("agent").inputPrompt("prompt").build());
@@ -42,10 +42,10 @@ class PortBStoreTest {
           .status(PersistenceSnapshotFinishResumeRequestStatus.COMPLETED).build()));
       assertEquals("completed", store.getResumeClaim(PersistenceSnapshotGetResumeClaimRequest.builder().snapshotId("java-snapshot").build()).status());
       double now = System.currentTimeMillis() / 1000.0;
-      store.saveIntent(PersistenceIntentSaveRequest.builder().intent(PersistenceIntentSaveRequestIntent.builder()
+      store.saveIntent(PersistenceIntentSaveRequest.builder().intent(SideEffectIntent.builder()
           .intentId("java-intent").stepId("step-1").idempotencyKey("java-key").toolName("write").argumentsJson("{\"value\":1}")
-          .capabilityTier(PersistenceIntentSaveRequestIntentCapabilityTier.STABLEIDEMPOTENCY)
-          .status(PersistenceIntentSaveRequestIntentStatus.PENDINGINTENT).createdAt(now).updatedAt(now).build()).build());
+          .capabilityTier(SideEffectCapabilityTier.STABLEIDEMPOTENCY)
+          .status(SideEffectStatus.PENDINGINTENT).createdAt(now).updatedAt(now).build()).build());
       assertEquals(PersistenceIntentGetResponseIntentStatus.PENDINGINTENT, store.getIntent(PersistenceIntentGetRequest.builder().intentId("java-intent").build()).status());
       assertEquals("java-intent", store.getIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest.builder().idempotencyKey("java-key").build()).intentId());
       store.updateIntentStatus(PersistenceIntentUpdateRequest.builder().intentId("java-intent")
@@ -57,8 +57,8 @@ class PortBStoreTest {
 
   @Test
   void persistenceStoreAppliesRustDefaultsForOmittedTraceAndListArguments() {
-    try (var ish = IshClient.load();
-        var store = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient();
+        var store = new PersistenceStore(ish)) {
       store.startTrace(PersistenceTraceStartRequest.builder().traceId("java-default-trace").build());
       store.finishTrace(PersistenceTraceFinishRequest.builder().traceId("java-default-trace").build());
       var trace = store.listTraces().get(0);
@@ -71,14 +71,14 @@ class PortBStoreTest {
 
   @Test
   void persistenceStoreResolvesModeDefaultsAndPathErrorsInRust() {
-    try (var ish = IshClient.load();
-        var first = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(":memory:").build());
-        var second = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(":memory:").build())) {
+    try (var ish = new IshClient();
+        var first = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(":memory:").build());
+        var second = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(":memory:").build())) {
       first.startTrace(PersistenceTraceStartRequest.builder().traceId("memory-sentinel-trace").agentName("agent").inputPrompt("prompt").startTime(1.0).build());
       assertEquals(1, first.listTraces(PersistenceTraceListRequest.builder().limit(100L).build()).size());
       assertEquals(0, second.listTraces(PersistenceTraceListRequest.builder().limit(100L).build()).size());
       var error = assertThrows(IshException.class,
-          () -> new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().mode(PersistenceCreateRequestMode.DISKSYNC).build()));
+          () -> new PersistenceStore(ish, PersistenceCreateRequest.builder().mode(PersistenceCreateRequestMode.DISKSYNC).build()));
       assertTrue(error.getMessage().contains("requires path"), error.getMessage());
     }
   }
@@ -86,12 +86,12 @@ class PortBStoreTest {
   @Test
   void runnerCheckpointReadsAndReconcilesThroughSharedRustOperations() throws Exception {
     Path database = Files.createTempFile("ish-checkpoints-", ".db");
-    try (var ish = IshClient.load();
-        var persistence = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(database.toString()).build())) {
-      var missing = ish.ops().runnerCheckpointGet(RunnerCheckpointGetRequest.builder().handle(persistence.handle()).runId("not-created").build());
+    try (var ish = new IshClient();
+        var persistence = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(database.toString()).build())) {
+      var missing = ish.runnerCheckpointGet(RunnerCheckpointGetRequest.builder().handle(persistence.handle()).runId("not-created").build());
       assertNull(missing.checkpoint());
       persistence.flush();
-      assertThrows(IshException.class, () -> ish.ops().runnerCheckpointReconcile(RunnerCheckpointReconcileRequest.builder()
+      assertThrows(IshException.class, () -> ish.runnerCheckpointReconcile(RunnerCheckpointReconcileRequest.builder()
           .handle(persistence.handle()).runId("not-created").expectedRevision(1L).sequence(0L)
           .state(Map.of("checkpoint_version", 1)).build()));
     } finally {
@@ -101,29 +101,29 @@ class PortBStoreTest {
 
   @Test
   void clientSchemaAndValidationUseSharedRustAbi() {
-    try (var ish = IshClient.load()) {
-      assertEquals("crypto.sha256", ish.schema("crypto.sha256").path("operation").asText());
-      assertTrue(ish.validate("crypto.sha256", MAPPER.valueToTree(Map.of("text", "hello"))).path("valid").asBoolean());
-      var invalid = ish.validate("crypto.sha256", MAPPER.valueToTree(Map.of("text", 1)));
-      assertTrue(invalid.path("schema_available").asBoolean());
-      assertFalse(invalid.path("valid").asBoolean());
-      assertTrue(invalid.path("errors").size() > 0);
+    try (var ish = new IshClient()) {
+      assertEquals("crypto.sha256", ish.abiSchema(AbiSchemaRequest.builder().operation("crypto.sha256").build()).operation());
+      assertTrue(ish.abiValidate(AbiValidateRequest.builder().operation("crypto.sha256").payload(Map.of("text", "hello")).build()).valid());
+      var invalid = ish.abiValidate(AbiValidateRequest.builder().operation("crypto.sha256").payload(Map.of("text", 1)).build());
+      assertTrue(Boolean.TRUE.equals(invalid.schemaAvailable()));
+      assertFalse(Boolean.TRUE.equals(invalid.valid()));
+      assertTrue(invalid.errors() != null && !invalid.errors().isEmpty());
     }
   }
 
   @Test
   void typedCryptoOperationsUseSharedRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       assertEquals("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
-          ish.ops().cryptoSha256(CryptoSha256Request.builder().text("hello").build()).sha256());
-      assertNotNull(ish.ops().cryptoInfo().backend());
-      assertFalse(ish.ops().cryptoInfo().backend().isEmpty());
+          ish.cryptoSha256(CryptoSha256Request.builder().text("hello").build()).sha256());
+      assertNotNull(ish.cryptoInfo().backend());
+      assertFalse(ish.cryptoInfo().backend().isEmpty());
     }
   }
 
   @Test
   void contextStoreProvidesProgressiveDocumentRetrieval() {
-    try (var ish = IshClient.load(); var context = new ContextStore(ish.ops())) {
+    try (var ish = new IshClient(); var context = new ContextStore(ish)) {
       context.set(ContextSetRequest.builder().key("document").value("# Findings\nThe amber relay failed after deployment.\n").build());
       assertTrue(context.inspectDocument(ContextDocumentInspectRequest.builder().key("document").build()).contains("Findings"));
       assertTrue(context.searchDocument(ContextDocumentSearchRequest.builder().key("document").query("amber relay failure").build()).contains("amber relay"));
@@ -136,12 +136,12 @@ class PortBStoreTest {
 
   @Test
   void contextExposesTheSameSingleRustBlackboardToolAndByteDefaults() {
-    try (var ish = IshClient.load(); var context = new ContextStore(ish.ops())) {
+    try (var ish = new IshClient(); var context = new ContextStore(ish)) {
       context.set(ContextSetRequest.builder().key("progressive-doc").value("# Summary\nThe cobalt pump failed.").build());
       assertTrue(context.readLines(ContextReadLinesRequest.builder().key("progressive-doc").build()).content().contains("Summary"));
       context.set(ContextSetRequest.builder().key("byte-defaults").value("Hello 🌍 World!").build());
       assertEquals("Hello 🌍 World!", context.readBytes(ContextReadBytesRequest.builder().key("byte-defaults").build()).content());
-      var tools = ish.ops().contextAgentTools(ContextAgentToolsRequest.builder().handle(context.handle())
+      var tools = ish.contextAgentTools(ContextAgentToolsRequest.builder().handle(context.handle())
           .agentName("reviewer").blackboardOnly(true).defaultKey("progressive-doc").build()).tools();
       assertEquals(1, tools.size());
       assertEquals("blackboard", tools.get(0).get("name"));
@@ -153,7 +153,7 @@ class PortBStoreTest {
 
   @Test
   void passByReferenceRequiresCallerOwnedContext() {
-    try (var ish = IshClient.load(); var context = new ContextStore(ish.ops())) {
+    try (var ish = new IshClient(); var context = new ContextStore(ish)) {
       var request = new IshClient.AgentRequest("explicit-context-test", "system", "prompt").passByReference(true);
       var implicit = MockModelSupport.run(ish, request, turn -> MockModelSupport.finalAnswer("done"));
       assertTrue(implicit.toolNames(0).isEmpty());

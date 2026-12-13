@@ -5,46 +5,42 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param bytes the bytes member
+ * @param text the text member
+ * @param extra members the schema does not name
+ */
 public record DataObjectGetResponse(
     @JsonProperty("bytes") @JsonInclude(JsonInclude.Include.ALWAYS) List<Long> bytes,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  private static byte[] toBytes(List<Long> values) {
-    byte[] out = new byte[values.size()];
-    for (int i = 0; i < out.length; i++) {
-      out[i] = (byte) values.get(i).longValue();
-    }
-    return out;
-  }
-
-  private static List<Long> toList(byte[] values) {
-    List<Long> out = new ArrayList<>(values.length);
-    for (byte b : values) {
-      out.add((long) (b & 0xFF));
-    }
-    return out;
-  }
-
-  /** {@code bytes} as bytes (a JSON number array on the wire). */
-  @JsonIgnore
-  public byte[] rawBytes() {
-    return toBytes(bytes);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.bytes = bytes;
@@ -59,21 +55,46 @@ public record DataObjectGetResponse(
     private String text = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets bytes.
+     *
+     * @param value the bytes member
+     * @return this builder
+     */
     public Builder bytes(List<Long> value) {
       this.bytes = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value the text member
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the DataObjectGetResponse.
+     *
+     * @return the value
+     */
     public DataObjectGetResponse build() {
       return new DataObjectGetResponse(bytes, text, extra);
     }

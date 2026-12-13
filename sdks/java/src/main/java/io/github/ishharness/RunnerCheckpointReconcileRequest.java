@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param expectedRevision the expected_revision member
+ * @param handle the handle member
+ * @param runId the run_id member
+ * @param sequence the sequence member
+ * @param state the state member
+ */
 public record RunnerCheckpointReconcileRequest(
     @JsonProperty("expected_revision") @JsonInclude(JsonInclude.Include.ALWAYS) Long expectedRevision,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -13,12 +21,20 @@ public record RunnerCheckpointReconcileRequest(
     @JsonProperty("sequence") @JsonInclude(JsonInclude.Include.ALWAYS) Long sequence,
     @JsonProperty("state") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> state
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.expectedRevision = expectedRevision;
@@ -37,31 +53,68 @@ public record RunnerCheckpointReconcileRequest(
     private Long sequence;
     private Map<String, Object> state = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets expectedRevision.
+     *
+     * @param value the expected_revision member
+     * @return this builder
+     */
     public Builder expectedRevision(Long value) {
       this.expectedRevision = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets runId.
+     *
+     * @param value the run_id member
+     * @return this builder
+     */
     public Builder runId(String value) {
       this.runId = value;
       return this;
     }
 
+    /**
+     * Sets sequence.
+     *
+     * @param value the sequence member
+     * @return this builder
+     */
     public Builder sequence(Long value) {
       this.sequence = value;
       return this;
     }
 
+    /**
+     * Sets state.
+     *
+     * @param value the state member
+     * @return this builder
+     */
     public Builder state(Map<String, Object> value) {
       this.state = value;
       return this;
     }
 
+    /**
+     * Builds the RunnerCheckpointReconcileRequest.
+     *
+     * @return the value
+     */
     public RunnerCheckpointReconcileRequest build() {
       return new RunnerCheckpointReconcileRequest(expectedRevision, handle, runId, sequence, state);
     }

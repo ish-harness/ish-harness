@@ -1,5 +1,6 @@
 """Typed errors generated from the Rust error-code catalogue, the host error as the cause of a failed call, the kernel's
 failure report, the Rust default trace id and agent.host_runner.prepare warnings."""
+from ish import AgentRequest
 
 import builtins
 import json
@@ -8,7 +9,7 @@ import warnings
 from pathlib import Path
 
 import pytest
-from mock_model import MockModel
+from mock_model import host_model, host_of, MockModel
 
 from ish import (
     A2ARouter,
@@ -44,7 +45,7 @@ async def test_a_failing_workflow_step_raises_the_typed_error_caused_by_the_step
         raise original
 
     logger = PersistenceStore(path=str(tmp_path / "wf.db"))
-    workflow = DurableWorkflow.with_persistence_store(logger, "identity").entry("broken")
+    workflow = DurableWorkflow("identity", persistence=logger).entry("broken")
     workflow.add_step("broken", broken).add_edge("broken", "END")
     try:
         with pytest.raises(HostCallbackFailedError) as raised:
@@ -93,11 +94,11 @@ async def test_a_failing_host_model_raises_the_typed_error_caused_by_the_models_
     original = Boom("model failed")
 
     class Model:
-        async def generate(self, messages, tools=None, on_chunk=None):
+        async def generate_async(self, messages, tools=None, chunks=None):
             raise original
 
     with pytest.raises(IshError) as raised:
-        await Agent(model=Model()).run_async("hi")
+        await Agent(request=AgentRequest(model_provider=host_model(Model()))).run_async("hi")
     assert raised.value is not original
     assert raised.value.__cause__ is original
     assert raised.value.code is not None
@@ -113,7 +114,7 @@ async def test_a_tool_failure_shown_to_the_model_is_not_raised():
         ModelResponse(tool_calls=[ToolCall(id="c1", name="flaky", arguments={"value": "v"})]),
         ModelResponse(content="done"),
     ])
-    assert (await Agent(model=model, tools=[flaky]).run_async("go")).content == "done"
+    assert (await Agent(request=AgentRequest(model_provider=host_model(model), tools=[flaky])).run_async("go")).content == "done"
     assert model.call_history[1][-1].content == "Error executing tool 'flaky': recovered"
 
 
@@ -127,7 +128,7 @@ async def test_a_host_tool_raising_approval_required_pauses_the_run_with_rusts_t
 
     model = MockModel([ModelResponse(tool_calls=[ToolCall(id="c1", name="ship", arguments={"value": "x"})])])
     with pytest.raises(ApprovalRequiredError) as raised:
-        await Agent(model=model, tools=[ship]).run_async("go")
+        await Agent(request=AgentRequest(model_provider=host_model(model), tools=[ship])).run_async("go")
     assert str(raised.value) == "Approval required: needs sign-off"
     assert raised.value.code == "approval_required"
     assert raised.value.__cause__ is original
@@ -143,7 +144,7 @@ async def test_approval_required_carries_rusts_details():
         return "restarted"
 
     model = MockModel([ModelResponse(tool_calls=[ToolCall(id="c1", name="restart", arguments={"cluster": "prod"})])])
-    agent = Agent(name="ops", model=model, tools=[restart])
+    agent = host_of(Agent(request=AgentRequest(agent_name="ops", model_provider=host_model(model), tools=[restart])))
     agent.runner.source_data = {"ticket": "T-1"}
     with pytest.raises(ApprovalRequiredError) as raised:
         await agent.run_async("restart prod")
@@ -157,13 +158,12 @@ async def test_approval_required_carries_rusts_details():
     assert error.source_data == {"ticket": "T-1"}
     assert error.inherited_source_data == {}
     assert error.code == "approval_required"
-    agent.close()
 
 
 async def test_budget_exceeded_is_the_typed_budget_error_with_rusts_text():
     model = MockModel([{"content": "over", "prompt_tokens": 400, "completion_tokens": 200}])
     with pytest.raises(BudgetExceededError) as raised:
-        await Agent(model=model, max_total_tokens=100, on_budget_exceeded="raise").run_async("spend")
+        await Agent(request=AgentRequest(model_provider=host_model(model), max_total_tokens=100, on_budget_exceeded="raise")).run_async("spend")
     assert (raised.value.reason, raised.value.total_tokens) == ("Token budget of 100 exceeded", 600)
     assert str(raised.value) == "Budget exceeded: Token budget of 100 exceeded (tokens: 600, cost: $0.0050)"
     assert raised.value.code == "budget_exceeded"
@@ -197,7 +197,10 @@ def test_every_class_has_the_host_constructor_and_typed_accessors(type_name):
     details = {name: f"v_{name}" for name in entry.get("details", {})}
     error = cls("m", details)
     assert (str(error), error.code, error.details) == ("m", code, details)
-    assert all(getattr(error, name) == value for name, value in details.items())
+    member = {"message": "detail_message"}  # a detail named like a member of the error
+    assert all(getattr(error, member.get(name, name)) == value for name, value in details.items())
+    cause = ValueError("root")
+    assert cls("m", details, cause).__cause__ is cause
     assert cls("m").details == {} and cls("m").callback_id is None
 
 
@@ -226,18 +229,18 @@ def test_old_names_are_the_generated_classes():
 
 
 async def test_the_default_trace_id_is_rusts_format():
-    result = await Agent(model=MockModel([{"content": "ok"}])).run_async("hi")
+    result = await Agent(request=AgentRequest(model_provider=host_model(MockModel([{"content": "ok"}])))).run_async("hi")
     assert re.fullmatch(r"tr_[0-9a-f]{32}", result.trace_id)
 
 
 def test_a_wrong_typed_config_json_configures_nothing_and_warns():
     class Model:
-        def _generate_sync(self, messages, **kwargs):
+        def generate(self, messages, tools=None, chunks=None, **kwargs):
             return ModelResponse(content="ok")
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        runner = _ish_core.NativeRunner(Model(), [], config_json='{"max_turns": "x", "temperature": 0.1}')
+        runner = _ish_core.NativeRunner(host_model(Model()), [], config_json='{"max_turns": "x", "temperature": 0.1}')
     assert [str(w.message) for w in caught] == ["config_text was ignored: max_turns has the wrong JSON type"]
     assert "temperature" not in runner._request
     assert runner.run_sync({"trace_id": "t", "system_prompt": "s", "user_prompt": "u"})["content"] == "ok"

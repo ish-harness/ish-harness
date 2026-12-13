@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param claimToken the claim_token member
+ * @param expectedRevision the expected_revision member
+ * @param handle the handle member
+ * @param snapshotId the snapshot_id member
+ */
 public record PersistenceSnapshotClaimResumeRequest(
     @JsonProperty("claim_token") @JsonInclude(JsonInclude.Include.ALWAYS) String claimToken,
     @JsonProperty("expected_revision") @JsonInclude(JsonInclude.Include.ALWAYS) Long expectedRevision,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.claimToken = claimToken;
@@ -34,26 +49,57 @@ public record PersistenceSnapshotClaimResumeRequest(
     private String handle = "";
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets claimToken.
+     *
+     * @param value the claim_token member
+     * @return this builder
+     */
     public Builder claimToken(String value) {
       this.claimToken = value;
       return this;
     }
 
+    /**
+     * Sets expectedRevision.
+     *
+     * @param value the expected_revision member
+     * @return this builder
+     */
     public Builder expectedRevision(Long value) {
       this.expectedRevision = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSnapshotClaimResumeRequest.
+     *
+     * @return the value
+     */
     public PersistenceSnapshotClaimResumeRequest build() {
       return new PersistenceSnapshotClaimResumeRequest(claimToken, expectedRevision, handle, snapshotId);
     }

@@ -5,7 +5,24 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param apiKey the api_key member (optional)
+ * @param baseUrl the base_url member (optional)
+ * @param completionCostPerMillionTokens the completion_cost_per_million_tokens member (optional)
+ * @param connectTimeout TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+ * @param model the model member
+ * @param promptCostPerMillionTokens the prompt_cost_per_million_tokens member (optional)
+ * @param provider the provider member (optional)
+ * @param retryAttempts the retry_attempts member (optional)
+ * @param retryBackoffBase First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+ * @param retryBackoffMax Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+ * @param sseMaxLineBytes Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+ * @param temperature the temperature member (optional)
+ * @param timeout the timeout member (optional)
+ * @param extra members the schema does not name
+ */
 public record ModelConfigProvidersItem(
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.NON_NULL) String apiKey,
     @JsonProperty("base_url") @JsonInclude(JsonInclude.Include.NON_NULL) String baseUrl,
@@ -22,30 +39,30 @@ public record ModelConfigProvidersItem(
     @JsonProperty("timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeout,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code connectTimeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration connectTimeoutDuration() {
-    return connectTimeout == null ? null : java.time.Duration.ofNanos((long) (connectTimeout * 1e9));
-  }
-
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.apiKey = apiKey;
@@ -82,88 +99,167 @@ public record ModelConfigProvidersItem(
     private Double timeout;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets apiKey.
+     *
+     * @param value the api_key member (optional)
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets baseUrl.
+     *
+     * @param value the base_url member (optional)
+     * @return this builder
+     */
     public Builder baseUrl(String value) {
       this.baseUrl = value;
       return this;
     }
 
+    /**
+     * Sets completionCostPerMillionTokens.
+     *
+     * @param value the completion_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder completionCostPerMillionTokens(Double value) {
       this.completionCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets connectTimeout.
+     *
+     * @param value TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+     * @return this builder
+     */
     public Builder connectTimeout(Double value) {
       this.connectTimeout = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member
+     * @return this builder
+     */
     public Builder model(String value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets promptCostPerMillionTokens.
+     *
+     * @param value the prompt_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder promptCostPerMillionTokens(Double value) {
       this.promptCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member (optional)
+     * @return this builder
+     */
     public Builder provider(ModelConfigProvidersItemProvider value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Sets retryAttempts.
+     *
+     * @param value the retry_attempts member (optional)
+     * @return this builder
+     */
     public Builder retryAttempts(Long value) {
       this.retryAttempts = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffBase.
+     *
+     * @param value First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+     * @return this builder
+     */
     public Builder retryBackoffBase(Double value) {
       this.retryBackoffBase = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffMax.
+     *
+     * @param value Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+     * @return this builder
+     */
     public Builder retryBackoffMax(Double value) {
       this.retryBackoffMax = value;
       return this;
     }
 
+    /**
+     * Sets sseMaxLineBytes.
+     *
+     * @param value Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+     * @return this builder
+     */
     public Builder sseMaxLineBytes(Long value) {
       this.sseMaxLineBytes = value;
       return this;
     }
 
+    /**
+     * Sets temperature.
+     *
+     * @param value the temperature member (optional)
+     * @return this builder
+     */
     public Builder temperature(Double value) {
       this.temperature = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value the timeout member (optional)
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
-    /** Sets {@code connectTimeout} from a Duration. */
-    public Builder connectTimeoutDuration(java.time.Duration value) {
-      this.connectTimeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ModelConfigProvidersItem.
+     *
+     * @return the value
+     */
     public ModelConfigProvidersItem build() {
       return new ModelConfigProvidersItem(apiKey, baseUrl, completionCostPerMillionTokens, connectTimeout, model, promptCostPerMillionTokens, provider, retryAttempts, retryBackoffBase, retryBackoffMax, sseMaxLineBytes, temperature, timeout, extra);
     }

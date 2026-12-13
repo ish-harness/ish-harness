@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param capture the capture member (optional)
+ * @param completed the completed member (optional)
+ * @param id the id member (optional)
+ * @param nextAssignment the next_assignment member (optional)
+ * @param result the result member (optional)
+ * @param timerHandle the timer_handle member (optional)
+ * @param extra members the schema does not name
+ */
 public record EvalRunRecordCaseResponse(
     @JsonProperty("capture") @JsonInclude(JsonInclude.Include.NON_NULL) EvalRunRecordCaseResponseCapture capture,
     @JsonProperty("completed") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean completed,
@@ -15,18 +25,30 @@ public record EvalRunRecordCaseResponse(
     @JsonProperty("timer_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String timerHandle,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.capture = capture;
@@ -49,41 +71,90 @@ public record EvalRunRecordCaseResponse(
     private String timerHandle;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets capture.
+     *
+     * @param value the capture member (optional)
+     * @return this builder
+     */
     public Builder capture(EvalRunRecordCaseResponseCapture value) {
       this.capture = value;
       return this;
     }
 
+    /**
+     * Sets completed.
+     *
+     * @param value the completed member (optional)
+     * @return this builder
+     */
     public Builder completed(Boolean value) {
       this.completed = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member (optional)
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets nextAssignment.
+     *
+     * @param value the next_assignment member (optional)
+     * @return this builder
+     */
     public Builder nextAssignment(Map<String, Object> value) {
       this.nextAssignment = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member (optional)
+     * @return this builder
+     */
     public Builder result(Map<String, Object> value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets timerHandle.
+     *
+     * @param value the timer_handle member (optional)
+     * @return this builder
+     */
     public Builder timerHandle(String value) {
       this.timerHandle = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the EvalRunRecordCaseResponse.
+     *
+     * @return the value
+     */
     public EvalRunRecordCaseResponse build() {
       return new EvalRunRecordCaseResponse(capture, completed, id, nextAssignment, result, timerHandle, extra);
     }

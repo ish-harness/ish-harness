@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param removed False when no such skill.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SkillsRemoveResponse(
     @JsonProperty("removed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean removed
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.removed = removed;
@@ -26,11 +38,24 @@ public record SkillsRemoveResponse(
   public static final class Builder {
     private Boolean removed;
 
+    private Builder() {}
+
+    /**
+     * Sets removed.
+     *
+     * @param value False when no such skill.
+     * @return this builder
+     */
     public Builder removed(Boolean value) {
       this.removed = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsRemoveResponse.
+     *
+     * @return the value
+     */
     public SkillsRemoveResponse build() {
       return new SkillsRemoveResponse(removed);
     }

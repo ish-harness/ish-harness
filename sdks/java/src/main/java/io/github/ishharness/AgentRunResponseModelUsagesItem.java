@@ -5,24 +5,42 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param costRateProvenance the cost_rate_provenance member (optional)
+ * @param estimatedCostUsd the estimated_cost_usd member (optional)
+ * @param extra members the schema does not name
+ */
 public record AgentRunResponseModelUsagesItem(
     @JsonProperty("cost_rate_provenance") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> costRateProvenance,
     @JsonProperty("estimated_cost_usd") @JsonInclude(JsonInclude.Include.NON_NULL) Double estimatedCostUsd,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.costRateProvenance = costRateProvenance;
@@ -37,21 +55,46 @@ public record AgentRunResponseModelUsagesItem(
     private Double estimatedCostUsd;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets costRateProvenance.
+     *
+     * @param value the cost_rate_provenance member (optional)
+     * @return this builder
+     */
     public Builder costRateProvenance(Map<String, Object> value) {
       this.costRateProvenance = value;
       return this;
     }
 
+    /**
+     * Sets estimatedCostUsd.
+     *
+     * @param value the estimated_cost_usd member (optional)
+     * @return this builder
+     */
     public Builder estimatedCostUsd(Double value) {
       this.estimatedCostUsd = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunResponseModelUsagesItem.
+     *
+     * @return the value
+     */
     public AgentRunResponseModelUsagesItem build() {
       return new AgentRunResponseModelUsagesItem(costRateProvenance, estimatedCostUsd, extra);
     }

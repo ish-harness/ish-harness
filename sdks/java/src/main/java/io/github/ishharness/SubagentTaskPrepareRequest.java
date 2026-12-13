@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param passByReference the pass_by_reference member (optional)
+ * @param prompt the prompt member
+ * @param sourceData the source_data member
+ * @param subagentInstructions the subagent_instructions member (optional)
+ */
 public record SubagentTaskPrepareRequest(
     @JsonProperty("pass_by_reference") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean passByReference,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.ALWAYS) String prompt,
     @JsonProperty("source_data") @JsonInclude(JsonInclude.Include.ALWAYS) List<SubagentTaskPrepareRequestSourceDataItem> sourceData,
     @JsonProperty("subagent_instructions") @JsonInclude(JsonInclude.Include.NON_NULL) String subagentInstructions
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.passByReference = passByReference;
@@ -34,38 +49,57 @@ public record SubagentTaskPrepareRequest(
     private List<SubagentTaskPrepareRequestSourceDataItem> sourceData = List.of();
     private String subagentInstructions;
 
+    private Builder() {}
+
+    /**
+     * Sets passByReference.
+     *
+     * @param value the pass_by_reference member (optional)
+     * @return this builder
+     */
     public Builder passByReference(Boolean value) {
       this.passByReference = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Sets sourceData.
+     *
+     * @param value the source_data member
+     * @return this builder
+     */
     public Builder sourceData(List<SubagentTaskPrepareRequestSourceDataItem> value) {
       this.sourceData = value;
       return this;
     }
 
+    /**
+     * Sets subagentInstructions.
+     *
+     * @param value the subagent_instructions member (optional)
+     * @return this builder
+     */
     public Builder subagentInstructions(String value) {
       this.subagentInstructions = value;
       return this;
     }
 
-    /** Sets {@code sourceData} from a string map. */
-    public Builder sourceDataMap(Map<String, String> value) {
-      if (value == null) {
-        this.sourceData = null;
-        return this;
-      }
-      List<SubagentTaskPrepareRequestSourceDataItem> items = new ArrayList<>(value.size());
-      value.forEach((k, v) -> items.add(new SubagentTaskPrepareRequestSourceDataItem(k, v)));
-      this.sourceData = items;
-      return this;
-    }
-
+    /**
+     * Builds the SubagentTaskPrepareRequest.
+     *
+     * @return the value
+     */
     public SubagentTaskPrepareRequest build() {
       return new SubagentTaskPrepareRequest(passByReference, prompt, sourceData, subagentInstructions);
     }

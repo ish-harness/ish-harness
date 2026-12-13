@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param attributes the attributes member (optional)
+ * @param context the context member
+ * @param genai the genai member (optional)
+ * @param mode the mode member (optional)
+ * @param nowNs the now_ns member (optional)
+ * @param serviceName the service_name member (optional)
+ * @param extra members the schema does not name
+ */
 public record OtelLifecycleSpanRequest(
     @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> attributes,
     @JsonProperty("context") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> context,
@@ -15,18 +25,30 @@ public record OtelLifecycleSpanRequest(
     @JsonProperty("service_name") @JsonInclude(JsonInclude.Include.NON_NULL) String serviceName,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.attributes = attributes;
@@ -49,41 +71,90 @@ public record OtelLifecycleSpanRequest(
     private String serviceName;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets attributes.
+     *
+     * @param value the attributes member (optional)
+     * @return this builder
+     */
     public Builder attributes(Map<String, Object> value) {
       this.attributes = value;
       return this;
     }
 
+    /**
+     * Sets context.
+     *
+     * @param value the context member
+     * @return this builder
+     */
     public Builder context(Map<String, Object> value) {
       this.context = value;
       return this;
     }
 
+    /**
+     * Sets genai.
+     *
+     * @param value the genai member (optional)
+     * @return this builder
+     */
     public Builder genai(Boolean value) {
       this.genai = value;
       return this;
     }
 
+    /**
+     * Sets mode.
+     *
+     * @param value the mode member (optional)
+     * @return this builder
+     */
     public Builder mode(String value) {
       this.mode = value;
       return this;
     }
 
+    /**
+     * Sets nowNs.
+     *
+     * @param value the now_ns member (optional)
+     * @return this builder
+     */
     public Builder nowNs(Long value) {
       this.nowNs = value;
       return this;
     }
 
+    /**
+     * Sets serviceName.
+     *
+     * @param value the service_name member (optional)
+     * @return this builder
+     */
     public Builder serviceName(String value) {
       this.serviceName = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the OtelLifecycleSpanRequest.
+     *
+     * @return the value
+     */
     public OtelLifecycleSpanRequest build() {
       return new OtelLifecycleSpanRequest(attributes, context, genai, mode, nowNs, serviceName, extra);
     }

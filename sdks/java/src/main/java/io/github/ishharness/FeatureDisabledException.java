@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) feature_disabled (crates/ish-core/schemas/error-codes.json). The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature. */
+/** The failure of error code(s) feature_disabled (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature. */
 public final class FeatureDisabledException extends IshException {
   private static final long serialVersionUID = 1L;
 

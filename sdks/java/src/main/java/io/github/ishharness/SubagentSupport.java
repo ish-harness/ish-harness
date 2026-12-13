@@ -7,9 +7,9 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle. */
 public final class SubagentSupport {
-  private final Ops client;
+  private final IshClient client;
 
-  public SubagentSupport(Ops client) {
+  public SubagentSupport(IshClient client) {
     this.client = client;
   }
 

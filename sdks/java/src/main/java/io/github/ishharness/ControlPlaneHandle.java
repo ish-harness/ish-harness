@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned control_plane handle; close releases it in Rust (operation 'handle.close'). */
-public final class ControlPlaneHandle implements AutoCloseable {
-  private final Ops client;
+final class ControlPlaneHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  ControlPlaneHandle(Ops client, String id) {
+  ControlPlaneHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }
@@ -28,12 +28,12 @@ public final class ControlPlaneHandle implements AutoCloseable {
   }
 
   /** Calls 'control_plane.stop' with this handle. */
-  public ControlPlaneStopResponse stop(ControlPlaneStopRequest req) {
+  public ControlPlaneStopResult stop(ControlPlaneStopRequest req) {
     return client.controlPlaneStop(req.toBuilder().handle(id).build());
   }
 
   /** Calls 'control_plane.stop' with this handle and no other member. */
-  public ControlPlaneStopResponse stop() {
+  public ControlPlaneStopResult stop() {
     return stop(ControlPlaneStopRequest.builder().build());
   }
 }

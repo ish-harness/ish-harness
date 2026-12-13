@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param options Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...).
+ */
 public record AgentOptionsValidateRequest(
     @JsonProperty("options") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> options
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.options = options;
@@ -25,11 +37,24 @@ public record AgentOptionsValidateRequest(
   public static final class Builder {
     private Map<String, Object> options = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets options.
+     *
+     * @param value Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...).
+     * @return this builder
+     */
     public Builder options(Map<String, Object> value) {
       this.options = value;
       return this;
     }
 
+    /**
+     * Builds the AgentOptionsValidateRequest.
+     *
+     * @return the value
+     */
     public AgentOptionsValidateRequest build() {
       return new AgentOptionsValidateRequest(options);
     }

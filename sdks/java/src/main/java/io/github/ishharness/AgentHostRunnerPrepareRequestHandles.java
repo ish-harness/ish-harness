@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param blobTableHandle the blob_table_handle member (optional)
+ * @param contextHandle the context_handle member (optional)
+ * @param dataPolicyHandle the data_policy_handle member (optional)
+ * @param objectTableHandle the object_table_handle member (optional)
+ * @param persistenceHandle the persistence_handle member (optional)
+ * @param secretMaskerHandle the secret_masker_handle member (optional)
+ */
 public record AgentHostRunnerPrepareRequestHandles(
     @JsonProperty("blob_table_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String blobTableHandle,
     @JsonProperty("context_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String contextHandle,
@@ -14,12 +23,20 @@ public record AgentHostRunnerPrepareRequestHandles(
     @JsonProperty("persistence_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String persistenceHandle,
     @JsonProperty("secret_masker_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String secretMaskerHandle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.blobTableHandle = blobTableHandle;
@@ -40,36 +57,79 @@ public record AgentHostRunnerPrepareRequestHandles(
     private String persistenceHandle;
     private String secretMaskerHandle;
 
+    private Builder() {}
+
+    /**
+     * Sets blobTableHandle.
+     *
+     * @param value the blob_table_handle member (optional)
+     * @return this builder
+     */
     public Builder blobTableHandle(String value) {
       this.blobTableHandle = value;
       return this;
     }
 
+    /**
+     * Sets contextHandle.
+     *
+     * @param value the context_handle member (optional)
+     * @return this builder
+     */
     public Builder contextHandle(String value) {
       this.contextHandle = value;
       return this;
     }
 
+    /**
+     * Sets dataPolicyHandle.
+     *
+     * @param value the data_policy_handle member (optional)
+     * @return this builder
+     */
     public Builder dataPolicyHandle(String value) {
       this.dataPolicyHandle = value;
       return this;
     }
 
+    /**
+     * Sets objectTableHandle.
+     *
+     * @param value the object_table_handle member (optional)
+     * @return this builder
+     */
     public Builder objectTableHandle(String value) {
       this.objectTableHandle = value;
       return this;
     }
 
+    /**
+     * Sets persistenceHandle.
+     *
+     * @param value the persistence_handle member (optional)
+     * @return this builder
+     */
     public Builder persistenceHandle(String value) {
       this.persistenceHandle = value;
       return this;
     }
 
+    /**
+     * Sets secretMaskerHandle.
+     *
+     * @param value the secret_masker_handle member (optional)
+     * @return this builder
+     */
     public Builder secretMaskerHandle(String value) {
       this.secretMaskerHandle = value;
       return this;
     }
 
+    /**
+     * Builds the AgentHostRunnerPrepareRequestHandles.
+     *
+     * @return the value
+     */
     public AgentHostRunnerPrepareRequestHandles build() {
       return new AgentHostRunnerPrepareRequestHandles(blobTableHandle, contextHandle, dataPolicyHandle, objectTableHandle, persistenceHandle, secretMaskerHandle);
     }

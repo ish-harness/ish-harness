@@ -49,18 +49,18 @@ internal static class PortSupport
     };
 
     /// <summary>Runs the request against a scripted host model; returns the result and every model request Rust sent.</summary>
-    public static (JsonElement Result, List<JsonElement> ModelRequests) RunMockModel(IshClient client, AgentRunRequest request, Func<int, object> script)
+    public static (JsonElement Result, List<JsonElement> ModelRequests) RunMockModel(IshClient client, AgentRequest request, Func<int, object> script)
     {
         var seen = new List<JsonElement>();
         var step = 0;
         var result = client.Run(request with
         {
             UserPrompt = request.UserPrompt ?? "run",
-            ModelCallbackAsync = (modelRequest, _) =>
+            ModelProvider = JsonModels.JsonAsync((modelRequest, _) =>
             {
                 seen.Add(modelRequest.Clone());
                 return ValueTask.FromResult<object?>(script(step++));
-            },
+            }),
         });
         return (result, seen);
     }

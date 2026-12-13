@@ -43,9 +43,9 @@ public sealed class DataPlanePolicy : IDisposable
             rules = rules is { Count: > 0 } ? rules : null, mask_secrets = maskSecrets, mask_pii = maskPii,
             custom_patterns = customPatterns is { Count: > 0 } ? customPatterns : null, default_mode = defaultMode,
         });
-        Facade = asyncPolicyEngine is not null ? Gen.DataPlanePolicy.WithAsyncPolicy(client.G, (input, _) => asyncPolicyEngine(input), request)
-            : policyEngine is not null ? new Gen.DataPlanePolicy(client.G, request, policyEngine)
-            : new Gen.DataPlanePolicy(client.G, request);
+        Facade = new Gen.DataPlanePolicy(client.G, request);
+        if (asyncPolicyEngine is not null) Facade.WithEngine((input, _) => asyncPolicyEngine(input));
+        else if (policyEngine is not null) Facade.WithEngine(policyEngine);
     }
 
     public bool Check(string agentName, string sourceTool, string targetTool) =>
@@ -53,14 +53,12 @@ public sealed class DataPlanePolicy : IDisposable
 
     public string Sanitize(string payload) => Facade.Sanitize(J.Req<DataPolicySanitizeRequest>(new { payload }));
 
-    public JsonElement EvaluateHostCallback(JsonElement request) => Facade.EvaluateHostCallback(request);
-
     public void Dispose() => Facade.Dispose();
 }
 
 public sealed class SecretMasker : IDisposable
 {
-    private readonly SecurityMaskerHandle _h;
+    private readonly RawHandle _h;
     private readonly IshClient _client;
     public string Handle => _h.Id;
 
@@ -68,7 +66,7 @@ public sealed class SecretMasker : IDisposable
         string? tenantId = null, double? defaultTtlSecs = null)
     {
         _client = client;
-        _h = client.G.SecurityMaskerCreateHandle(J.Req<SecurityMaskerCreateRequest>(new
+        _h = RawHandle.Open(client.G, "SecurityMaskerCreate", J.Req<SecurityMaskerCreateRequest>(new
         {
             known_secrets = knownSecrets is { Count: > 0 } ? knownSecrets : null,
             session_id = sessionId, tenant_id = tenantId, default_ttl_secs = defaultTtlSecs,
@@ -79,11 +77,11 @@ public sealed class SecretMasker : IDisposable
     public string SessionId => Info().SessionId;
     public string TenantId => Info().TenantId;
     public double DefaultTtlSecs => Info().DefaultTtlSecs;
-    public bool HasToken(string token) => _h.Has(J.Req<SecurityMaskerHasRequest>(new { token })).HasToken;
-    public bool IsValidToken(string token) => _h.Valid(J.Req<SecurityMaskerValidRequest>(new { token })).Valid;
+    public bool HasToken(string token) => _h.Call("Has", J.Req<SecurityMaskerHasRequest>(new { token })).HasToken;
+    public bool IsValidToken(string token) => _h.Call("Valid", J.Req<SecurityMaskerValidRequest>(new { token })).Valid;
     public string Register(string secret, string? provenance = null) =>
-        _h.Register(J.Req<SecurityMaskerRegisterRequest>(new { secret, provenance })).Reference;
-    public string ResolveSecretReference(string token) => _h.Resolve(J.Req<SecurityMaskerResolveRequest>(new { token })).Secret;
+        _h.Call("Register", J.Req<SecurityMaskerRegisterRequest>(new { secret, provenance })).Reference;
+    public string ResolveSecretReference(string token) => _h.Call("Resolve", J.Req<SecurityMaskerResolveRequest>(new { token })).Secret;
     public void Dispose() => _h.Dispose();
 }
 

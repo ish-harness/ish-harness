@@ -7,39 +7,39 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust persistence handle: the handle member of every request is filled by the facade and close releases it. */
 public final class PersistenceStore implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final String dbPath;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'persistence.create' and owns the returned handle. A null req is an empty request. */
-  public PersistenceStore(Ops client, PersistenceCreateRequest req) {
+  public PersistenceStore(IshClient client, PersistenceCreateRequest req) {
     this(client, open(client, req));
   }
 
-  private PersistenceStore(Ops client, PersistenceCreateResponse created) {
+  private PersistenceStore(IshClient client, PersistenceCreateResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.dbPath = created.dbPath();
   }
 
   /** Calls Rust operation 'persistence.create' with an empty request and owns the returned handle. */
-  public PersistenceStore(Ops client) {
+  public PersistenceStore(IshClient client) {
     this(client, (PersistenceCreateRequest) null);
   }
 
-  private PersistenceStore(Ops client, String handle) {
+  private PersistenceStore(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.dbPath = null;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static PersistenceStore fromHandle(Ops client, String handle) {
+  public static PersistenceStore fromHandle(IshClient client, String handle) {
     return new PersistenceStore(client, handle);
   }
 
-  private static PersistenceCreateResponse open(Ops client, PersistenceCreateRequest source) {
+  private static PersistenceCreateResponse open(IshClient client, PersistenceCreateRequest source) {
     PersistenceCreateRequest request = source == null ? PersistenceCreateRequest.builder().build() : source;
     return client.persistenceCreate(request);
   }
@@ -51,7 +51,7 @@ public final class PersistenceStore implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

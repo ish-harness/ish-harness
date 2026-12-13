@@ -5,27 +5,41 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param agentName the agent_name member (optional)
+ * @param handle the handle member
+ * @param payload The payload; the policy engine receives its length.
+ * @param sourceTool the source_tool member (optional)
+ * @param targetTool the target_tool member (optional)
+ */
 public record DataPolicyEngineCheckRequest(
     @JsonProperty("agent_name") @JsonInclude(JsonInclude.Include.NON_NULL) String agentName,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.NON_NULL) String payload,
-    @JsonProperty("registered_handlers") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> registeredHandlers,
     @JsonProperty("source_tool") @JsonInclude(JsonInclude.Include.NON_NULL) String sourceTool,
     @JsonProperty("target_tool") @JsonInclude(JsonInclude.Include.NON_NULL) String targetTool
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentName = agentName;
     $b.handle = handle;
     $b.payload = payload;
-    $b.registeredHandlers = registeredHandlers;
     $b.sourceTool = sourceTool;
     $b.targetTool = targetTool;
     return $b;
@@ -36,42 +50,73 @@ public record DataPolicyEngineCheckRequest(
     private String agentName;
     private String handle = "";
     private String payload;
-    private List<String> registeredHandlers;
     private String sourceTool;
     private String targetTool;
 
+    private Builder() {}
+
+    /**
+     * Sets agentName.
+     *
+     * @param value the agent_name member (optional)
+     * @return this builder
+     */
     public Builder agentName(String value) {
       this.agentName = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value The payload; the policy engine receives its length.
+     * @return this builder
+     */
     public Builder payload(String value) {
       this.payload = value;
       return this;
     }
 
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
+    /**
+     * Sets sourceTool.
+     *
+     * @param value the source_tool member (optional)
+     * @return this builder
+     */
     public Builder sourceTool(String value) {
       this.sourceTool = value;
       return this;
     }
 
+    /**
+     * Sets targetTool.
+     *
+     * @param value the target_tool member (optional)
+     * @return this builder
+     */
     public Builder targetTool(String value) {
       this.targetTool = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyEngineCheckRequest.
+     *
+     * @return the value
+     */
     public DataPolicyEngineCheckRequest build() {
-      return new DataPolicyEngineCheckRequest(agentName, handle, payload, registeredHandlers, sourceTool, targetTool);
+      return new DataPolicyEngineCheckRequest(agentName, handle, payload, sourceTool, targetTool);
     }
   }
 }

@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param content the content member
+ * @param filename the filename member
+ * @param handle Context handle; supplies storage_dir when the request omits it.
+ * @param storageDir Overrides the handle's storage directory.
+ */
 public record ContextFileWriteRequest(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.ALWAYS) String content,
     @JsonProperty("filename") @JsonInclude(JsonInclude.Include.ALWAYS) String filename,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
     @JsonProperty("storage_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String storageDir
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -34,26 +49,57 @@ public record ContextFileWriteRequest(
     private String handle;
     private String storageDir;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets filename.
+     *
+     * @param value the filename member
+     * @return this builder
+     */
     public Builder filename(String value) {
       this.filename = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Context handle; supplies storage_dir when the request omits it.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets storageDir.
+     *
+     * @param value Overrides the handle's storage directory.
+     * @return this builder
+     */
     public Builder storageDir(String value) {
       this.storageDir = value;
       return this;
     }
 
+    /**
+     * Builds the ContextFileWriteRequest.
+     *
+     * @return the value
+     */
     public ContextFileWriteRequest build() {
       return new ContextFileWriteRequest(content, filename, handle, storageDir);
     }

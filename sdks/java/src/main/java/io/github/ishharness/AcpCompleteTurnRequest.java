@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param error The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
+ * @param handle Ignored by Rust; accepted so the call can be made through an acp handle.
+ * @param id the id member (optional)
+ * @param idJson the id_json member (optional)
+ * @param request the request member (optional)
+ * @param response the response member
+ * @param sessionId the session_id member
+ */
 public record AcpCompleteTurnRequest(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
@@ -15,12 +25,20 @@ public record AcpCompleteTurnRequest(
     @JsonProperty("response") @JsonInclude(JsonInclude.Include.ALWAYS) Object response,
     @JsonProperty("session_id") @JsonInclude(JsonInclude.Include.ALWAYS) String sessionId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -43,41 +61,90 @@ public record AcpCompleteTurnRequest(
     private Object response;
     private String sessionId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Ignored by Rust; accepted so the call can be made through an acp handle.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member (optional)
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets idJson.
+     *
+     * @param value the id_json member (optional)
+     * @return this builder
+     */
     public Builder idJson(String value) {
       this.idJson = value;
       return this;
     }
 
+    /**
+     * Sets request.
+     *
+     * @param value the request member (optional)
+     * @return this builder
+     */
     public Builder request(String value) {
       this.request = value;
       return this;
     }
 
+    /**
+     * Sets response.
+     *
+     * @param value the response member
+     * @return this builder
+     */
     public Builder response(Object value) {
       this.response = value;
       return this;
     }
 
+    /**
+     * Sets sessionId.
+     *
+     * @param value the session_id member
+     * @return this builder
+     */
     public Builder sessionId(String value) {
       this.sessionId = value;
       return this;
     }
 
+    /**
+     * Builds the AcpCompleteTurnRequest.
+     *
+     * @return the value
+     */
     public AcpCompleteTurnRequest build() {
       return new AcpCompleteTurnRequest(error, handle, id, idJson, request, response, sessionId);
     }

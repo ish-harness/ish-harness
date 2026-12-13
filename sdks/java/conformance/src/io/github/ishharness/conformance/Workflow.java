@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 /** The host side of a custom workflow store: the generated connector interface, under the name the runner uses. */
-interface WorkflowPersistenceAdapter extends IWorkflowStepStore {}
+interface WorkflowPersistenceAdapter extends WorkflowStepStore {}
 
 final class DurableWorkflow implements AutoCloseable {
   @FunctionalInterface
@@ -38,7 +38,7 @@ final class DurableWorkflow implements AutoCloseable {
   DurableWorkflow(IshClient client, String workflowId) {
     this.client = client;
     id = workflowId;
-    owned = J.translate(() -> new io.github.ishharness.PersistenceStore(client.ops()));
+    owned = J.translate(() -> new io.github.ishharness.PersistenceStore(client));
     handle = owned.handle();
   }
 
@@ -58,7 +58,7 @@ final class DurableWorkflow implements AutoCloseable {
   DurableWorkflow addParallelEdges(String from, String... to) { graph.addParallelEdge(from, to); return this; }
 
   DurableWorkflow setReducer(String field, String reducer) {
-    graph.setReducer(field, IshJson.MAPPER.convertValue(reducer, StateReducer.class));
+    graph.setReducer(field, J.JSON.convertValue(reducer, StateReducer.class));
     return this;
   }
 
@@ -71,7 +71,7 @@ final class DurableWorkflow implements AutoCloseable {
     if (options != null) options.fields().forEachRemaining(entry -> wire.put(entry.getKey(), entry.getValue()));
     wire.put("id", node);
     wire.put("handler", handler);
-    graph.addNode(IshJson.MAPPER.convertValue(wire, GraphNode.class));
+    graph.addNode(J.JSON.convertValue(wire, GraphNode.class));
     return this;
   }
 
@@ -80,13 +80,8 @@ final class DurableWorkflow implements AutoCloseable {
   }
 
   DurableWorkflow addMapNode(String node, String handler, String itemsPath, String outputKey, Integer maxConcurrency) {
-    graph.addMapFanOut(node, handler, value -> {
-      Map<String, Object> wire = new LinkedHashMap<>(IshJson.MAPPER.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
-      wire.put("items_path", itemsPath);
-      wire.put("output_key", outputKey);
-      if (maxConcurrency != null) wire.put("max_concurrency", maxConcurrency);
-      return IshJson.MAPPER.convertValue(wire, GraphNode.class);
-    });
+    graph.addNode(GraphNode.builder().id(node).kind(io.github.ishharness.GraphNodeKind.MAP_FAN_OUT).handler(handler)
+        .itemsPath(itemsPath).outputKey(outputKey).maxConcurrency(maxConcurrency == null ? null : maxConcurrency.longValue()).build());
     return this;
   }
 
@@ -96,7 +91,7 @@ final class DurableWorkflow implements AutoCloseable {
   }
 
   JsonNode run(JsonNode initialState, StepHandler step) {
-    return J.translate(() -> J.node(client.ops().workflowGraphRunHandlers(
+    return J.translate(() -> J.node(client.workflowGraphRunHandlers(
         J.req(WorkflowGraphRunRequest.class, "handle", handle, "workflow_id", id, "graph", graph.build(), "initial_state", initialState),
         null, (name, input) -> step.handle(name, input))));
   }
@@ -105,22 +100,22 @@ final class DurableWorkflow implements AutoCloseable {
     WorkflowCallbackStepRunRequest request = J.req(WorkflowCallbackStepRunRequest.class, "handle", handle, "workflow_id", id, "step_name", stepName, "input", input,
         "step_key", options.stepKey(), "position", options.position(), "requires_approval", options.requiresApproval(),
         "retries", options.retries(), "backoff_seconds", options.backoffSeconds(), "backoff_factor", options.backoffFactor());
-    JsonNode result = J.translate(() -> J.node(client.ops().workflowCallbackStepRunHandler(request, execute::apply)));
+    JsonNode result = J.translate(() -> J.node(client.workflowCallbackStepRunHandler(request, execute::apply)));
     // The runner reads the step's own output once Rust reports the step completed, and Rust's whole answer (snapshot id) otherwise.
     return result.path("status").asText().equals("completed") ? result.path("output") : result;
   }
 
   void approve(String snapshotId) {
-    J.translate(() -> client.ops().workflowApprove(J.req(WorkflowApproveRequest.class, "handle", handle, "snapshot_id", snapshotId)));
+    J.translate(() -> client.workflowApprove(J.req(WorkflowApproveRequest.class, "handle", handle, "snapshot_id", snapshotId)));
   }
 
   void reject(String snapshotId, String feedback) {
-    J.translate(() -> client.ops().workflowReject(J.req(WorkflowRejectRequest.class, "handle", handle, "snapshot_id", snapshotId, "feedback", feedback)));
+    J.translate(() -> client.workflowReject(J.req(WorkflowRejectRequest.class, "handle", handle, "snapshot_id", snapshotId, "feedback", feedback)));
   }
 
   List<JsonNode> steps() {
     List<JsonNode> steps = new ArrayList<>();
-    J.translate(() -> J.node(client.ops().persistenceWorkflowSteps(J.req(PersistenceWorkflowStepsRequest.class, "handle", handle, "workflow_id", id)))).path("steps").forEach(steps::add);
+    J.translate(() -> J.node(client.persistenceWorkflowSteps(J.req(PersistenceWorkflowStepsRequest.class, "handle", handle, "workflow_id", id)))).path("steps").forEach(steps::add);
     return steps;
   }
 

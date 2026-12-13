@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param expectedId the expected_id member (optional)
+ * @param response JSON-RPC 2.0 response object
+ */
 public record McpClientResultRequest(
     @JsonProperty("expected_id") @JsonInclude(JsonInclude.Include.NON_NULL) Object expectedId,
     @JsonProperty("response") @JsonInclude(JsonInclude.Include.ALWAYS) Object response
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.expectedId = expectedId;
@@ -28,16 +41,35 @@ public record McpClientResultRequest(
     private Object expectedId;
     private Object response;
 
+    private Builder() {}
+
+    /**
+     * Sets expectedId.
+     *
+     * @param value the expected_id member (optional)
+     * @return this builder
+     */
     public Builder expectedId(Object value) {
       this.expectedId = value;
       return this;
     }
 
+    /**
+     * Sets response.
+     *
+     * @param value JSON-RPC 2.0 response object
+     * @return this builder
+     */
     public Builder response(Object value) {
       this.response = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientResultRequest.
+     *
+     * @return the value
+     */
     public McpClientResultRequest build() {
       return new McpClientResultRequest(expectedId, response);
     }

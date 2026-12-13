@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param drained True when every open connection ended within timeout_ms.
+ * @param stopped Always true.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record HttpServerStopResponse(
     @JsonProperty("drained") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean drained,
     @JsonProperty("stopped") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean stopped
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.drained = drained;
@@ -29,16 +42,35 @@ public record HttpServerStopResponse(
     private Boolean drained;
     private Boolean stopped;
 
+    private Builder() {}
+
+    /**
+     * Sets drained.
+     *
+     * @param value True when every open connection ended within timeout_ms.
+     * @return this builder
+     */
     public Builder drained(Boolean value) {
       this.drained = value;
       return this;
     }
 
+    /**
+     * Sets stopped.
+     *
+     * @param value Always true.
+     * @return this builder
+     */
     public Builder stopped(Boolean value) {
       this.stopped = value;
       return this;
     }
 
+    /**
+     * Builds the HttpServerStopResponse.
+     *
+     * @return the value
+     */
     public HttpServerStopResponse build() {
       return new HttpServerStopResponse(drained, stopped);
     }

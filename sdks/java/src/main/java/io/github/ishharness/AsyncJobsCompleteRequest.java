@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param jobId the job_id member (optional)
+ * @param result the result member (optional)
+ */
 public record AsyncJobsCompleteRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("job_id") @JsonInclude(JsonInclude.Include.NON_NULL) String jobId,
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.NON_NULL) String result
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record AsyncJobsCompleteRequest(
     private String jobId;
     private String result;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets jobId.
+     *
+     * @param value the job_id member (optional)
+     * @return this builder
+     */
     public Builder jobId(String value) {
       this.jobId = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member (optional)
+     * @return this builder
+     */
     public Builder result(String value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsCompleteRequest.
+     *
+     * @return the value
+     */
     public AsyncJobsCompleteRequest build() {
       return new AsyncJobsCompleteRequest(handle, jobId, result);
     }

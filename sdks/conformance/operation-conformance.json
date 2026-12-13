@@ -141,6 +141,13 @@
       "python",
       "typescript"
     ],
+    "agent.request.compose": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
     "agent.request.plan": [
       "csharp",
       "go",
@@ -162,6 +169,13 @@
       "python",
       "typescript"
     ],
+    "agent.stream.advance": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
     "agent.stream.close": [
       "csharp",
       "go",
@@ -169,7 +183,7 @@
       "python",
       "typescript"
     ],
-    "agent.stream.next": [
+    "agent.stream.event": [
       "csharp",
       "go",
       "java",
@@ -177,6 +191,13 @@
       "typescript"
     ],
     "agent.stream.open": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "agent.stream.result": [
       "csharp",
       "go",
       "java",
@@ -1570,6 +1591,13 @@
       "python",
       "typescript"
     ],
+    "host.handlers.add": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
     "http_server.address": [
       "csharp",
       "go",
@@ -2942,6 +2970,13 @@
       "python",
       "typescript"
     ],
+    "subagent.definition.normalize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
     "subagent.guard.check": [
       "csharp",
       "go",
@@ -2999,6 +3034,13 @@
       "typescript"
     ],
     "tool.execution_metadata.normalize": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "typescript"
+    ],
+    "tool.from_descriptors": [
       "csharp",
       "go",
       "java",

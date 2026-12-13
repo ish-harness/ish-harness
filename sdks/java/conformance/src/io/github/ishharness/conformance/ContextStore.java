@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-public final class ContextStore implements AutoCloseable, RustHandle {
+public final class ContextStore implements AutoCloseable {
   private final IshClient client;
   private final io.github.ishharness.ContextStore facade;
   private final String storageDirectory;
@@ -21,17 +21,16 @@ public final class ContextStore implements AutoCloseable, RustHandle {
   ContextStore(IshClient client, String storageDirectory) {
     this.client = client;
     this.storageDirectory = storageDirectory == null ? null : J.translate(
-        () -> client.ops().contextStorageCreate(J.req(ContextStorageCreateRequest.class, "storage_dir", storageDirectory)).path());
-    facade = J.translate(() -> new io.github.ishharness.ContextStore(client.ops()));
+        () -> client.contextStorageCreate(J.req(ContextStorageCreateRequest.class, "storage_dir", storageDirectory)).path());
+    facade = J.translate(() -> new io.github.ishharness.ContextStore(client));
   }
 
   ContextStore(IshClient client, PersistenceStore persistence, String namespace) {
     this.client = client;
     storageDirectory = null;
-    facade = J.translate(() -> new io.github.ishharness.ContextStore(client.ops(), J.req(ContextCreateRequest.class, "namespace", namespace), persistence.facade));
+    facade = J.translate(() -> new io.github.ishharness.ContextStore(client, J.req(ContextCreateRequest.class, "namespace", namespace), persistence.facade));
   }
 
-  @Override
   public String handle() {
     return facade.handle();
   }
@@ -152,16 +151,16 @@ public final class ContextStore implements AutoCloseable, RustHandle {
   }
 
   List<JsonNode> agentTools(String agentName, String defaultKey) {
-    return EventBus.list(J.translate(() -> J.node(client.ops().contextAgentTools(J.req(ContextAgentToolsRequest.class,
+    return EventBus.list(J.translate(() -> J.node(client.contextAgentTools(J.req(ContextAgentToolsRequest.class,
         "handle", facade.handle(), "agent_name", agentName, "default_key", defaultKey, "storage_dir", storageDirectory)))).path("tools"));
   }
 
   String writeFile(String filename, String content) {
-    return J.translate(() -> client.ops().contextFileWrite(J.req(ContextFileWriteRequest.class, "storage_dir", storageDirectory, "filename", filename, "content", content)).path());
+    return J.translate(() -> client.contextFileWrite(J.req(ContextFileWriteRequest.class, "storage_dir", storageDirectory, "filename", filename, "content", content)).path());
   }
 
   String readFile(String filename) {
-    return J.translate(() -> client.ops().contextFileRead(J.req(ContextFileReadRequest.class, "storage_dir", storageDirectory, "filename", filename)).content());
+    return J.translate(() -> client.contextFileRead(J.req(ContextFileReadRequest.class, "storage_dir", storageDirectory, "filename", filename)).content());
   }
 
   @Override

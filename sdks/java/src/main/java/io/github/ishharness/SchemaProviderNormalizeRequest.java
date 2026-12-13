@@ -5,24 +5,42 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param minify Apply schema.minify before removing provider annotations.
+ * @param schema the schema member (optional)
+ * @param extra members the schema does not name
+ */
 public record SchemaProviderNormalizeRequest(
     @JsonProperty("minify") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean minify,
     @JsonProperty("schema") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> schema,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.minify = minify;
@@ -37,21 +55,46 @@ public record SchemaProviderNormalizeRequest(
     private Map<String, Object> schema;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets minify.
+     *
+     * @param value Apply schema.minify before removing provider annotations.
+     * @return this builder
+     */
     public Builder minify(Boolean value) {
       this.minify = value;
       return this;
     }
 
+    /**
+     * Sets schema.
+     *
+     * @param value the schema member (optional)
+     * @return this builder
+     */
     public Builder schema(Map<String, Object> value) {
       this.schema = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SchemaProviderNormalizeRequest.
+     *
+     * @return the value
+     */
     public SchemaProviderNormalizeRequest build() {
       return new SchemaProviderNormalizeRequest(minify, schema, extra);
     }

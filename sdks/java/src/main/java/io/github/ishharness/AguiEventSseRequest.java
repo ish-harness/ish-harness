@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param data the data member (optional)
+ * @param eventType the event_type member
+ * @param timestamp defaults to now
+ */
 public record AguiEventSseRequest(
     @JsonProperty("data") @JsonInclude(JsonInclude.Include.NON_NULL) Object data,
     @JsonProperty("event_type") @JsonInclude(JsonInclude.Include.ALWAYS) AguiEventSseRequestEventType eventType,
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.NON_NULL) Double timestamp
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.data = data;
@@ -31,21 +45,46 @@ public record AguiEventSseRequest(
     private AguiEventSseRequestEventType eventType;
     private Double timestamp;
 
+    private Builder() {}
+
+    /**
+     * Sets data.
+     *
+     * @param value the data member (optional)
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets eventType.
+     *
+     * @param value the event_type member
+     * @return this builder
+     */
     public Builder eventType(AguiEventSseRequestEventType value) {
       this.eventType = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value defaults to now
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Builds the AguiEventSseRequest.
+     *
+     * @return the value
+     */
     public AguiEventSseRequest build() {
       return new AguiEventSseRequest(data, eventType, timestamp);
     }

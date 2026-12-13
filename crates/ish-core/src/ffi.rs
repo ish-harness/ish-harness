@@ -421,6 +421,16 @@ pub fn on_budget_exceeded_warning(args: &Value) -> Option<String> {
 /// constructs a runner. This keeps presets and cost controls consistent.
 pub fn normalize_agent_request(args: &Value) -> Result<Value, String> {
     let mut normalized = args.clone();
+    // A model given by name is the shorthand of the configuration naming it: Rust resolves the
+    // provider from the name (as model.config does), so every SDK may pass the bare string.
+    if let Some(object) = normalized.as_object_mut() {
+        for key in ["model", "speculative_draft_model"] {
+            if let Some(Value::String(name)) = object.get(key) {
+                let config = json!({ "name": name });
+                object.insert(key.into(), config);
+            }
+        }
+    }
     validate_shared_agent_options(&normalized)?;
     if let Some(warning) = on_budget_exceeded_warning(&normalized) {
         tracing::warn!("{warning}");
@@ -1814,6 +1824,76 @@ mod host_tool_callback_tests {
     }
 
     #[test]
+    fn a_model_given_by_name_is_the_configuration_naming_it() {
+        let named = normalize_agent_request(&json!({"model": "gpt-4o-mini"})).unwrap();
+        assert_eq!(named["model"], json!({"name": "gpt-4o-mini"}));
+        let draft = normalize_agent_request(&json!({"speculative_draft_model": "small"})).unwrap();
+        assert_eq!(draft["speculative_draft_model"], json!({"name": "small"}));
+        let configured =
+            normalize_agent_request(&json!({"model": {"name": "gpt-4o-mini", "temperature": 0.1}}))
+                .unwrap();
+        assert_eq!(configured["model"]["temperature"], json!(0.1));
+        // the published schema says the same: every model-configuration field of agent.run takes a model name or a
+        // model configuration (the draft model also the host flag), and nothing else
+        let validate = |field: &str, value: Value| -> bool {
+            let request = json!({"operation": "agent.run", "payload": {field: value}});
+            let envelope: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+                "abi.validate",
+                &request.to_string(),
+            ))
+            .unwrap();
+            envelope["data"]["valid"] == json!(true)
+        };
+        for field in ["model", "speculative_draft_model"] {
+            for value in [json!("gpt-4o-mini"), json!({"name": "gpt-4o-mini"})] {
+                assert!(validate(field, value.clone()), "{field}: {value}");
+            }
+            assert!(!validate(field, json!(7)), "{field}: 7");
+        }
+        assert!(validate("speculative_draft_model", json!({"host": true})));
+    }
+
+    #[test]
+    fn every_model_configuration_field_accepts_a_model_name() {
+        let schemas: Value =
+            serde_json::from_str(include_str!("../schemas/operation-schemas.json")).unwrap();
+        let mut fields = Vec::new();
+        for (op, info) in schemas["operations"].as_object().unwrap() {
+            let request = &info["request_schema"];
+            let Some(defs) = request["$defs"].as_object() else {
+                continue;
+            };
+            for (name, prop) in request["properties"].as_object().into_iter().flatten() {
+                let refs = |schema: &Value| -> Vec<String> {
+                    let direct = schema["$ref"].as_str().map(str::to_owned);
+                    let any = schema["anyOf"].as_array().into_iter().flatten();
+                    direct
+                        .into_iter()
+                        .chain(any.filter_map(|b| b["$ref"].as_str().map(str::to_owned)))
+                        .collect()
+                };
+                for reference in refs(prop) {
+                    let def = &defs[reference.trim_start_matches("#/$defs/")];
+                    if def.get("x-ish-string-shorthand").is_none() {
+                        continue;
+                    }
+                    fields.push(format!("{op}.{name}"));
+                    let strings = prop["anyOf"].as_array().into_iter().flatten();
+                    assert!(
+                        strings.into_iter().any(|b| b["type"] == "string"),
+                        "{op}.{name} references a value type with a string shorthand but does not accept the string"
+                    );
+                }
+            }
+        }
+        assert!(fields.contains(&"agent.run.model".to_owned()), "{fields:?}");
+        assert!(
+            fields.contains(&"agent.run.speculative_draft_model".to_owned()),
+            "{fields:?}"
+        );
+    }
+
+    #[test]
     fn agent_reasoning_effort_replaces_the_model_configuration_value() {
         let single = normalize_agent_request(&json!({
             "reasoning_effort": "high",
@@ -2872,7 +2952,20 @@ struct CJsonDataPlaneAccessControl {
 unsafe impl Send for CJsonDataPlaneAccessControl {}
 unsafe impl Sync for CJsonDataPlaneAccessControl {}
 
-impl CJsonDataPlaneAccessControl {
+/// A policy that answers an agent run's policy requests ({action, calling_agent, source_tool,
+/// target_tool, payload or payload_length}); Rust normalizes each answer.
+pub(crate) trait PolicyDecisions: Send + Sync {
+    fn decision(
+        &self,
+        action: crate::permissions::PolicyCallbackAction,
+        request: Value,
+    ) -> Result<crate::permissions::PolicyCallbackDecision, String>;
+}
+
+/// An agent run's data-plane access control that asks a [`PolicyDecisions`].
+pub(crate) struct DecisionAccessControl<P>(pub(crate) P);
+
+impl PolicyDecisions for CJsonDataPlaneAccessControl {
     fn decision(
         &self,
         action: crate::permissions::PolicyCallbackAction,
@@ -2917,7 +3010,7 @@ impl CJsonDataPlaneAccessControl {
     }
 }
 
-impl crate::permissions::DataPlaneAccessControl for CJsonDataPlaneAccessControl {
+impl<P: PolicyDecisions> crate::permissions::DataPlaneAccessControl for DecisionAccessControl<P> {
     fn check_access(
         &self,
         calling_agent: &str,
@@ -2926,6 +3019,7 @@ impl crate::permissions::DataPlaneAccessControl for CJsonDataPlaneAccessControl 
         payload_length: usize,
     ) -> Result<bool, String> {
         Ok(self
+            .0
             .decision(
                 crate::permissions::PolicyCallbackAction::Authorize,
                 json!({
@@ -2946,7 +3040,7 @@ impl crate::permissions::DataPlaneAccessControl for CJsonDataPlaneAccessControl 
         target_tool: &str,
         payload: &str,
     ) -> Result<Option<String>, String> {
-        let decision = self.decision(
+        let decision = self.0.decision(
             crate::permissions::PolicyCallbackAction::Sanitize,
             json!({
                 "action": "sanitize",
@@ -3697,7 +3791,10 @@ fn run_agent(
         RunnerConfig::from_json(&args.to_string())
     };
     config.agent_name = agent_name.clone();
-    config.data_plane_access_control = access_control;
+    // Without a policy callback, the engine the run's data policy keeps (DataPlanePolicy.with_engine)
+    // answers the run's policy requests.
+    config.data_plane_access_control =
+        access_control.or_else(|| host_ops::kept_policy_engine(args, reg, cancellation.clone()));
     config.lifecycle_observer = lifecycle_callbacks.map(|(callback, release, user_data)| {
         Arc::new(CJsonLifecycleObserver {
             callback,
@@ -4171,6 +4268,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
         Err(error) => {
             if op == "agent.run" {
                 stream::abandon_unattached_in(payload_json);
+                stream::record_outcome_in(payload_json, &Err(error.clone()));
             }
             return error_envelope(error).to_string();
         }
@@ -4429,6 +4527,37 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 let path = args.get("path").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"accepted": crate::runner::accepts_secret_at_path(&paths, schema, path)}))
             }
+            "tool.from_descriptors" => {
+                // Tool descriptors (the `tools` of an agent_tools response) as the tools a host builds: each must be
+                // an object with a non-empty name; every member is kept, so the host reads the descriptor as given.
+                let descriptors = args
+                    .get("descriptors")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| {
+                        invalid_argument("tool.from_descriptors requires a descriptors array")
+                    })?;
+                let mut tools = Vec::with_capacity(descriptors.len());
+                for (index, descriptor) in descriptors.iter().enumerate() {
+                    let object = descriptor.as_object().ok_or_else(|| {
+                        invalid_type(format!(
+                            "descriptors[{index}] must be an object, got {}",
+                            c_api::json_type_name(descriptor)
+                        ))
+                    })?;
+                    if object
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .is_none_or(str::is_empty)
+                    {
+                        return Err(invalid_argument(format!(
+                            "descriptors[{index}] requires a non-empty name"
+                        )));
+                    }
+                    tools.push(descriptor.clone());
+                }
+                Ok(json!({ "tools": tools }))
+            }
+            "host.handlers.add" => host_ops::host_handlers_add(&args),
             "host.blocking_call_in_async_context" => {
                 let call = args.get("call").and_then(Value::as_str).unwrap_or("");
                 if call.is_empty() {
@@ -4597,13 +4726,15 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     })();
                     stream.finish_and_wait_drained();
                     let failure = run.failure.lock().clone();
-                    match failure {
+                    let outcome = match failure {
                         Some(message) => Err(format!(
                             "{}{message}",
                             completion::STREAM_HANDLER_FAILED_PREFIX
                         )),
                         None => outcome,
-                    }
+                    };
+                    stream.record_outcome(&outcome);
+                    outcome
                 }
             },
             "runner.checkpoint.get" => {
@@ -6406,6 +6537,10 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                 }
                 Ok(result)
             }
+            "subagent.definition.normalize" => {
+                let definition = args.get("definition").ok_or("definition is required")?;
+                Ok(json!({"definition": crate::subagents::normalize_definition(definition)?}))
+            }
             "subagent.task.normalize" => {
                 let arguments = args.get("arguments").unwrap_or(&Value::Null);
                 if args.get("standalone").and_then(Value::as_bool) == Some(true) {
@@ -7994,6 +8129,68 @@ mod host_subagent_run_tests {
     }
 
     #[test]
+    fn releasing_a_stream_handle_cancels_the_run_it_streams() {
+        // Never read: the run waits for the first pull; releasing the handle (what every SDK's
+        // close, finalizer or Dispose does) cancels it before it calls the model.
+        let harness = Arc::new(Harness::new(
+            one_tool_call_script(),
+            Box::new(|_, _| (0, "found".into())),
+        ));
+        let stream = invoke("agent.stream.open", json!({}))["data"]["stream"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let request = json!({"user_prompt": "go", "tools": [{"name": "failing_lookup"}],
+                             "stream_handle": stream});
+        let runner = {
+            let harness = harness.clone();
+            let request = request.clone();
+            std::thread::spawn(move || run_v3(&request, &harness, None))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            invoke("handle.close", json!({"handle": stream}))["data"]["closed"],
+            true
+        );
+        let outcome = runner.join().unwrap();
+        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        assert!(
+            harness.model_requests.lock().is_empty(),
+            "a released stream's run never reached the model"
+        );
+
+        // Read once, then abandoned: the run (blocked on the unread rest of its events) is
+        // cancelled by the release too.
+        let harness = Arc::new(Harness::new(
+            one_tool_call_script(),
+            Box::new(|_, _| {
+                std::thread::sleep(Duration::from_millis(100));
+                (0, "slow".into())
+            }),
+        ));
+        let stream = invoke("agent.stream.open", json!({}))["data"]["stream"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut request = request;
+        request["stream_handle"] = json!(stream);
+        let runner = {
+            let harness = harness.clone();
+            std::thread::spawn(move || run_v3(&request, &harness, None))
+        };
+        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        assert!(first["data"]["event"].is_object(), "{first}");
+        invoke("handle.close", json!({"handle": stream}));
+        let outcome = runner.join().unwrap();
+        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        assert_eq!(
+            invoke("agent.stream.advance", json!({"stream": stream}))["ok"],
+            false,
+            "the released handle is gone"
+        );
+    }
+
+    #[test]
     fn a_stream_handle_streams_a_run_from_its_first_pull() {
         let harness = Arc::new(Harness::new(
             one_tool_call_script(),
@@ -8017,14 +8214,13 @@ mod host_subagent_run_tests {
         );
         let mut types = Vec::new();
         loop {
-            let page = invoke("agent.stream.next", json!({"stream": stream}));
+            let page = invoke("agent.stream.advance", json!({"stream": stream}));
             assert_eq!(page["ok"], true, "{page}");
-            for event in page["data"]["events"].as_array().unwrap() {
-                types.push(event["type"].as_str().unwrap_or_default().to_string());
-            }
-            if page["data"]["done"] == true {
+            let event = &page["data"]["event"];
+            if event.is_null() {
                 break;
             }
+            types.push(event["type"].as_str().unwrap_or_default().to_string());
         }
         let outcome = runner.join().unwrap();
         assert_eq!(outcome["ok"], true, "{outcome}");
@@ -8034,7 +8230,7 @@ mod host_subagent_run_tests {
             true
         );
 
-        // Early stop: one pull, then close; the run ends cancelled and next reports done.
+        // Early stop: one pull, then close; the run ends cancelled and advance reports the end.
         let harness = Arc::new(Harness::new(
             one_tool_call_script(),
             Box::new(|_, _| {
@@ -8052,14 +8248,11 @@ mod host_subagent_run_tests {
             let harness = harness.clone();
             std::thread::spawn(move || run_v3(&request, &harness, None))
         };
-        let first = invoke(
-            "agent.stream.next",
-            json!({"stream": stream, "max_events": 1}),
-        );
-        assert_eq!(first["data"]["events"].as_array().unwrap().len(), 1);
+        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        assert!(first["data"]["event"].is_object(), "{first}");
         invoke("agent.stream.close", json!({"stream": stream}));
-        let last = invoke("agent.stream.next", json!({"stream": stream}));
-        assert_eq!(last["data"], json!({"events": [], "done": true}));
+        let last = invoke("agent.stream.advance", json!({"stream": stream}));
+        assert_eq!(last["data"], json!({"event": null}));
         let outcome = runner.join().unwrap();
         assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
         invoke("handle.close", json!({"handle": stream}));

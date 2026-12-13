@@ -58,54 +58,8 @@
    ]
   },
   {
-   "class": "ContextEntry",
-   "decorators": [
-    "dataclass"
-   ],
-   "bases": "",
-   "items": [
-    {
-     "stmt": [
-      "key: str"
-     ]
-    },
-    {
-     "stmt": [
-      "value: Any"
-     ]
-    },
-    {
-     "stmt": [
-      "author: str"
-     ]
-    },
-    {
-     "stmt": [
-      "description: str"
-     ]
-    },
-    {
-     "stmt": [
-      "timestamp: float"
-     ]
-    },
-    {
-     "stmt": [
-      "revision: int"
-     ]
-    }
-   ]
-  },
-  {
    "stmt": [
     "from ish.facades import BM25Index, BlobTable, ContextCompactor, ContextOffloader, ContextStore, Scratchpad"
-   ]
-  },
-  {
-   "def": "mark_prompt_cacheable",
-   "sig": "(content)",
-   "body": [
-    "return _invoke_core(Op.ModelCacheableText, {\"content\": content})[\"block\"]"
    ]
   },
   {

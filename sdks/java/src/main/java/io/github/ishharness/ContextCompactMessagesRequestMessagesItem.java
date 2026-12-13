@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param content the content member (optional)
+ * @param name the name member (optional)
+ * @param role the role member
+ * @param toolCallId the tool_call_id member (optional)
+ * @param toolCalls the tool_calls member (optional)
+ */
 public record ContextCompactMessagesRequestMessagesItem(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.NON_NULL) String content,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.NON_NULL) String name,
@@ -13,12 +21,20 @@ public record ContextCompactMessagesRequestMessagesItem(
     @JsonProperty("tool_call_id") @JsonInclude(JsonInclude.Include.NON_NULL) String toolCallId,
     @JsonProperty("tool_calls") @JsonInclude(JsonInclude.Include.NON_NULL) List<ContextCompactMessagesRequestMessagesItemToolCallsItem> toolCalls
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -37,31 +53,68 @@ public record ContextCompactMessagesRequestMessagesItem(
     private String toolCallId;
     private List<ContextCompactMessagesRequestMessagesItemToolCallsItem> toolCalls;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member (optional)
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member (optional)
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets role.
+     *
+     * @param value the role member
+     * @return this builder
+     */
     public Builder role(String value) {
       this.role = value;
       return this;
     }
 
+    /**
+     * Sets toolCallId.
+     *
+     * @param value the tool_call_id member (optional)
+     * @return this builder
+     */
     public Builder toolCallId(String value) {
       this.toolCallId = value;
       return this;
     }
 
+    /**
+     * Sets toolCalls.
+     *
+     * @param value the tool_calls member (optional)
+     * @return this builder
+     */
     public Builder toolCalls(List<ContextCompactMessagesRequestMessagesItemToolCallsItem> value) {
       this.toolCalls = value;
       return this;
     }
 
+    /**
+     * Builds the ContextCompactMessagesRequestMessagesItem.
+     *
+     * @return the value
+     */
     public ContextCompactMessagesRequestMessagesItem build() {
       return new ContextCompactMessagesRequestMessagesItem(content, name, role, toolCallId, toolCalls);
     }

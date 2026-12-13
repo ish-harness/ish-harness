@@ -14,6 +14,13 @@
     "return _unwrap('ish_ffi_async_jobs_open_fleet_completion', raw)"
    ]
   },
+  "_host_callback_open": {
+   "sig": "options, handlers",
+   "body": [
+    "raw = _kernel.retain('ish_ffi_host_callback_open_completion', _drop(options), handlers)",
+    "return _unwrap('ish_ffi_host_callback_open_completion', raw)"
+   ]
+  },
   "_http_server_open": {
    "sig": "options, handlers",
    "body": [
@@ -136,10 +143,10 @@
      "ret": "r['memory']"
     },
     "from_connector": {
-     "sig": "connector, mode=None, capacity=None, policy=None",
+     "sig": "connector, mode=None, capacity=None, policy=None, scan_mode=None, workflow_adapter=None",
      "static": true,
      "body": [
-      "if not callable(getattr(connector, 'query', None)) and not callable(getattr(connector, 'scan', None)):",
+      "if not any(callable(getattr(connector, n, None)) for n in ('query', 'query_async', 'scan', 'scan_async')):",
       "    raise TypeError('StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)')",
       "self = NativeSqliteWalLogger.__new__(NativeSqliteWalLogger)",
       "self._connector_state = state = {'loop': None, 'thread': None}",
@@ -149,7 +156,7 @@
       "    params = {'get': ('collection', 'key'), 'put': ('collection', 'key', 'record'), 'scan': ('collection',),",
       "              'put_if': ('collection', 'key', 'record', 'expected_revision'), 'delete': ('collection', 'key'),",
       "              'query': ('collection', 'filters', 'order_by', 'descending', 'limit')}[method]",
-      "    result = getattr(connector, method)(*[request.get(p) for p in params])",
+      "    result = getattr(connector, method + '_async', getattr(connector, method, None))(*[request.get(p) for p in params])",
       "    if hasattr(result, '__await__'):",
       "        loop = state['loop']",
       "        if loop is None:",
@@ -163,7 +170,7 @@
       "                frame = frame.f_back",
       "            result = asyncio.run_coroutine_threadsafe(result, loop).result()",
       "    return json.dumps(result)",
-      "options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'scan_mode': None if callable(getattr(connector, 'query', None)) else True})",
+      "options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'workflow_adapter': workflow_adapter, 'scan_mode': scan_mode if scan_mode is not None else (None if any(callable(getattr(connector, n, None)) for n in ('query', 'query_async')) else True)})",
       "raw = _kernel.retain('ish_ffi_persistence_open_connector_completion', options, {'__ish_storage': storage})",
       "self._handle = _kernel.unwrap(raw)['handle']",
       "self._db_path, self._closed = None, False",

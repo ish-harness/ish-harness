@@ -4,78 +4,53 @@ import copy, json
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 from ish import _ish_core
-from ish.abi import abi_invoke
+from ish.functions import abi_invoke
+from ..dto import ChatMessage, EntityType, HostPersistenceRequest, LifecycleContext, ModelResponse, ToolCall
 
 
 # glue:begin <contextvars>
-current_trace_id: ContextVar[Optional[str]] = ContextVar("current_trace_id", default=None)
-current_span_id: ContextVar[Optional[str]] = ContextVar("current_span_id", default=None)
 # The delegation state of the host subagent call being served (Rust's `delegation`); an agent run started under it
 # forwards it to Rust, which enforces the depth and cycle rules.
-current_delegation: ContextVar[Optional[dict]] = ContextVar("current_delegation", default=None)
+_current_delegation: ContextVar[Optional[dict]] = ContextVar("current_delegation", default=None)
 # glue:end
-
-
-from contextlib import contextmanager
 
 
 def delegation_from_context() -> Optional[dict]:
     """The delegation state (Rust's delegation object) in this context, set by a host subagent call or with_delegation."""
-    return current_delegation.get()
+    return _current_delegation.get()
 
 
-# glue:begin with_delegation
-@contextmanager
-def with_delegation(delegation: Optional[dict]):
-    """Runs the with-block with delegation: agent runs started there forward it to Rust, which enforces the depth and
-    cycle rules."""
-    token = current_delegation.set(delegation)
-    try:
-        yield
-    finally:
-        current_delegation.reset(token)
-# glue:end
+class DelegationScope:
+    """Restores the delegation in effect before with_delegation when it is closed (or when its with-block ends)."""
+
+    __slots__ = ("_token",)
+
+    @classmethod
+    def _enter(cls, delegation: Optional[dict]) -> "DelegationScope":
+        scope = cls()
+        scope._token = _current_delegation.set(delegation)
+        return scope
+
+    def close(self) -> None:
+        """Restores the previous delegation; later calls do nothing."""
+        token, self._token = self._token, None
+        if token is not None:
+            _current_delegation.reset(token)
+
+    def __enter__(self) -> "DelegationScope":
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self.close()
 
 
-def parse_traceparent(value):
-    return _ish_core.parse_traceparent_py(value)
-
-
-def format_traceparent(trace_id, parent_id, trace_flags=None):
-    return _ish_core.format_traceparent_py(trace_id, parent_id, trace_flags)
-
-
-def parse_trace_context(traceparent, tracestate=None):
-    return _ish_core.parse_trace_context_py(traceparent, tracestate)
-
-
-def derive_child_trace_context(traceparent, child_span_id, tracestate=None):
-    return _ish_core.derive_child_trace_context_py(traceparent, child_span_id, tracestate)
-
-
-def project_otel_value(value, mode=None):
-    """Apply Rust's OpenTelemetry privacy projection to JSON data."""
-    return abi_invoke(Op.OtelProject, {"value": value, "mode": mode})["projected"]
-
-
-def build_otlp_span(trace_id, span_id, *, service_name=None, mode=None, parent_span_id=None, entity_type=None, entity_name=None, duration_ms=None, error=None, attributes=None, now_ns=None):
-    """Build an OTLP span payload with the Rust serializer and privacy policy."""
-    return abi_invoke(Op.OtelBuildSpan, {
-        "service_name": service_name, "mode": mode, "trace_id": trace_id, "span_id": span_id,
-        "parent_span_id": parent_span_id, "entity_type": entity_type, "entity_name": entity_name,
-        "duration_ms": duration_ms, "error": error, "attributes": attributes, "now_ns": now_ns})
-
-
-class EntityType(str, Enum):
-    AGENT, MODEL, TOOL, SUBAGENT, WORKFLOW = (
-        "agent",
-        "model",
-        "tool",
-        "subagent",
-        "workflow",
-    )
+def with_delegation(delegation: Optional[dict]) -> DelegationScope:
+    """Makes delegation (Rust's delegation object) the ambient one of this context until the scope closes: agent runs
+    started there forward it to Rust, which enforces the depth and cycle rules. Host subagent calls set it for their
+    body."""
+    return DelegationScope._enter(delegation)
 
 
 class _BaseTypeMixin:
@@ -100,79 +75,6 @@ class _BaseTypeMixin:
 
     def get(self, key, default=None):
         return getattr(self, key, default)
-
-
-# glue:begin _tool_calls
-def _tool_calls(calls):
-    return [ToolCall(**call) if isinstance(call, dict) else call for call in calls]
-# glue:end
-
-
-@dataclass(slots=True)
-class ToolCall(_BaseTypeMixin):
-    name: str = ""
-    arguments: dict[str, Any] = field(default_factory=dict)
-    id: str = field(default_factory=lambda: _ish_core.generate_id_py("call_", 8))
-
-
-@dataclass(slots=True)
-class ChatMessage(_BaseTypeMixin):
-    role: str
-    content: Optional[str] = None
-    tool_calls: Optional[list[ToolCall]] = None
-    tool_call_id: Optional[str] = None
-    name: Optional[str] = None
-
-    def __post_init__(self):
-        self.tool_calls = _ish_core._opt(_tool_calls, self.tool_calls)
-
-
-@dataclass(slots=True)
-class ModelResponse(_BaseTypeMixin):
-    content: Optional[str] = None
-    tool_calls: list[ToolCall] = field(default_factory=list)
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
-    model: str = ""
-    provider: str = ""
-    estimated_cost_usd: Optional[float] = None
-    cost_rate_provenance: Optional[dict[str, Any]] = None
-    cached_prompt_tokens: int = 0
-    cache_write_tokens: int = 0
-    reasoning_tokens: int = 0
-
-    def __post_init__(self):
-        self.tool_calls = _ish_core._opt(_tool_calls, self.tool_calls)
-
-
-@dataclass(slots=True)
-class LifecycleContext(_BaseTypeMixin):
-    trace_id: str
-    entity_type: EntityType
-    entity_name: str
-    span_id: str = field(default_factory=lambda: _ish_core.generate_id_py("span_", 12))
-    parent_span_id: Optional[str] = None
-    input_payload: Any = None
-    output_payload: Any = None
-    error: Optional[str] = None
-    start_time: Optional[float] = None
-    end_time: Optional[float] = None
-    duration_ms: Optional[float] = None
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-    # glue:begin LifecycleContext.__post_init__
-    def __post_init__(self):
-        if isinstance(self.entity_type, str):
-            self.entity_type = EntityType(self.entity_type)
-    # glue:end
-
-    @property
-    def output(self):
-        return self.output_payload
-
-    @output.setter
-    def output(self, value):
-        self.output_payload = value
 
 
 @dataclass(slots=True)
@@ -215,3 +117,13 @@ class StreamEvent(_BaseTypeMixin):
     def to_sse(self) -> str:
         request = {"format": "sse", "event_source": "stream_event", "data": self.model_dump()}
         return _ish_core._unwrap(Op.ServerStreamRecord, _ish_core.ish_invoke_json_py(Op.ServerStreamRecord, _ish_core._dumps(request)))["record"]
+
+
+@dataclass(slots=True)
+class HostPersistence:
+    "A host persistence object: set it as `host_persistence`. Rust decides when each hook runs, the trace and span ids, the order and which failures fail the run; the host only stores what it is given. Each hook is a callable (or an `async def`) taking the `HostPersistenceRequest` Rust sent; a hook left as None is not implemented and is never declared to Rust (an object with no hook is refused). start_trace: trace_id, agent_name, input_prompt, start_time (seconds since the Unix epoch). get_session_history: session_id; returns the session's earlier chat messages (a list of {role, content, ...}) or None; the run continues them, followed by the request's history. log_span: trace_id, span_id, parent_span_id, entity_type ('model' or 'tool'), entity_name, input_payload and output_payload. end_trace: trace_id, end_time, duration_ms and output_response for a completed run, or error and status 'cancelled' for a cancelled stream. save_session_message: session_id, role, content, tool_calls, tool_call_id and name."
+    start_trace: Optional[Callable[[HostPersistenceRequest], Any]] = None
+    get_session_history: Optional[Callable[[HostPersistenceRequest], Any]] = None
+    log_span: Optional[Callable[[HostPersistenceRequest], Any]] = None
+    end_trace: Optional[Callable[[HostPersistenceRequest], Any]] = None
+    save_session_message: Optional[Callable[[HostPersistenceRequest], Any]] = None

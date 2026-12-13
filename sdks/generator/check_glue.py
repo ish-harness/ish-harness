@@ -112,9 +112,26 @@ def docstring_lines(text: str) -> set[int]:
     return found
 
 
+# A Go, C# or Java glue file may embed schema-derived code (one typed method per operation, generated call forms) between
+# these markers: those lines are schema-derived, not glue, and are not counted against the file's budget.
+DERIVED_BEGIN, DERIVED_END = "// schema-derived:begin", "// schema-derived:end"
+
+
+def derived_lines(text: str) -> set[int]:
+    out, inside = set(), False
+    for n, line in enumerate(text.splitlines()):
+        if line.strip() == DERIVED_BEGIN:
+            inside = True
+        elif line.strip() == DERIVED_END:
+            inside = False
+        if inside or line.strip() == DERIVED_END:
+            out.add(n)
+    return out
+
+
 def counted(text: str, lang: str) -> list[tuple[int, str]]:
     """(0-based line number, line) of every counted line of a source text in lang."""
-    skip = docstring_lines(text) if lang == "python" else set()
+    skip = docstring_lines(text) if lang == "python" else derived_lines(text)
     return [(n, line) for n, line in enumerate(text.splitlines())
             if line.strip() and not line.strip().startswith(COMMENT[lang]) and n not in skip]
 
@@ -131,7 +148,7 @@ def files(lang: str) -> list[Path]:
     base, patterns = SOURCES[lang]
     found = sorted({p for pattern in patterns for p in base.glob(pattern)})
     return [p for p in found if "kernel" not in p.relative_to(base).parts
-            and str(p.relative_to(base)) not in KERNEL_FILES.get(lang, set())]
+            and p.relative_to(base).as_posix() not in KERNEL_FILES.get(lang, set())]
 
 
 def always_banned(lang: str, rel: str, lines: list[str], http_adapter: bool) -> list[str]:
@@ -174,7 +191,7 @@ def python_split(text: str) -> tuple[dict[str, list[str]], list[str]]:
 
 
 def check_python(glue: dict, update: bool, problems: list[str]) -> str:
-    emitted = {str(p.relative_to(ROOT)): p for p in sorted((ROOT / PYTHON).rglob("*.py"))
+    emitted = {p.relative_to(ROOT).as_posix(): p for p in sorted((ROOT / PYTHON).rglob("*.py"))
                if p.name not in PYTHON_HAND_WRITTEN and "__pycache__" not in p.parts}
     for declared in glue:
         if declared not in emitted:
@@ -214,7 +231,7 @@ def glue_lines(lang: str) -> int:
                    if p.name not in PYTHON_HAND_WRITTEN and "__pycache__" not in p.parts
                    for lines in python_split(p.read_text(encoding="utf-8"))[0].values())
     declared = json.loads(MANIFEST.read_text()).get(lang, {})
-    return sum(len(code_lines(p, lang)) for p in files(lang) if str(p.relative_to(ROOT)) in declared)
+    return sum(len(code_lines(p, lang)) for p in files(lang) if p.relative_to(ROOT).as_posix() in declared)
 
 
 def main(argv: list[str]) -> int:
@@ -225,7 +242,7 @@ def main(argv: list[str]) -> int:
     summary.append(check_python(manifest.setdefault("python", {}), update, problems))
     for lang in SOURCES:
         glue = manifest.get(lang, {})
-        emitted = {str(p.relative_to(ROOT)): p for p in files(lang)}
+        emitted = {p.relative_to(ROOT).as_posix(): p for p in files(lang)}
         for declared in glue:
             if declared not in emitted:
                 problems.append(f"{lang}: glue.json declares {declared}, which the generator no longer emits")

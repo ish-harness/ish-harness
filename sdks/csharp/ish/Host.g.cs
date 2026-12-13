@@ -10,26 +10,67 @@ namespace Ish.Harness;
 /// (null included). A thrown exception is the handler's failure: Rust decides how it is reported.</summary>
 public delegate object? HostHandler(JsonElement args, CancellationToken cancellationToken);
 
-/// <summary>The handler table of one call, keyed by the handler names Rust dispatches to.</summary>
-public sealed class HostHandlers : Dictionary<string, HostHandler>
+/// <summary>An asynchronous HostHandler: it answers with a task of the JSON value (see HostHandlers.Bridge).</summary>
+public delegate ValueTask<object?> AsyncHostHandler(JsonElement args, CancellationToken cancellationToken);
+
+// schema-derived:begin
+/// <summary>The handler table of one call: one host handler per name Rust dispatches to (registered_handlers). Rust keeps
+/// the table's ordered names (host.handlers.add checks each name); the table keeps the handler behind each name.</summary>
+public sealed class HostHandlers
 {
+    private readonly Dictionary<string, HostHandler> handlers = new();
+    private IReadOnlyList<string> names;
+
     /// <summary>Creates an empty table.</summary>
-    public HostHandlers() { }
+    public HostHandlers() : this(new Dictionary<string, HostHandler>()) { }
 
-    /// <summary>Copies a table.</summary>
-    public HostHandlers(IEnumerable<KeyValuePair<string, HostHandler>> other) : base(other) { }
-
-    /// <summary>Adapts an asynchronous handler to a HostHandler, which waits for the returned task on its thread-pool thread.
-    /// The token is the request's own: cancelling the call, or Rust abandoning the request, reaches the handler.</summary>
-    public static HostHandler Bridge(Func<JsonElement, CancellationToken, ValueTask<object?>> handler)
+    /// <summary>A table of the given handlers.</summary>
+    public HostHandlers(IReadOnlyDictionary<string, HostHandler> other)
     {
-        ArgumentNullException.ThrowIfNull(handler);
-        return (args, token) => handler(args, token).AsTask().GetAwaiter().GetResult();
+        ArgumentNullException.ThrowIfNull(other);
+        foreach (var (name, handler) in other) handlers[name] = handler ?? throw new ArgumentNullException(nameof(other), "null host handler " + name);
+        names = Register([], [.. handlers.Keys]);
+        Table = new System.Collections.ObjectModel.ReadOnlyDictionary<string, HostHandler>(handlers);
     }
 
-    /// <summary>Adds an asynchronous handler (see Bridge).</summary>
+    /// <summary>A table of the given asynchronous handlers (see Bridge).</summary>
+    public HostHandlers(IReadOnlyDictionary<string, AsyncHostHandler> other)
+        : this((other ?? throw new ArgumentNullException(nameof(other))).ToDictionary(entry => entry.Key, entry => Bridge(entry.Value.Invoke))) { }
+
+    /// <summary>Adapts an asynchronous handler to a HostHandler. A call serving it awaits its task in an asynchronous form;
+    /// a blocking form refuses a task still pending (async_handler_in_sync_call, as in every SDK). Invoked directly, it
+    /// waits for the task. The token is the request's own: cancelling the call, or Rust abandoning the request, reaches it.</summary>
+    internal static HostHandler Bridge(Func<JsonElement, CancellationToken, ValueTask<object?>> handler) =>
+        new Asynchronous(handler ?? throw new ArgumentNullException(nameof(handler))).Wait;
+
+    /// <summary>The asynchronous handler behind a Bridge HostHandler (its delegate target).</summary>
+    internal sealed class Asynchronous(Func<JsonElement, CancellationToken, ValueTask<object?>> handler)
+    {
+        internal readonly Func<JsonElement, CancellationToken, ValueTask<object?>> Handler = handler;
+        internal object? Wait(JsonElement args, CancellationToken token) => Handler(args, token).AsTask().GetAwaiter().GetResult();
+    }
+
+    /// <summary>Registers a blocking handler under name; Rust checks the name (host.handlers.add).</summary>
+    public void Add(string name, HostHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        names = Register(names, [name]);
+        handlers[name] = handler;
+    }
+
+    /// <summary>Registers an asynchronous handler (see Bridge).</summary>
     public void Add(string name, Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => Add(name, Bridge(handler));
+
+    /// <summary>The table's handler names, in order, as Rust keeps them (the registered_handlers of a call).</summary>
+    public IReadOnlyList<string> Names => names;
+
+    /// <summary>The handler behind each name (read-only: Add registers).</summary>
+    internal IReadOnlyDictionary<string, HostHandler> Table { get; }
+
+    private static IReadOnlyList<string> Register(IReadOnlyList<string> table, IReadOnlyList<string> names) =>
+        Functions.ProcessClient.HostHandlersAdd(new HostHandlersAddRequest { Table = table, Names = names }).Table;
 }
+// schema-derived:end
 
 public sealed partial class IshClient
 {
@@ -49,74 +90,72 @@ public sealed partial class IshClient
 
     /// <summary>CallWithHandlers on the thread pool.</summary>
     public Task<JsonElement> CallWithHandlersAsync(string operation, object payload, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => CallWithHandlers(operation, payload, handlers, cancellationToken), CancellationToken.None);
+        OnPool(() => CallWithHandlers(operation, payload, handlers, cancellationToken));
 
     private JsonElement CallHostRaw(JsonElement op, object req, HostHandlers handlers, CancellationToken cancellationToken)
     {
         var payload = new Dictionary<string, object?>();
         foreach (var member in JsonSerializer.SerializeToElement(req, IshJson.Options).EnumerateObject()) payload[member.Name] = member.Value;
-        payload["registered_handlers"] = handlers.Keys.ToArray();
+        payload["registered_handlers"] = handlers.Names;
         var request = IshJson.Bytes(new Dictionary<string, object?> { ["operation"] = op, ["payload"] = payload });
-        return Complete((name, args, token) => Task.FromResult<string?>(IshJson.Text((handlers.TryGetValue(name, out var handler) ? handler
-            : throw new InvalidOperationException($"no callback registered for tool '{name}'"))(IshJson.Parse(args), token))),
-            cancellationToken, (user, token) => K.Lib.CallWithCompletionHandlers(request, user, token));
+        return Complete(Table(handlers), cancellationToken, (user, token) => K.Lib.CallWithCompletionHandlers(request, user, token));
     }
 
     /// <summary>Calls Rust operation 'mcp.server.handle'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).</summary>
-    public McpServerHandleResponse McpServerHandle(McpServerHandleRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        CallHostOp<McpServerHandleResponse>(CallWithHandlersRequestOperation.McpServerHandle, req, handlers, cancellationToken);
+    public McpServerHandleResponse McpServerHandle(McpServerHandleRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        CallHostOp<McpServerHandleResponse>(CallWithHandlersRequestOperation.McpServerHandle, request, handlers, cancellationToken);
 
     /// <summary>McpServerHandle on the thread pool.</summary>
-    public Task<McpServerHandleResponse> McpServerHandleAsync(McpServerHandleRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => McpServerHandle(req, handlers, cancellationToken), CancellationToken.None);
+    public Task<McpServerHandleResponse> McpServerHandleAsync(McpServerHandleRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        OnPool(() => McpServerHandle(request, handlers, cancellationToken));
 
     /// <summary>Calls Rust operation 'mcp.server.serve_stdio'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).</summary>
-    public McpServerServeStdioResponse McpServerServeStdio(McpServerServeStdioRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        CallHostOp<McpServerServeStdioResponse>(CallWithHandlersRequestOperation.McpServerServeStdio, req, handlers, cancellationToken);
+    public McpServerServeStdioResponse McpServerServeStdio(McpServerServeStdioRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        CallHostOp<McpServerServeStdioResponse>(CallWithHandlersRequestOperation.McpServerServeStdio, request, handlers, cancellationToken);
 
     /// <summary>McpServerServeStdio on the thread pool.</summary>
-    public Task<McpServerServeStdioResponse> McpServerServeStdioAsync(McpServerServeStdioRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => McpServerServeStdio(req, handlers, cancellationToken), CancellationToken.None);
+    public Task<McpServerServeStdioResponse> McpServerServeStdioAsync(McpServerServeStdioRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        OnPool(() => McpServerServeStdio(request, handlers, cancellationToken));
 
     /// <summary>Calls Rust operation 'a2a.message.send'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).</summary>
-    public A2aMessageSendResponse A2aMessageSend(A2aMessageSendRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        CallHostOp<A2aMessageSendResponse>(CallWithHandlersRequestOperation.A2aMessageSend, req, handlers, cancellationToken);
+    public A2aMessageSendResponse A2aMessageSend(A2aMessageSendRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        CallHostOp<A2aMessageSendResponse>(CallWithHandlersRequestOperation.A2aMessageSend, request, handlers, cancellationToken);
 
     /// <summary>A2aMessageSend on the thread pool.</summary>
-    public Task<A2aMessageSendResponse> A2aMessageSendAsync(A2aMessageSendRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => A2aMessageSend(req, handlers, cancellationToken), CancellationToken.None);
+    public Task<A2aMessageSendResponse> A2aMessageSendAsync(A2aMessageSendRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        OnPool(() => A2aMessageSend(request, handlers, cancellationToken));
 
     /// <summary>Calls Rust operation 'acp.serve_rpc'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).</summary>
-    public AcpServeRpcResponse AcpServeRpc(AcpServeRpcRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        CallHostOp<AcpServeRpcResponse>(CallWithHandlersRequestOperation.AcpServeRpc, req, handlers, cancellationToken);
+    public AcpServeRpcResponse AcpServeRpc(AcpServeRpcRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        CallHostOp<AcpServeRpcResponse>(CallWithHandlersRequestOperation.AcpServeRpc, request, handlers, cancellationToken);
 
     /// <summary>AcpServeRpc on the thread pool.</summary>
-    public Task<AcpServeRpcResponse> AcpServeRpcAsync(AcpServeRpcRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => AcpServeRpc(req, handlers, cancellationToken), CancellationToken.None);
+    public Task<AcpServeRpcResponse> AcpServeRpcAsync(AcpServeRpcRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        OnPool(() => AcpServeRpc(request, handlers, cancellationToken));
 
     /// <summary>Calls Rust operation 'data_policy.engine.check'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).</summary>
-    public DataPolicyEngineCheckResponse DataPolicyEngineCheck(DataPolicyEngineCheckRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        CallHostOp<DataPolicyEngineCheckResponse>(CallWithHandlersRequestOperation.DataPolicyEngineCheck, req, handlers, cancellationToken);
+    public DataPolicyEngineCheckResponse DataPolicyEngineCheck(DataPolicyEngineCheckRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        CallHostOp<DataPolicyEngineCheckResponse>(CallWithHandlersRequestOperation.DataPolicyEngineCheck, request, handlers, cancellationToken);
 
     /// <summary>DataPolicyEngineCheck on the thread pool.</summary>
-    public Task<DataPolicyEngineCheckResponse> DataPolicyEngineCheckAsync(DataPolicyEngineCheckRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => DataPolicyEngineCheck(req, handlers, cancellationToken), CancellationToken.None);
+    public Task<DataPolicyEngineCheckResponse> DataPolicyEngineCheckAsync(DataPolicyEngineCheckRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        OnPool(() => DataPolicyEngineCheck(request, handlers, cancellationToken));
 
     /// <summary>Calls Rust operation 'data_policy.engine.sanitize'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).</summary>
-    public DataPolicyEngineSanitizeResponse DataPolicyEngineSanitize(DataPolicyEngineSanitizeRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        CallHostOp<DataPolicyEngineSanitizeResponse>(CallWithHandlersRequestOperation.DataPolicyEngineSanitize, req, handlers, cancellationToken);
+    public DataPolicyEngineSanitizeResponse DataPolicyEngineSanitize(DataPolicyEngineSanitizeRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        CallHostOp<DataPolicyEngineSanitizeResponse>(CallWithHandlersRequestOperation.DataPolicyEngineSanitize, request, handlers, cancellationToken);
 
     /// <summary>DataPolicyEngineSanitize on the thread pool.</summary>
-    public Task<DataPolicyEngineSanitizeResponse> DataPolicyEngineSanitizeAsync(DataPolicyEngineSanitizeRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => DataPolicyEngineSanitize(req, handlers, cancellationToken), CancellationToken.None);
+    public Task<DataPolicyEngineSanitizeResponse> DataPolicyEngineSanitizeAsync(DataPolicyEngineSanitizeRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        OnPool(() => DataPolicyEngineSanitize(request, handlers, cancellationToken));
 
     /// <summary>Calls Rust operation 'data_policy.engine.unmask'; handlers serves the host handlers Rust dispatches to (ish_ffi_call_with_completion_handlers).</summary>
-    public DataPolicyEngineUnmaskResponse DataPolicyEngineUnmask(DataPolicyEngineUnmaskRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        CallHostOp<DataPolicyEngineUnmaskResponse>(CallWithHandlersRequestOperation.DataPolicyEngineUnmask, req, handlers, cancellationToken);
+    public DataPolicyEngineUnmaskResponse DataPolicyEngineUnmask(DataPolicyEngineUnmaskRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        CallHostOp<DataPolicyEngineUnmaskResponse>(CallWithHandlersRequestOperation.DataPolicyEngineUnmask, request, handlers, cancellationToken);
 
     /// <summary>DataPolicyEngineUnmask on the thread pool.</summary>
-    public Task<DataPolicyEngineUnmaskResponse> DataPolicyEngineUnmaskAsync(DataPolicyEngineUnmaskRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) =>
-        Task.Run(() => DataPolicyEngineUnmask(req, handlers, cancellationToken), CancellationToken.None);
+    public Task<DataPolicyEngineUnmaskResponse> DataPolicyEngineUnmaskAsync(DataPolicyEngineUnmaskRequest request, HostHandlers handlers, CancellationToken cancellationToken = default) =>
+        OnPool(() => DataPolicyEngineUnmask(request, handlers, cancellationToken));
 }
 
 /// <summary>Serves MCP over JSON-RPC. Rust parses, dispatches and completes every message; the host supplies the tool,
@@ -126,7 +165,7 @@ public sealed class McpServer
 {
     private readonly IshClient client;
     private readonly object gate = new();
-    private readonly HostHandlers handlers = new();
+    private readonly Dictionary<string, HostHandler> handlers = new();
     private readonly string? name;
     private readonly string? version;
     private string? instructions;
@@ -170,7 +209,7 @@ public sealed class McpServer
         }
     }
 
-    /// <summary>Tool with an asynchronous handler; the native callback waits for it and the handler gets the call's CancellationToken.</summary>
+    /// <summary>Tool with an asynchronous handler; HandleRequestAsync awaits it (a blocking HandleRequest refuses a pending task: async_handler_in_sync_call); it gets its request's CancellationToken.</summary>
     public void AddTool(IReadOnlyDictionary<string, object?> descriptor, Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => AddTool(descriptor, HostHandlers.Bridge(handler));
 
     /// <summary>Lists a resource descriptor (uri is required) and serves it with handler. The first descriptor of a uri wins.</summary>
@@ -187,7 +226,7 @@ public sealed class McpServer
         }
     }
 
-    /// <summary>Resource with an asynchronous handler; the native callback waits for it and the handler gets the call's CancellationToken.</summary>
+    /// <summary>Resource with an asynchronous handler; HandleRequestAsync awaits it (a blocking HandleRequest refuses a pending task: async_handler_in_sync_call); it gets its request's CancellationToken.</summary>
     public void AddResource(IReadOnlyDictionary<string, object?> descriptor, Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => AddResource(descriptor, HostHandlers.Bridge(handler));
 
     /// <summary>Lists a template descriptor (uriTemplate is required) and serves it with handler. The first descriptor of a uriTemplate wins.</summary>
@@ -204,7 +243,7 @@ public sealed class McpServer
         }
     }
 
-    /// <summary>Template with an asynchronous handler; the native callback waits for it and the handler gets the call's CancellationToken.</summary>
+    /// <summary>Template with an asynchronous handler; HandleRequestAsync awaits it (a blocking HandleRequest refuses a pending task: async_handler_in_sync_call); it gets its request's CancellationToken.</summary>
     public void AddTemplate(IReadOnlyDictionary<string, object?> descriptor, Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => AddTemplate(descriptor, HostHandlers.Bridge(handler));
 
     /// <summary>Lists a prompt descriptor (name is required) and serves it with handler. The first descriptor of a name wins.</summary>
@@ -221,7 +260,7 @@ public sealed class McpServer
         }
     }
 
-    /// <summary>Prompt with an asynchronous handler; the native callback waits for it and the handler gets the call's CancellationToken.</summary>
+    /// <summary>Prompt with an asynchronous handler; HandleRequestAsync awaits it (a blocking HandleRequest refuses a pending task: async_handler_in_sync_call); it gets its request's CancellationToken.</summary>
     public void AddPrompt(IReadOnlyDictionary<string, object?> descriptor, Func<JsonElement, CancellationToken, ValueTask<object?>> handler) => AddPrompt(descriptor, HostHandlers.Bridge(handler));
 
     /// <summary>Serves the completion handler.</summary>
@@ -271,7 +310,7 @@ public sealed class McpServer
 
     /// <summary>HandleRequest on the thread pool.</summary>
     public Task<IReadOnlyDictionary<string, object?>?> HandleRequestAsync(object request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => HandleRequest(request, cancellationToken), CancellationToken.None);
+        IshClient.OnPool(() => HandleRequest(request, cancellationToken));
 
     /// <summary>Serves one JSON-RPC message per line from input, writing each response as one line to output, until input
     /// ends (Rust's mcp.server.serve_stdio: framing, line limit and error responses are Rust's). A null stream is the
@@ -286,11 +325,11 @@ public sealed class McpServer
 
     /// <summary>ServeStdio on the thread pool.</summary>
     public Task<long> ServeStdioAsync(Stream? input = null, Stream? output = null, CancellationToken cancellationToken = default) =>
-        Task.Run(() => ServeStdio(input, output, cancellationToken), CancellationToken.None);
+        IshClient.OnPool(() => ServeStdio(input, output, cancellationToken));
 
     /// <summary>ServeStdio over text streams on the thread pool.</summary>
     public Task<long> ServeStdioAsync(TextReader input, TextWriter output, CancellationToken cancellationToken = default) =>
-        Task.Run(() => ServeStdio(input, output, cancellationToken), CancellationToken.None);
+        IshClient.OnPool(() => ServeStdio(input, output, cancellationToken));
 
     private long Serve(HostHandler? read, HostHandler? write, CancellationToken cancellationToken)
     {
@@ -301,8 +340,8 @@ public sealed class McpServer
             req = new McpServerServeStdioRequest { Tools = tools.ToArray(), Resources = resources.ToArray(), ResourceTemplates = resource_templates.ToArray(), Prompts = prompts.ToArray(), Instructions = instructions, ServerName = name, ServerVersion = version, CatalogPageSize = catalogPageSize };
             table = new HostHandlers(handlers);
         }
-        if (read is not null) table["__ish_stdio_read"] = read;
-        if (write is not null) table["__ish_stdio_write"] = write;
+        if (read is not null) table.Add("__ish_stdio_read", read);
+        if (write is not null) table.Add("__ish_stdio_write", write);
         return client.McpServerServeStdio(req, table, cancellationToken).Messages;
     }
 
@@ -340,28 +379,29 @@ public sealed class McpServer
     };
 }
 
-/// <summary>An A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; Handle exposes
-/// every a2a.* operation. Send routes through Rust and runs the recipient's handler (the handler name is the endpoint).</summary>
+/// <summary>An A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; Send routes
+/// through Rust and runs the recipient's handler (the handler name is the endpoint).</summary>
 public sealed class A2ARouter : IDisposable
 {
+    private readonly IshClient client;
     private readonly object gate = new();
-    private readonly HostHandlers endpoints = new();
+    private readonly Dictionary<string, HostHandler> endpoints = new();
 
     /// <summary>Creates the Rust message log; null limits leave Rust's defaults.</summary>
     public A2ARouter(IshClient client, long? maxMessages = null, long? maxBytes = null)
     {
-        ArgumentNullException.ThrowIfNull(client);
-        Handle = client.A2aCreateHandle(new A2aCreateRequest { MaxMessages = maxMessages, MaxBytes = maxBytes });
+        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        Handle = client.A2aCreate(new A2aCreateRequest { MaxMessages = maxMessages, MaxBytes = maxBytes }).Handle;
     }
 
-    /// <summary>The Rust a2a handle.</summary>
-    public A2aHandle Handle { get; }
+    /// <summary>The Rust a2a handle id.</summary>
+    public string Handle { get; }
 
     /// <summary>Registers the endpoint in Rust and serves it with handler; args is the message.</summary>
     public void RegisterEndpoint(string name, HostHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        Handle.EndpointRegister(new A2aEndpointRegisterRequest { Name = name });
+        client.A2aEndpointRegister(new A2aEndpointRegisterRequest { Handle = Handle, Name = name });
         lock (gate) endpoints[name] = handler;
     }
 
@@ -371,7 +411,7 @@ public sealed class A2ARouter : IDisposable
     /// <summary>Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint.</summary>
     public bool UnregisterEndpoint(string name)
     {
-        var removed = Handle.EndpointUnregister(new A2aEndpointUnregisterRequest { Name = name }).Removed == true;
+        var removed = client.A2aEndpointUnregister(new A2aEndpointUnregisterRequest { Handle = Handle, Name = name }).Removed == true;
         lock (gate) endpoints.Remove(name);
         return removed;
     }
@@ -380,53 +420,52 @@ public sealed class A2ARouter : IDisposable
     /// and history_full come back as the response status.</summary>
     public A2aMessageSendResponse Send(object message, CancellationToken cancellationToken = default)
     {
-        var fields = JsonSerializer.SerializeToElement(message, IshJson.Options).Deserialize<Dictionary<string, object?>>(IshJson.Options)
-            ?? throw new ArgumentException("message must be a JSON object", nameof(message));
+        var fields = Fields(message);
         HostHandlers table;
         lock (gate) table = new HostHandlers(endpoints);
-        return Handle.MessageSend(new A2aMessageSendRequest { Message = fields }, table, cancellationToken);
+        return client.A2aMessageSend(new A2aMessageSendRequest { Handle = Handle, Message = fields }, table, cancellationToken);
     }
 
     /// <summary>Send on the thread pool.</summary>
     public Task<A2aMessageSendResponse> SendAsync(object message, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Send(message, cancellationToken), CancellationToken.None);
+        IshClient.OnPool(() => Send(message, cancellationToken));
 
     /// <summary>Creates a message in Rust and sends it.</summary>
     public A2aMessageSendResponse Request(string sender, string recipient, string action, object? payload, CancellationToken cancellationToken = default) =>
-        Send(CreateMessage(sender, recipient, action, payload).Message, cancellationToken);
+        Send(CreateMessage(sender, recipient, action, payload), cancellationToken);
 
     /// <summary>Request on the thread pool.</summary>
     public Task<A2aMessageSendResponse> RequestAsync(string sender, string recipient, string action, object? payload, CancellationToken cancellationToken = default) =>
-        Task.Run(() => Request(sender, recipient, action, payload, cancellationToken), CancellationToken.None);
+        IshClient.OnPool(() => Request(sender, recipient, action, payload, cancellationToken));
 
     /// <summary>Records and routes a message in Rust without running a handler; returns Rust's routing answer.</summary>
-    public A2aMessageRouteResponse Route(object message) => Handle.MessageRoute(new A2aMessageRouteRequest { Message = Fields(message) });
+    public A2aMessageRouteResponse Route(object message) => client.A2aMessageRoute(new A2aMessageRouteRequest { Handle = Handle, Message = Fields(message) });
 
     private static Dictionary<string, object?> Fields(object message) =>
         JsonSerializer.SerializeToElement(message, IshJson.Options).Deserialize<Dictionary<string, object?>>(IshJson.Options)
             ?? throw new ArgumentException("message must be a JSON object", nameof(message));
 
     /// <summary>Rust's message log statistics.</summary>
-    public A2aStatsResponse Stats() => Handle.Stats(new A2aStatsRequest());
+    public A2aStatsResponse Stats() => client.A2aStats(new A2aStatsRequest { Handle = Handle });
 
-    /// <summary>Calls 'a2a.message.create'.</summary>
-    public A2aMessageCreateResponse CreateMessage(string sender, string recipient, string action, object? payload, string? correlationId = null) =>
-        Handle.MessageCreate(new A2aMessageCreateRequest { Sender = sender, Recipient = recipient, Action = action, Payload = payload, CorrelationId = correlationId });
+    /// <summary>Asks Rust to build a message (identity and timestamp are Rust's) and returns it for Send.</summary>
+    public IReadOnlyDictionary<string, object?> CreateMessage(string sender, string recipient, string action, object? payload, string? correlationId = null) =>
+        Fields(client.A2aMessageCreate(new A2aMessageCreateRequest { Handle = Handle, Sender = sender, Recipient = recipient, Action = action, Payload = payload, CorrelationId = correlationId }).Message);
 
     /// <summary>Appends a message to the Rust log; false when Rust refuses it.</summary>
-    public bool AppendMessage(object message) => Handle.MessageAppend(new A2aMessageAppendRequest { Message = message }).Appended;
+    public bool AppendMessage(object message) => client.A2aMessageAppend(new A2aMessageAppendRequest { Handle = Handle, Message = Fields(message) }).Appended;
 
-    /// <summary>Calls 'a2a.history'.</summary>
+    /// <summary>The logged messages, optionally of one correlation id and at most limit of them.</summary>
     public IReadOnlyList<object?> History(string? correlationId = null, long? limit = null) =>
-        Handle.History(new A2aHistoryRequest { CorrelationId = correlationId, Limit = limit }).Messages;
+        client.A2aHistory(new A2aHistoryRequest { Handle = Handle, CorrelationId = correlationId, Limit = limit }).Messages;
 
     /// <summary>Empties the Rust message log.</summary>
-    public void Clear() => Handle.Clear();
+    public void Clear() => client.A2aClear(new A2aClearRequest { Handle = Handle });
 
     /// <summary>Releases the Rust handle and drops every endpoint handler.</summary>
     public void Dispose()
     {
-        Handle.Dispose();
+        client.CloseHandle(Handle);
         lock (gate) endpoints.Clear();
     }
 }
@@ -434,48 +473,53 @@ public sealed class A2ARouter : IDisposable
 /// <summary>Runs the host agent turn Rust asks for (handler 'agent_prompt'). sessionId is empty when Rust names no session.</summary>
 public delegate string ACPAgentRunner(string prompt, string sessionId, CancellationToken cancellationToken);
 
-/// <summary>Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner is called only when Rust asks for
-/// an agent turn. Handle exposes every acp.* operation.</summary>
+/// <summary>Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner (SetRunner) is called only
+/// when Rust asks for an agent turn.</summary>
 public sealed class ACPServer : IDisposable
 {
-    private readonly HostHandlers handlers;
+    private readonly IshClient client;
+    private readonly object gate = new();
+    private readonly Dictionary<string, HostHandler> handlers = new();
 
     /// <summary>Creates the Rust ACP manager.</summary>
-    public ACPServer(IshClient client, ACPAgentRunner runner) : this(client, Wrap(runner), true)
+    public ACPServer(IshClient client)
     {
+        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        Handle = client.AcpCreate(new AcpCreateRequest()).Handle;
     }
 
-    /// <summary>Creates the Rust ACP manager with an asynchronous runner; the native callback waits for it and the runner gets the call's CancellationToken.</summary>
-    public static ACPServer Async(IshClient client, Func<string, string, CancellationToken, ValueTask<string>> runner) => new(client, runner, true);
+    /// <summary>The Rust acp handle id.</summary>
+    public string Handle { get; }
 
-    private ACPServer(IshClient client, Func<string, string, CancellationToken, ValueTask<string>> runner, bool bridged)
-    {
-        ArgumentNullException.ThrowIfNull(client);
-        ArgumentNullException.ThrowIfNull(runner);
-        Handle = client.AcpCreateHandle(new AcpCreateRequest());
-        handlers = new HostHandlers { ["agent_prompt"] = (args, token) => runner(args.TryGetProperty("prompt", out var prompt) && prompt.ValueKind == JsonValueKind.String ? prompt.GetString()! : "", args.TryGetProperty("session_id", out var session) && session.ValueKind == JsonValueKind.String ? session.GetString()! : "", token).AsTask().GetAwaiter().GetResult() };
-    }
-
-    private static Func<string, string, CancellationToken, ValueTask<string>> Wrap(ACPAgentRunner runner)
+    /// <summary>Serves the agent turns Rust asks for with runner.</summary>
+    public void SetRunner(ACPAgentRunner runner)
     {
         ArgumentNullException.ThrowIfNull(runner);
-        return (prompt, session, token) => ValueTask.FromResult(runner(prompt, session, token));
+        SetRunner((prompt, session, token) => ValueTask.FromResult(runner(prompt, session, token)));
     }
 
-    /// <summary>The Rust acp handle.</summary>
-    public AcpHandle Handle { get; }
+    /// <summary>SetRunner with an asynchronous runner; the native callback waits for it and the runner gets the call's CancellationToken.</summary>
+    public void SetRunner(Func<string, string, CancellationToken, ValueTask<string>> runner)
+    {
+        ArgumentNullException.ThrowIfNull(runner);
+        lock (gate) handlers["agent_prompt"] = (args, token) => runner(args.TryGetProperty("prompt", out var prompt) && prompt.ValueKind == JsonValueKind.String ? prompt.GetString()! : "", args.TryGetProperty("session_id", out var session) && session.ValueKind == JsonValueKind.String ? session.GetString()! : "", token).AsTask().GetAwaiter().GetResult();
+    }
 
     /// <summary>Handles one ACP JSON-RPC request line and returns Rust's JSON-RPC response (null when Rust sends none).</summary>
-    public JsonElement? HandleRPC(string request, CancellationToken cancellationToken = default) =>
-        Handle.ServeRpc(new AcpServeRpcRequest { Request = request }, handlers, cancellationToken).Response is JsonElement { ValueKind: JsonValueKind.Object } response ? response : null;
+    public JsonElement? HandleRPC(string request, CancellationToken cancellationToken = default)
+    {
+        HostHandlers table;
+        lock (gate) table = new HostHandlers(handlers);
+        return client.AcpServeRpc(new AcpServeRpcRequest { Handle = Handle, Request = request }, table, cancellationToken).Response is JsonElement { ValueKind: JsonValueKind.Object } response ? response : null;
+    }
 
     /// <summary>HandleRPC on the thread pool.</summary>
     public Task<JsonElement?> HandleRPCAsync(string request, CancellationToken cancellationToken = default) =>
-        Task.Run(() => HandleRPC(request, cancellationToken), CancellationToken.None);
+        IshClient.OnPool(() => HandleRPC(request, cancellationToken));
 
     /// <summary>Returns the status of a session, or null when Rust does not know it.</summary>
-    public string? SessionStatus(string sessionId) => Handle.SessionStatus(new AcpSessionStatusRequest { SessionId = sessionId }).Status;
+    public string? SessionStatus(string sessionId) => client.AcpSessionStatus(new AcpSessionStatusRequest { Handle = Handle, SessionId = sessionId }).Status;
 
     /// <summary>Releases the Rust handle.</summary>
-    public void Dispose() => Handle.Dispose();
+    public void Dispose() => client.CloseHandle(Handle);
 }

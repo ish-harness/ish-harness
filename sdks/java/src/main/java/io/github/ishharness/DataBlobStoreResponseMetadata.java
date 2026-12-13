@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param filename the filename member
+ * @param mimeType the mime_type member
+ * @param sha256 the sha256 member
+ * @param sizeBytes the size_bytes member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataBlobStoreResponseMetadata(
     @JsonProperty("filename") @JsonInclude(JsonInclude.Include.ALWAYS) String filename,
@@ -13,12 +20,20 @@ public record DataBlobStoreResponseMetadata(
     @JsonProperty("sha256") @JsonInclude(JsonInclude.Include.ALWAYS) String sha256,
     @JsonProperty("size_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long sizeBytes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.filename = filename;
@@ -35,26 +50,57 @@ public record DataBlobStoreResponseMetadata(
     private String sha256 = "";
     private Long sizeBytes;
 
+    private Builder() {}
+
+    /**
+     * Sets filename.
+     *
+     * @param value the filename member
+     * @return this builder
+     */
     public Builder filename(String value) {
       this.filename = value;
       return this;
     }
 
+    /**
+     * Sets mimeType.
+     *
+     * @param value the mime_type member
+     * @return this builder
+     */
     public Builder mimeType(String value) {
       this.mimeType = value;
       return this;
     }
 
+    /**
+     * Sets sha256.
+     *
+     * @param value the sha256 member
+     * @return this builder
+     */
     public Builder sha256(String value) {
       this.sha256 = value;
       return this;
     }
 
+    /**
+     * Sets sizeBytes.
+     *
+     * @param value the size_bytes member
+     * @return this builder
+     */
     public Builder sizeBytes(Long value) {
       this.sizeBytes = value;
       return this;
     }
 
+    /**
+     * Builds the DataBlobStoreResponseMetadata.
+     *
+     * @return the value
+     */
     public DataBlobStoreResponseMetadata build() {
       return new DataBlobStoreResponseMetadata(filename, mimeType, sha256, sizeBytes);
     }

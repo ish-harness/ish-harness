@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param serviceName the service_name member (optional)
+ * @param spans the spans member
+ */
 public record OtelExportPayloadRequest(
     @JsonProperty("service_name") @JsonInclude(JsonInclude.Include.NON_NULL) String serviceName,
     @JsonProperty("spans") @JsonInclude(JsonInclude.Include.ALWAYS) List<Map<String, Object>> spans
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.serviceName = serviceName;
@@ -28,16 +41,35 @@ public record OtelExportPayloadRequest(
     private String serviceName;
     private List<Map<String, Object>> spans = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets serviceName.
+     *
+     * @param value the service_name member (optional)
+     * @return this builder
+     */
     public Builder serviceName(String value) {
       this.serviceName = value;
       return this;
     }
 
+    /**
+     * Sets spans.
+     *
+     * @param value the spans member
+     * @return this builder
+     */
     public Builder spans(List<Map<String, Object>> value) {
       this.spans = value;
       return this;
     }
 
+    /**
+     * Builds the OtelExportPayloadRequest.
+     *
+     * @return the value
+     */
     public OtelExportPayloadRequest build() {
       return new OtelExportPayloadRequest(serviceName, spans);
     }

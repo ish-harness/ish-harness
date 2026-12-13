@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param abiVersion the abi_version member
+ * @param coverage the coverage member (optional)
+ * @param coveredOperationCount the covered_operation_count member (optional)
+ * @param enforcement the enforcement member (optional)
+ * @param operation the operation member (optional)
+ * @param operations the operations member (optional)
+ * @param schema the schema member (optional)
+ * @param schemaDialect the schema_dialect member (optional)
+ * @param extra members the schema does not name
+ */
 public record AbiSchemaResponse(
     @JsonProperty("abi_version") @JsonInclude(JsonInclude.Include.ALWAYS) String abiVersion,
     @JsonProperty("coverage") @JsonInclude(JsonInclude.Include.NON_NULL) String coverage,
@@ -17,18 +29,30 @@ public record AbiSchemaResponse(
     @JsonProperty("schema_dialect") @JsonInclude(JsonInclude.Include.NON_NULL) String schemaDialect,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.abiVersion = abiVersion;
@@ -55,51 +79,112 @@ public record AbiSchemaResponse(
     private String schemaDialect;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets abiVersion.
+     *
+     * @param value the abi_version member
+     * @return this builder
+     */
     public Builder abiVersion(String value) {
       this.abiVersion = value;
       return this;
     }
 
+    /**
+     * Sets coverage.
+     *
+     * @param value the coverage member (optional)
+     * @return this builder
+     */
     public Builder coverage(String value) {
       this.coverage = value;
       return this;
     }
 
+    /**
+     * Sets coveredOperationCount.
+     *
+     * @param value the covered_operation_count member (optional)
+     * @return this builder
+     */
     public Builder coveredOperationCount(Long value) {
       this.coveredOperationCount = value;
       return this;
     }
 
+    /**
+     * Sets enforcement.
+     *
+     * @param value the enforcement member (optional)
+     * @return this builder
+     */
     public Builder enforcement(String value) {
       this.enforcement = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value the operation member (optional)
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets operations.
+     *
+     * @param value the operations member (optional)
+     * @return this builder
+     */
     public Builder operations(Map<String, Object> value) {
       this.operations = value;
       return this;
     }
 
+    /**
+     * Sets schema.
+     *
+     * @param value the schema member (optional)
+     * @return this builder
+     */
     public Builder schema(Map<String, Object> value) {
       this.schema = value;
       return this;
     }
 
+    /**
+     * Sets schemaDialect.
+     *
+     * @param value the schema_dialect member (optional)
+     * @return this builder
+     */
     public Builder schemaDialect(String value) {
       this.schemaDialect = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AbiSchemaResponse.
+     *
+     * @return the value
+     */
     public AbiSchemaResponse build() {
       return new AbiSchemaResponse(abiVersion, coverage, coveredOperationCount, enforcement, operation, operations, schema, schemaDialect, extra);
     }

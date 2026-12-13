@@ -1,8 +1,10 @@
 """The unified error, stream, cancellation and JSON contract as the Python SDK exposes it (Rust owns each behaviour)."""
+from ish import AgentRequest
 import asyncio
 import math
 
 import pytest
+from mock_model import host_of
 
 from ish import Agent, EventBus, HostModelProvider, ModelResponse, ToolCall, tool
 from ish.errors import (
@@ -25,8 +27,8 @@ def _agent(body, calls=None, **options):
         return ModelResponse(content="done")
 
     probe = tool(name="probe", description="probe tool",
-                 parameters_schema={"type": "object", "properties": {"value": {"type": "string"}}})(body)
-    return Agent(name="contract", model=HostModelProvider(generate), tools=[probe], **options)
+                 parameters={"type": "object", "properties": {"value": {"type": "string"}}})(body)
+    return Agent(request=AgentRequest(agent_name="contract", model_provider=HostModelProvider(generate), tools=[probe], **options))
 
 
 async def _found(value: str) -> str:
@@ -84,19 +86,19 @@ async def test_stopping_a_stream_early_closes_it_and_waits_for_the_run():
     events = _agent(slow).stream_async("go")
     first = await events.__anext__()
     assert first.event_type == "tool_start"
-    await events.aclose()  # no error: the run's cancellation is not raised
+    await events.close()  # no error: the run's cancellation is not raised
 
 
 def test_a_failing_stream_consumer_stops_the_run_with_stream_handler_failed():
     agent = _agent(_found)
-    native = agent.runner._build_native_runner(False, [])
+    native = host_of(agent).runner._build_native_runner(False, [])
     failure = LookupError("consumer broke")
 
     def consumer(_event):
         raise failure
 
     with pytest.raises(StreamHandlerFailedError, match="consumer broke") as error:
-        native.stream_sync({"trace_id": "tr_consumer", "user_prompt": "go"}, consumer)
+        native.run_sync({"trace_id": "tr_consumer", "user_prompt": "go"}, None, consumer)
     assert error.value.__cause__ is failure
 
 
@@ -106,14 +108,16 @@ async def test_stream_applies_host_persistence_like_run():
         def __init__(self):
             self.started, self.ended = [], []
 
-        async def start_trace(self, **fields):
+        async def start_trace(self, request):
+            fields = dict(request)
             self.started.append(fields)
 
-        async def end_trace(self, **fields):
+        async def end_trace(self, request):
+            fields = dict(request)
             self.ended.append(fields)
 
     persistence = Recording()
-    events = [event async for event in _agent(_found, persistence=persistence).stream_async("go")]
+    events = [event async for event in _agent(_found, host_persistence=persistence).stream_async("go")]
     assert events[-1].event_type == "done"
     assert len(persistence.started) == 1 and len(persistence.ended) == 1
     assert persistence.started[0]["trace_id"] == persistence.ended[0]["trace_id"]
@@ -150,7 +154,7 @@ async def test_cancelling_a_run_returns_after_rust_stopped_with_stream_cancelled
 async def test_a_pre_cancelled_token_ends_the_run_with_stream_cancelled():
     from ish import _ish_core
 
-    native = _agent(_found).runner._build_native_runner(False, [])
+    native = host_of(_agent(_found)).runner._build_native_runner(False, [])
     token = _ish_core.NativeCancellationToken()
     token.cancel()
     with pytest.raises(CancelledError) as error:

@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param customPatterns the custom_patterns member
+ * @param defaultMode the default_mode member
+ * @param maskPii the mask_pii member
+ * @param maskSecrets the mask_secrets member
+ * @param rules the rules member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataPolicyDescribeResponse(
     @JsonProperty("custom_patterns") @JsonInclude(JsonInclude.Include.ALWAYS) List<List<String>> customPatterns,
@@ -14,12 +22,20 @@ public record DataPolicyDescribeResponse(
     @JsonProperty("mask_secrets") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean maskSecrets,
     @JsonProperty("rules") @JsonInclude(JsonInclude.Include.ALWAYS) List<DataPolicyDescribeResponseRulesItem> rules
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.customPatterns = customPatterns;
@@ -38,31 +54,68 @@ public record DataPolicyDescribeResponse(
     private Boolean maskSecrets;
     private List<DataPolicyDescribeResponseRulesItem> rules = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets customPatterns.
+     *
+     * @param value the custom_patterns member
+     * @return this builder
+     */
     public Builder customPatterns(List<List<String>> value) {
       this.customPatterns = value;
       return this;
     }
 
+    /**
+     * Sets defaultMode.
+     *
+     * @param value the default_mode member
+     * @return this builder
+     */
     public Builder defaultMode(String value) {
       this.defaultMode = value;
       return this;
     }
 
+    /**
+     * Sets maskPii.
+     *
+     * @param value the mask_pii member
+     * @return this builder
+     */
     public Builder maskPii(Boolean value) {
       this.maskPii = value;
       return this;
     }
 
+    /**
+     * Sets maskSecrets.
+     *
+     * @param value the mask_secrets member
+     * @return this builder
+     */
     public Builder maskSecrets(Boolean value) {
       this.maskSecrets = value;
       return this;
     }
 
+    /**
+     * Sets rules.
+     *
+     * @param value the rules member
+     * @return this builder
+     */
     public Builder rules(List<DataPolicyDescribeResponseRulesItem> value) {
       this.rules = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyDescribeResponse.
+     *
+     * @return the value
+     */
     public DataPolicyDescribeResponse build() {
       return new DataPolicyDescribeResponse(customPatterns, defaultMode, maskPii, maskSecrets, rules);
     }

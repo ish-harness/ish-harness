@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param handle the handle member
+ * @param path The resolved AGENTS.md path.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AgentsMdCreateResponse(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("path") @JsonInclude(JsonInclude.Include.ALWAYS) String path
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -29,16 +42,35 @@ public record AgentsMdCreateResponse(
     private String handle = "";
     private String path = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value The resolved AGENTS.md path.
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Builds the AgentsMdCreateResponse.
+     *
+     * @return the value
+     */
     public AgentsMdCreateResponse build() {
       return new AgentsMdCreateResponse(handle, path);
     }

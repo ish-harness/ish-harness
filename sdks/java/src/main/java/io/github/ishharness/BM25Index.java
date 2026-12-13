@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust bm25 handle: the handle member of every request is filled by the facade and close releases it. */
 public final class BM25Index implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'bm25.create' and owns the returned handle. A null req is an empty request. */
-  public BM25Index(Ops client, Bm25CreateRequest req) {
+  public BM25Index(IshClient client, Bm25CreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'bm25.create' with an empty request and owns the returned handle. */
-  public BM25Index(Ops client) {
+  public BM25Index(IshClient client) {
     this(client, (Bm25CreateRequest) null);
   }
 
-  private BM25Index(Ops client, String handle) {
+  private BM25Index(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static BM25Index fromHandle(Ops client, String handle) {
+  public static BM25Index fromHandle(IshClient client, String handle) {
     return new BM25Index(client, handle);
   }
 
-  private static String open(Ops client, Bm25CreateRequest source) {
+  private static String open(IshClient client, Bm25CreateRequest source) {
     Bm25CreateRequest request = source == null ? Bm25CreateRequest.builder().build() : source;
     return client.bm25Create(request).handle();
   }
@@ -43,7 +43,7 @@ public final class BM25Index implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

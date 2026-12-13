@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param clientName the client_name member (optional)
+ * @param clientVersion the client_version member (optional)
+ * @param headers the headers member (optional)
+ * @param maxCatalogPages Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+ * @param timeout the timeout member (optional)
+ * @param url the url member
+ */
 public record McpTransportStartHttpRequest(
     @JsonProperty("client_name") @JsonInclude(JsonInclude.Include.NON_NULL) String clientName,
     @JsonProperty("client_version") @JsonInclude(JsonInclude.Include.NON_NULL) String clientVersion,
@@ -14,18 +23,20 @@ public record McpTransportStartHttpRequest(
     @JsonProperty("timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeout,
     @JsonProperty("url") @JsonInclude(JsonInclude.Include.ALWAYS) String url
 ) {
-  /** {@code timeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeout == null ? null : java.time.Duration.ofNanos((long) (timeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.clientName = clientName;
@@ -46,42 +57,79 @@ public record McpTransportStartHttpRequest(
     private Double timeout;
     private String url = "";
 
+    private Builder() {}
+
+    /**
+     * Sets clientName.
+     *
+     * @param value the client_name member (optional)
+     * @return this builder
+     */
     public Builder clientName(String value) {
       this.clientName = value;
       return this;
     }
 
+    /**
+     * Sets clientVersion.
+     *
+     * @param value the client_version member (optional)
+     * @return this builder
+     */
     public Builder clientVersion(String value) {
       this.clientVersion = value;
       return this;
     }
 
+    /**
+     * Sets headers.
+     *
+     * @param value the headers member (optional)
+     * @return this builder
+     */
     public Builder headers(Map<String, String> value) {
       this.headers = value;
       return this;
     }
 
+    /**
+     * Sets maxCatalogPages.
+     *
+     * @param value Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+     * @return this builder
+     */
     public Builder maxCatalogPages(Long value) {
       this.maxCatalogPages = value;
       return this;
     }
 
+    /**
+     * Sets timeout.
+     *
+     * @param value the timeout member (optional)
+     * @return this builder
+     */
     public Builder timeout(Double value) {
       this.timeout = value;
       return this;
     }
 
+    /**
+     * Sets url.
+     *
+     * @param value the url member
+     * @return this builder
+     */
     public Builder url(String value) {
       this.url = value;
       return this;
     }
 
-    /** Sets {@code timeout} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the McpTransportStartHttpRequest.
+     *
+     * @return the value
+     */
     public McpTransportStartHttpRequest build() {
       return new McpTransportStartHttpRequest(clientName, clientVersion, headers, maxCatalogPages, timeout, url);
     }

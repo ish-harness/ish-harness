@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param idle False when the timeout elapsed with jobs still running.
+ * @param running the running member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncFleetDrainResponse(
     @JsonProperty("idle") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean idle,
     @JsonProperty("running") @JsonInclude(JsonInclude.Include.ALWAYS) Long running
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.idle = idle;
@@ -29,16 +42,35 @@ public record AsyncFleetDrainResponse(
     private Boolean idle;
     private Long running;
 
+    private Builder() {}
+
+    /**
+     * Sets idle.
+     *
+     * @param value False when the timeout elapsed with jobs still running.
+     * @return this builder
+     */
     public Builder idle(Boolean value) {
       this.idle = value;
       return this;
     }
 
+    /**
+     * Sets running.
+     *
+     * @param value the running member
+     * @return this builder
+     */
     public Builder running(Long value) {
       this.running = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetDrainResponse.
+     *
+     * @return the value
+     */
     public AsyncFleetDrainResponse build() {
       return new AsyncFleetDrainResponse(idle, running);
     }

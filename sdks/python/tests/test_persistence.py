@@ -1,5 +1,6 @@
 """PersistenceStore: the generated facade over Rust's persistence handle (SQLite WAL or a host StorageConnector)."""
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, host_of, MockModel
 import asyncio
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,10 +10,10 @@ import pytest
 
 from ish import (
     Agent,
+    IshClient,
     DurableWorkflow,
     ModelResponse,
     PersistenceStore,
-    open_storage_connector,
 )
 from ish.errors import InvalidArgumentError, IshError
 from ish.integrations.persistence import TransactionalSideEffect
@@ -62,7 +63,7 @@ class _MemoryConnector:
 
 def test_storage_connector_uses_rust_wal_operations():
     connector = _MemoryConnector()
-    persistence = open_storage_connector(connector, mode="Memory")
+    persistence = IshClient().open_storage_connector(connector, mode="Memory")
     try:
         persistence.start_trace(trace_id="connector-trace", agent_name="agent", input_prompt="hello", start_time=1.0)
         assert ("traces", "connector-trace") in connector.rows
@@ -114,7 +115,7 @@ def _exercise_queries(persistence):
 
 def test_storage_connector_query_receives_pushdown_arguments():
     connector = _RecordingQueryConnector()
-    persistence = open_storage_connector(connector, mode="Memory")
+    persistence = IshClient().open_storage_connector(connector, mode="Memory")
     try:
         traces, history = _exercise_queries(persistence)
     finally:
@@ -127,9 +128,9 @@ def test_storage_connector_query_receives_pushdown_arguments():
 
 @pytest.mark.parametrize("connector_type", [_ScanConnector, _AsyncScanConnector])
 def test_scan_only_storage_connector_matches_query_pushdown(connector_type):
-    reference = open_storage_connector(_RecordingQueryConnector(), mode="Memory")
+    reference = IshClient().open_storage_connector(_RecordingQueryConnector(), mode="Memory")
     connector = connector_type()
-    persistence = open_storage_connector(connector, mode="Memory")
+    persistence = IshClient().open_storage_connector(connector, mode="Memory")
     try:
         expected = _exercise_queries(reference)
         assert _exercise_queries(persistence) == expected
@@ -145,7 +146,7 @@ def test_storage_connector_without_query_or_scan_is_rejected_at_open():
         query = None  # type: ignore[assignment]
 
     with pytest.raises(TypeError, match=r"query\(.*\) or scan\(collection\)"):
-        open_storage_connector(Incomplete(), mode="Memory")
+        IshClient().open_storage_connector(Incomplete(), mode="Memory")
 
 
 def test_spans_by_trace_are_batched_by_rust_for_sqlite_and_connector(tmp_path):
@@ -158,7 +159,7 @@ def test_spans_by_trace_are_batched_by_rust_for_sqlite_and_connector(tmp_path):
 
     sqlite = PersistenceStore(path=str(tmp_path / "batch-spans.db"))
     connector_impl = _MemoryConnector()
-    connector = open_storage_connector(connector_impl, mode="Memory")
+    connector = IshClient().open_storage_connector(connector_impl, mode="Memory")
     try:
         populate(sqlite)
         populate(connector)
@@ -199,9 +200,9 @@ async def test_async_storage_connector_powers_agent_and_durable_workflow():
             return super().query(collection, filters, order_by, descending, limit)
 
     connector = AsyncConnector()
-    persistence = open_storage_connector(connector, mode="Memory")
-    agent = Agent(model=MockModel([ModelResponse(content="connected")]), persistence=persistence)
-    workflow = DurableWorkflow.with_persistence_store(persistence, "async-connector-workflow").entry("step")
+    persistence = IshClient().open_storage_connector(connector, mode="Memory")
+    agent = Agent(request=AgentRequest(model_provider=host_model(MockModel([ModelResponse(content="connected")])), persistence_handle=persistence))
+    workflow = DurableWorkflow("async-connector-workflow", persistence=persistence).entry("step")
     workflow.add_step("step", lambda state: {"result": state["value"]}).add_edge("step", "END")
     try:
         result = await agent.run_async("exercise async connector")
@@ -214,7 +215,6 @@ async def test_async_storage_connector_powers_agent_and_durable_workflow():
         assert raised.value.code == "blocking_call_in_async_context"
     finally:
         workflow.close()
-        agent.close()
         persistence.close()
 
 
@@ -380,12 +380,12 @@ async def test_agent_with_string_persistence_is_refused_by_rust():
     hooks, and Rust's agent.run refuses it (the same rule in every SDK). Open a PersistenceStore or use
     resolve_persistence instead."""
     mock = MockModel([ModelResponse(content="Done", tool_calls=[])])
-    agent = Agent(name="mem_agent", model=mock, persistence=":memory:")
+    agent = Agent(request=AgentRequest(agent_name="mem_agent", model_provider=host_model(mock), host_persistence=":memory:"))
     with pytest.raises(ValueError, match="host_persistence declares no hooks"):
         await agent.run_async("test")
     assert mock.call_history == []
-    store = Agent(name="mem_agent", model=MockModel([ModelResponse(content="Done", tool_calls=[])]),
-                  persistence=PersistenceStore(path=":memory:"))
+    store = host_of(Agent(request=AgentRequest(agent_name="mem_agent", model_provider=host_model(MockModel([ModelResponse(content="Done", tool_calls=[])])),
+                  persistence_handle=PersistenceStore(path=":memory:"))))
     assert (await store.run_async("test")).content == "Done"
     assert len(store.persistence.list_traces()) == 1
 

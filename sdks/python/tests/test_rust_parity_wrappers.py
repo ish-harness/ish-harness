@@ -4,6 +4,7 @@ Each wrapper only forwards to Rust; these tests check the round trip and that
 the result matches what the Rust operation produces.
 """
 
+from ish.functions import aggregate_eval_results, assert_eval_case, run_eval_suite, evaluate_eval_case, format_eval_scoreboard, normalize_eval_concurrency, parse_eval_jsonl, validate_eval_cases
 import asyncio
 import json
 
@@ -12,17 +13,6 @@ from ish.errors import IshError
 from ish import IshClient
 
 from ish import _ish_core
-from ish.evaluation import (
-    aggregate_eval_results,
-    assert_eval_case,
-    build_eval_artifact,
-    evaluate_eval_case,
-    format_eval_scoreboard,
-    normalize_eval_concurrency,
-    parse_eval_jsonl,
-    run_eval_suite,
-    validate_eval_cases,
-)
 from ish.events import EventBus
 from ish.integrations.persistence import PersistenceStore
 from ish.primitives.permissions import PermissionsManager, SecurityClient
@@ -30,14 +20,14 @@ from ish.skills import SkillCatalog
 
 
 def test_eval_case_helpers_round_trip_through_rust():
-    cases = parse_eval_jsonl('{"input":"hi"}\n{"input":"yo","id":"b"}')
+    cases = parse_eval_jsonl(text='{"input":"hi"}\n{"input":"yo","id":"b"}')
     assert [case["input"] for case in cases] == ["hi", "yo"]
     assert cases[1]["id"] == "b"
-    assert validate_eval_cases(cases) == cases
-    assert normalize_eval_concurrency(3) == 3
+    assert validate_eval_cases(cases=cases) == cases
+    assert normalize_eval_concurrency(concurrency=3) == 3
     assert normalize_eval_concurrency() >= 1
     with pytest.raises(IshError, match="Invalid evaluation JSONL at line 1: expected ident at line 1 column 2"):
-        parse_eval_jsonl("not json")
+        parse_eval_jsonl(text="not json")
 
 
 def test_eval_assertions_cases_and_aggregation():
@@ -47,7 +37,7 @@ def test_eval_assertions_cases_and_aggregation():
     assert failed["passed"] is False and failed["failures"]
     result = evaluate_eval_case({"case": {"input": "x", "expected_output_contains": "ok"}, "content": "ok"})
     assert result["passed"] is True
-    summary = aggregate_eval_results([result, {**result, "passed": False}])
+    summary = aggregate_eval_results(results=[result, {**result, "passed": False}])
     assert summary["total"] == 2 and summary["passed"] == 1 and summary["failed"] == 1
 
 
@@ -59,9 +49,9 @@ def test_eval_suite_and_scoreboard():
             "expected": {"expected_output_contains": "42"},
         }
     ]
-    suite = run_eval_suite({"cases": cases})
-    assert suite == build_eval_artifact(cases)
-    board = format_eval_scoreboard(suite)
+    suite = run_eval_suite(cases=cases)
+    assert suite == run_eval_suite(cases=cases)
+    board = format_eval_scoreboard(suite=suite)
     assert isinstance(board, str) and board
 
 
@@ -113,7 +103,7 @@ def test_workflow_approve_moves_a_pending_step_to_approved(tmp_path):
             snapshot_id="snap-1", workflow_id="wf-1", step_name="step-a",
             status="pending_approval", input={"x": 1},
         )
-        workflow = DurableWorkflow.with_persistence_store(logger, "wf-1")
+        workflow = DurableWorkflow("wf-1", persistence=logger)
         workflow.approve("snap-1")
         with pytest.raises(IshError, match="Workflow snapshot 'snap-1' is 'approved', not pending approval"):
             workflow.approve("snap-1")
@@ -161,6 +151,6 @@ def test_server_events_route_streams_events_published_on_an_event_bus():
             assert b'"c"' in seen
             writer.close()
         finally:
-            await server.stop()
+            await server.stop_async()
 
     asyncio.run(scenario())

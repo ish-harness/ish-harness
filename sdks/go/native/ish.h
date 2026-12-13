@@ -4,6 +4,11 @@
 
 #include <stdint.h>
 
+/* ABI version of this header: a library is compatible when its major equals ISH_ABI_VERSION_MAJOR and its
+ * minor is at least ISH_ABI_VERSION_MINOR (ish_ffi_abi_version() returns major << 16 | minor). */
+#define ISH_ABI_VERSION_MAJOR 2u
+#define ISH_ABI_VERSION_MINOR 0u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -128,7 +133,7 @@ typedef void (*ish_completion_callback)(
 /* Opaque, thread-safe cancellation handle for a Rust-owned agent stream. */
 typedef struct IshCancellationToken IshCancellationToken;
 
-/* Returns ABI version 1.118 as 0x00010076.
+/* Returns ABI version 2.0 as 0x00020000.
  *
  * Standard C-ABI entry point for P/Invoke (C#), JNA/JNI/Panama (Java), Koffi/FFI (TypeScript/Node), cgo (Go). */
 uint32_t ish_ffi_abi_version(void);
@@ -797,6 +802,50 @@ char *ish_ffi_async_jobs_open_fleet_completion(
     ish_completion_callback notify,
     void *user_data,
     uint32_t callback_timeout_ms);
+/* Registers a host callback that a Rust handle keeps, as a storage connector or an async fleet
+ * keeps its callbacks: the handler its operations call when a call registers none.
+ * options_json is {"owner": handle, "handler": name}. A data policy handle (data_policy.create)
+ * keeps its "policy_engine": the data_policy.engine.* operations ask it whenever the call itself
+ * registers no policy_engine (DataPlanePolicy.with_engine in every SDK). The tool callback
+ * receives (handler, arguments) on any Rust thread, possibly several at a time, and returns the
+ * handler's JSON result (nonzero status: the result text is the handler's error). Registering
+ * again for the same owner and handler replaces the callback. The close callback runs exactly
+ * once, after the owner is closed (or the callback replaced) and the last call using it has
+ * returned; the host must keep the callback state alive until then. The response data is
+ * {"owner", "handler"}. When an error is returned (an unknown owner or a handler the owner does
+ * not keep: invalid_argument) nothing is retained and the close callback does not run. The
+ * contract is published in crates/ish-core/schemas/host-callbacks.json
+ * (entry_points.ish_ffi_host_callback_open).
+ *
+ * # Safety
+ * A non-null `options_json` must reference valid NUL-terminated UTF-8. The callbacks and
+ * `user_data` must stay valid and thread-safe until `on_close` has run. */
+char *ish_ffi_host_callback_open(
+    const char *options_json,
+    ish_tool_callback on_call,
+    ish_tool_result_free_callback release_result,
+    ish_storage_close_callback on_close,
+    void *user_data);
+/* Completion form of ish_ffi_host_callback_open for hosts whose handlers are asynchronous
+ * (Python coroutines, JavaScript promises). The options and response are those of
+ * ish_ffi_host_callback_open. Each handler call is one completion request
+ * notify(id, handler, arguments_json), completed with ish_ffi_callback_complete (the JSON result)
+ * or ish_ffi_callback_fail (the handler's error). The callbacks outlive the call: once the owner
+ * is closed (or the callback replaced) and the last call using it has returned, Rust sends the
+ * reserved notice "__ish_host_callback_closed" (id 0) exactly once and never calls notify again;
+ * when an error is returned nothing is retained and that notice is not sent. A nonzero
+ * callback_timeout_ms fails a handler call that is not completed in time (0: no limit). The contract is published
+ * in crates/ish-core/schemas/host-callbacks.json
+ * (entry_points.ish_ffi_host_callback_open.completion_form).
+ *
+ * # Safety
+ * A non-null `options_json` must reference valid NUL-terminated UTF-8. `notify` and `user_data`
+ * must stay valid and thread-safe until the "__ish_host_callback_closed" notice. */
+char *ish_ffi_host_callback_open_completion(
+    const char *options_json,
+    ish_completion_callback notify,
+    void *user_data,
+    uint32_t callback_timeout_ms);
 /* Opens the agent HTTP server: Rust owns the socket (bind, accept, reading,
  * admission, routing, keep-alive, timeouts, disconnect detection, SSE framing,
  * approval webhooks); the host supplies only its handlers. options_json is
@@ -810,7 +859,7 @@ char *ish_ffi_async_jobs_open_fleet_completion(
  * handle. The tool callback receives (handler_name, args_json) on Rust
  * connection threads, several at a time: run {prompt}, stream {prompt, ndjson}
  * and events {topic} (each opens a producer), stream_next {max_events: 1} (answers
- * {"events": [item], "done": bool}, as agent.stream.next), stream_close {}, approval_lookup
+ * {"events": [item], "done": bool}, one Rust stream pull), stream_close {}, approval_lookup
  * {snapshot_id}, approval_resume {snapshot_id, approved, feedback} and
  * on_approval_required {snapshot_id, reason, action}; every call carries the
  * request's "request_id". Rust alone times the default handler deadline of
@@ -964,11 +1013,14 @@ char *ish_ffi_agent_stream_completion(
  * A "staged" tool without bit 8 is an error. Bit 16: agent.run
  * "speculative_draft_model": {"host": true} is served through
  * "__ish_draft_model" with the "__ish_model" request/response JSON; without
- * bit 16 it is an error.
+ * bit 16 it is an error. Bit 32: each stream event of the run is requested as
+ * ("__ish_event", <event>) and the run waits for its completion (the text is
+ * ignored); a failed completion cancels the run, which ends with code
+ * stream_handler_failed naming that request (details.callback_id).
  * Tools and the other arguments are those of `ish_ffi_agent_run_completion`.
  * With `"stream_handle"` (from agent.stream.open) in the request, any agent
  * run entry point streams into that Rust pull stream: the run starts at the
- * first agent.stream.next, blocks while the stream holds 64 events and marks
+ * first agent.stream.advance, blocks while the stream holds 64 events and marks
  * it done when it ends; agent.stream.close cancels it. A token already
  * cancelled when a run starts fails it with code stream_cancelled.
  *
@@ -1176,8 +1228,10 @@ int32_t ish_ffi_pump_spawn(
 int32_t ish_ffi_pump_route(uint64_t pump_id, ish_completion_callback notify, void *user_data);
 /* Block until pump `pump` has a notification and return it as JSON: `{"id","name","args"}` for a
  * completion notification (id 0: a notice such as `__ish_cancel` or the pumped call's
- * `__ish_done`, whose args is its response envelope) or `{"event"}` for a stream event. Free it
- * with `ish_ffi_free`. NULL for an unknown pump. */
+ * `__ish_done`, whose args is its response envelope; `"routed": true` when a session routed to the
+ * pump sent it) or `{"event"}` for a stream event. Calling it again acknowledges the stream event
+ * it returned last (the host handled it): only then does Rust pull the stream's next event or its
+ * end. Free it with `ish_ffi_free`. NULL for an unknown pump, or once the pump is released. */
 char *ish_ffi_pump_next(uint64_t pump_id);
 /* Release pump `pump` and its routes. Notifications of routed sessions it still holds go to
  * their own host `notify`, on this thread. Returns 0, or 5 for an unknown pump. */

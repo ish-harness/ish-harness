@@ -24,16 +24,16 @@ internal static class UErrors
 
         public Probe(string tool, Func<JsonElement, CancellationToken, ValueTask<object?>> execute)
         {
-            Request = new AgentRunRequest
+            Request = new AgentRequest
             {
                 UserPrompt = "go",
                 Model = new ModelConfig { Name = "u-errors-probe" },
-                ModelCallbackAsync = (_, _) => ValueTask.FromResult<object?>(Interlocked.Increment(ref _modelCalls) == 1
+                ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(Interlocked.Increment(ref _modelCalls) == 1
                     ? new { tool_calls = new[] { new { id = "call_1", name = tool, arguments = new { value = "x" } } } }
-                    : new { content = "done" }),
+                    : new { content = "done" })),
                 Tools =
                 [
-                    new AgentTool
+                    new Tool
                     {
                         Name = tool, Description = "probe tool", ExecuteAsync = execute,
                         Parameters = JsonDocument.Parse("""{"type":"object","properties":{"value":{"type":"string"}}}""").RootElement.Clone(),
@@ -42,7 +42,7 @@ internal static class UErrors
             };
         }
 
-        public AgentRunRequest Request { get; }
+        public AgentRequest Request { get; }
 
         public int ModelCalls => Volatile.Read(ref _modelCalls);
     }
@@ -72,7 +72,7 @@ internal static class UErrors
         {
             await Task.Delay(100);
             var before = probe.ModelCalls;
-            while (await events.MoveNextAsync()) eventTypes.Add(events.Current.GetProperty("event_type").GetString());
+            while (await events.MoveNextAsync()) eventTypes.Add(events.Current.EventType);
             var slow = new Probe("lookup", async (_, token) =>
             {
                 await Task.Delay(200, CancellationToken.None);
@@ -127,7 +127,7 @@ internal static class UErrors
         using var already = new CancellationTokenSource();
         already.Cancel();
         string? precancelled = null;
-        try { client.Run(new AgentRunRequest { UserPrompt = "go", Model = new ModelConfig { Name = "u-errors-probe" } }, already.Token); }
+        try { client.Run(new AgentRequest { UserPrompt = "go", Model = new ModelConfig { Name = "u-errors-probe" } }, already.Token); }
         catch (IshException error) { precancelled = error.Code; }
         return new { code = cancelled?.Code, error_type = ErrorType(cancelled), tool_saw_cancel = Volatile.Read(ref sawCancel) == 1, precancelled_code = precancelled };
     }

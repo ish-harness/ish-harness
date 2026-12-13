@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param data the data member (optional)
+ * @param eventType the event_type member
+ * @param handle the handle member
+ * @param timestamp the timestamp member (optional)
+ */
 public record AguiStreamEmitRequest(
     @JsonProperty("data") @JsonInclude(JsonInclude.Include.NON_NULL) Object data,
     @JsonProperty("event_type") @JsonInclude(JsonInclude.Include.ALWAYS) AguiStreamEmitRequestEventType eventType,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.NON_NULL) Double timestamp
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.data = data;
@@ -34,26 +49,57 @@ public record AguiStreamEmitRequest(
     private String handle = "";
     private Double timestamp;
 
+    private Builder() {}
+
+    /**
+     * Sets data.
+     *
+     * @param value the data member (optional)
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets eventType.
+     *
+     * @param value the event_type member
+     * @return this builder
+     */
     public Builder eventType(AguiStreamEmitRequestEventType value) {
       this.eventType = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member (optional)
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Builds the AguiStreamEmitRequest.
+     *
+     * @return the value
+     */
     public AguiStreamEmitRequest build() {
       return new AguiStreamEmitRequest(data, eventType, handle, timestamp);
     }

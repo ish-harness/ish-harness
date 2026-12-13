@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param captureArtifact the capture_artifact member (optional)
+ * @param captureInputs the capture_inputs member (optional)
+ * @param captures the captures member (optional)
+ * @param cases the cases member (optional)
+ * @param handle the handle member (optional)
+ * @param runHandle the run_handle member (optional)
+ * @param runId the run_id member (optional)
+ * @param status the status member (optional)
+ * @param extra members the schema does not name
+ */
 public record EvalRunFinishRequest(
     @JsonProperty("capture_artifact") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean captureArtifact,
     @JsonProperty("capture_inputs") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean captureInputs,
@@ -17,18 +29,30 @@ public record EvalRunFinishRequest(
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.NON_NULL) EvalRunFinishRequestStatus status,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.captureArtifact = captureArtifact;
@@ -55,51 +79,112 @@ public record EvalRunFinishRequest(
     private EvalRunFinishRequestStatus status;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets captureArtifact.
+     *
+     * @param value the capture_artifact member (optional)
+     * @return this builder
+     */
     public Builder captureArtifact(Boolean value) {
       this.captureArtifact = value;
       return this;
     }
 
+    /**
+     * Sets captureInputs.
+     *
+     * @param value the capture_inputs member (optional)
+     * @return this builder
+     */
     public Builder captureInputs(Boolean value) {
       this.captureInputs = value;
       return this;
     }
 
+    /**
+     * Sets captures.
+     *
+     * @param value the captures member (optional)
+     * @return this builder
+     */
     public Builder captures(List<Map<String, Object>> value) {
       this.captures = value;
       return this;
     }
 
+    /**
+     * Sets cases.
+     *
+     * @param value the cases member (optional)
+     * @return this builder
+     */
     public Builder cases(List<Map<String, Object>> value) {
       this.cases = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member (optional)
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets runHandle.
+     *
+     * @param value the run_handle member (optional)
+     * @return this builder
+     */
     public Builder runHandle(String value) {
       this.runHandle = value;
       return this;
     }
 
+    /**
+     * Sets runId.
+     *
+     * @param value the run_id member (optional)
+     * @return this builder
+     */
     public Builder runId(String value) {
       this.runId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member (optional)
+     * @return this builder
+     */
     public Builder status(EvalRunFinishRequestStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the EvalRunFinishRequest.
+     *
+     * @return the value
+     */
     public EvalRunFinishRequest build() {
       return new EvalRunFinishRequest(captureArtifact, captureInputs, captures, cases, handle, runHandle, runId, status, extra);
     }

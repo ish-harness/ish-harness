@@ -32,6 +32,65 @@ pub fn task_tool_parameters_schema(subagents: &[(String, String)]) -> Value {
     })
 }
 
+/// The members of a portable subagent definition (agent.run `subagents` item), in their order.
+const DEFINITION_MEMBERS: [&str; 10] = [
+    "name",
+    "description",
+    "instructions",
+    "tools",
+    "max_turns",
+    "max_depth",
+    "pass_by_reference",
+    "model",
+    "return_direct",
+    "subagents",
+];
+
+/// A portable subagent definition as an agent.run `subagents` item: unset (null) members are left
+/// out, as are `return_direct: false` and an empty `subagents`; children are normalized the same
+/// way. The name must be a non-empty string; unknown members are refused.
+pub fn normalize_definition(definition: &Value) -> Result<Value, String> {
+    let object = definition
+        .as_object()
+        .ok_or("a subagent definition must be an object")?;
+    if let Some(unknown) = object
+        .keys()
+        .find(|key| !DEFINITION_MEMBERS.contains(&key.as_str()))
+    {
+        return Err(format!("unknown subagent definition member '{unknown}'"));
+    }
+    if !object
+        .get("name")
+        .and_then(Value::as_str)
+        .is_some_and(|name| !name.is_empty())
+    {
+        return Err("a subagent definition needs a non-empty name".into());
+    }
+    let mut out = serde_json::Map::new();
+    for member in DEFINITION_MEMBERS {
+        let value = match object.get(member) {
+            None | Some(Value::Null) | Some(Value::Bool(false)) if member == "return_direct" => {
+                continue
+            }
+            None | Some(Value::Null) => continue,
+            Some(Value::Array(children)) if member == "subagents" => {
+                if children.is_empty() {
+                    continue;
+                }
+                Value::Array(
+                    children
+                        .iter()
+                        .map(normalize_definition)
+                        .collect::<Result<_, _>>()?,
+                )
+            }
+            Some(value) => value.clone(),
+        };
+        out.insert(member.to_owned(), value);
+    }
+    Ok(Value::Object(out))
+}
+
 /// Normalize canonical and legacy task arguments into the cross-language form.
 ///
 /// Python's tool callback can keep accepting historical aliases without
@@ -1088,9 +1147,29 @@ impl ToolBackend for HostSubagentDispatchTool {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_task_arguments, task_tool_parameters_schema};
+    use super::{normalize_definition, normalize_task_arguments, task_tool_parameters_schema};
     use async_trait::async_trait;
     use serde_json::{json, Value};
+
+    #[test]
+    fn definitions_drop_unset_members_recursively() {
+        let normalized = normalize_definition(&json!({
+            "subagents": [{"name": "leaf", "return_direct": true, "subagents": []}],
+            "name": "root", "description": null, "return_direct": false, "max_turns": 3,
+        }))
+        .unwrap();
+        assert_eq!(
+            normalized,
+            json!({"name": "root", "max_turns": 3, "subagents": [{"name": "leaf", "return_direct": true}]})
+        );
+        assert_eq!(
+            normalize_definition(&json!({"name": "x", "subagents": []})).unwrap(),
+            json!({"name": "x"})
+        );
+        assert!(normalize_definition(&json!({"name": ""})).is_err());
+        assert!(normalize_definition(&json!({"name": "x", "extra": 1})).is_err());
+        assert!(normalize_definition(&json!({"name": "x", "subagents": [{}]})).is_err());
+    }
 
     struct RecordingInvoker(std::sync::Mutex<Vec<super::HostSubagentInvocation>>);
 

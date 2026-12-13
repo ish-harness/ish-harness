@@ -11,7 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /** JSON encoding shared by every generated type. */
-public final class IshJson {
+final class IshJson {
   private IshJson() {}
 
   /** Unset optional members are omitted per property, enums travel as their schema strings and closed request schemas
@@ -48,6 +48,11 @@ public final class IshJson {
     } catch (JsonProcessingException error) {
       throw new IshException("invalid JSON from Rust: " + error.getOriginalMessage(), text, error);
     }
+  }
+
+  /** A Callbacks.Handler that parses the arguments for handler and encodes its (settled) answer. */
+  static Callbacks.Handler handler(Callbacks.JsonHandler handler) {
+    return (name, args, cancellation) -> text(IshClient.settle(handler.handle(parse(args)), null));
   }
 
   /** The message of a failure, never null. */

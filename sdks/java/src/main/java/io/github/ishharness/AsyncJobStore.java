@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust async_jobs handle: the handle member of every request is filled by the facade and close releases it. */
 public final class AsyncJobStore implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'async_jobs.create' and owns the returned handle. A null req is an empty request. */
-  public AsyncJobStore(Ops client, AsyncJobsCreateRequest req) {
+  public AsyncJobStore(IshClient client, AsyncJobsCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'async_jobs.create' with an empty request and owns the returned handle. */
-  public AsyncJobStore(Ops client) {
+  public AsyncJobStore(IshClient client) {
     this(client, (AsyncJobsCreateRequest) null);
   }
 
-  private AsyncJobStore(Ops client, String handle) {
+  private AsyncJobStore(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static AsyncJobStore fromHandle(Ops client, String handle) {
+  public static AsyncJobStore fromHandle(IshClient client, String handle) {
     return new AsyncJobStore(client, handle);
   }
 
-  private static String open(Ops client, AsyncJobsCreateRequest source) {
+  private static String open(IshClient client, AsyncJobsCreateRequest source) {
     AsyncJobsCreateRequest request = source == null ? AsyncJobsCreateRequest.builder().build() : source;
     return client.asyncJobsCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class AsyncJobStore implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

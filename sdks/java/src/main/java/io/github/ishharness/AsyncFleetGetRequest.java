@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+ * @param jobId the job_id member
+ */
 public record AsyncFleetGetRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("job_id") @JsonInclude(JsonInclude.Include.ALWAYS) String jobId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record AsyncFleetGetRequest(
     private String handle = "";
     private String jobId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets jobId.
+     *
+     * @param value the job_id member
+     * @return this builder
+     */
     public Builder jobId(String value) {
       this.jobId = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetGetRequest.
+     *
+     * @return the value
+     */
     public AsyncFleetGetRequest build() {
       return new AsyncFleetGetRequest(handle, jobId);
     }

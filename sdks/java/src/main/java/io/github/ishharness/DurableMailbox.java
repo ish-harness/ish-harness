@@ -7,26 +7,26 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust durable_mailbox handle: the handle member of every request is filled by the facade and close releases it. */
 public final class DurableMailbox implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'events.durable_mailbox.open' and owns the returned handle. A null req is an empty request. */
-  public DurableMailbox(Ops client, EventsDurableMailboxOpenRequest req) {
+  public DurableMailbox(IshClient client, EventsDurableMailboxOpenRequest req) {
     this(client, open(client, req));
   }
 
-  private DurableMailbox(Ops client, String handle) {
+  private DurableMailbox(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static DurableMailbox fromHandle(Ops client, String handle) {
+  public static DurableMailbox fromHandle(IshClient client, String handle) {
     return new DurableMailbox(client, handle);
   }
 
-  private static String open(Ops client, EventsDurableMailboxOpenRequest source) {
+  private static String open(IshClient client, EventsDurableMailboxOpenRequest source) {
     EventsDurableMailboxOpenRequest request = source == null ? EventsDurableMailboxOpenRequest.builder().build() : source;
     return client.eventsDurableMailboxOpen(request).handle();
   }
@@ -38,7 +38,7 @@ public final class DurableMailbox implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

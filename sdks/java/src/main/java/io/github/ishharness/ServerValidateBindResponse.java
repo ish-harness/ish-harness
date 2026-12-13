@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param allowed the allowed member
+ * @param handlerDeadlineMs The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it.
+ * @param handlerTimeoutMs Resolved hard per-request handler timeout in milliseconds; 0 means none.
+ * @param host The address to bind (default 127.0.0.1).
+ * @param keepaliveSeconds The resolved SSE keepalive interval of the events route.
+ * @param maxBodyBytes The effective request body limit in bytes (the requested value, or the default).
+ * @param port The port to bind (default 8000).
+ * @param publicBaseUrl Null when absent or empty.
+ * @param requestTimeoutSeconds Canonical timeout in seconds selected by Rust.
+ * @param webhookUrl Null when absent or empty.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerValidateBindResponse(
     @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.ALWAYS) Object allowed,
@@ -19,36 +32,20 @@ public record ServerValidateBindResponse(
     @JsonProperty("request_timeout_seconds") @JsonInclude(JsonInclude.Include.ALWAYS) Double requestTimeoutSeconds,
     @JsonProperty("webhook_url") @JsonInclude(JsonInclude.Include.ALWAYS) String webhookUrl
 ) {
-  /** {@code handlerDeadlineMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration handlerDeadlineDuration() {
-    return java.time.Duration.ofMillis(handlerDeadlineMs);
-  }
-
-  /** {@code handlerTimeoutMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration handlerTimeoutDuration() {
-    return java.time.Duration.ofMillis(handlerTimeoutMs);
-  }
-
-  /** {@code keepaliveSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration keepaliveDuration() {
-    return java.time.Duration.ofNanos((long) (keepaliveSeconds * 1e9));
-  }
-
-  /** {@code requestTimeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration requestTimeoutDuration() {
-    return java.time.Duration.ofNanos((long) (requestTimeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowed = allowed;
@@ -77,56 +74,123 @@ public record ServerValidateBindResponse(
     private Double requestTimeoutSeconds;
     private String webhookUrl = "";
 
+    private Builder() {}
+
+    /**
+     * Sets allowed.
+     *
+     * @param value the allowed member
+     * @return this builder
+     */
     public Builder allowed(Object value) {
       this.allowed = value;
       return this;
     }
 
+    /**
+     * Sets handlerDeadlineMs.
+     *
+     * @param value The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it.
+     * @return this builder
+     */
     public Builder handlerDeadlineMs(Long value) {
       this.handlerDeadlineMs = value;
       return this;
     }
 
+    /**
+     * Sets handlerTimeoutMs.
+     *
+     * @param value Resolved hard per-request handler timeout in milliseconds; 0 means none.
+     * @return this builder
+     */
     public Builder handlerTimeoutMs(Long value) {
       this.handlerTimeoutMs = value;
       return this;
     }
 
+    /**
+     * Sets host.
+     *
+     * @param value The address to bind (default 127.0.0.1).
+     * @return this builder
+     */
     public Builder host(String value) {
       this.host = value;
       return this;
     }
 
+    /**
+     * Sets keepaliveSeconds.
+     *
+     * @param value The resolved SSE keepalive interval of the events route.
+     * @return this builder
+     */
     public Builder keepaliveSeconds(Double value) {
       this.keepaliveSeconds = value;
       return this;
     }
 
+    /**
+     * Sets maxBodyBytes.
+     *
+     * @param value The effective request body limit in bytes (the requested value, or the default).
+     * @return this builder
+     */
     public Builder maxBodyBytes(Long value) {
       this.maxBodyBytes = value;
       return this;
     }
 
+    /**
+     * Sets port.
+     *
+     * @param value The port to bind (default 8000).
+     * @return this builder
+     */
     public Builder port(Long value) {
       this.port = value;
       return this;
     }
 
+    /**
+     * Sets publicBaseUrl.
+     *
+     * @param value Null when absent or empty.
+     * @return this builder
+     */
     public Builder publicBaseUrl(String value) {
       this.publicBaseUrl = value;
       return this;
     }
 
+    /**
+     * Sets requestTimeoutSeconds.
+     *
+     * @param value Canonical timeout in seconds selected by Rust.
+     * @return this builder
+     */
     public Builder requestTimeoutSeconds(Double value) {
       this.requestTimeoutSeconds = value;
       return this;
     }
 
+    /**
+     * Sets webhookUrl.
+     *
+     * @param value Null when absent or empty.
+     * @return this builder
+     */
     public Builder webhookUrl(String value) {
       this.webhookUrl = value;
       return this;
     }
 
+    /**
+     * Builds the ServerValidateBindResponse.
+     *
+     * @return the value
+     */
     public ServerValidateBindResponse build() {
       return new ServerValidateBindResponse(allowed, handlerDeadlineMs, handlerTimeoutMs, host, keepaliveSeconds, maxBodyBytes, port, publicBaseUrl, requestTimeoutSeconds, webhookUrl);
     }

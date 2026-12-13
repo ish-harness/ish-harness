@@ -9,10 +9,10 @@ class ForwardCompatibilityTest {
   @Test
   void responsesIgnoreNewMembersAndDecodeNewEnumValuesAsUnknown() throws Exception {
     var node = IshJson.parse("{\"status\":\"rerouted\",\"result\":{\"a\":1},\"added_in_a_newer_rust\":[1,2]}");
-    A2aMessageSendResponse response = Ops.decode(node, A2aMessageSendResponse.class);
+    A2aMessageSendResponse response = IshClient.decode(node, A2aMessageSendResponse.class);
     assertEquals(A2aMessageSendResponseStatus.UNKNOWN_VALUE, response.status());
     assertEquals(java.util.Map.of("a", 1), response.result());
-    assertEquals(A2aMessageSendResponseStatus.DISPATCHED, Ops.decode(IshJson.parse("{\"status\":\"dispatched\"}"), A2aMessageSendResponse.class).status());
+    assertEquals(A2aMessageSendResponseStatus.DISPATCHED, IshClient.decode(IshJson.parse("{\"status\":\"dispatched\"}"), A2aMessageSendResponse.class).status());
     assertNull(A2aMessageSendResponseStatus.UNKNOWN_VALUE.value());
   }
 

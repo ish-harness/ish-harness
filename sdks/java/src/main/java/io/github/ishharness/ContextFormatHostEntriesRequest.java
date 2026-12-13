@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param entries the entries member
+ * @param prompt the prompt member (optional)
+ */
 public record ContextFormatHostEntriesRequest(
     @JsonProperty("entries") @JsonInclude(JsonInclude.Include.ALWAYS) List<ContextFormatHostEntriesRequestEntriesItem> entries,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.NON_NULL) String prompt
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.entries = entries;
@@ -28,16 +41,35 @@ public record ContextFormatHostEntriesRequest(
     private List<ContextFormatHostEntriesRequestEntriesItem> entries = List.of();
     private String prompt;
 
+    private Builder() {}
+
+    /**
+     * Sets entries.
+     *
+     * @param value the entries member
+     * @return this builder
+     */
     public Builder entries(List<ContextFormatHostEntriesRequestEntriesItem> value) {
       this.entries = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member (optional)
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Builds the ContextFormatHostEntriesRequest.
+     *
+     * @return the value
+     */
     public ContextFormatHostEntriesRequest build() {
       return new ContextFormatHostEntriesRequest(entries, prompt);
     }

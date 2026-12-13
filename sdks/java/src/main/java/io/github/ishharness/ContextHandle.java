@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned context handle; close releases it in Rust (operation 'handle.close'). */
-public final class ContextHandle implements AutoCloseable {
-  private final Ops client;
+final class ContextHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  ContextHandle(Ops client, String id) {
+  ContextHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }

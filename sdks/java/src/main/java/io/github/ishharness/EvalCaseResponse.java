@@ -5,7 +5,24 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param caseId the case_id member (optional)
+ * @param costUsd the cost_usd member (optional)
+ * @param durationMs the duration_ms member (optional)
+ * @param executionError Bounded error message for an execution-failure result.
+ * @param expected Canonical expected assertions derived from the evaluation case.
+ * @param failureReasons the failure_reasons member (optional)
+ * @param observed Canonical observed AgentResult envelope.
+ * @param output the output member (optional)
+ * @param passed the passed member (optional)
+ * @param result Canonical scored case result for raw AgentResult input.
+ * @param tokens the tokens member (optional)
+ * @param toolsCalled the tools_called member (optional)
+ * @param turns the turns member (optional)
+ * @param extra members the schema does not name
+ */
 public record EvalCaseResponse(
     @JsonProperty("case_id") @JsonInclude(JsonInclude.Include.NON_NULL) String caseId,
     @JsonProperty("cost_usd") @JsonInclude(JsonInclude.Include.NON_NULL) Double costUsd,
@@ -22,24 +39,30 @@ public record EvalCaseResponse(
     @JsonProperty("turns") @JsonInclude(JsonInclude.Include.NON_NULL) Long turns,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return durationMs == null ? null : java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.caseId = caseId;
@@ -76,76 +99,167 @@ public record EvalCaseResponse(
     private Long turns;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets caseId.
+     *
+     * @param value the case_id member (optional)
+     * @return this builder
+     */
     public Builder caseId(String value) {
       this.caseId = value;
       return this;
     }
 
+    /**
+     * Sets costUsd.
+     *
+     * @param value the cost_usd member (optional)
+     * @return this builder
+     */
     public Builder costUsd(Double value) {
       this.costUsd = value;
       return this;
     }
 
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member (optional)
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets executionError.
+     *
+     * @param value Bounded error message for an execution-failure result.
+     * @return this builder
+     */
     public Builder executionError(String value) {
       this.executionError = value;
       return this;
     }
 
+    /**
+     * Sets expected.
+     *
+     * @param value Canonical expected assertions derived from the evaluation case.
+     * @return this builder
+     */
     public Builder expected(Map<String, Object> value) {
       this.expected = value;
       return this;
     }
 
+    /**
+     * Sets failureReasons.
+     *
+     * @param value the failure_reasons member (optional)
+     * @return this builder
+     */
     public Builder failureReasons(List<String> value) {
       this.failureReasons = value;
       return this;
     }
 
+    /**
+     * Sets observed.
+     *
+     * @param value Canonical observed AgentResult envelope.
+     * @return this builder
+     */
     public Builder observed(Map<String, Object> value) {
       this.observed = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member (optional)
+     * @return this builder
+     */
     public Builder output(String value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets passed.
+     *
+     * @param value the passed member (optional)
+     * @return this builder
+     */
     public Builder passed(Boolean value) {
       this.passed = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value Canonical scored case result for raw AgentResult input.
+     * @return this builder
+     */
     public Builder result(Map<String, Object> value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets tokens.
+     *
+     * @param value the tokens member (optional)
+     * @return this builder
+     */
     public Builder tokens(Long value) {
       this.tokens = value;
       return this;
     }
 
+    /**
+     * Sets toolsCalled.
+     *
+     * @param value the tools_called member (optional)
+     * @return this builder
+     */
     public Builder toolsCalled(List<String> value) {
       this.toolsCalled = value;
       return this;
     }
 
+    /**
+     * Sets turns.
+     *
+     * @param value the turns member (optional)
+     * @return this builder
+     */
     public Builder turns(Long value) {
       this.turns = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the EvalCaseResponse.
+     *
+     * @return the value
+     */
     public EvalCaseResponse build() {
       return new EvalCaseResponse(caseId, costUsd, durationMs, executionError, expected, failureReasons, observed, output, passed, result, tokens, toolsCalled, turns, extra);
     }

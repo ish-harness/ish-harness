@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param afterArtifactJson the after_artifact_json member (optional)
+ * @param afterCases the after_cases member (optional)
+ * @param beforeArtifactJson the before_artifact_json member (optional)
+ * @param beforeCases the before_cases member (optional)
+ */
 public record EvalDiffRequest(
     @JsonProperty("after_artifact_json") @JsonInclude(JsonInclude.Include.NON_NULL) String afterArtifactJson,
     @JsonProperty("after_cases") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> afterCases,
     @JsonProperty("before_artifact_json") @JsonInclude(JsonInclude.Include.NON_NULL) String beforeArtifactJson,
     @JsonProperty("before_cases") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> beforeCases
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.afterArtifactJson = afterArtifactJson;
@@ -34,26 +49,57 @@ public record EvalDiffRequest(
     private String beforeArtifactJson;
     private List<Map<String, Object>> beforeCases;
 
+    private Builder() {}
+
+    /**
+     * Sets afterArtifactJson.
+     *
+     * @param value the after_artifact_json member (optional)
+     * @return this builder
+     */
     public Builder afterArtifactJson(String value) {
       this.afterArtifactJson = value;
       return this;
     }
 
+    /**
+     * Sets afterCases.
+     *
+     * @param value the after_cases member (optional)
+     * @return this builder
+     */
     public Builder afterCases(List<Map<String, Object>> value) {
       this.afterCases = value;
       return this;
     }
 
+    /**
+     * Sets beforeArtifactJson.
+     *
+     * @param value the before_artifact_json member (optional)
+     * @return this builder
+     */
     public Builder beforeArtifactJson(String value) {
       this.beforeArtifactJson = value;
       return this;
     }
 
+    /**
+     * Sets beforeCases.
+     *
+     * @param value the before_cases member (optional)
+     * @return this builder
+     */
     public Builder beforeCases(List<Map<String, Object>> value) {
       this.beforeCases = value;
       return this;
     }
 
+    /**
+     * Builds the EvalDiffRequest.
+     *
+     * @return the value
+     */
     public EvalDiffRequest build() {
       return new EvalDiffRequest(afterArtifactJson, afterCases, beforeArtifactJson, beforeCases);
     }

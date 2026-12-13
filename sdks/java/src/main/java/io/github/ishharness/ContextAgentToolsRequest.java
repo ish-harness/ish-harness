@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param agentName the agent_name member (optional)
+ * @param blackboardOnly the blackboard_only member (optional)
+ * @param defaultKey the default_key member (optional)
+ * @param handle the handle member
+ * @param specsOnlyWithArtifacts When set, only the context tools' own specs (no operation bindings), with the artifact tools when true
+ * @param storageDir Defaults to the directory the handle was created with.
+ */
 public record ContextAgentToolsRequest(
     @JsonProperty("agent_name") @JsonInclude(JsonInclude.Include.NON_NULL) String agentName,
     @JsonProperty("blackboard_only") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean blackboardOnly,
@@ -14,12 +23,20 @@ public record ContextAgentToolsRequest(
     @JsonProperty("specs_only_with_artifacts") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean specsOnlyWithArtifacts,
     @JsonProperty("storage_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String storageDir
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentName = agentName;
@@ -40,36 +57,79 @@ public record ContextAgentToolsRequest(
     private Boolean specsOnlyWithArtifacts;
     private String storageDir;
 
+    private Builder() {}
+
+    /**
+     * Sets agentName.
+     *
+     * @param value the agent_name member (optional)
+     * @return this builder
+     */
     public Builder agentName(String value) {
       this.agentName = value;
       return this;
     }
 
+    /**
+     * Sets blackboardOnly.
+     *
+     * @param value the blackboard_only member (optional)
+     * @return this builder
+     */
     public Builder blackboardOnly(Boolean value) {
       this.blackboardOnly = value;
       return this;
     }
 
+    /**
+     * Sets defaultKey.
+     *
+     * @param value the default_key member (optional)
+     * @return this builder
+     */
     public Builder defaultKey(String value) {
       this.defaultKey = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets specsOnlyWithArtifacts.
+     *
+     * @param value When set, only the context tools' own specs (no operation bindings), with the artifact tools when true
+     * @return this builder
+     */
     public Builder specsOnlyWithArtifacts(Boolean value) {
       this.specsOnlyWithArtifacts = value;
       return this;
     }
 
+    /**
+     * Sets storageDir.
+     *
+     * @param value Defaults to the directory the handle was created with.
+     * @return this builder
+     */
     public Builder storageDir(String value) {
       this.storageDir = value;
       return this;
     }
 
+    /**
+     * Builds the ContextAgentToolsRequest.
+     *
+     * @return the value
+     */
     public ContextAgentToolsRequest build() {
       return new ContextAgentToolsRequest(agentName, blackboardOnly, defaultKey, handle, specsOnlyWithArtifacts, storageDir);
     }

@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param chunked Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for a socket host writing a chunked NDJSON stream.
+ * @param comment the comment member (optional)
+ * @param data the data member
+ * @param eventSource Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.
+ * @param eventType the event_type member (optional)
+ * @param format the format member
+ */
 public record ServerStreamRecordRequest(
     @JsonProperty("chunked") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean chunked,
     @JsonProperty("comment") @JsonInclude(JsonInclude.Include.NON_NULL) String comment,
@@ -14,12 +23,20 @@ public record ServerStreamRecordRequest(
     @JsonProperty("event_type") @JsonInclude(JsonInclude.Include.NON_NULL) String eventType,
     @JsonProperty("format") @JsonInclude(JsonInclude.Include.ALWAYS) ServerStreamRecordRequestFormat format
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.chunked = chunked;
@@ -40,36 +57,79 @@ public record ServerStreamRecordRequest(
     private String eventType;
     private ServerStreamRecordRequestFormat format;
 
+    private Builder() {}
+
+    /**
+     * Sets chunked.
+     *
+     * @param value Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for a socket host writing a chunked NDJSON stream.
+     * @return this builder
+     */
     public Builder chunked(Boolean value) {
       this.chunked = value;
       return this;
     }
 
+    /**
+     * Sets comment.
+     *
+     * @param value the comment member (optional)
+     * @return this builder
+     */
     public Builder comment(String value) {
       this.comment = value;
       return this;
     }
 
+    /**
+     * Sets data.
+     *
+     * @param value the data member
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets eventSource.
+     *
+     * @param value Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.
+     * @return this builder
+     */
     public Builder eventSource(ServerStreamRecordRequestEventSource value) {
       this.eventSource = value;
       return this;
     }
 
+    /**
+     * Sets eventType.
+     *
+     * @param value the event_type member (optional)
+     * @return this builder
+     */
     public Builder eventType(String value) {
       this.eventType = value;
       return this;
     }
 
+    /**
+     * Sets format.
+     *
+     * @param value the format member
+     * @return this builder
+     */
     public Builder format(ServerStreamRecordRequestFormat value) {
       this.format = value;
       return this;
     }
 
+    /**
+     * Builds the ServerStreamRecordRequest.
+     *
+     * @return the value
+     */
     public ServerStreamRecordRequest build() {
       return new ServerStreamRecordRequest(chunked, comment, data, eventSource, eventType, format);
     }

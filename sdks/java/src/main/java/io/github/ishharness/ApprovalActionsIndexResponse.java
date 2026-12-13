@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param index Position of the matching approved action, or null.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ApprovalActionsIndexResponse(
     @JsonProperty("index") @JsonInclude(JsonInclude.Include.ALWAYS) Long index
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.index = index;
@@ -26,11 +38,24 @@ public record ApprovalActionsIndexResponse(
   public static final class Builder {
     private Long index;
 
+    private Builder() {}
+
+    /**
+     * Sets index.
+     *
+     * @param value Position of the matching approved action, or null.
+     * @return this builder
+     */
     public Builder index(Long value) {
       this.index = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalActionsIndexResponse.
+     *
+     * @return the value
+     */
     public ApprovalActionsIndexResponse build() {
       return new ApprovalActionsIndexResponse(index);
     }

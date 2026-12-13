@@ -7,39 +7,39 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust events handle: the handle member of every request is filled by the facade and close releases it. */
 public final class EventBus implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final EventsCreateResponseGrammar topicGrammar;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'events.create' and owns the returned handle. A null req is an empty request. */
-  public EventBus(Ops client, EventsCreateRequest req) {
+  public EventBus(IshClient client, EventsCreateRequest req) {
     this(client, open(client, req));
   }
 
-  private EventBus(Ops client, EventsCreateResponse created) {
+  private EventBus(IshClient client, EventsCreateResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.topicGrammar = created.grammar();
   }
 
   /** Calls Rust operation 'events.create' with an empty request and owns the returned handle. */
-  public EventBus(Ops client) {
+  public EventBus(IshClient client) {
     this(client, (EventsCreateRequest) null);
   }
 
-  private EventBus(Ops client, String handle) {
+  private EventBus(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.topicGrammar = null;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static EventBus fromHandle(Ops client, String handle) {
+  public static EventBus fromHandle(IshClient client, String handle) {
     return new EventBus(client, handle);
   }
 
-  private static EventsCreateResponse open(Ops client, EventsCreateRequest source) {
+  private static EventsCreateResponse open(IshClient client, EventsCreateRequest source) {
     EventsCreateRequest request = source == null ? EventsCreateRequest.builder().build() : source;
     return client.eventsCreate(request);
   }
@@ -51,7 +51,7 @@ public final class EventBus implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

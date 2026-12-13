@@ -5,52 +5,58 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner is called only when Rust asks for an agent turn
- * (handler 'agent_prompt'). The other acp.* operations are forwarded to the handle. */
+/** Serves ACP JSON-RPC. Rust plans every message and completes prompt turns; the runner (setRunner) is called only when Rust
+ * asks for an agent turn (handler 'agent_prompt'). */
 public final class ACPServer implements AutoCloseable {
   /** Runs the host agent turn Rust asks for; sessionId is empty when Rust names no session. */
   @FunctionalInterface
-  public interface Runner {
+  public interface TurnRunner {
     String run(String prompt, String sessionId) throws Exception;
-
-    /** Adapts an asynchronous runner (the old SDK's CompletionStage form): the handler thread waits for the stage. */
-    static Runner async(AsyncRunner runner) {
-      java.util.Objects.requireNonNull(runner, "runner");
-      return (prompt, sessionId) -> {
-        try {
-          return runner.run(prompt, sessionId).toCompletableFuture().get();
-        } catch (java.util.concurrent.ExecutionException failure) {
-          Throwable cause = failure.getCause();
-          if (cause instanceof Exception exception) throw exception;
-          throw failure;
-        }
-      };
-    }
   }
 
   /** An agent turn that completes asynchronously. */
   @FunctionalInterface
-  public interface AsyncRunner {
+  public interface AsyncTurnRunner {
     java.util.concurrent.CompletionStage<String> run(String prompt, String sessionId) throws Exception;
   }
 
-  private final AcpHandle handle;
-  private final Map<String, HostHandler> handlers;
+  private final IshClient client;
+  private final String handle;
+  private final Map<String, HostHandler> handlers = new java.util.concurrent.ConcurrentHashMap<>();
 
-  /** Creates the Rust ACP manager. */
-  public ACPServer(Ops client, Runner runner) {
+  /** Creates the Rust ACP manager; setRunner (or setRunnerAsync) supplies the agent turns. */
+  public ACPServer(IshClient client) {
+    this.client = Objects.requireNonNull(client, "client");
+    handle = client.acpCreate().handle();
+  }
+
+  /** The Rust handle id every operation of this server runs on. */
+  public String handle() {
+    return handle;
+  }
+
+  /** Serves the agent turns Rust asks for with runner. */
+  public void setRunner(TurnRunner runner) {
     if (runner == null) throw new IshException("agent runner is required");
-    handle = client.acpCreateHandle();
-    handlers = Map.of("agent_prompt", args -> {
+    handlers.put("agent_prompt", args -> {
       Object prompt = args.get("prompt");
       Object session = args.get("session_id");
       return runner.run(prompt instanceof String text ? text : "", session instanceof String id ? id : "");
     });
   }
 
-  /** The Rust handle every operation of this server runs on. */
-  public AcpHandle handle() {
-    return handle;
+  /** setRunner with an asynchronous runner: the handler thread waits for the stage. */
+  public void setRunnerAsync(AsyncTurnRunner runner) {
+    if (runner == null) throw new IshException("agent runner is required");
+    setRunner((prompt, sessionId) -> {
+      try {
+        return runner.run(prompt, sessionId).toCompletableFuture().get();
+      } catch (java.util.concurrent.ExecutionException failure) {
+        Throwable cause = failure.getCause();
+        if (cause instanceof Exception exception) throw exception;
+        throw failure;
+      }
+    });
   }
 
   /** Handles one ACP JSON-RPC request line and returns Rust's JSON-RPC response. */
@@ -61,7 +67,7 @@ public final class ACPServer implements AutoCloseable {
   /** handleRPC with a cancellation: cancelling it cancels the call in Rust. */
   @SuppressWarnings("unchecked")
   public Map<String, Object> handleRPC(String request, Cancellation cancellation) {
-    Object response = handle.serveRpc(AcpServeRpcRequest.builder().request(request).build(), handlers, cancellation).response();
+    Object response = client.acpServeRpc(AcpServeRpcRequest.builder().handle(handle).request(request).build(), new HostHandlers(handlers), cancellation).response();
     return response instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
   }
 
@@ -78,12 +84,12 @@ public final class ACPServer implements AutoCloseable {
 
   /** The stored status of a session, or null when it has none. */
   public String sessionStatus(String sessionId) {
-    return handle.sessionStatus(AcpSessionStatusRequest.builder().sessionId(sessionId).build()).status();
+    return client.acpSessionStatus(AcpSessionStatusRequest.builder().handle(handle).sessionId(sessionId).build()).status();
   }
 
   /** Releases the Rust handle. */
   @Override
   public void close() {
-    handle.close();
+    client.closeHandle(handle);
   }
 }

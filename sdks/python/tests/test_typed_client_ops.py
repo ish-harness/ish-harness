@@ -2,6 +2,7 @@
 clients: sdks/go/tests/conveniences_test.go, port_protocols_test.go)."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -68,7 +69,8 @@ def test_context_storage_create_makes_the_directory_in_rust(tmp_path):
     client = ish.IshClient()
     target = tmp_path / "nested" / "context"
     created = client.context_storage_create(storage_dir=str(target))
-    assert target.is_dir() and created["path"]
+    assert target.is_dir()
+    assert Path(created["path"]).resolve() == target.resolve()
 
 def test_plan_agent_tools_matches_the_markdown_descriptor():
     client = ish.IshClient()
@@ -103,6 +105,10 @@ def test_sandbox_process_execute_runs_under_rust_limits(tmp_path):
     result = client.sandbox_process_execute(handle=sandbox, command="echo process-ready")
     assert result["exit_code"] == 0
     assert "process-ready" in result["stdout"]
-    assert client.sandbox_process_execute(handle=sandbox, command="sleep 5", timeout_ms=50)["timed_out"] is True
+    import sys
+
+    # Double quotes only, none leading: the command runs under /bin/sh or cmd.exe.
+    sleeper = f'{sys.executable} -c "import time; time.sleep(5)"'
+    assert client.sandbox_process_execute(handle=sandbox, command=sleeper, timeout_ms=50)["timed_out"] is True
     with pytest.raises(Exception, match="timeout must be greater than zero"):
         client.sandbox_process_execute(handle=sandbox, command="sleep 5", timeout_ms=0)

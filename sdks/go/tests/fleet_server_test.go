@@ -32,31 +32,31 @@ func waitStatus(t *testing.T, f *ish.AsyncDelegationFleet, id, want string) *ish
 }
 
 func TestPortAsyncDelegationFleetUsesRustToolsAndSchedulesHostCallback(t *testing.T) {
-	c := open(t)
+	open(t)
 	called := make(chan string, 1)
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"worker": func(_ context.Context, prompt string) (string, error) { called <- prompt; return "finished", nil },
-	}, "")
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"worker": ish.SubagentFunc(func(_ context.Context, prompt string) (string, error) { called <- prompt; return "finished", nil }),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer fleet.Close()
-	tools, err := fleet.Tools()
+	tools, err := fleet.GetTools()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools) != 6 || tools[0].Descriptor.Parameters == nil {
+	if len(tools) != 6 || tools[0].Parameters == nil {
 		t.Fatalf("expected six Rust-defined tools with schemas, got %#v", tools)
 	}
-	var launch ish.AgentTool
+	var launch ish.Tool
 	for _, tool := range tools {
-		if tool.Descriptor.Name == "launch_subagent" {
+		if tool.Name == "launch_subagent" {
 			launch = tool
 		}
 	}
 	// The descriptor is Rust's own, untouched: agent.run executes its operation inside Rust, the host adds no executor.
-	if launch.Execute != nil || launch.Descriptor.Operation == nil || *launch.Descriptor.Operation != "async_fleet.tool_action" ||
-		launch.Descriptor.BasePayload["handle"] != fleet.Handle || launch.Descriptor.ResultTextField == nil {
+	if launch.Execute != nil || launch.Operation == nil || *launch.Operation != "async_fleet.tool_action" ||
+		launch.BasePayload["handle"] != fleet.Handle || launch.ResultTextField == nil {
 		t.Fatalf("fleet tool was re-wrapped by the host: %+v", launch)
 	}
 	if _, err := fleet.Launch("worker", "inspect this"); err != nil {
@@ -75,28 +75,28 @@ func TestPortAsyncDelegationFleetUsesRustToolsAndSchedulesHostCallback(t *testin
 func TestFleetToolsRunThroughAgentRun(t *testing.T) {
 	c := open(t)
 	called := make(chan string, 1)
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"worker": func(_ context.Context, prompt string) (string, error) { called <- prompt; return "ok", nil },
-	}, "")
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"worker": ish.SubagentFunc(func(_ context.Context, prompt string) (string, error) { called <- prompt; return "ok", nil }),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer fleet.Close()
-	tools, err := fleet.Tools()
+	tools, err := fleet.GetTools()
 	if err != nil {
 		t.Fatal(err)
 	}
 	turn, launchReply := 0, ""
 	res, err := c.Run(context.Background(), ish.AgentRequest{
 		Tools: tools,
-		Model: func(_ context.Context, r map[string]any) (map[string]any, error) {
+		ModelProvider: mapModel(func(_ context.Context, r map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("1", "launch_subagent", map[string]any{"subagent_name": "worker", "prompt": "go"})), nil
 			}
 			launchReply = toolMessages(r)["launch_subagent"]
 			return modelReply("launched"), nil
-		},
+		}),
 	})
 	if err != nil || res.Content != "launched" || !strings.Contains(launchReply, "launched in background") {
 		t.Fatalf("res=%+v reply=%q err=%v", res, launchReply, err)
@@ -107,11 +107,11 @@ func TestFleetToolsRunThroughAgentRun(t *testing.T) {
 }
 
 func TestFleetLaunchCompletesListsAndDrains(t *testing.T) {
-	c := open(t)
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"worker": func(_ context.Context, prompt string) (string, error) { return "echo:" + prompt, nil },
-		"broken": func(context.Context, string) (string, error) { return "", errors.New("boom") },
-	}, "")
+	open(t)
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"worker": ish.SubagentFunc(func(_ context.Context, prompt string) (string, error) { return "echo:" + prompt, nil }),
+		"broken": ish.SubagentFunc(func(context.Context, string) (string, error) { return "", errors.New("boom") }),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestFleetLaunchCompletesListsAndDrains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drained, err := fleet.Drain(5)
+	drained, err := fleet.Drain(ptr(5.0))
 	if err != nil || !drained.Idle || drained.Running != 0 {
 		t.Fatalf("drain = %+v err=%v", drained, err)
 	}
@@ -143,23 +143,23 @@ func TestFleetLaunchCompletesListsAndDrains(t *testing.T) {
 	if missing, err := fleet.Get("nope"); err != nil || missing != nil {
 		t.Fatalf("missing = %+v err=%v", missing, err)
 	}
-	if _, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{" ": func(context.Context, string) (string, error) { return "", nil }}, ""); err == nil {
+	if _, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{" ": ish.SubagentFunc(func(context.Context, string) (string, error) { return "", nil })}, "", nil, nil); err == nil {
 		t.Fatal("blank subagent name must be rejected by Rust")
 	}
 }
 
 func TestFleetCancelStopsTheHandlerContext(t *testing.T) {
-	c := open(t)
+	open(t)
 	started := make(chan struct{})
 	stopped := make(chan struct{})
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"slow": func(ctx context.Context, _ string) (string, error) {
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"slow": ish.SubagentFunc(func(ctx context.Context, _ string) (string, error) {
 			close(started)
 			<-ctx.Done()
 			close(stopped)
 			return "", ctx.Err()
-		},
-	}, "")
+		}),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,17 +181,17 @@ func TestFleetCancelStopsTheHandlerContext(t *testing.T) {
 }
 
 func TestFleetCloseCancelsRunningJobsAndWaits(t *testing.T) {
-	c := open(t)
+	open(t)
 	started := make(chan struct{})
 	finished := make(chan struct{})
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"slow": func(ctx context.Context, _ string) (string, error) {
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"slow": ish.SubagentFunc(func(ctx context.Context, _ string) (string, error) {
 			close(started)
 			<-ctx.Done()
 			close(finished)
 			return "", ctx.Err()
-		},
-	}, "")
+		}),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,9 +217,9 @@ func TestFleetCloseCancelsRunningJobsAndWaits(t *testing.T) {
 
 func TestAsyncFleetRegisterSubagentAddsANameToTheRunningRustFleet(t *testing.T) {
 	c := open(t)
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"worker": func(_ context.Context, prompt string) (string, error) { return prompt, nil },
-	}, "")
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"worker": ish.SubagentFunc(func(_ context.Context, prompt string) (string, error) { return prompt, nil }),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,10 +240,10 @@ func TestAsyncFleetRegisterSubagentAddsANameToTheRunningRustFleet(t *testing.T) 
 // RegisterSubagent (0.1.2) adds a subagent to a running fleet; a second registration replaces the handler, Rust rejects a
 // blank name and the fleet keeps serving the others.
 func TestFleetRegisterSubagentAddsToARunningFleet(t *testing.T) {
-	c := open(t)
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"worker": func(_ context.Context, prompt string) (string, error) { return "echo:" + prompt, nil },
-	}, "")
+	open(t)
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"worker": ish.SubagentFunc(func(_ context.Context, prompt string) (string, error) { return "echo:" + prompt, nil }),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestFleetRegisterSubagentAddsToARunningFleet(t *testing.T) {
 	if _, err := fleet.Launch("late", "x"); err == nil {
 		t.Fatal("an unregistered subagent must be refused")
 	}
-	if err := fleet.RegisterSubagent("late", func(_ context.Context, prompt string) (string, error) { return "v1:" + prompt, nil }); err != nil {
+	if err := fleet.RegisterSubagent("late", ish.SubagentFunc(func(_ context.Context, prompt string) (string, error) { return "v1:" + prompt, nil })); err != nil {
 		t.Fatal(err)
 	}
 	first, err := fleet.Launch("late", "a")
@@ -261,7 +261,7 @@ func TestFleetRegisterSubagentAddsToARunningFleet(t *testing.T) {
 	if job := waitStatus(t, fleet, first.Job.JobId, "completed"); job.Result == nil || *job.Result != "v1:a" {
 		t.Fatalf("job = %+v", job)
 	}
-	if err := fleet.RegisterSubagent("late", func(_ context.Context, prompt string) (string, error) { return "v2:" + prompt, nil }); err != nil {
+	if err := fleet.RegisterSubagent("late", ish.SubagentFunc(func(_ context.Context, prompt string) (string, error) { return "v2:" + prompt, nil })); err != nil {
 		t.Fatal(err)
 	}
 	second, err := fleet.Launch("late", "b")
@@ -271,7 +271,7 @@ func TestFleetRegisterSubagentAddsToARunningFleet(t *testing.T) {
 	if job := waitStatus(t, fleet, second.Job.JobId, "completed"); job.Result == nil || *job.Result != "v2:b" {
 		t.Fatalf("a second registration replaces the handler: %+v", job)
 	}
-	if err := fleet.RegisterSubagent(" ", func(context.Context, string) (string, error) { return "", nil }); err == nil || !strings.Contains(err.Error(), "blank") {
+	if err := fleet.RegisterSubagent(" ", ish.SubagentFunc(func(context.Context, string) (string, error) { return "", nil })); err == nil || !strings.Contains(err.Error(), "blank") {
 		t.Fatalf("Rust must reject a blank name: %v", err)
 	}
 	if err := fleet.RegisterSubagent("x", nil); err == nil {
@@ -287,7 +287,7 @@ func TestFleetRegisterSubagentAddsToARunningFleet(t *testing.T) {
 	if err := fleet.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := fleet.RegisterSubagent("after", func(context.Context, string) (string, error) { return "", nil }); err == nil {
+	if err := fleet.RegisterSubagent("after", ish.SubagentFunc(func(context.Context, string) (string, error) { return "", nil })); err == nil {
 		t.Fatal("a closed fleet must refuse a registration")
 	}
 }

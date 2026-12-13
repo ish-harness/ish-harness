@@ -1,0 +1,3 @@
+# Check out every text file with LF on every platform: generated SDK sources,
+# conformance excerpts and source hashes are compared byte-for-byte.
+* text=auto eol=lf

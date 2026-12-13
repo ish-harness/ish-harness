@@ -5,16 +5,28 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param capacityBytes Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB).
+ */
 public record DataObjectCreateRequest(
     @JsonProperty("capacity_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long capacityBytes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.capacityBytes = capacityBytes;
@@ -25,11 +37,24 @@ public record DataObjectCreateRequest(
   public static final class Builder {
     private Long capacityBytes;
 
+    private Builder() {}
+
+    /**
+     * Sets capacityBytes.
+     *
+     * @param value Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB).
+     * @return this builder
+     */
     public Builder capacityBytes(Long value) {
       this.capacityBytes = value;
       return this;
     }
 
+    /**
+     * Builds the DataObjectCreateRequest.
+     *
+     * @return the value
+     */
     public DataObjectCreateRequest build() {
       return new DataObjectCreateRequest(capacityBytes);
     }

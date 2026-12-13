@@ -5,7 +5,26 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param accuracyPct the accuracy_pct member (optional)
+ * @param aggregate the aggregate member (optional)
+ * @param artifact the artifact member (optional)
+ * @param artifactVersion the artifact_version member (optional)
+ * @param avgDurationMs the avg_duration_ms member (optional)
+ * @param cases the cases member (optional)
+ * @param failed the failed member (optional)
+ * @param inputSha256 the input_sha256 member (optional)
+ * @param passed the passed member (optional)
+ * @param reportSha256 the report_sha256 member (optional)
+ * @param results the results member (optional)
+ * @param runId the run_id member (optional)
+ * @param sourceCases the source_cases member (optional)
+ * @param total the total member (optional)
+ * @param totalCostUsd the total_cost_usd member (optional)
+ * @param totalTokens the total_tokens member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalSuiteResponse(
     @JsonProperty("accuracy_pct") @JsonInclude(JsonInclude.Include.NON_NULL) Double accuracyPct,
@@ -25,18 +44,20 @@ public record EvalSuiteResponse(
     @JsonProperty("total_cost_usd") @JsonInclude(JsonInclude.Include.NON_NULL) Double totalCostUsd,
     @JsonProperty("total_tokens") @JsonInclude(JsonInclude.Include.NON_NULL) Long totalTokens
 ) {
-  /** {@code avgDurationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration avgDuration() {
-    return avgDurationMs == null ? null : java.time.Duration.ofNanos((long) (avgDurationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.accuracyPct = accuracyPct;
@@ -77,86 +98,189 @@ public record EvalSuiteResponse(
     private Double totalCostUsd;
     private Long totalTokens;
 
+    private Builder() {}
+
+    /**
+     * Sets accuracyPct.
+     *
+     * @param value the accuracy_pct member (optional)
+     * @return this builder
+     */
     public Builder accuracyPct(Double value) {
       this.accuracyPct = value;
       return this;
     }
 
+    /**
+     * Sets aggregate.
+     *
+     * @param value the aggregate member (optional)
+     * @return this builder
+     */
     public Builder aggregate(Map<String, Object> value) {
       this.aggregate = value;
       return this;
     }
 
+    /**
+     * Sets artifact.
+     *
+     * @param value the artifact member (optional)
+     * @return this builder
+     */
     public Builder artifact(Map<String, Object> value) {
       this.artifact = value;
       return this;
     }
 
+    /**
+     * Sets artifactVersion.
+     *
+     * @param value the artifact_version member (optional)
+     * @return this builder
+     */
     public Builder artifactVersion(Object value) {
       this.artifactVersion = value;
       return this;
     }
 
+    /**
+     * Sets avgDurationMs.
+     *
+     * @param value the avg_duration_ms member (optional)
+     * @return this builder
+     */
     public Builder avgDurationMs(Double value) {
       this.avgDurationMs = value;
       return this;
     }
 
+    /**
+     * Sets cases.
+     *
+     * @param value the cases member (optional)
+     * @return this builder
+     */
     public Builder cases(List<EvalSuiteResponseCasesItem> value) {
       this.cases = value;
       return this;
     }
 
+    /**
+     * Sets failed.
+     *
+     * @param value the failed member (optional)
+     * @return this builder
+     */
     public Builder failed(Long value) {
       this.failed = value;
       return this;
     }
 
+    /**
+     * Sets inputSha256.
+     *
+     * @param value the input_sha256 member (optional)
+     * @return this builder
+     */
     public Builder inputSha256(String value) {
       this.inputSha256 = value;
       return this;
     }
 
+    /**
+     * Sets passed.
+     *
+     * @param value the passed member (optional)
+     * @return this builder
+     */
     public Builder passed(Long value) {
       this.passed = value;
       return this;
     }
 
+    /**
+     * Sets reportSha256.
+     *
+     * @param value the report_sha256 member (optional)
+     * @return this builder
+     */
     public Builder reportSha256(String value) {
       this.reportSha256 = value;
       return this;
     }
 
+    /**
+     * Sets results.
+     *
+     * @param value the results member (optional)
+     * @return this builder
+     */
     public Builder results(List<Map<String, Object>> value) {
       this.results = value;
       return this;
     }
 
+    /**
+     * Sets runId.
+     *
+     * @param value the run_id member (optional)
+     * @return this builder
+     */
     public Builder runId(String value) {
       this.runId = value;
       return this;
     }
 
+    /**
+     * Sets sourceCases.
+     *
+     * @param value the source_cases member (optional)
+     * @return this builder
+     */
     public Builder sourceCases(List<Map<String, Object>> value) {
       this.sourceCases = value;
       return this;
     }
 
+    /**
+     * Sets total.
+     *
+     * @param value the total member (optional)
+     * @return this builder
+     */
     public Builder total(Long value) {
       this.total = value;
       return this;
     }
 
+    /**
+     * Sets totalCostUsd.
+     *
+     * @param value the total_cost_usd member (optional)
+     * @return this builder
+     */
     public Builder totalCostUsd(Double value) {
       this.totalCostUsd = value;
       return this;
     }
 
+    /**
+     * Sets totalTokens.
+     *
+     * @param value the total_tokens member (optional)
+     * @return this builder
+     */
     public Builder totalTokens(Long value) {
       this.totalTokens = value;
       return this;
     }
 
+    /**
+     * Builds the EvalSuiteResponse.
+     *
+     * @return the value
+     */
     public EvalSuiteResponse build() {
       return new EvalSuiteResponse(accuracyPct, aggregate, artifact, artifactVersion, avgDurationMs, cases, failed, inputSha256, passed, reportSha256, results, runId, sourceCases, total, totalCostUsd, totalTokens);
     }

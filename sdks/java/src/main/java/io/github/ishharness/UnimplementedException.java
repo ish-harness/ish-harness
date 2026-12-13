@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) not_implemented (crates/ish-core/schemas/error-codes.json). The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. */
+/** The failure of error code(s) not_implemented (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. */
 public final class UnimplementedException extends IshException {
   private static final long serialVersionUID = 1L;
 

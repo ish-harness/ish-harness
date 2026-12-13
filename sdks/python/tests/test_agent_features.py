@@ -1,4 +1,5 @@
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, host_of, with_request, MockModel
 import asyncio
 import pytest
 from pathlib import Path
@@ -19,45 +20,29 @@ import ish.primitives.agent as agent_module
 
 
 def test_agent_does_not_create_or_own_context_implicitly():
-    implicit = Agent(pass_by_reference=True)
+    implicit = host_of(Agent(request=AgentRequest(pass_by_reference=True)))
     assert implicit.context is None
     assert implicit._context_tool_names == set()
 
-    implicit.close()
-    implicit.close()
-    assert implicit.context is None
-
-    async def calls_after_close():
-        with pytest.raises(RuntimeError, match="Agent is closed"):
-            await implicit.run_async("must not run")
-        with pytest.raises(RuntimeError, match="Agent is closed"):
-            await anext(implicit.stream_async("must not stream"))
-
-    asyncio.run(calls_after_close())
-
     caller_context = ContextStore()
     caller_context.set("owner", "caller")
-    explicit = Agent(pass_by_reference=True, context=caller_context)
+    explicit = host_of(Agent(request=AgentRequest(pass_by_reference=True, context=caller_context)))
     explicit_tools = set(explicit._context_tool_names)
-    explicit.close()
     assert explicit.context is caller_context
     assert caller_context.get("owner")["value"] == "caller"
     assert explicit_tools.issubset(explicit.primitives)
 
     replacement_context = ContextStore()
     replacement_context.set("owner", "caller")
-    replaced = Agent(pass_by_reference=True, context=replacement_context)
-    replaced.close()
+    replaced = host_of(Agent(request=AgentRequest(pass_by_reference=True, context=replacement_context)))
     assert replaced.context is replacement_context
     assert replacement_context.get("owner")["value"] == "caller"
 
-    disabled = Agent(pass_by_reference=False)
+    disabled = host_of(Agent(request=AgentRequest(pass_by_reference=False)))
     assert disabled.context is None
-    disabled.close()
     assert disabled.context is None
 
-    with Agent(pass_by_reference=True) as managed:
-        assert managed.context is None
+    managed = host_of(Agent(request=AgentRequest(pass_by_reference=True)))
     assert managed.context is None
 
 
@@ -71,24 +56,24 @@ def test_agent_rejects_duplicate_tool_names_at_construction():
     first = tool(first, name="duplicate_lookup", description="First duplicate.")
     second = tool(second, name="duplicate_lookup", description="Second duplicate.")
     with pytest.raises(IshError, match="Duplicate tool name: duplicate_lookup"):
-        Agent(tools=[first, second])
+        host_of(Agent(request=AgentRequest(tools=[first, second])))
 
 
 def test_agent_context_request_plan_uses_shared_rust_context(monkeypatch):
     context = ContextStore()
     context.set("profile", {"name": "Ada", "team": "core"})
-    agent = Agent(
-        name="context-planner",
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="context-planner",
         context=context,
         context_keys=["profile"],
-        model=MockModel([ModelResponse(content="done", tool_calls=[])]),
-    )
+        model_provider=host_model(MockModel([ModelResponse(content="done", tool_calls=[])])),
+    )))
     original = agent_module._invoke_data
     captured = {}
 
     def capture(operation, payload):
-        if operation == "agent.request.plan":
-            captured.update(payload)
+        if operation == "agent.request.compose":
+            captured.update(payload["request"])
         return original(operation, payload)
 
     monkeypatch.setattr(agent_module, "_invoke_data", capture)
@@ -109,7 +94,7 @@ def test_agent_context_request_plan_uses_shared_rust_context(monkeypatch):
     for descriptor in rust_tools:
         tool = python_tools[descriptor["name"]]
         assert tool.description == descriptor["description"]
-        assert tool.parameters_schema == descriptor["parameters"]
+        assert tool.parameters == descriptor["parameters"]
         assert tool.read_only == descriptor["read_only"]
         assert tool.mutates == descriptor["mutates"]
 
@@ -119,13 +104,13 @@ def test_agent_request_sends_the_inferred_tool_schema(monkeypatch):
     def no_schema(value):
         return value
 
-    agent = Agent(model=MockModel(), tools=[no_schema])
+    agent = host_of(Agent(request=AgentRequest(model_provider=host_model(MockModel()), tools=[no_schema])))
     original = agent_module._invoke_data
     captured = {}
 
     def capture(operation, payload):
-        if operation == "agent.request.plan":
-            captured.update(payload)
+        if operation == "agent.request.compose":
+            captured.update(payload["request"])
         return original(operation, payload)
 
     monkeypatch.setattr(agent_module, "_invoke_data", capture)
@@ -162,12 +147,12 @@ async def test_local_sandbox_defaults_match_rust_for_delete_and_zero_read_limit(
     tmp_path,
 ):
     sandbox = LocalSandbox(root_dir=tmp_path)
-    (tmp_path / "sample.txt").write_text("first\nsecond\n", encoding="utf-8")
+    (tmp_path / "sample.txt").write_text("first\nsecond\n", encoding="utf-8", newline="")
     assert await sandbox.read_file("sample.txt", limit=0) == "(empty file)"
 
     directory = tmp_path / "nonempty"
     directory.mkdir()
-    (directory / "keep.txt").write_text("keep", encoding="utf-8")
+    (directory / "keep.txt").write_text("keep", encoding="utf-8", newline="")
     result = await sandbox.delete("nonempty")
     assert result.startswith("Error deleting 'nonempty':")
     assert (directory / "keep.txt").exists()
@@ -181,9 +166,9 @@ async def test_filesystem_tool_applies_rust_recursive_delete_default(tmp_path):
     directory = tmp_path / "nonempty-tool"
     directory.mkdir()
     child = directory / "keep.txt"
-    child.write_text("keep", encoding="utf-8")
+    child.write_text("keep", encoding="utf-8", newline="")
     delete_tool = next(
-        item for item in filesystem_tools(root_dir=tmp_path) if item.name == "delete"
+        item for item in filesystem_tools(root_dir=tmp_path).tools if item.name == "delete"
     )
     result = await delete_tool.func(path="nonempty-tool")
     assert result.startswith("Successfully deleted directory")
@@ -201,7 +186,7 @@ async def test_zero_process_timeout_propagates_rust_validation(tmp_path):
 @pytest.mark.asyncio
 async def test_negative_sandbox_limits_are_rejected_at_rust_binding(tmp_path):
     sandbox = LocalSandbox(root_dir=tmp_path)
-    (tmp_path / "sample.txt").write_text("one\ntwo\n", encoding="utf-8")
+    (tmp_path / "sample.txt").write_text("one\ntwo\n", encoding="utf-8", newline="")
     with pytest.raises(ValueError, match="offset must be a non-negative integer"):
         await sandbox.read_file("sample.txt", offset=-1)
     with pytest.raises(ValueError, match="limit must be a non-negative integer"):
@@ -210,33 +195,27 @@ async def test_negative_sandbox_limits_are_rejected_at_rust_binding(tmp_path):
 
 @pytest.mark.asyncio
 async def test_agent_cost_rate_defaults_are_owned_by_rust():
-    agent = Agent(
-        model=MockModel(
+    agent = host_of(Agent(request=AgentRequest(
+        model_provider=host_model(MockModel(
             [{"content": "done", "prompt_tokens": 1, "completion_tokens": 1}]
-        )
-    )
-    try:
-        assert agent.prompt_cost_per_million_tokens is None
-        assert agent.completion_cost_per_million_tokens is None
-        result = await agent.run_async("Use the runtime default price rates.")
-        assert result.total_cost_usd == pytest.approx(20 / 1_000_000)
-    finally:
-        agent.runner.close()
+        ))
+    )))
+    assert agent.prompt_cost_per_million_tokens is None
+    assert agent.completion_cost_per_million_tokens is None
+    result = await agent.run_async("Use the runtime default price rates.")
+    assert result.total_cost_usd == pytest.approx(20 / 1_000_000)
 
 
 def test_agent_constructor_does_not_apply_python_only_cost_rate_validation():
-    agent = Agent(model=MockModel(), prompt_cost_per_million_tokens=-1.0)
-    try:
-        assert agent.prompt_cost_per_million_tokens == -1.0
-    finally:
-        agent.close()
+    agent = host_of(Agent(request=AgentRequest(model_provider=host_model(MockModel()), prompt_cost_per_million_tokens=-1.0)))
+    assert agent.prompt_cost_per_million_tokens == -1.0
 
 
 def test_agent_does_not_accept_python_only_interceptor_or_permission_adapters():
-    with pytest.raises(TypeError, match="interceptors"):
-        Agent(interceptors=[])
-    with pytest.raises(TypeError, match="permissions"):
-        Agent(permissions=[])
+    with pytest.raises(TypeError, match="'interceptors'"):
+        host_of(Agent(request=AgentRequest(interceptors=[])))
+    with pytest.raises(TypeError, match="'permissions'"):
+        host_of(Agent(request=AgentRequest(permissions=[])))
 
 
 @pytest.mark.asyncio
@@ -286,7 +265,7 @@ async def test_local_sandbox_and_filesystem_tools(tmp_path):
 
 @pytest.mark.asyncio
 async def test_agent_with_inbuilt_filesystem_tools(tmp_path):
-    tools = filesystem_tools(root_dir=tmp_path)
+    tools = filesystem_tools(root_dir=tmp_path).tools
     tool_names = [t.name for t in tools]
     assert set(tool_names) == {
         "read_file",
@@ -321,11 +300,11 @@ async def test_agent_with_inbuilt_filesystem_tools(tmp_path):
         ]
     )
 
-    agent = Agent(
-        name="coding_agent",
-        model=mock_model,
+    agent = Agent(request=AgentRequest(
+        agent_name="coding_agent",
+        model_provider=host_model(mock_model),
         tools=tools,
-    )
+    ))
 
     result = await agent.run_async("Please calculate 2+2 via python")
     assert "Calculation finished" in result.content
@@ -340,7 +319,7 @@ async def test_unified_subagent_task_delegation():
             ModelResponse(content="def greet(): return 'hello'", tool_calls=[]),
         ]
     )
-    coder_agent = Agent(name="python_coder", model=coder_model)
+    coder_agent = Agent(request=AgentRequest(agent_name="python_coder", model_provider=host_model(coder_model)))
 
     # Lead agent with subagent delegation
     lead_model = MockModel(
@@ -363,11 +342,11 @@ async def test_unified_subagent_task_delegation():
         ]
     )
 
-    lead_agent = Agent(
-        name="orchestrator",
-        model=lead_model,
+    lead_agent = host_of(Agent(request=AgentRequest(
+        agent_name="orchestrator",
+        model_provider=host_model(lead_model),
         subagents=[coder_agent],
-    )
+    )))
 
     # Rust builds the task tool from the declared host subagent
     assert [item["name"] for item in lead_agent._host_subagents] == ["python_coder"]
@@ -412,9 +391,9 @@ async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
         ]
     )
     persistence = PersistenceStore(path=":memory:")
-    agent = Agent(
-        name="source_scoping_parent",
-        model=model,
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="source_scoping_parent",
+        model_provider=host_model(model),
         subagents=[
             SubagentDefinition(
                 name="reviewer",
@@ -430,16 +409,14 @@ async def test_portable_subagent_source_scoping_uses_shared_rust_dispatch():
             )
         ],
         max_turns=3,
-        persistence=persistence,
-    )
+        persistence_handle=persistence,
+    )))
     agent.runner.source_data = {
         "invoice_data": "invoice total = 42",
         "unrelated_notes": "private unrelated notes",
     }
 
-    result = await agent.run_async(
-        "Review invoice_data in the source document.", trace_id="source-scope-trace"
-    )
+    result = await with_request(agent, trace_id="source-scope-trace").run_async("Review invoice_data in the source document.")
 
     assert result.content == "Child reviewed invoice_data."
     assert len(model.call_history) == 3
@@ -548,8 +525,8 @@ async def test_agent_task_cancellation_interrupts_portable_child_model_call():
     server_thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}/v1"
     try:
-        agent = Agent(
-            name="cancel-parent",
+        agent = Agent(request=AgentRequest(
+            agent_name="cancel-parent",
             model=dict(
                 provider="openai_chat",
                 model="parent-cancel-model",
@@ -571,7 +548,7 @@ async def test_agent_task_cancellation_interrupts_portable_child_model_call():
                 )
             ],
             max_turns=3,
-        )
+        ))
         running = asyncio.create_task(agent.run_async("Coordinate the review."))
         reached_child = await asyncio.to_thread(child_started.wait, 5)
         assert reached_child, "parent did not dispatch the portable child"

@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param durationMs the duration_ms member
+ * @param error the error member (optional)
+ * @param handle the handle member
+ * @param input the input member
+ * @param output the output member (optional)
+ * @param status the status member
+ * @param stepKey the step_key member
+ * @param stepName the step_name member
+ * @param workflowId the workflow_id member
+ */
 public record WorkflowCallbackStepFinishRequest(
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.ALWAYS) Double durationMs,
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
@@ -17,18 +29,20 @@ public record WorkflowCallbackStepFinishRequest(
     @JsonProperty("step_name") @JsonInclude(JsonInclude.Include.ALWAYS) String stepName,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workflowId
 ) {
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.durationMs = durationMs;
@@ -55,57 +69,112 @@ public record WorkflowCallbackStepFinishRequest(
     private String stepName = "";
     private String workflowId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets input.
+     *
+     * @param value the input member
+     * @return this builder
+     */
     public Builder input(Object value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member (optional)
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(Object value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value the step_key member
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
-    /** Sets {@code durationMs} from a Duration. */
-    public Builder duration(java.time.Duration value) {
-      this.durationMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Builds the WorkflowCallbackStepFinishRequest.
+     *
+     * @return the value
+     */
     public WorkflowCallbackStepFinishRequest build() {
       return new WorkflowCallbackStepFinishRequest(durationMs, error, handle, input, output, status, stepKey, stepName, workflowId);
     }

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param data The data of the tool operation's response
+ * @param tool An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload and result_text_field; other members are ignored.
+ */
 public record ToolOperationResultRequest(
     @JsonProperty("data") @JsonInclude(JsonInclude.Include.NON_NULL) Object data,
     @JsonProperty("tool") @JsonInclude(JsonInclude.Include.ALWAYS) ToolOperationResultRequestTool tool
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.data = data;
@@ -28,16 +41,35 @@ public record ToolOperationResultRequest(
     private Object data;
     private ToolOperationResultRequestTool tool;
 
+    private Builder() {}
+
+    /**
+     * Sets data.
+     *
+     * @param value The data of the tool operation's response
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets tool.
+     *
+     * @param value An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload and result_text_field; other members are ignored.
+     * @return this builder
+     */
     public Builder tool(ToolOperationResultRequestTool value) {
       this.tool = value;
       return this;
     }
 
+    /**
+     * Builds the ToolOperationResultRequest.
+     *
+     * @return the value
+     */
     public ToolOperationResultRequest build() {
       return new ToolOperationResultRequest(data, tool);
     }

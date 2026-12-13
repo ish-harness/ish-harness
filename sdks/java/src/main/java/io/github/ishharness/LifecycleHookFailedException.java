@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) lifecycle_hook_failed (crates/ish-core/schemas/error-codes.json). agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message. */
+/** The failure of error code(s) lifecycle_hook_failed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message. */
 public final class LifecycleHookFailedException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -28,7 +28,7 @@ public final class LifecycleHookFailedException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Sandbox handle to bind each tool to (written into the tool's base_payload).
+ * @param tool the tool member (optional)
+ */
 public record SandboxToolsRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
     @JsonProperty("tool") @JsonInclude(JsonInclude.Include.NON_NULL) String tool
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record SandboxToolsRequest(
     private String handle;
     private String tool;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Sandbox handle to bind each tool to (written into the tool's base_payload).
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets tool.
+     *
+     * @param value the tool member (optional)
+     * @return this builder
+     */
     public Builder tool(String value) {
       this.tool = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxToolsRequest.
+     *
+     * @return the value
+     */
     public SandboxToolsRequest build() {
       return new SandboxToolsRequest(handle, tool);
     }

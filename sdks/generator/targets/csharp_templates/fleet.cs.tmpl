@@ -5,6 +5,12 @@ using System.Text.Json;
 
 namespace Ish.Harness;
 
+/// <summary>Runs one delegated job and returns the subagent output; the token is cancelled when Rust cancels the job or closes the fleet.</summary>
+public delegate string SubagentHandler(CancellationToken cancellationToken, string prompt);
+
+/// <summary>The asynchronous form of <see cref="SubagentHandler"/>.</summary>
+public delegate ValueTask<string> AsyncSubagentHandler(CancellationToken cancellationToken, string prompt);
+
 /// <summary>Runs host subagents as background jobs. Rust owns the job threads, job state, cancellation and drain
 /// (ish_ffi_async_jobs_open_fleet_completion and the async_fleet.* operations); the host supplies only the named
 /// subagent handlers. Each job is one completion request, served on the thread pool with its own CancellationToken,
@@ -12,7 +18,7 @@ namespace Ish.Harness;
 public sealed class AsyncDelegationFleet : IDisposable
 {
     private readonly IshClient client;
-    private readonly Dictionary<string, Func<CancellationToken, string, ValueTask<string>>> subagents;
+    private readonly Dictionary<string, AsyncSubagentHandler> subagents;
     private readonly object gate = new();
     private readonly object closeGate = new();
     private bool closed;
@@ -21,14 +27,13 @@ public sealed class AsyncDelegationFleet : IDisposable
     /// <summary>Opens a fleet serving the given subagents (name to handler). databasePath, when set, selects a durable
     /// SQLite job store. A handler returns the subagent output; its token is cancelled when Rust cancels the job or
     /// closes the fleet, and a handler that then throws makes the job count as cancelled.</summary>
-    public AsyncDelegationFleet(IshClient client, IReadOnlyDictionary<string, Func<CancellationToken, string, ValueTask<string>>> subagents, string? databasePath = null,
+    public AsyncDelegationFleet(IReadOnlyDictionary<string, AsyncSubagentHandler> subagents, string? databasePath = null,
         long? maxConcurrency = null, string? sqliteSynchronous = null)
     {
-        ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(subagents);
         foreach (var (name, handler) in subagents)
             if (handler is null) throw new ArgumentNullException(nameof(subagents), $"subagent callback must not be null: {name}");
-        this.client = client;
+        client = Functions.ProcessClient;
         this.subagents = new(subagents, StringComparer.Ordinal);
         var payload = IshJson.Bytes(new AsyncJobsOpenFleetRequest { Subagents = [.. this.subagents.Keys], DbPath = databasePath,
             MaxConcurrency = maxConcurrency, SqliteSynchronous = sqliteSynchronous });
@@ -46,7 +51,7 @@ public sealed class AsyncDelegationFleet : IDisposable
     // Serves one job: name is the subagent, args carries the prompt; the result is the subagent output as a JSON string.
     private async Task<string?> Serve(string name, string args, CancellationToken cancellationToken)
     {
-        Func<CancellationToken, string, ValueTask<string>>? handler;
+        AsyncSubagentHandler? handler;
         lock (gate)
         {
             subagents.TryGetValue(name, out handler);
@@ -67,34 +72,31 @@ public sealed class AsyncDelegationFleet : IDisposable
     }
 
     /// <summary>Opens a fleet serving synchronous subagent handlers (see the asynchronous form).</summary>
-    public AsyncDelegationFleet(IshClient client, IReadOnlyDictionary<string, Func<CancellationToken, string, string>> subagents, string? databasePath = null,
+    public AsyncDelegationFleet(IReadOnlyDictionary<string, SubagentHandler> subagents, string? databasePath = null,
         long? maxConcurrency = null, string? sqliteSynchronous = null)
-        : this(client, (subagents ?? throw new ArgumentNullException(nameof(subagents))).ToDictionary(pair => pair.Key, pair => Lift(pair.Value), StringComparer.Ordinal),
+        : this((subagents ?? throw new ArgumentNullException(nameof(subagents))).ToDictionary(pair => pair.Key, pair => Lift(pair.Value), StringComparer.Ordinal),
             databasePath, maxConcurrency, sqliteSynchronous)
     {
     }
 
     /// <summary>RegisterSubagent with a synchronous handler.</summary>
-    public void RegisterSubagent(string name, Func<CancellationToken, string, string> callback) => RegisterSubagent(name, Lift(callback));
+    public void RegisterSubagent(string name, SubagentHandler handler) => RegisterSubagent(name, Lift(handler));
 
-    private static Func<CancellationToken, string, ValueTask<string>> Lift(Func<CancellationToken, string, string> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        return (token, prompt) => ValueTask.FromResult(handler(token, prompt));
-    }
+    private static AsyncSubagentHandler Lift(SubagentHandler handler) => handler is null ? throw new ArgumentNullException(nameof(handler))
+        : (token, prompt) => ValueTask.FromResult(handler(token, prompt));
 
     /// <summary>Adds (or replaces) a subagent of the running fleet: Rust validates the name and accepts launches for it from
     /// now on (async_fleet.register_subagent); the handler is installed before Rust learns the name, so no launch misses it.
     /// Safe to call while jobs run.</summary>
-    public void RegisterSubagent(string name, Func<CancellationToken, string, ValueTask<string>> callback)
+    public void RegisterSubagent(string name, AsyncSubagentHandler handler)
     {
         ArgumentNullException.ThrowIfNull(name);
-        ArgumentNullException.ThrowIfNull(callback);
-        Func<CancellationToken, string, ValueTask<string>>? previous;
+        ArgumentNullException.ThrowIfNull(handler);
+        AsyncSubagentHandler? previous;
         lock (gate)
         {
             subagents.TryGetValue(name, out previous);
-            subagents[name] = callback;
+            subagents[name] = handler;
         }
         try { client.AsyncFleetRegisterSubagent(new AsyncFleetRegisterSubagentRequest { Handle = Handle, Name = name }); }
         catch
@@ -110,8 +112,8 @@ public sealed class AsyncDelegationFleet : IDisposable
 
     /// <summary>Rust's fleet tool definitions, untouched: agent.run executes each descriptor's operation inside Rust, so Rust
     /// answers the model and schedules or cancels the job itself.</summary>
-    public IReadOnlyList<AgentTool> GetTools() =>
-        AgentTool.FromDescriptors(client.AsyncFleetToolDefinitions(new AsyncFleetToolDefinitionsRequest { Handle = Handle }).Tools);
+    public IReadOnlyList<Tool> GetTools() =>
+        Tool.FromDescriptors(client.AsyncFleetToolDefinitions(new AsyncFleetToolDefinitionsRequest { Handle = Handle }).Tools);
 
     /// <summary>Starts a job for a registered subagent and returns Rust's job record.</summary>
     public AsyncFleetLaunchResponse Launch(string subagentName, string prompt) =>
@@ -121,7 +123,7 @@ public sealed class AsyncDelegationFleet : IDisposable
     public AsyncFleetCancelResponse Cancel(string jobId) => client.AsyncFleetCancel(new AsyncFleetCancelRequest { Handle = Handle, JobId = jobId });
 
     /// <summary>Returns one job record, or null when the id is unknown.</summary>
-    public AsyncFleetGetResponseJob? Get(string jobId) => client.AsyncFleetGet(new AsyncFleetGetRequest { Handle = Handle, JobId = jobId }).Job;
+    public AsyncJob? Get(string jobId) => client.AsyncFleetGet(new AsyncFleetGetRequest { Handle = Handle, JobId = jobId }).Job;
 
     /// <summary>Returns every job record.</summary>
     public IReadOnlyList<AsyncFleetListResponseJobsItem> List() => client.AsyncFleetList(new AsyncFleetListRequest { Handle = Handle }).Jobs;
@@ -129,6 +131,9 @@ public sealed class AsyncDelegationFleet : IDisposable
     /// <summary>Waits until no job is running or timeoutSeconds elapsed (Rust validates it; null uses its default) and reports whether the fleet is idle.</summary>
     public AsyncFleetDrainResponse Drain(double? timeoutSeconds = null) =>
         client.AsyncFleetDrain(new AsyncFleetDrainRequest { Handle = Handle, TimeoutSeconds = timeoutSeconds });
+
+    /// <summary>The asynchronous form of Drain: the wait runs on the thread pool.</summary>
+    public Task<AsyncFleetDrainResponse> DrainAsync(double? timeoutSeconds = null) => Task.Run(() => Drain(timeoutSeconds));
 
     /// <summary>Cancels running jobs, waits for their handlers and releases the fleet. Idempotent. A failed close leaves the
     /// fleet open, so Close can be called again. Disposing the client does not close its fleets: close them first.</summary>
@@ -146,6 +151,9 @@ public sealed class AsyncDelegationFleet : IDisposable
             while (serving > 0) Monitor.Wait(gate);
         }
     }
+
+    /// <summary>The asynchronous form of Close: the wait runs on the thread pool.</summary>
+    public Task CloseAsync() => Task.Run(Close);
 
     /// <summary>Closes the fleet; a failure to close, or a client that was disposed first, is swallowed (call Close to observe it).</summary>
     public void Dispose()

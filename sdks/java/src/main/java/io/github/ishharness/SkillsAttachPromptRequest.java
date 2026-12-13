@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param catalogPrompt the catalog_prompt member (optional)
+ * @param prompt the prompt member (optional)
+ */
 public record SkillsAttachPromptRequest(
     @JsonProperty("catalog_prompt") @JsonInclude(JsonInclude.Include.NON_NULL) String catalogPrompt,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.NON_NULL) String prompt
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.catalogPrompt = catalogPrompt;
@@ -28,16 +41,35 @@ public record SkillsAttachPromptRequest(
     private String catalogPrompt;
     private String prompt;
 
+    private Builder() {}
+
+    /**
+     * Sets catalogPrompt.
+     *
+     * @param value the catalog_prompt member (optional)
+     * @return this builder
+     */
     public Builder catalogPrompt(String value) {
       this.catalogPrompt = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member (optional)
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsAttachPromptRequest.
+     *
+     * @return the value
+     */
     public SkillsAttachPromptRequest build() {
       return new SkillsAttachPromptRequest(catalogPrompt, prompt);
     }

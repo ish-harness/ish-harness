@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param arguments the arguments member
+ * @param handle the handle member
+ * @param subagents the subagents member (optional)
+ * @param toolName the tool_name member
+ */
 public record AsyncJobsToolActionRequest(
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> arguments,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> subagents,
     @JsonProperty("tool_name") @JsonInclude(JsonInclude.Include.ALWAYS) AsyncJobsToolActionRequestToolName toolName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.arguments = arguments;
@@ -34,26 +49,57 @@ public record AsyncJobsToolActionRequest(
     private List<String> subagents;
     private AsyncJobsToolActionRequestToolName toolName;
 
+    private Builder() {}
+
+    /**
+     * Sets arguments.
+     *
+     * @param value the arguments member
+     * @return this builder
+     */
     public Builder arguments(Map<String, Object> value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value the subagents member (optional)
+     * @return this builder
+     */
     public Builder subagents(List<String> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Sets toolName.
+     *
+     * @param value the tool_name member
+     * @return this builder
+     */
     public Builder toolName(AsyncJobsToolActionRequestToolName value) {
       this.toolName = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsToolActionRequest.
+     *
+     * @return the value
+     */
     public AsyncJobsToolActionRequest build() {
       return new AsyncJobsToolActionRequest(arguments, handle, subagents, toolName);
     }

@@ -11,31 +11,37 @@ public class IshException extends RuntimeException {
   private final String code;
   private final transient JsonNode details;
 
-  /** A failure without an envelope. */
+  /** A failure without a code. */
   public IshException(String message) {
     this(message, null, null, null, null);
   }
 
-  /** A failure with a cause and no envelope. */
-  public IshException(String message, Throwable cause) {
+  /** The error a host raises: message, code, details and the exception that caused it (getCause). The kernel reports
+   * code and details to Rust. */
+  public IshException(String message, String code, JsonNode details, Throwable cause) {
+    this(message, null, code, details, cause);
+  }
+
+  // A failure with a cause and no envelope.
+  IshException(String message, Throwable cause) {
     this(message, null, null, null, cause);
   }
 
-  /** A failure; cause is a host-callback or decoding failure, when that is what stopped the call. */
-  public IshException(String message, String responseJson, Throwable cause) {
+  // A failure; cause is a host-callback or decoding failure, when that is what stopped the call.
+  IshException(String message, String responseJson, Throwable cause) {
     this(message, responseJson, null, null, cause);
   }
 
-  /** A failure with every envelope member. */
-  public IshException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
+  // A failure with every envelope member.
+  IshException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
     super(message, cause);
     this.responseJson = responseJson;
     this.code = code;
     this.details = details;
   }
 
-  /** The raw envelope, when there was one. */
-  public String responseJson() {
+  // The raw envelope, when there was one (diagnostics).
+  String responseJson() {
     return responseJson;
   }
 
@@ -65,37 +71,37 @@ public class IshException extends RuntimeException {
   }
 
   /** A details member, or null when the envelope has none. */
-  protected JsonNode detail(String name) {
+  JsonNode detail(String name) {
     return details != null && details.isObject() && details.hasNonNull(name) ? details.get(name) : null;
   }
 
   /** A text details member, or null. */
-  protected String detailText(String name) {
+  String detailText(String name) {
     JsonNode value = detail(name);
     return value != null && value.isTextual() ? value.textValue() : null;
   }
 
   /** An integer details member, or null. */
-  protected Long detailLong(String name) {
+  Long detailLong(String name) {
     JsonNode value = detail(name);
     return value != null && value.canConvertToLong() && value.isIntegralNumber() ? value.longValue() : null;
   }
 
   /** A numeric details member, or null. */
-  protected Double detailDouble(String name) {
+  Double detailDouble(String name) {
     JsonNode value = detail(name);
     return value != null && value.isNumber() ? value.doubleValue() : null;
   }
 
   /** A boolean details member, or null. */
-  protected Boolean detailBoolean(String name) {
+  Boolean detailBoolean(String name) {
     JsonNode value = detail(name);
     return value != null && value.isBoolean() ? value.booleanValue() : null;
   }
 
   /** The typed exception of a failed envelope's code (crates/ish-core/schemas/error-codes.json); a code with no type, or none,
    * is an IshException. cause is the host exception kept under details.callback_id, if any. */
-  public static IshException fromEnvelope(String message, String responseJson, String code, JsonNode details, Throwable cause) {
+  static IshException fromEnvelope(String message, String responseJson, String code, JsonNode details, Throwable cause) {
     return switch (code == null ? "" : code) {
       case "approval_required" -> new ApprovalRequiredException(message, responseJson, code, details, cause);
       case "budget_exceeded" -> new BudgetExceededException(message, responseJson, code, details, cause);

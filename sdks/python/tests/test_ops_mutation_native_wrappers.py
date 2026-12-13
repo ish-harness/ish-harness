@@ -4,10 +4,10 @@ The native classes reach Rust through the C ABI dispatcher; ``ISH_ABI_MUTATE`` p
 """
 
 
+from ish.functions import run_eval_suite
 import json
 
 from ish import EvaluationClient
-from ish.evaluation import build_eval_artifact
 from ish.integrations.persistence import PersistenceStore
 from ish import MetricsInterceptor
 from ish.primitives.permissions import DataPlanePolicy
@@ -39,7 +39,7 @@ def test_intent_update_returns_rust_sequence(tmp_path):
 
 def test_eval_run_save_get_list_round_trip(tmp_path):
     logger = PersistenceStore(path=str(tmp_path / "runs.db"))
-    artifact = build_eval_artifact(
+    artifact = run_eval_suite(cases=
         [{"id": "c", "observed": {"content": "ok", "history": [], "total_tokens": 1}, "expected": {"expected_output_contains": "ok"}}]
     )
     evaluation = EvaluationClient()

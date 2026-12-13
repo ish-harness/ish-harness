@@ -58,7 +58,7 @@ class PortAgentHttpServerTest {
 
   /** Opens and starts a server with options, runs body and stops the server. */
   private static void serve(HttpAgentAdapter adapter, HttpServerOptions options, ServerBody body) throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var server = new AgentHttpServer(ish, adapter, options);
       try {
         HttpServerStartResponse started = server.start();
@@ -113,7 +113,7 @@ class PortAgentHttpServerTest {
     }
 
     HttpAgentAdapter build() {
-      return new HttpAgentAdapter(run, stream, events, lookupApproval, resume, onApprovalRequired);
+      return new HttpAgentAdapter(run, stream, events, lookupApproval, resume, onApprovalRequired, null, null, null, null, null, null);
     }
   }
 
@@ -123,7 +123,7 @@ class PortAgentHttpServerTest {
 
   @Test
   void theSettingsCarryRustsDefaultsAndNothingListensBeforeStart() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var server = new AgentHttpServer(ish, echo().build(), null);
       assertEquals("127.0.0.1", server.settings().host());
       assertEquals(8000L, server.settings().port());
@@ -138,7 +138,7 @@ class PortAgentHttpServerTest {
 
   @Test
   void startBindsAFreePortAndStopEndsTheListener() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var server = new AgentHttpServer(ish, echo().build(), port0().build());
       HttpServerStartResponse started = server.start();
       assertTrue(started.listening());
@@ -153,7 +153,7 @@ class PortAgentHttpServerTest {
 
   @Test
   void runWithoutAHandlerIsRefusedByRust() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       assertThrows(IshException.class, () -> new AgentHttpServer(ish, new Adapter().build(), null));
     }
   }

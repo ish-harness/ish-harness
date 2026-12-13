@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param executionClaims the execution_claims member
+ * @param steps the steps member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceWorkflowStepsResponse(
     @JsonProperty("execution_claims") @JsonInclude(JsonInclude.Include.ALWAYS) List<PersistenceWorkflowStepsResponseExecutionClaimsItem> executionClaims,
     @JsonProperty("steps") @JsonInclude(JsonInclude.Include.ALWAYS) List<PersistenceWorkflowStepsResponseStepsItem> steps
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.executionClaims = executionClaims;
@@ -29,16 +42,35 @@ public record PersistenceWorkflowStepsResponse(
     private List<PersistenceWorkflowStepsResponseExecutionClaimsItem> executionClaims = List.of();
     private List<PersistenceWorkflowStepsResponseStepsItem> steps = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets executionClaims.
+     *
+     * @param value the execution_claims member
+     * @return this builder
+     */
     public Builder executionClaims(List<PersistenceWorkflowStepsResponseExecutionClaimsItem> value) {
       this.executionClaims = value;
       return this;
     }
 
+    /**
+     * Sets steps.
+     *
+     * @param value the steps member
+     * @return this builder
+     */
     public Builder steps(List<PersistenceWorkflowStepsResponseStepsItem> value) {
       this.steps = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceWorkflowStepsResponse.
+     *
+     * @return the value
+     */
     public PersistenceWorkflowStepsResponse build() {
       return new PersistenceWorkflowStepsResponse(executionClaims, steps);
     }

@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   Agent, AgentRequest, AsyncHandlerInSyncCallError, BlockingCallInAsyncContextError, DataPlanePolicy, DurableWorkflow,
-  HostSubagent, IshClient, PersistenceStore, TransactionalSideEffect, openStorageConnector,
+  HostSubagent, IshClient, PersistenceStore, TransactionalSideEffect,
 } from "../dist/index.js";
+import { hostModel } from "./fixtures/host-model.mjs";
 
 const reply = (content, calls = []) => ({ content, tool_calls: calls, prompt_tokens: 1, completion_tokens: 1 });
 const call = (name, args = {}) => ({ id: "c1", name, arguments: args });
@@ -27,8 +28,8 @@ const toolNames = (request) => (request?.tools ?? []).map((tool) => tool.functio
 
 test("IshClient has every agent call form, and each gives the Agent's events and result", async () => {
   const client = new IshClient();
-  const agentOf = () => new Agent({ model: scripted("echo"), tools: [echo()] });
-  const requestOf = () => new AgentRequest({ user_prompt: "go", model: scripted("echo") }).addTool(echo());
+  const agentOf = () => new Agent(client, { model_provider: hostModel(scripted("echo")), tools: [echo()] });
+  const requestOf = () => new AgentRequest({ user_prompt: "go", model_provider: hostModel(scripted("echo")) }).addTool(echo());
   const expected = ["tool_start", "tool_end", "token", "done"];
   for (const [target, first] of [[() => agentOf(), "go"], [() => client, null]]) {
     const arg = () => first ?? requestOf();
@@ -57,8 +58,8 @@ test("the policy forms take one policy shape on the Agent and the client: a valu
   for (const object of ["agent", "client"]) {
     const counts = [];
     const make = () => (object === "agent"
-      ? [new Agent({ model: scripted("echo"), tools: [echo()], sanitize_literal_arguments: true }), "go"]
-      : [client, new AgentRequest({ user_prompt: "go", model: scripted("echo"), sanitize_literal_arguments: true }).addTool(echo())]);
+      ? [new Agent(client, { model_provider: hostModel(scripted("echo")), tools: [echo()], sanitize_literal_arguments: true }), "go"]
+      : [client, new AgentRequest({ user_prompt: "go", model_provider: hostModel(scripted("echo")), sanitize_literal_arguments: true }).addTool(echo())]);
     const counted = (answer) => { let n = 0; counts.push(() => n); return () => (n += 1, answer()); };
     let [target, first] = make();
     assert.equal(target.runWithPolicy(first, counted(() => true)).content, "done");
@@ -92,10 +93,10 @@ test("the Agent and the AgentRequest register tools, workflows and subagents one
   const seen = [];
   for (const register of [single, list]) {
     let model = scripted();
-    register(new Agent()).run("go", { model });
+    register(new Agent(client, { model_provider: hostModel(model) })).run("go");
     seen.push(toolNames(model.requests[0]));
     model = scripted();
-    await client.runAsync(register(new AgentRequest({ user_prompt: "go", model })));
+    await client.runAsync(register(new AgentRequest({ user_prompt: "go", model_provider: hostModel(model) })));
     seen.push(toolNames(model.requests[0]));
   }
   assert.deepEqual(seen[0], ["echo", "lookup", "publish", "task"]);
@@ -107,9 +108,9 @@ test("a client request carries host subagents, the lifecycle hook and host persi
   const client = new IshClient();
   const delegated = [], stages = [], traces = [];
   const request = () => new AgentRequest({
-    user_prompt: "go", model: scripted("task", { subagent_name: "helper", prompt: "work" }),
+    user_prompt: "go", model_provider: hostModel(scripted("task", { subagent_name: "helper", prompt: "work" })),
     lifecycle: (event) => { stages.push(event.event ?? event.stage ?? "event"); },
-    persistence: { startTrace: (fields) => { traces.push(fields.trace_id); } },
+    host_persistence: { startTrace: (fields) => { traces.push(fields.trace_id); } },
   }).addSubagent(new HostSubagent({ name: "helper", description: "Helps", execute: (task) => (delegated.push(task), "helped") }));
   assert.equal(client.run(request()).content, "done");
   assert.equal((await client.runAsync(request())).content, "done");
@@ -120,31 +121,33 @@ test("a client request carries host subagents, the lifecycle hook and host persi
 });
 
 test("a host draft model serves Rust's __ish_draft_model requests, synchronously or asynchronously", async () => {
+  const client = new IshClient();
   for (const asynchronous of [false, true]) {
     const drafts = [];
     const draft = { generate: (request) => (drafts.push(request), asynchronous ? later(reply("draft")) : reply("draft")) };
-    const options = { model: scripted("echo"), tools: [{ ...echo(), read_only: true }], speculative_draft_model: draft };
-    const result = asynchronous ? await new Agent(options).runAsync("go") : new Agent(options).run("go");
+    const options = { model_provider: hostModel(scripted("echo")), tools: [{ ...echo(), read_only: true }], draft_model_provider: hostModel(draft) };
+    const result = asynchronous ? await new Agent(client, options).runAsync("go") : new Agent(client, options).run("go");
     assert.equal(result.content, "done");
     assert.ok(drafts.length > 0);
   }
   const pending = { generate: () => later(reply("draft")) };
-  assert.throws(() => new Agent({ model: scripted("echo"), tools: [{ ...echo(), read_only: true }], speculative_draft_model: pending }).run("go"),
+  assert.throws(() => new Agent(client, { model_provider: hostModel(scripted("echo")), tools: [{ ...echo(), read_only: true }], draft_model_provider: hostModel(pending) }).run("go"),
     AsyncHandlerInSyncCallError);
+  client.close();
 });
 
 test("durable workflow runs, host steps and side effects have a blocking form and an Async form", async () => {
   const client = new IshClient();
   const store = new PersistenceStore(client, { mode: "Memory" });
   try {
-    const graph = (id) => DurableWorkflow.withPersistenceStore(store, id).entry("start").addStep("start", () => ({ value: 7 }))
+    const graph = (id) => new DurableWorkflow(new IshClient(), id, { persistence: store }).entry("start").addStep("start", () => ({ value: 7 }))
       .addEdge("start", "END");
     assert.equal(graph("blocking").run({}).state.value, 7);
     assert.equal((await graph("async").runAsync({})).state.value, 7);
-    const pendingStep = DurableWorkflow.withPersistenceStore(store, "pending").entry("start").addStep("start", () => later({ value: 1 }))
+    const pendingStep = new DurableWorkflow(new IshClient(), "pending", { persistence: store }).entry("start").addStep("start", () => later({ value: 1 }))
       .addEdge("start", "END");
     assert.throws(() => pendingStep.run({}), AsyncHandlerInSyncCallError);
-    const workflow = DurableWorkflow.withPersistenceStore(store, "steps");
+    const workflow = new DurableWorkflow(new IshClient(), "steps", { persistence: store });
     assert.equal(workflow.runHostStep({ stepName: "a", stepKey: "a", input: { n: 1 } }, (input) => ({ seen: input.n })).output.seen, 1);
     assert.equal((await workflow.runHostStepAsync({ stepName: "b", stepKey: "b", input: { n: 2 } }, async (input) => ({ seen: input.n }))).output.seen, 2);
     const effect = new TransactionalSideEffect(store);
@@ -173,10 +176,10 @@ test("a blocking workflow run serves the workflow's host storage connector on th
     scan: (collection) => [...records.entries()].filter(([key]) => key.startsWith(`${collection}/`)).map(([, record]) => record),
     delete: (collection, key) => records.delete(at(collection, key)),
   };
-  const synchronous = openStorageConnector(client, connector, { mode: "Memory" });
-  const pending = openStorageConnector(client, Object.fromEntries(Object.entries(connector)
+  const synchronous = client.openStorageConnector(connector, { mode: "Memory" });
+  const pending = client.openStorageConnector(Object.fromEntries(Object.entries(connector)
     .map(([name, method]) => [name, async (...args) => method(...args)])), { mode: "Memory" });
-  const run = (store, id) => DurableWorkflow.withPersistenceStore(store, id).entry("start").addStep("start", () => ({ value: 1 }))
+  const run = (store, id) => new DurableWorkflow(new IshClient(), id, { persistence: store }).entry("start").addStep("start", () => ({ value: 1 }))
     .addEdge("start", "END").run({});
   try {
     assert.equal(run(synchronous, "sync-connector").state.value, 1);
@@ -192,7 +195,7 @@ test("a blocking workflow run serves the workflow's host storage connector on th
 test("IshClient runs a workflow graph whose steps the host serves, blocking and asynchronously", async () => {
   const client = new IshClient();
   const store = new PersistenceStore(client, { mode: "Memory" });
-  const graph = DurableWorkflow.withPersistenceStore(store, "shape").entry("start").addStep("start", "start").addEdge("start", "END").graph();
+  const graph = new DurableWorkflow(new IshClient(), "shape", { persistence: store }).entry("start").addStep("start", () => ({})).addEdge("start", "END").graph();
   try {
     const blocking = client.workflowGraphRunHandlers({ handle: store.handle, workflow_id: "g-blocking", graph, initial_state: {} }, { start: () => ({ value: 3 }) });
     const viaAsync = await client.workflowGraphRunHandlersAsync({ handle: store.handle, workflow_id: "g-async", graph, initial_state: {} }, { start: async () => ({ value: 3 }) });
@@ -244,7 +247,8 @@ test("McpServer, A2ARouter and ACPServer calls have a blocking form and an Async
     assert.throws(() => router.request("client", "slow", "delegate", {}), AsyncHandlerInSyncCallError);
     assert.equal((await router.requestAsync("client", "slow", "delegate", {})).result, "late");
     for (const answer of [(prompt) => `echo ${prompt}`, (prompt) => later(`echo ${prompt}`)]) {
-      const acp = new ACPServer(client, answer);
+      const acp = new ACPServer(client);
+      acp.setRunner(answer);
       try {
         const created = acp.handleRpc(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "session/create" }));
         const prompt = JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/prompt",

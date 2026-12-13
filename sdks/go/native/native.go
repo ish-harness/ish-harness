@@ -17,10 +17,10 @@ import (
 )
 
 // ABIMajor is the ABI major version recorded in sdks/c/abi/operations.json.
-const ABIMajor uint32 = 1
+const ABIMajor uint32 = 2
 
 // ABIMinor is the first ABI minor that has every operation and host-callback behaviour this SDK uses.
-const ABIMinor uint32 = 118
+const ABIMinor uint32 = 0
 
 // Lib is a loaded ISH native library.
 type Lib struct{ p *C.IshLib }
@@ -123,6 +123,13 @@ func (l *Lib) CallbackRejectAsync(id uint64) int32 {
 	return int32(C.ish_go_callback_reject_async(l.p, C.uint64_t(id)))
 }
 
+// CallbackChunk wraps ish_ffi_callback_chunk.
+func (l *Lib) CallbackChunk(id uint64, text string) int32 {
+	cText := C.CString(text)
+	defer C.free(unsafe.Pointer(cText))
+	return int32(C.ish_go_callback_chunk(l.p, C.uint64_t(id), cText))
+}
+
 // CancellationTokenCreate wraps ish_ffi_cancellation_token_create.
 func (l *Lib) CancellationTokenCreate() uint64 {
 	return uint64(C.ish_go_cancellation_token_create(l.p))
@@ -192,6 +199,13 @@ func (l *Lib) HttpServerOpenCompletion(payload string, user uintptr, token *Toke
 	cPayload := C.CString(payload)
 	defer C.free(unsafe.Pointer(cPayload))
 	return l.take(C.ish_go_http_server_open_completion(l.p, cPayload, C.uintptr_t(user), token.ptr(), C.uint32_t(callbackTimeoutMs), C.uint32_t(handlers)))
+}
+
+// HostCallbackOpenCompletion wraps ish_ffi_host_callback_open_completion (notify is goIshCompletion; arguments it does not take are ignored).
+func (l *Lib) HostCallbackOpenCompletion(payload string, user uintptr, token *Token, callbackTimeoutMs, handlers uint32) (string, error) {
+	cPayload := C.CString(payload)
+	defer C.free(unsafe.Pointer(cPayload))
+	return l.take(C.ish_go_host_callback_open_completion(l.p, cPayload, C.uintptr_t(user), token.ptr(), C.uint32_t(callbackTimeoutMs), C.uint32_t(handlers)))
 }
 
 // CallWithCompletionHandlers wraps ish_ffi_call_with_completion_handlers (notify is goIshCompletion; arguments it does not take are ignored).

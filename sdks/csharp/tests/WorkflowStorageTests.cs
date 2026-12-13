@@ -58,8 +58,8 @@ public static class WorkflowStorageTests
         using var store = new PersistenceStore(client);
         var graph = new WorkflowGraphBuilder().Entry("start")
             .AddStep("start", "noop")
-            .AddMapFanOut("map", "map_item", node => node with { ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 2 })
-            .AddStep("draft", "draft", node => node with { MaxVisits = 3 })
+            .AddNode(new GraphNode { Id = "map", Kind = GraphNodeKind.MapFanOut, Handler = "map_item", ItemsPath = "items", OutputKey = "mapped", MaxConcurrency = 2 })
+            .AddNode(new GraphNode { Id = "draft", Kind = GraphNodeKind.Step, Handler = "draft", MaxVisits = 3 })
             .AddStep("verify", "noop")
             .AddEdge("start", "map").AddEdge("map", "draft").AddEdge("draft", "verify")
             .SetConditionalEdge("verify", new ConditionalEdges

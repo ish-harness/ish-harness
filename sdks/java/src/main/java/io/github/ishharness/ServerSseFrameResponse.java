@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param frame the frame member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerSseFrameResponse(
     @JsonProperty("frame") @JsonInclude(JsonInclude.Include.ALWAYS) String frame
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.frame = frame;
@@ -26,11 +38,24 @@ public record ServerSseFrameResponse(
   public static final class Builder {
     private String frame = "";
 
+    private Builder() {}
+
+    /**
+     * Sets frame.
+     *
+     * @param value the frame member
+     * @return this builder
+     */
     public Builder frame(String value) {
       this.frame = value;
       return this;
     }
 
+    /**
+     * Builds the ServerSseFrameResponse.
+     *
+     * @return the value
+     */
     public ServerSseFrameResponse build() {
       return new ServerSseFrameResponse(frame);
     }

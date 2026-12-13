@@ -39,7 +39,7 @@ def parse_trace(text: str) -> list[tuple[str, str]]:
 UNIT_TEST_COMMANDS = {
     "python": (["uv", "run", "--directory", "sdks/python", "pytest", "tests", "-q", "-x"], {"ANTHROPIC_BASE_URL": ""}),
     "typescript": (["npm", "--prefix", "sdks/typescript", "test"], {}),
-    "java": (["mvn", "-o", "-q", "-f", "sdks/java/pom.xml", "test"], {}),
+    "java": (["mvn", "-q", "-f", "sdks/java/pom.xml", "test"], {}),
     "csharp": (["dotnet", "run", "--project", "sdks/csharp/tests/Ish.Harness.Tests.csproj", "-c", "Release"], {"DOTNET_ROLL_FORWARD": "Major"}),
     "go": (["go", "test", "-count=1", "./..."], {}),
 }
@@ -53,6 +53,7 @@ def collect_unit_test_ops(library: Path | str) -> dict[str, set[str]]:
     those wrappers as exercised without any new cross-language case.
     """
     import os
+    import shutil
     import subprocess
     import tempfile
 
@@ -63,6 +64,8 @@ def collect_unit_test_ops(library: Path | str) -> dict[str, set[str]]:
         env = {**os.environ, **extra, "ISH_ABI_TRACE_FILE": str(trace),
                "ISH_NATIVE_LIBRARY": str(library)}
         cwd = ROOT / "sdks/go" if sdk == "go" else ROOT
+        # Windows installs npm and mvn as .cmd files, which CreateProcess finds only by full path.
+        command = [shutil.which(command[0]) or command[0], *command[1:]]
         completed = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
         if completed.returncode != 0:
             raise RuntimeError(f"{sdk} unit tests failed while tracing operations:\n{completed.stdout[-1500:]}\n{completed.stderr[-1500:]}")

@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param hostModel The host must serve the model (__ish_model)
+ * @param request The agent.run request (null fields dropped except system_prompt)
+ * @param toolNames Descriptor name of each host tool, in input order
+ * @param warnings Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AgentHostRunnerPrepareResponse(
     @JsonProperty("host_model") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean hostModel,
@@ -13,12 +20,20 @@ public record AgentHostRunnerPrepareResponse(
     @JsonProperty("tool_names") @JsonInclude(JsonInclude.Include.ALWAYS) List<Object> toolNames,
     @JsonProperty("warnings") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> warnings
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.hostModel = hostModel;
@@ -35,26 +50,57 @@ public record AgentHostRunnerPrepareResponse(
     private List<Object> toolNames = List.of();
     private List<String> warnings;
 
+    private Builder() {}
+
+    /**
+     * Sets hostModel.
+     *
+     * @param value The host must serve the model (__ish_model)
+     * @return this builder
+     */
     public Builder hostModel(Boolean value) {
       this.hostModel = value;
       return this;
     }
 
+    /**
+     * Sets request.
+     *
+     * @param value The agent.run request (null fields dropped except system_prompt)
+     * @return this builder
+     */
     public Builder request(Map<String, Object> value) {
       this.request = value;
       return this;
     }
 
+    /**
+     * Sets toolNames.
+     *
+     * @param value Descriptor name of each host tool, in input order
+     * @return this builder
+     */
     public Builder toolNames(List<Object> value) {
       this.toolNames = value;
       return this;
     }
 
+    /**
+     * Sets warnings.
+     *
+     * @param value Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)
+     * @return this builder
+     */
     public Builder warnings(List<String> value) {
       this.warnings = value;
       return this;
     }
 
+    /**
+     * Builds the AgentHostRunnerPrepareResponse.
+     *
+     * @return the value
+     */
     public AgentHostRunnerPrepareResponse build() {
       return new AgentHostRunnerPrepareResponse(hostModel, request, toolNames, warnings);
     }

@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param baseUrl the base_url member (optional)
+ * @param model the model member
+ * @param provider the provider member (optional)
+ */
 public record ModelProviderResolveRequest(
     @JsonProperty("base_url") @JsonInclude(JsonInclude.Include.NON_NULL) String baseUrl,
     @JsonProperty("model") @JsonInclude(JsonInclude.Include.ALWAYS) String model,
     @JsonProperty("provider") @JsonInclude(JsonInclude.Include.NON_NULL) String provider
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.baseUrl = baseUrl;
@@ -31,21 +45,46 @@ public record ModelProviderResolveRequest(
     private String model = "";
     private String provider;
 
+    private Builder() {}
+
+    /**
+     * Sets baseUrl.
+     *
+     * @param value the base_url member (optional)
+     * @return this builder
+     */
     public Builder baseUrl(String value) {
       this.baseUrl = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member
+     * @return this builder
+     */
     public Builder model(String value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member (optional)
+     * @return this builder
+     */
     public Builder provider(String value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Builds the ModelProviderResolveRequest.
+     *
+     * @return the value
+     */
     public ModelProviderResolveRequest build() {
       return new ModelProviderResolveRequest(baseUrl, model, provider);
     }

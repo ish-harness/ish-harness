@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as ish from "../dist/index.js";
 import { envelope, report } from "../dist/kernel.js";
+import { hostModel } from "./fixtures/host-model.mjs";
 
 const { A2ARouter, Agent, ApprovalRequiredError, BudgetExceededError, DurableWorkflow, IshClient, IshError,
   PersistenceStore, TransactionalSideEffect } = ish;
@@ -45,12 +46,12 @@ test("typed accessors read the details members", () => {
   assert.deepEqual([error.reason, error.totalTokens, error.totalCostUsd, error.kind], ["r", 3, 0.5, undefined]);
 });
 
-test("every typed error has one host-facing constructor (message, details, options) whose code is its type's first code", () => {
+test("every typed error has one host-facing constructor (message, details, cause) whose code is its type's first code", () => {
   const firstCode = {};
   for (const [code, entry] of Object.entries(CATALOGUE.codes)) firstCode[entry.type] ??= code;
   const cause = new Error("root");
   for (const [type, code] of Object.entries(firstCode)) {
-    const error = new ish[`${type}Error`]("text", { a: 1 }, { cause });
+    const error = new ish[`${type}Error`]("text", { a: 1 }, cause);
     assert.deepEqual([error.message, error.code, error.details, error.cause, error.name], ["text", code, { a: 1 }, cause, `${type}Error`]);
   }
   assert.deepEqual(new ish.InvalidArgumentError("m").details, {});
@@ -69,7 +70,7 @@ test("a failed host callback reaches Rust as one JSON failure report", () => {
 
 test("a host tool's typed error is classified by Rust: approval pauses the run with Rust's text and the host error as cause", async () => {
   const thrown = new ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
-  await assert.rejects(new Agent().runAsync("x", { model: callsOnce("ship"), tools: [tool("ship", () => { throw thrown; })] }), (error) => {
+  await assert.rejects(new Agent(new IshClient(), { model_provider: hostModel(callsOnce("ship")), tools: [tool("ship", () => { throw thrown; })] }).runAsync("x"), (error) => {
     assert.ok(error instanceof ApprovalRequiredError && error !== thrown);
     assert.deepEqual([error.code, error.message, error.reason, error.cause], ["approval_required", "Approval required: needs sign-off", "needs sign-off", thrown]);
     return true;
@@ -80,10 +81,10 @@ test("a failed host tool: the model sees Rust's text in report mode; raise mode 
   const original = new Error("tool boom");
   const requests = [];
   const model = { generate: async (request) => (requests.push(request), callsOnce("echo").generate(request)) };
-  const result = await new Agent().runAsync("x", { model, tools: [tool("echo", () => { throw original; })] });
+  const result = await new Agent(new IshClient(), { model_provider: hostModel(model), tools: [tool("echo", () => { throw original; })] }).runAsync("x");
   assert.equal(result.content, "done");
   assert.equal(requests[1].messages.find((m) => m.role === "tool").content, "Error executing tool 'echo': tool boom");
-  await assert.rejects(new Agent().runAsync("x", { model: callsOnce("echo"), tools: [tool("echo", () => { throw original; })], tool_errors: "raise" }),
+  await assert.rejects(new Agent(new IshClient(), { model_provider: hostModel(callsOnce("echo")), tools: [tool("echo", () => { throw original; })], tool_errors: "raise" }).runAsync("x"),
     (error) => error instanceof ish.HostCallbackFailedError && error.cause === original && error.message.includes("tool boom"));
 });
 
@@ -130,16 +131,16 @@ test("an A2A endpoint handler's error is the cause of Rust's host callback failu
 test("a lifecycle hook's error is the cause; a recovered tool error is not attached", async () => {
   const original = new Error("life no");
   await assert.rejects(
-    new Agent().runAsync("x", { model: callsOnce("echo"), tools: [tool("echo", () => "e")], lifecycle: (request) => { if (request.event === "before_tool") throw original; } }),
+    new Agent(new IshClient(), { model_provider: hostModel(callsOnce("echo")), tools: [tool("echo", () => "e")], lifecycle: (request) => { if (request.event === "before_tool") throw original; } }).runAsync("x"),
     (error) => error instanceof ish.LifecycleHookFailedError && error.cause === original && error.callbackName === "before_tool",
   );
-  const result = await new Agent().runAsync("x", { model: callsOnce("echo"), tools: [tool("echo", () => { throw new Error("tool boom"); })] });
+  const result = await new Agent(new IshClient(), { model_provider: hostModel(callsOnce("echo")), tools: [tool("echo", () => { throw new Error("tool boom"); })] }).runAsync("x");
   assert.equal(result.content, "done"); // the tool error went to the model
 });
 
 test("a host model's error is the cause, by identity", async () => {
   const original = new Error("model boom");
-  await assert.rejects(new Agent().runAsync("x", { model: { generate: async () => { throw original; } } }),
+  await assert.rejects(new Agent(new IshClient(), { model_provider: hostModel({ generate: async () => { throw original; } }) }).runAsync("x"),
     (error) => error instanceof ish.ModelFailureError && error.cause === original && error.callbackKind === "model");
 });
 
@@ -149,7 +150,7 @@ test("a synchronous storage connector's error crosses the host worker as the sam
   const original = new Error("store boom");
   const fail = () => { throw original; };
   try {
-    const store = ish.openStorageConnector(client, { get: fail, put: fail, putIf: fail, scan: fail, delete: fail }, { mode: "Memory" });
+    const store = client.openStorageConnector({ get: fail, put: fail, putIf: fail, scan: fail, delete: fail }, { mode: "Memory" });
     assert.throws(() => store.startTrace({ traceId: "t" }),
       (error) => error instanceof ish.HostCallbackFailedError && error.cause === original && error.callbackKind === "storage");
   } finally {
@@ -158,7 +159,7 @@ test("a synchronous storage connector's error crosses the host worker as the sam
 });
 
 test("an agent run stopped for approval throws ApprovalRequiredError with all six fields", async () => {
-  await assert.rejects(new Agent().runAsync("x", { model: callsOnce("echo"), tools: [tool("echo", () => "e", { requires_approval: true })] }), (error) => {
+  await assert.rejects(new Agent(new IshClient(), { model_provider: hostModel(callsOnce("echo")), tools: [tool("echo", () => "e", { requires_approval: true })] }).runAsync("x"), (error) => {
     assert.ok(error instanceof ApprovalRequiredError && error instanceof IshError);
     assert.equal(error.code, "approval_required");
     assert.equal(error.reason, "Action 'echo' requires manual approval");
@@ -177,7 +178,7 @@ test("an agent run stopped for approval throws ApprovalRequiredError with all si
 
 test("a budget stop throws BudgetExceededError with its details", async () => {
   await assert.rejects(
-    new Agent().runAsync("x", { model: callsOnce("echo"), tools: [tool("echo", () => "e")], max_total_tokens: 0, on_budget_exceeded: "raise" }),
+    new Agent(new IshClient(), { model_provider: hostModel(callsOnce("echo")), tools: [tool("echo", () => "e")], max_total_tokens: 0, on_budget_exceeded: "raise" }).runAsync("x"),
     (error) => error instanceof BudgetExceededError && error.code === "budget_exceeded" && error.reason === "Token budget of 0 exceeded"
       && error.totalTokens === 2 && typeof error.totalCostUsd === "number",
   );
@@ -185,12 +186,12 @@ test("a budget stop throws BudgetExceededError with its details", async () => {
 
 test("a tool without execute is Rust's host_callback_not_registered error", async () => {
   await assert.rejects(
-    new Agent().runAsync("x", { model: callsOnce("echo"), tools: [{ name: "echo", description: "e", parameters: { type: "object", properties: {} } }] }),
+    new Agent(new IshClient(), { model_provider: hostModel(callsOnce("echo")), tools: [{ name: "echo", description: "e", parameters: { type: "object", properties: {} } }] }).runAsync("x"),
     (error) => error instanceof ish.HostCallbackNotRegisteredError && error.message === "no callback registered for tool 'echo'",
   );
 });
 
 test("the default trace id is tr_ and 32 hex digits", async () => {
-  const result = await new Agent().runAsync("x", { model: { generate: async () => reply("hi") } });
+  const result = await new Agent(new IshClient(), { model_provider: hostModel({ generate: async () => reply("hi") }) }).runAsync("x");
   assert.match(result.trace_id, /^tr_[0-9a-f]{32}$/);
 });

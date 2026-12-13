@@ -17,6 +17,7 @@ keeps it from going stale:
   facade's methods, never the handle field;
 * ``uses_handle`` (a handle of a kind another facade owns) names an owned kind, on a facade with no handle kind of its own;
 * ``constructor_fields`` are request fields of the facade's methods, callback methods or graph run, never the handle field;
+* ``host_engine`` (the handler a facade keeps one engine for) is a handler of one of the facade's methods;
 * ``handlers`` (on a method) name the fixed handlers of an ish_ffi_call_with_handlers operation (host-callbacks.json);
 * ``callback_methods`` name host-callback entry points (host-callbacks.json) and a real response field; their
   ``reserved`` names are reserved callback names of the entry, whose dispatch names a registered field and a request field;
@@ -41,7 +42,7 @@ SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 CLASS = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 HANDLE_KIND_KEYS = {"creator", "close", "owned_prefix", "request_field"}
 FACADE_KEYS = {"handle_kind", "prefixes", "methods", "excluded", "constructor_handle_fields", "constructor_response_properties",
-               "request_defaults", "uses_handle", "constructor_fields", "callback_methods", "graph"}
+               "request_defaults", "uses_handle", "constructor_fields", "callback_methods", "graph", "host_engine"}
 USES_HANDLE_KEYS = {"kind", "create"}
 CALLBACK_METHOD_KEYS = {"name", "entry", "result"}
 CALLBACK_METHOD_OPTIONAL_KEYS = {"reserved"}
@@ -106,6 +107,9 @@ def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dic
         if missing or unknown:
             err(f"{where}: missing keys {sorted(missing)}, unknown keys {sorted(unknown)}")
             continue
+        engine = f.get("host_engine")
+        if engine is not None and not any(engine in m.get("handlers", []) for m in f["methods"]):
+            err(f"{where}: host_engine {engine!r} is not a handler of any of its methods")
         kind = f["handle_kind"]
         k = kinds.get(kind) if kind else None
         if kind and k is None:

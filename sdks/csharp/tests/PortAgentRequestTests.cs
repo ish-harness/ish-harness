@@ -9,16 +9,16 @@ public static class PortAgentRequestTests
 {
     private static JsonElement ObjectSchema() => J("{\"type\":\"object\"}");
 
-    private static JsonElement Payload(AgentRunRequest request) => El(IshClient.AgentPayload(request));
+    private static JsonElement Payload(AgentRequest request) => El(IshClient.AgentPayload(request));
 
     // Program.cs:111 and :121
     [Test]
     public static void PortContextOffloadDefaultsAreOmittedForRust()
     {
-        var defaults = Payload(new AgentRunRequest { ContextOffload = new ContextOffloadOptions() }).GetProperty("context_offload");
+        var defaults = Payload(new AgentRequest { ContextOffload = J("{}") }).GetProperty("context_offload");
         Check.That(!defaults.TryGetProperty("max_bytes", out _) && !defaults.TryGetProperty("offload_dir", out _) && !defaults.TryGetProperty("preview_chars", out _),
             "context offload defaults should be omitted for Rust to apply");
-        var explicitOptions = Payload(new AgentRunRequest { ContextOffload = new ContextOffloadOptions { MaxBytes = 2048 } }).GetProperty("context_offload");
+        var explicitOptions = Payload(new AgentRequest { ContextOffload = J("{\"max_bytes\":2048}") }).GetProperty("context_offload");
         Check.That(explicitOptions.GetProperty("max_bytes").GetInt32() == 2048 && !explicitOptions.TryGetProperty("offload_dir", out _) && !explicitOptions.TryGetProperty("preview_chars", out _),
             "context offload should preserve explicit overrides and omit the remaining Rust defaults");
     }
@@ -28,13 +28,13 @@ public static class PortAgentRequestTests
     public static void PortNegativeAgentOptionsReachRustNormalization()
     {
         using var client = new IshClient();
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             // a provider outside the schema enum travels as an extra member, so Rust is the one to refuse it
             Model = new ModelConfig { Name = "test", Timeout = -1, Extra = new() { ["provider"] = "unsupported-provider" } },
             UserPrompt = "negative options",
             VirtualizeThreshold = -1,
-            ContextOffload = new ContextOffloadOptions { MaxBytes = -1, OffloadDirectory = "artifacts", PreviewChars = -1 },
+            ContextOffload = J("{\"max_bytes\":-1,\"offload_dir\":\"artifacts\",\"preview_chars\":-1}"),
             TombstoneThreshold = -1,
             ContextCompaction = true,
             CompactionTurnThreshold = -1,
@@ -53,13 +53,13 @@ public static class PortAgentRequestTests
         using var client = new IshClient();
         using var context = new ContextStore(client);
         var userBlackboardCalls = 0;
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             PassByReference = true,
             Context = context,
             SystemPrompt = "Base instructions",
             InitialSourceData = J("{\"seed\":\"shared\"}"),
-            Tools = [new AgentTool
+            Tools = [new Tool
             {
                 Name = "blackboard",
                 Description = "User collision should be replaced by the shared context tool.",
@@ -79,15 +79,15 @@ public static class PortAgentRequestTests
     public static void PortDuplicateToolNamesAreRejectedByRustPlanning()
     {
         using var client = new IshClient();
-        ExpectIshError(() => client.Run(new AgentRunRequest
+        ExpectIshError(() => client.Run(new AgentRequest
         {
             UserPrompt = "run",
             Tools =
             [
-                new AgentTool { Name = "duplicate", Parameters = ObjectSchema() },
-                new AgentTool { Name = "duplicate", Parameters = ObjectSchema() },
+                new Tool { Name = "duplicate", Parameters = ObjectSchema() },
+                new Tool { Name = "duplicate", Parameters = ObjectSchema() },
             ],
-            ModelCallbackAsync = (_, _) => throw new InvalidOperationException("model ran despite Rust planning failure"),
+            ModelProvider = JsonModels.JsonAsync((_, _) => throw new InvalidOperationException("model ran despite Rust planning failure")),
         }), "Duplicate tool name: duplicate", "duplicate tools");
     }
 
@@ -96,11 +96,11 @@ public static class PortAgentRequestTests
     public static void PortToolWithoutAHostCallbackIsRejectedBeforeTheModelRuns()
     {
         using var client = new IshClient();
-        ExpectIshError(() => client.Run(new AgentRunRequest
+        ExpectIshError(() => client.Run(new AgentRequest
         {
             UserPrompt = "run",
-            Tools = [new AgentTool { Name = "orphan", Parameters = ObjectSchema() }],
-            ModelCallbackAsync = (_, _) => throw new InvalidOperationException("model ran despite the missing callback"),
+            Tools = [new Tool { Name = "orphan", Parameters = ObjectSchema() }],
+            ModelProvider = JsonModels.JsonAsync((_, _) => throw new InvalidOperationException("model ran despite the missing callback")),
         }), "no callback registered for tool 'orphan'", "tool without a callback");
     }
 
@@ -110,7 +110,7 @@ public static class PortAgentRequestTests
     {
         using var client = new IshClient();
         using var context = new ContextStore(client);
-        var request = new AgentRunRequest { PassByReference = true, Context = context, SystemPrompt = "Base instructions" };
+        var request = new AgentRequest { PassByReference = true, Context = context, SystemPrompt = "Base instructions" };
         context.Set(new ContextSetRequest { Key = "cross-run", Value = "retained" });
         var (_, second) = RunMockModel(client, request, _ => MockFinal("done"));
         var expectedPrompt = client.PromptAssemble(new PromptAssembleRequest { BaseInstructions = "Base instructions", ContextBlock = context.Prompt() }).Prompt;
@@ -129,24 +129,24 @@ public static class PortAgentRequestTests
     public static void PortPassByReferenceWithoutAContextCreatesNoContextTools()
     {
         using var client = new IshClient();
-        var (_, modelRequests) = RunMockModel(client, new AgentRunRequest { PassByReference = true }, _ => MockFinal("done"));
+        var (_, modelRequests) = RunMockModel(client, new AgentRequest { PassByReference = true }, _ => MockFinal("done"));
         Check.That(!ToolNamesOf(modelRequests[0]).Contains("blackboard"), "a run without a caller-supplied context created a context");
     }
 
     // Program.cs:709
     [Test]
-    public static void PortHostModelCallbackCompletesAToolTurnThroughRust()
+    public static void PortHostModelProviderCompletesAToolTurnThroughRust()
     {
         using var client = new IshClient();
         var seen = new List<JsonElement>();
         var calls = 0;
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             Model = new ModelConfig { Name = "host-fixture", Temperature = 0.25 },
             SystemPrompt = "Use the lookup tool, then report its result.",
             UserPrompt = "Look up value",
             StructuredOutputSchema = J("{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\"}},\"required\":[\"answer\"]}"),
-            ModelCallbackAsync = (modelRequest, _) =>
+            ModelProvider = JsonModels.JsonAsync((modelRequest, _) =>
             {
                 seen.Add(modelRequest.Clone());
                 calls++;
@@ -159,8 +159,8 @@ public static class PortAgentRequestTests
                     }
                     : MockFinal("{\"answer\":\"host callback completed\"}");
                 return ValueTask.FromResult<object?>(response);
-            },
-            Tools = [new AgentTool
+            }),
+            Tools = [new Tool
             {
                 Name = "lookup",
                 Description = "Lookup a value",
@@ -188,24 +188,24 @@ public static class PortAgentRequestTests
 
     // Program.cs:764
     [Test]
-    public static void PortStreamingUsesTheSameHostModelCallbackContract()
+    public static void PortStreamingUsesTheSameHostModelProviderContract()
     {
         using var client = new IshClient();
         var seen = new List<JsonElement>();
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             Model = new ModelConfig { Name = "host-fixture" },
             UserPrompt = "Stream from the host model",
-            ModelCallbackAsync = (modelRequest, _) =>
+            ModelProvider = JsonModels.JsonAsync((modelRequest, _) =>
             {
                 seen.Add(modelRequest.Clone());
                 return ValueTask.FromResult<object?>(MockFinal("host stream completed"));
-            },
+            }),
         };
         var events = Task.Run(async () =>
         {
-            var collected = new List<JsonElement>();
-            await foreach (var item in client.StreamAsync(request)) collected.Add(item.Clone());
+            var collected = new List<StreamEvent>();
+            await foreach (var item in client.StreamAsync(request)) collected.Add(item);
             return collected;
         }).GetAwaiter().GetResult();
         Check.That(events.Any(item => item.ToString().Contains("host stream completed", StringComparison.Ordinal)), "the stream did not carry the host model response");
@@ -247,9 +247,8 @@ public static class PortAgentRequestTests
     {
         using var client = new IshClient();
         using var context = new ContextStore(client);
-        var request = new AgentRunRequest { PassByReference = true, Context = context };
-        request.Dispose();
-        request.Dispose();
+        var request = new AgentRequest { PassByReference = true, Context = context };
+        Check.That(request.Context == context, "request holds reference to caller-owned context");
         context.Set(new ContextSetRequest { Key = "caller-owned", Value = "still-open" });
         Check.That(context.Get(new ContextGetRequest { Key = "caller-owned" }) is not null, "disposing the request closed a caller-owned context");
     }

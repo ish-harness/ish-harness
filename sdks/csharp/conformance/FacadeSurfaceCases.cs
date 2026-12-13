@@ -192,8 +192,8 @@ internal static class FacadeSurfaceCases
         stream.CloseStream();
         return new Dictionary<string, object?>
         {
-            ["validated"] = Wire(agEvent.Validate()),
-            ["sse"] = agEvent.ToSse(),
+            ["validated"] = Wire(agEvent.Validate(new Gen.AguiEventValidateRequest())),
+            ["sse"] = agEvent.ToSse(new Gen.AguiEventSseRequest()),
             ["received_status"] = received.GetProperty("status"),
             ["received_event"] = received.GetProperty("event"),
             ["after_close_status"] = Wire(stream.Receive(Req<Gen.AguiStreamReceiveRequest>("""{"handle":"","timeout_ms":50}"""))).GetProperty("status"),
@@ -324,11 +324,11 @@ internal static class FacadeSurfaceCases
     private static object GraphBuilder(Gen.IshClient client)
     {
         var graph = new Gen.WorkflowGraphBuilder().Entry("fetch").MaxSteps(5)
-            .AddStep("fetch", "fetch", node => node with { OutputKey = "page" })
-            .AddStep("summarize", "summarize", node => node with { RequiresApproval = true })
+            .AddNode(new Gen.GraphNode { Id = "fetch", Kind = Gen.GraphNodeKind.Step, Handler = "fetch", OutputKey = "page" })
+            .AddNode(new Gen.GraphNode { Id = "summarize", Kind = Gen.GraphNodeKind.Step, Handler = "summarize", RequiresApproval = true })
             .AddEdge("fetch", "summarize").AddEdge("summarize", "END").Build();
         var validated = Wire(client.WorkflowGraphValidate(Req<Gen.WorkflowGraphValidateRequest>(
-            $$"""{"graph":{{J(graph)}},"registered_handlers":["fetch","summarize"]}""")));
+            $$"""{"graph":{{J(graph)}}}""")));
         return new Dictionary<string, object?>
         {
             ["graph"] = Wire(graph),

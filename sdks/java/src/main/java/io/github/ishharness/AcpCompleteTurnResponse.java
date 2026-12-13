@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param error JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).
+ * @param id the id member
+ * @param jsonrpc the jsonrpc member
+ * @param result The completed turn; absent when the turn failed.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AcpCompleteTurnResponse(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) AcpCompleteTurnResponseError error,
@@ -13,12 +20,20 @@ public record AcpCompleteTurnResponse(
     @JsonProperty("jsonrpc") @JsonInclude(JsonInclude.Include.ALWAYS) Object jsonrpc,
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.NON_NULL) AcpCompleteTurnResponseResult result
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -35,26 +50,57 @@ public record AcpCompleteTurnResponse(
     private Object jsonrpc;
     private AcpCompleteTurnResponseResult result;
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).
+     * @return this builder
+     */
     public Builder error(AcpCompleteTurnResponseError value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets jsonrpc.
+     *
+     * @param value the jsonrpc member
+     * @return this builder
+     */
     public Builder jsonrpc(Object value) {
       this.jsonrpc = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value The completed turn; absent when the turn failed.
+     * @return this builder
+     */
     public Builder result(AcpCompleteTurnResponseResult value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Builds the AcpCompleteTurnResponse.
+     *
+     * @return the value
+     */
     public AcpCompleteTurnResponse build() {
       return new AcpCompleteTurnResponse(error, id, jsonrpc, result);
     }

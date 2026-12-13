@@ -3,6 +3,7 @@ import test from "node:test";
 import { spawn } from "node:child_process";
 import { Agent, IshClient } from "../dist/index.js";
 import { LIBRARY_ENV, locateLibrary } from "../dist/generated/library.js";
+import { hostModel } from "./fixtures/host-model.mjs";
 
 const reply = (content, calls = []) => ({ content, tool_calls: calls, prompt_tokens: 1, completion_tokens: 1 });
 const tool = (name, execute) => ({ name, description: name, parameters: { type: "object", properties: {} }, read_only: true, execute });
@@ -22,7 +23,7 @@ test("two async handlers of one run that await each other complete without deadl
       : reply("both finished")),
   };
   const watchdog = setTimeout(() => { throw new Error("deadlock: handlers did not run concurrently"); }, 20000);
-  const result = await new Agent().runAsync("go", { model, tools });
+  const result = await new Agent(new IshClient(), { model_provider: hostModel(model), tools }).runAsync("go");
   clearTimeout(watchdog);
   assert.equal(result.content, "both finished");
   assert.deepEqual(order.slice(0, 2).sort(), ["releases", "waits:start"]);
@@ -34,7 +35,7 @@ test("event loop stays free while an async handler is pending", async () => {
   const timer = setInterval(() => { ticks += 1; }, 2);
   let turn = 0;
   const model = { generate: async () => (turn++ === 0 ? reply("", [{ id: "1", name: "slow", arguments: {} }]) : reply("ok")) };
-  const result = await new Agent().runAsync("go", { model, tools: [tool("slow", () => new Promise((r) => setTimeout(() => r("done"), 60)))] });
+  const result = await new Agent(new IshClient(), { model_provider: hostModel(model), tools: [tool("slow", () => new Promise((r) => setTimeout(() => r("done"), 60)))] }).runAsync("go");
   clearInterval(timer);
   assert.equal(result.content, "ok");
   assert.ok(ticks >= 3, `event loop ran ${ticks} ticks`);
@@ -43,7 +44,7 @@ test("event loop stays free while an async handler is pending", async () => {
 test("a throwing async handler becomes the tool error, not a crash", async () => {
   let turn = 0;
   const model = { generate: async () => (turn++ === 0 ? reply("", [{ id: "1", name: "boom", arguments: {} }]) : reply("recovered")) };
-  const result = await new Agent().runAsync("go", { model, tools: [tool("boom", async () => { throw new Error("kaboom"); })] });
+  const result = await new Agent(new IshClient(), { model_provider: hostModel(model), tools: [tool("boom", async () => { throw new Error("kaboom"); })] }).runAsync("go");
   assert.equal(result.content, "recovered");
 });
 
@@ -77,10 +78,10 @@ test("a throwing synchronous stream handler ends the run with stream_handler_fai
     const request = { model: { provider: "openai_chat", name: "m", api_key: "test", base_url: `http://127.0.0.1:${port}/v1`, retry_attempts: 0 }, user_prompt: "go" };
     let calls = 0;
     const exploded = new Error("handler exploded");
+    // Rust waits for each event's handler before the run goes on or settles, so even on this short run the failure
+    // always wins: Rust's stream_handler_failed, the handler error as its cause.
     assert.throws(() => ish.streamTo(request, () => { calls += 1; throw exploded; }),
-      // A run still going ends with Rust's stream_handler_failed (cause: the handler error). This short run has usually
-      // ended before the handler runs; Rust then keeps its success response, so the handler error itself is rethrown.
-      (error) => error === exploded || (error.code === "stream_handler_failed" && error.cause === exploded));
+      (error) => error.code === "stream_handler_failed" && error.cause === exploded);
     assert.equal(calls, 1);
     const events = [];
     assert.equal(ish.streamTo(request, (event) => events.push(event)).content, "one");

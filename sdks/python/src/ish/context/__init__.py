@@ -18,21 +18,5 @@ def _context_operation(operation: str, payload: dict[str, Any]) -> dict[str, Any
     return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))
 
 
-@dataclass
-class ContextEntry:
-    key: str
-    value: Any
-    author: str
-    description: str
-    timestamp: float
-    revision: int
-
-
 from ish.facades import BM25Index, BlobTable, ContextCompactor, ContextOffloader, ContextStore, Scratchpad
-
-
-def mark_prompt_cacheable(content):
-    return _invoke_core(Op.ModelCacheableText, {"content": content})["block"]
-
-
 from .document import DocumentIndex, ProgressiveContext

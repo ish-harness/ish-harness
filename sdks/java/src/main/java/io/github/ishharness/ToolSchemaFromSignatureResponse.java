@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param description the description member
+ * @param name the name member
+ * @param parametersSchema the parameters_schema member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ToolSchemaFromSignatureResponse(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.ALWAYS) String description,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonProperty("parameters_schema") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> parametersSchema
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -32,21 +46,46 @@ public record ToolSchemaFromSignatureResponse(
     private String name = "";
     private Map<String, Object> parametersSchema = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value the description member
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets parametersSchema.
+     *
+     * @param value the parameters_schema member
+     * @return this builder
+     */
     public Builder parametersSchema(Map<String, Object> value) {
       this.parametersSchema = value;
       return this;
     }
 
+    /**
+     * Builds the ToolSchemaFromSignatureResponse.
+     *
+     * @return the value
+     */
     public ToolSchemaFromSignatureResponse build() {
       return new ToolSchemaFromSignatureResponse(description, name, parametersSchema);
     }

@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param actionResults the action_results member
+ * @param actions the actions member (optional)
+ * @param history the history member
+ * @param warning the warning member (optional)
+ * @param extra members the schema does not name
+ */
 public record ApprovalResumeHistoryRequest(
     @JsonProperty("action_results") @JsonInclude(JsonInclude.Include.ALWAYS) List<ApprovalResumeHistoryRequestActionResultsItem> actionResults,
     @JsonProperty("actions") @JsonInclude(JsonInclude.Include.NON_NULL) List<ApprovalResumeHistoryRequestActionsItem> actions,
@@ -13,18 +21,30 @@ public record ApprovalResumeHistoryRequest(
     @JsonProperty("warning") @JsonInclude(JsonInclude.Include.NON_NULL) String warning,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.actionResults = actionResults;
@@ -43,31 +63,68 @@ public record ApprovalResumeHistoryRequest(
     private String warning;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets actionResults.
+     *
+     * @param value the action_results member
+     * @return this builder
+     */
     public Builder actionResults(List<ApprovalResumeHistoryRequestActionResultsItem> value) {
       this.actionResults = value;
       return this;
     }
 
+    /**
+     * Sets actions.
+     *
+     * @param value the actions member (optional)
+     * @return this builder
+     */
     public Builder actions(List<ApprovalResumeHistoryRequestActionsItem> value) {
       this.actions = value;
       return this;
     }
 
+    /**
+     * Sets history.
+     *
+     * @param value the history member
+     * @return this builder
+     */
     public Builder history(List<Object> value) {
       this.history = value;
       return this;
     }
 
+    /**
+     * Sets warning.
+     *
+     * @param value the warning member (optional)
+     * @return this builder
+     */
     public Builder warning(String value) {
       this.warning = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumeHistoryRequest.
+     *
+     * @return the value
+     */
     public ApprovalResumeHistoryRequest build() {
       return new ApprovalResumeHistoryRequest(actionResults, actions, history, warning, extra);
     }

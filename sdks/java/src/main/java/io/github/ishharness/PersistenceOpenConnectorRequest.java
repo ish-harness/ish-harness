@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param capacity the capacity member (optional)
+ * @param mode the mode member (optional)
+ * @param overflowPolicy the overflow_policy member (optional)
+ * @param scanMode When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise.
+ * @param workflowAdapter When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored.
+ */
 public record PersistenceOpenConnectorRequest(
     @JsonProperty("capacity") @JsonInclude(JsonInclude.Include.NON_NULL) Long capacity,
     @JsonProperty("mode") @JsonInclude(JsonInclude.Include.NON_NULL) PersistenceOpenConnectorRequestMode mode,
@@ -13,12 +21,20 @@ public record PersistenceOpenConnectorRequest(
     @JsonProperty("scan_mode") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean scanMode,
     @JsonProperty("workflow_adapter") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean workflowAdapter
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.capacity = capacity;
@@ -37,31 +53,68 @@ public record PersistenceOpenConnectorRequest(
     private Boolean scanMode;
     private Boolean workflowAdapter;
 
+    private Builder() {}
+
+    /**
+     * Sets capacity.
+     *
+     * @param value the capacity member (optional)
+     * @return this builder
+     */
     public Builder capacity(Long value) {
       this.capacity = value;
       return this;
     }
 
+    /**
+     * Sets mode.
+     *
+     * @param value the mode member (optional)
+     * @return this builder
+     */
     public Builder mode(PersistenceOpenConnectorRequestMode value) {
       this.mode = value;
       return this;
     }
 
+    /**
+     * Sets overflowPolicy.
+     *
+     * @param value the overflow_policy member (optional)
+     * @return this builder
+     */
     public Builder overflowPolicy(PersistenceOpenConnectorRequestOverflowPolicy value) {
       this.overflowPolicy = value;
       return this;
     }
 
+    /**
+     * Sets scanMode.
+     *
+     * @param value When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. An SDK opens with pushdown when the host connector implements query and with scan_mode otherwise.
+     * @return this builder
+     */
     public Builder scanMode(Boolean value) {
       this.scanMode = value;
       return this;
     }
 
+    /**
+     * Sets workflowAdapter.
+     *
+     * @param value When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored.
+     * @return this builder
+     */
     public Builder workflowAdapter(Boolean value) {
       this.workflowAdapter = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceOpenConnectorRequest.
+     *
+     * @return the value
+     */
     public PersistenceOpenConnectorRequest build() {
       return new PersistenceOpenConnectorRequest(capacity, mode, overflowPolicy, scanMode, workflowAdapter);
     }

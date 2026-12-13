@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param kind the kind member
+ * @param result the result member
+ */
 public record McpClientCatalogRequest(
     @JsonProperty("kind") @JsonInclude(JsonInclude.Include.ALWAYS) McpClientCatalogRequestKind kind,
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> result
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.kind = kind;
@@ -28,16 +41,35 @@ public record McpClientCatalogRequest(
     private McpClientCatalogRequestKind kind;
     private Map<String, Object> result = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets kind.
+     *
+     * @param value the kind member
+     * @return this builder
+     */
     public Builder kind(McpClientCatalogRequestKind value) {
       this.kind = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member
+     * @return this builder
+     */
     public Builder result(Map<String, Object> value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientCatalogRequest.
+     *
+     * @return the value
+     */
     public McpClientCatalogRequest build() {
       return new McpClientCatalogRequest(kind, result);
     }

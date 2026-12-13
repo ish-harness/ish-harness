@@ -92,12 +92,12 @@ def test_api_lock_removing_an_interface_method_is_breaking(tmp_path: Path, capsy
     api_lock.SOURCES = {"java": [src]}
     api_lock.LOCK_DIR = tmp_path / "api"
     assert api_lock.main(["--update", "--lang", "java"]) == 0
-    assert "Sink: interface-member Sink: void close()" in (tmp_path / "api/java.txt").read_text(encoding="utf-8")
+    assert "Sink: interface-member void close()" in (tmp_path / "api/java.txt").read_text(encoding="utf-8")
     (src / "Sink.java").write_text(source.replace("  void close();\n", ""), encoding="utf-8")
     capsys.readouterr()
     assert api_lock.main(["--lang", "java"]) == 1
     out = capsys.readouterr().out
-    assert "BREAKING (major)" in out and "- Sink: interface-member Sink: void close()" in out
+    assert "BREAKING (major)" in out and "- Sink: interface-member void close()" in out
 
 
 def test_java_record_component_addition_is_additive_and_removal_breaking() -> None:

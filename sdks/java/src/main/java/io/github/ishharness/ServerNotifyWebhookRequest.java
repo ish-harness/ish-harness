@@ -5,7 +5,23 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param action the action member
+ * @param allowPrivateHosts Internal FFI-only override for trusted local test targets.
+ * @param data the data member (optional)
+ * @param eventType the event_type member (optional)
+ * @param host the host member (optional)
+ * @param maxRedirects the max_redirects member (optional)
+ * @param port the port member (optional)
+ * @param publicBaseUrl the public_base_url member (optional)
+ * @param reason the reason member
+ * @param snapshotId the snapshot_id member
+ * @param timeoutSeconds Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range 0.1 to 30 seconds.
+ * @param timestamp the timestamp member (optional)
+ * @param url the url member
+ */
 public record ServerNotifyWebhookRequest(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> action,
     @JsonProperty("allow_private_hosts") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean allowPrivateHosts,
@@ -21,18 +37,20 @@ public record ServerNotifyWebhookRequest(
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.NON_NULL) Double timestamp,
     @JsonProperty("url") @JsonInclude(JsonInclude.Include.ALWAYS) String url
 ) {
-  /** {@code timeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeoutSeconds == null ? null : java.time.Duration.ofNanos((long) (timeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -67,77 +85,156 @@ public record ServerNotifyWebhookRequest(
     private Double timestamp;
     private String url = "";
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(Map<String, Object> value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets allowPrivateHosts.
+     *
+     * @param value Internal FFI-only override for trusted local test targets.
+     * @return this builder
+     */
     public Builder allowPrivateHosts(Boolean value) {
       this.allowPrivateHosts = value;
       return this;
     }
 
+    /**
+     * Sets data.
+     *
+     * @param value the data member (optional)
+     * @return this builder
+     */
     public Builder data(Map<String, Object> value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets eventType.
+     *
+     * @param value the event_type member (optional)
+     * @return this builder
+     */
     public Builder eventType(String value) {
       this.eventType = value;
       return this;
     }
 
+    /**
+     * Sets host.
+     *
+     * @param value the host member (optional)
+     * @return this builder
+     */
     public Builder host(String value) {
       this.host = value;
       return this;
     }
 
+    /**
+     * Sets maxRedirects.
+     *
+     * @param value the max_redirects member (optional)
+     * @return this builder
+     */
     public Builder maxRedirects(Long value) {
       this.maxRedirects = value;
       return this;
     }
 
+    /**
+     * Sets port.
+     *
+     * @param value the port member (optional)
+     * @return this builder
+     */
     public Builder port(Long value) {
       this.port = value;
       return this;
     }
 
+    /**
+     * Sets publicBaseUrl.
+     *
+     * @param value the public_base_url member (optional)
+     * @return this builder
+     */
     public Builder publicBaseUrl(String value) {
       this.publicBaseUrl = value;
       return this;
     }
 
+    /**
+     * Sets reason.
+     *
+     * @param value the reason member
+     * @return this builder
+     */
     public Builder reason(String value) {
       this.reason = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets timeoutSeconds.
+     *
+     * @param value Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range 0.1 to 30 seconds.
+     * @return this builder
+     */
     public Builder timeoutSeconds(Double value) {
       this.timeoutSeconds = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member (optional)
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Sets url.
+     *
+     * @param value the url member
+     * @return this builder
+     */
     public Builder url(String value) {
       this.url = value;
       return this;
     }
 
-    /** Sets {@code timeoutSeconds} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeoutSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the ServerNotifyWebhookRequest.
+     *
+     * @return the value
+     */
     public ServerNotifyWebhookRequest build() {
       return new ServerNotifyWebhookRequest(action, allowPrivateHosts, data, eventType, host, maxRedirects, port, publicBaseUrl, reason, snapshotId, timeoutSeconds, timestamp, url);
     }

@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param payload the payload member (optional)
+ * @param payloadText Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+ * @param source the source member (optional)
+ * @param topic the topic member
+ */
 public record EventsPublishRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.NON_NULL) Object payload,
@@ -13,12 +21,20 @@ public record EventsPublishRequest(
     @JsonProperty("source") @JsonInclude(JsonInclude.Include.NON_NULL) String source,
     @JsonProperty("topic") @JsonInclude(JsonInclude.Include.ALWAYS) String topic
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -37,31 +53,68 @@ public record EventsPublishRequest(
     private String source;
     private String topic = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member (optional)
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets payloadText.
+     *
+     * @param value Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+     * @return this builder
+     */
     public Builder payloadText(String value) {
       this.payloadText = value;
       return this;
     }
 
+    /**
+     * Sets source.
+     *
+     * @param value the source member (optional)
+     * @return this builder
+     */
     public Builder source(String value) {
       this.source = value;
       return this;
     }
 
+    /**
+     * Sets topic.
+     *
+     * @param value the topic member
+     * @return this builder
+     */
     public Builder topic(String value) {
       this.topic = value;
       return this;
     }
 
+    /**
+     * Builds the EventsPublishRequest.
+     *
+     * @return the value
+     */
     public EventsPublishRequest build() {
       return new EventsPublishRequest(handle, payload, payloadText, source, topic);
     }

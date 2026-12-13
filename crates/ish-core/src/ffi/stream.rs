@@ -4,17 +4,23 @@
 //!   ([`STREAM_CAPACITY`] events).
 //! * An agent run request with `"stream_handle": "<handle>"` (any run entry point: the classic
 //!   callback entry points and the completion entry points, sync or spawned) runs in stream mode:
-//!   it delivers its stream events, verbatim, into that buffer; it waits for the first
-//!   `agent.stream.next` before it starts; it blocks while the buffer is full (back-pressure); and
-//!   it marks the stream done when it ends. Its own result or error is the entry point's response,
-//!   as without a stream.
-//! * `agent.stream.next` `{stream, max_events?}` -> `{"events": [...], "done": bool}` blocks until
-//!   at least one event is buffered or the stream is done. `done` is true once the run ended and
-//!   every event was taken.
+//!   it delivers its stream events, verbatim, into that buffer; it waits for the first pull (an
+//!   `agent.stream.advance`, or a pump forwarding the stream to its host) before it starts; it
+//!   blocks while the buffer is full (back-pressure); and it marks the stream done when it ends.
+//!   Its own result or error is the entry point's response, as without a stream.
 //! * `agent.stream.close` `{stream, failure?: {type, message}}` stops early: it discards the
 //!   buffered events and cancels the run (Rust-side); the run ends with `stream_cancelled`, or with
-//!   `stream_handler_failed` when `failure` (a consumer error) is given. After close, `next` blocks
-//!   until the run has ended and returns `{"events": [], "done": true}`. Close is idempotent.
+//!   `stream_handler_failed` when `failure` (a consumer error) is given. After close, a pull blocks
+//!   until the run has ended and then reports the end. Close is idempotent.
+//!
+//! * `agent.stream.advance` `{stream}` -> `{"event": <event> | null}` takes the next event, one at a
+//!   time, as the stream's current event; `null` once the stream ended (every event taken, or closed).
+//! * `agent.stream.event` `{stream}` -> `{"event": <event>}`: the current event (an error before the
+//!   first event, and after `agent.stream.advance` reported the end).
+//! * `agent.stream.result` `{stream}` -> `{"result": <run result> | null}`: `null` while the stream
+//!   runs; once it ended (or was closed) it waits for the run's outcome, which the run's entry point
+//!   records on the stream: the run's result, or its failure as this operation's error. An early
+//!   stop's cancellation (close without a failure) is `null`, not an error.
 //!
 //! `handle.close` releases a stream handle (closing the stream first).
 
@@ -47,6 +53,12 @@ struct State {
     run: Option<RunCancellation>,
     /// A consumer failure reported by `close` before a run attached.
     failure: Option<String>,
+    /// The event the last `agent.stream.advance` took.
+    current: Option<Value>,
+    /// `agent.stream.advance` reported the end.
+    ended: bool,
+    /// The outcome of the run that took the stream, recorded by its entry point.
+    outcome: Option<Result<Value, String>>,
 }
 
 /// One agent stream.
@@ -82,8 +94,10 @@ fn stream_field(args: &Value) -> Result<&str, String> {
 pub(crate) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match op {
         "agent.stream.open" => Ok(open()),
-        "agent.stream.next" => next(args),
         "agent.stream.close" => close_op(args),
+        "agent.stream.advance" => advance(args),
+        "agent.stream.event" => current_event(args),
+        "agent.stream.result" => result(args),
         _ => return None,
     })
 }
@@ -96,6 +110,10 @@ fn open() -> Value {
     json!({"stream": handle})
 }
 
+/// One pull of the stream, `{stream, max_events?}` -> `{"events": [...], "done": bool}` (the pull
+/// behind `agent.stream.advance` and the pumps): blocks until at least one event is buffered or the
+/// stream is done. `done` is true once the run ended and every event was taken by an earlier pull:
+/// an answer that carries events is never done.
 pub(crate) fn next(args: &Value) -> Result<Value, String> {
     let stream = lookup(stream_field(args)?)?;
     let max = match args.get("max_events") {
@@ -122,7 +140,10 @@ pub(crate) fn next(args: &Value) -> Result<Value, String> {
         } else if !state.events.is_empty() || state.done {
             let count = state.events.len().min(max);
             let events: Vec<Value> = state.events.drain(..count).collect();
-            let done = state.done && state.events.is_empty();
+            // `done` comes in an answer of its own, after the consumer handled every event: a run
+            // waits for it (`finish_and_wait_drained`) before deciding its outcome, so a consumer
+            // that fails on the last event can still close the stream with that failure.
+            let done = state.done && events.is_empty();
             state.drained |= done;
             stream.changed.notify_all();
             return Ok(json!({"events": events, "done": done}));
@@ -131,8 +152,96 @@ pub(crate) fn next(args: &Value) -> Result<Value, String> {
     }
 }
 
+fn advance(args: &Value) -> Result<Value, String> {
+    let handle = stream_field(args)?;
+    let page = next(&json!({"stream": handle, "max_events": 1}))?;
+    let event = page["events"].get(0).cloned();
+    take_current(handle, event.clone());
+    Ok(json!({ "event": event }))
+}
+
+/// A consumer that pulls the stream through a pump took `event` (`None`: it reached the end), as
+/// `agent.stream.advance` would have.
+pub(crate) fn take_current(handle: &str, event: Option<Value>) {
+    if let Ok(stream) = lookup(handle) {
+        let mut state = stream.state.lock();
+        state.ended |= event.is_none();
+        state.current = event;
+        stream.changed.notify_all();
+    }
+}
+
+/// A pump forwarding the stream to its host reached the end. Unlike `take_current(None)` the current
+/// event stays: the host may still read the last event it took.
+pub(crate) fn reach_end(handle: &str) {
+    if let Ok(stream) = lookup(handle) {
+        stream.state.lock().ended = true;
+        stream.changed.notify_all();
+    }
+}
+
+fn current_event(args: &Value) -> Result<Value, String> {
+    let stream = lookup(stream_field(args)?)?;
+    let state = stream.state.lock();
+    match &state.current {
+        Some(event) => Ok(json!({ "event": event })),
+        None => Err(super::invalid_argument("the stream has no current event")),
+    }
+}
+
+fn result(args: &Value) -> Result<Value, String> {
+    let stream = lookup(stream_field(args)?)?;
+    let mut state = stream.state.lock();
+    if !state.ended && !state.closed && state.outcome.is_none() {
+        return Ok(json!({ "result": null }));
+    }
+    if state.closed && !state.attached {
+        return Ok(json!({ "result": null }));
+    }
+    while state.outcome.is_none() {
+        stream.changed.wait(&mut state);
+    }
+    match state.outcome.clone().expect("outcome recorded") {
+        Ok(result) => Ok(json!({ "result": result })),
+        Err(error)
+            if state.closed && super::stable_error_code(&error) == Some("stream_cancelled") =>
+        {
+            Ok(json!({ "result": null }))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The entry point of a run that names an agent stream in its request records the run's outcome on
+/// it (see `agent.stream.result`); a payload that names no stream records nothing.
+pub(crate) fn record_outcome_in(payload: &str, outcome: &Result<Value, String>) {
+    for stream in streams_in(payload) {
+        stream.record_outcome(outcome);
+    }
+}
+
+/// The streams a run request payload names (by handle text, so an unparsable payload works too).
+fn streams_in(payload: &str) -> Vec<Arc<AgentStream>> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(offset) = payload[from..].find(STREAM_HANDLE_PREFIX) {
+        let start = from + offset;
+        let end = start
+            + STREAM_HANDLE_PREFIX.len()
+            + payload[start + STREAM_HANDLE_PREFIX.len()..]
+                .bytes()
+                .take_while(u8::is_ascii_alphanumeric)
+                .count();
+        if let Ok(stream) = lookup(&payload[start..end]) {
+            found.push(stream);
+        }
+        from = end;
+    }
+    found
+}
+
 /// Parses one answer of a Rust pull stream, `{"events": [...], "done": bool}`: the shape
-/// `agent.stream.next` returns and the one Rust expects from a host producer it pulls (the agent
+/// [`next`] returns and the one Rust expects from a host producer it pulls (the agent
 /// HTTP server's `stream_next`). Events of a done answer are still delivered.
 pub(crate) fn batch(value: Value) -> Result<(Vec<Value>, bool), String> {
     let Value::Object(mut object) = value else {
@@ -229,6 +338,15 @@ impl AgentStream {
         self.changed.notify_all();
     }
 
+    /// Record the outcome of the run that took this stream (the first one recorded is kept).
+    pub(crate) fn record_outcome(&self, outcome: &Result<Value, String>) {
+        let mut state = self.state.lock();
+        if state.outcome.is_none() {
+            state.outcome = Some(outcome.clone());
+            self.changed.notify_all();
+        }
+    }
+
     /// The attached run ended.
     pub(crate) fn finish(&self) {
         let mut state = self.state.lock();
@@ -254,24 +372,13 @@ impl AgentStream {
 /// does not parse, say): every such stream that no run took is done at once, so its consumer's
 /// `next` returns instead of waiting for a run that never starts.
 pub(crate) fn abandon_unattached_in(payload: &str) {
-    let mut from = 0;
-    while let Some(offset) = payload[from..].find(STREAM_HANDLE_PREFIX) {
-        let start = from + offset;
-        let end = start
-            + STREAM_HANDLE_PREFIX.len()
-            + payload[start + STREAM_HANDLE_PREFIX.len()..]
-                .bytes()
-                .take_while(u8::is_ascii_alphanumeric)
-                .count();
-        if let Ok(stream) = lookup(&payload[start..end]) {
-            let mut state = stream.state.lock();
-            if !state.attached {
-                state.attached = true;
-                state.done = true;
-                stream.changed.notify_all();
-            }
+    for stream in streams_in(payload) {
+        let mut state = stream.state.lock();
+        if !state.attached {
+            state.attached = true;
+            state.done = true;
+            stream.changed.notify_all();
         }
-        from = end;
     }
 }
 
@@ -330,6 +437,79 @@ mod tests {
     }
 
     #[test]
+    fn advance_takes_one_current_event_and_result_waits_for_the_recorded_outcome() {
+        let handle = open()["stream"].as_str().unwrap().to_string();
+        let (stream, _run) = attach(&handle, None).unwrap();
+        // Before the end the result is null; there is no current event yet.
+        assert_eq!(
+            call("agent.stream.result", json!({"stream": handle})).unwrap()["result"],
+            Value::Null
+        );
+        assert!(call("agent.stream.event", json!({"stream": handle})).is_err());
+        let producer = {
+            let stream = stream.clone();
+            std::thread::spawn(move || {
+                stream.wait_started();
+                stream.push(json!({"event_type": "a"}));
+                stream.push(json!({"event_type": "b"}));
+                stream.finish_and_wait_drained();
+                stream.record_outcome(&Ok(json!({"text": "done"})));
+            })
+        };
+        for expected in ["a", "b"] {
+            let taken = call("agent.stream.advance", json!({"stream": handle})).unwrap();
+            assert_eq!(taken["event"]["event_type"], expected);
+            let current = call("agent.stream.event", json!({"stream": handle})).unwrap();
+            assert_eq!(current["event"]["event_type"], expected);
+        }
+        assert_eq!(
+            call("agent.stream.advance", json!({"stream": handle})).unwrap()["event"],
+            Value::Null
+        );
+        assert!(call("agent.stream.event", json!({"stream": handle})).is_err());
+        let result = call("agent.stream.result", json!({"stream": handle})).unwrap();
+        assert_eq!(result["result"]["text"], "done");
+        producer.join().unwrap();
+    }
+
+    #[test]
+    fn result_is_the_run_failure_and_an_early_stop_is_not_one() {
+        let failed = open()["stream"].as_str().unwrap().to_string();
+        let (stream, _run) = attach(&failed, None).unwrap();
+        stream.finish();
+        stream.record_outcome(&Err("model failed".into()));
+        assert_eq!(
+            call("agent.stream.advance", json!({"stream": failed})).unwrap()["event"],
+            Value::Null
+        );
+        assert_eq!(
+            call("agent.stream.result", json!({"stream": failed})).unwrap_err(),
+            "model failed"
+        );
+
+        let stopped = open()["stream"].as_str().unwrap().to_string();
+        let (stream, _run) = attach(&stopped, None).unwrap();
+        call("agent.stream.close", json!({"stream": stopped})).unwrap();
+        record_outcome_in(
+            &format!(r#"{{"stream_handle": "{stopped}"}}"#),
+            &Err(super::super::completion::CANCELLED.into()),
+        );
+        stream.finish();
+        assert_eq!(
+            call("agent.stream.result", json!({"stream": stopped})).unwrap()["result"],
+            Value::Null
+        );
+
+        // Closed before a run took it: nothing to wait for.
+        let idle = open()["stream"].as_str().unwrap().to_string();
+        call("agent.stream.close", json!({"stream": idle})).unwrap();
+        assert_eq!(
+            call("agent.stream.result", json!({"stream": idle})).unwrap()["result"],
+            Value::Null
+        );
+    }
+
+    #[test]
     fn a_stream_gates_start_buffers_with_back_pressure_and_ends_done() {
         let handle = open()["stream"].as_str().unwrap().to_string();
         let (stream, run) = attach(&handle, None).unwrap();
@@ -349,11 +529,7 @@ mod tests {
         let mut seen = 0;
         let mut first = true;
         loop {
-            let page = call(
-                "agent.stream.next",
-                json!({"stream": handle, "max_events": 7}),
-            )
-            .unwrap();
+            let page = next(&json!({"stream": handle, "max_events": 7})).unwrap();
             let events = page["events"].as_array().unwrap();
             assert!(events.len() <= 7);
             if first && !events.is_empty() {
@@ -371,7 +547,7 @@ mod tests {
         assert_eq!(seen, STREAM_CAPACITY + 10);
         assert!(!run.token.is_cancelled());
         assert!(close_handle(&handle));
-        assert!(call("agent.stream.next", json!({"stream": handle})).is_err());
+        assert!(next(&json!({"stream": handle})).is_err());
     }
 
     #[test]
@@ -403,7 +579,7 @@ mod tests {
                 stream.finish();
             })
         };
-        let page = call("agent.stream.next", json!({"stream": handle})).unwrap();
+        let page = next(&json!({"stream": handle})).unwrap();
         assert_eq!(page, json!({"events": [], "done": true}));
         ender.join().unwrap();
         // The parent token cancels the run too.
@@ -414,13 +590,10 @@ mod tests {
         // A stream closed before any run: next is done at once; a later run starts cancelled.
         let handle = open()["stream"].as_str().unwrap().to_string();
         call("agent.stream.close", json!({"stream": handle})).unwrap();
-        assert_eq!(
-            call("agent.stream.next", json!({"stream": handle})).unwrap()["done"],
-            true
-        );
+        assert_eq!(next(&json!({"stream": handle})).unwrap()["done"], true);
         let (_, run) = attach(&handle, None).unwrap();
         assert!(run.token.is_cancelled());
-        assert!(call("agent.stream.next", json!({})).is_err());
+        assert!(next(&json!({})).is_err());
     }
 
     #[test]
@@ -443,6 +616,30 @@ mod tests {
         .unwrap();
         ender.join().unwrap();
         assert_eq!(run.failure.lock().as_deref(), Some("late"));
+        // The run already ended when the consumer takes the last event: that answer is not done,
+        // so the consumer can still fail on the event and the run still sees the failure.
+        let handle = open()["stream"].as_str().unwrap().to_string();
+        let (stream, run) = attach(&handle, None).unwrap();
+        stream.push(json!({"n": 2}));
+        let ender = {
+            let stream = stream.clone();
+            std::thread::spawn(move || stream.finish_and_wait_drained())
+        };
+        while !stream.state.lock().done {
+            std::thread::yield_now();
+        }
+        // `agent.stream.advance` hands over the last event without settling the run.
+        let taken = call("agent.stream.advance", json!({"stream": handle})).unwrap();
+        assert_eq!(taken, json!({"event": {"n": 2}}));
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(!ender.is_finished());
+        call(
+            "agent.stream.close",
+            json!({"stream": handle, "failure": {"type": "Error", "message": "last"}}),
+        )
+        .unwrap();
+        ender.join().unwrap();
+        assert_eq!(run.failure.lock().as_deref(), Some("last"));
         // Draining to done releases the run too.
         let handle = open()["stream"].as_str().unwrap().to_string();
         let (stream, _) = attach(&handle, None).unwrap();
@@ -450,13 +647,13 @@ mod tests {
             let stream = stream.clone();
             std::thread::spawn(move || stream.finish_and_wait_drained())
         };
-        let page = call("agent.stream.next", json!({"stream": handle})).unwrap();
+        let page = next(&json!({"stream": handle})).unwrap();
         assert_eq!(page, json!({"events": [], "done": true}));
         ender.join().unwrap();
         // A request naming a stream that failed before any run took it: the stream is done.
         let handle = open()["stream"].as_str().unwrap().to_string();
         abandon_unattached_in(&format!(r#"{{"stream_handle": "{handle}", "x": NaN}}"#));
-        let page = call("agent.stream.next", json!({"stream": handle})).unwrap();
+        let page = next(&json!({"stream": handle})).unwrap();
         assert_eq!(page, json!({"events": [], "done": true}));
         assert!(attach(&handle, None).is_err());
     }

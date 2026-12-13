@@ -46,10 +46,9 @@ class AgentAdapterTest {
   @Test
   void toolTableFillsRegisteredToolsInRegistrationOrderAndDeclaresHostSubagents() {
     var request = new IshClient.AgentRequest("m", "system", "prompt")
-        .addTool(IshClient.AgentTool.of("second", "s", objectSchema(), arguments -> "b"))
-        .addTool(IshClient.AgentTool.of("first", "f", objectSchema(), arguments -> "a"))
-        .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Reviews").description("Reviews text").returnDirect(true)
-            .requiresApproval(true).hostExecute((arguments, token) -> "x")));
+        .addTool(new IshClient.Tool("second").description("s").parameters(objectSchema()).execute(arguments -> "b"))
+        .addTool(new IshClient.Tool("first").description("f").parameters(objectSchema()).execute(arguments -> "a"))
+        .addSubagents(List.of(new IshClient.HostSubagent("reviewer", "Reviews text", (String task, String context, IshClient.CancellationToken token) -> "x", Map.of("return_direct", true, "requires_approval", true))));
     JsonNode payload = request.toJson();
     assertEquals(List.of("second", "first"), List.of(payload.path("registered_tools").get(0).asText(), payload.path("registered_tools").get(1).asText()));
     JsonNode declared = payload.path("host_subagents").get(0);
@@ -62,10 +61,22 @@ class AgentAdapterTest {
   }
 
   @Test
+  void fieldsConstructorSendsTheRunFieldsAndOmitsUnsetOnes() {
+    var request = new IshClient.AgentRequest(AgentRunRequest.builder().agentName("planner").userPrompt("go").maxTurns(3L).build())
+        .addTool(new IshClient.Tool("t").description("d").parameters(objectSchema()).execute(arguments -> "x"));
+    JsonNode payload = request.toJson();
+    assertEquals("planner", payload.path("agent_name").asText());
+    assertEquals("go", payload.path("user_prompt").asText());
+    assertEquals(3, payload.path("max_turns").asInt());
+    assertFalse(payload.has("system_prompt"), "an unset field is omitted so Rust applies its default");
+    assertEquals("t", payload.path("registered_tools").get(0).asText());
+  }
+
+  @Test
   void portableSubagentsAreSentAndHostSubagentsAreNot() {
     var request = new IshClient.AgentRequest("m", "system", "prompt").addSubagents(List.of(
-        new IshClient.AgentSubagent("portable", "Runs in Rust"),
-        new IshClient.AgentSubagent("hosted", "Runs in Java").hostExecute((arguments, token) -> "x")));
+        new IshClient.SubagentDefinition("portable").instructions("Runs in Rust"),
+        new IshClient.HostSubagent("hosted", "", (String task, String context, IshClient.CancellationToken token) -> "x")));
     JsonNode payload = request.toJson();
     assertEquals(1, payload.path("subagents").size());
     assertEquals("portable", payload.path("subagents").get(0).path("name").asText());
@@ -74,11 +85,11 @@ class AgentAdapterTest {
 
   @Test
   void duplicateToolNamesAreRejectedByRustWhenTheRunIsPlanned() {
-    var request = new IshClient.AgentRequest("m", "s", "p").addTool(IshClient.AgentTool.of("dup", "d", objectSchema(), arguments -> "a"));
+    var request = new IshClient.AgentRequest("m", "s", "p").addTool(new IshClient.Tool("dup").description("d").parameters(objectSchema()).execute(arguments -> "a"));
     // Registration is plain glue; Rust rejects the duplicate when the request is planned.
-    request.addTool(IshClient.AgentTool.of("dup", "d", objectSchema(), arguments -> "b"));
-    try (IshClient ish = IshClient.load()) {
-      request.modelProvider(model -> MockModelSupport.finalAnswer("never"));
+    request.addTool(new IshClient.Tool("dup").description("d").parameters(objectSchema()).execute(arguments -> "b"));
+    try (IshClient ish = new IshClient()) {
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("never")));
       IshException error = assertThrows(IshException.class, () -> ish.run(request));
       assertTrue(error.getMessage().contains("Duplicate tool name: dup"), error.getMessage());
     }
@@ -86,8 +97,8 @@ class AgentAdapterTest {
 
   @Test
   void unregisteredToolAndUnregisteredHostSubagentFailWithTheDocumentedMessages() throws Exception {
-    var request = new IshClient.AgentRequest("m", "s", "p").addTool(IshClient.AgentTool.of("known", "d", objectSchema(), arguments -> "a"))
-        .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "r").hostExecute((arguments, token) -> "x")));
+    var request = new IshClient.AgentRequest("m", "s", "p").addTool(new IshClient.Tool("known").description("d").parameters(objectSchema()).execute(arguments -> "a"))
+        .addSubagents(List.of(new IshClient.HostSubagent("reviewer", "", (String task, String context, IshClient.CancellationToken token) -> "x")));
     Result missingTool = tool(request).handle(new String[] {"ghost", "{}"});
     assertEquals(-1, missingTool.status());
     assertEquals("no callback registered for tool 'ghost'", IshJson.parse(missingTool.out()).path("message").asText());
@@ -99,13 +110,13 @@ class AgentAdapterTest {
   @Test
   void toolResultsAreEncodedAsTextAndFailuresAreReportedAsToolErrors() throws Exception {
     var request = new IshClient.AgentRequest("m", "s", "p")
-        .addTool(IshClient.AgentTool.of("text", "d", objectSchema(), arguments -> "plain"))
-        .addTool(IshClient.AgentTool.of("json", "d", objectSchema(), arguments -> Map.of("a", 1)))
-        .addTool(IshClient.AgentTool.of("nothing", "d", objectSchema(), arguments -> null))
-        .addTool(IshClient.AgentTool.of("boom", "d", objectSchema(), arguments -> {
+        .addTool(new IshClient.Tool("text").description("d").parameters(objectSchema()).execute(arguments -> "plain"))
+        .addTool(new IshClient.Tool("json").description("d").parameters(objectSchema()).execute(arguments -> Map.of("a", 1)))
+        .addTool(new IshClient.Tool("nothing").description("d").parameters(objectSchema()).execute(arguments -> null))
+        .addTool(new IshClient.Tool("boom").description("d").parameters(objectSchema()).execute(arguments -> {
           throw new IllegalStateException("kaboom");
         }))
-        .addTool(IshClient.AgentTool.ofAsync("async-failure", "d", objectSchema(), arguments -> CompletableFuture.failedFuture(new IllegalArgumentException("async kaboom"))));
+        .addTool(new IshClient.Tool("async-failure").description("d").parameters(objectSchema()).executeAsync(arguments -> CompletableFuture.failedFuture(new IllegalArgumentException("async kaboom"))));
     Tool tools = tool(request);
     assertEquals("plain", tools.handle(new String[] {"text", "{}"}).out());
     assertEquals("{\"a\":1}", tools.handle(new String[] {"json", "{}"}).out());
@@ -120,9 +131,9 @@ class AgentAdapterTest {
 
   @Test
   void aFailingHostToolDoesNotFailTheRunAndTheModelSeesTheMessage() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3)
-          .addTool(IshClient.AgentTool.of("flaky", "d", objectSchema(), arguments -> {
+          .addTool(new IshClient.Tool("flaky").description("d").parameters(objectSchema()).execute(arguments -> {
             throw new IllegalStateException("flaky tool exploded");
           }));
       var run = MockModelSupport.run(ish, request, turn -> turn == 0 ? MockModelSupport.toolCall("flaky", Map.of()) : MockModelSupport.finalAnswer("recovered"));
@@ -133,9 +144,9 @@ class AgentAdapterTest {
 
   @Test
   void toolHandlerReceivesTheArgumentsTheModelSent() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var seen = new AtomicReference<JsonNode>();
-      var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3).addTool(IshClient.AgentTool.of("echo", "d", objectSchema(), arguments -> {
+      var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3).addTool(new IshClient.Tool("echo").description("d").parameters(objectSchema()).execute(arguments -> {
         seen.set(arguments.deepCopy());
         return Map.of("echoed", arguments.path("text").asText());
       }));
@@ -149,11 +160,11 @@ class AgentAdapterTest {
 
   @Test
   void hostSubagentReceivesRustsInvocationAndItsAnswerReachesTheModel() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var seen = new AtomicReference<JsonNode>();
       var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3)
-          .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Reviews").hostExecute((arguments, token) -> {
-            seen.set(arguments.deepCopy());
+          .addSubagents(List.of(new IshClient.HostSubagent("reviewer", "", (String task, String context, IshClient.CancellationToken token) -> {
+            seen.set(MAPPER.createObjectNode().put("subagent_name", "reviewer").put("prompt", task));
             return Map.of("verdict", "approved");
           })));
       var run = MockModelSupport.run(ish, request, turn -> turn == 0
@@ -168,13 +179,13 @@ class AgentAdapterTest {
 
   @Test
   void delegationIsForwardedToNestedRequestsOnlyInsideTheHostSubagent() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var inside = new AtomicReference<JsonNode>();
       var given = new AtomicReference<JsonNode>();
       var explicit = new AtomicReference<JsonNode>();
       var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(3)
-          .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Reviews").hostExecute((arguments, token) -> {
-            given.set(arguments.path("delegation").deepCopy());
+          .addSubagents(List.of(new IshClient.HostSubagent("reviewer", "", (String task, String context, IshClient.CancellationToken token) -> {
+            given.set(AgentDelegation.delegationFromContext().deepCopy());
             inside.set(new IshClient.AgentRequest("nested prompt").toJson().path("delegation").deepCopy());
             explicit.set(new IshClient.AgentRequest("nested prompt").delegation(MAPPER.createObjectNode().put("depth", 99)).toJson().path("delegation").deepCopy());
             return "ok";
@@ -208,7 +219,7 @@ class AgentAdapterTest {
 
   @Test
   void lifecycleHooksSeeRustsEventsAndNullMeansNoChange() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> events = new CopyOnWriteArrayList<>();
       var request = new IshClient.AgentRequest("m", "system", "prompt").lifecycle(event -> {
         events.add(event.path("event").asText());
@@ -224,28 +235,55 @@ class AgentAdapterTest {
 
   @Test
   void runAsyncAndStreamAsyncReturnTheRustResult() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = new IshClient.AgentRequest("m", "system", "prompt");
-      request.modelProvider(model -> MockModelSupport.finalAnswer("async answer"));
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("async answer")));
       JsonNode ran = ish.runAsync(request).toCompletableFuture().get();
       assertEquals("async answer", ran.path("content").asText());
       List<String> events = new CopyOnWriteArrayList<>();
-      JsonNode streamed = ish.streamAsync(request, event -> events.add(event.path("type").asText())).toCompletableFuture().get();
+      JsonNode streamed = ish.streamToAsync(request, event -> events.add(event.eventType())).toCompletableFuture().get();
       assertEquals("async answer", streamed.path("content").asText());
       assertFalse(events.isEmpty(), "stream events reach the handler");
     }
   }
 
   @Test
+  void aModelGivenByNameIsSentAsTheNameRustResolves() {
+    try (IshClient ish = new IshClient()) {
+      var request = new IshClient.AgentRequest("prompt").model("gpt-4o-mini");
+      assertEquals("gpt-4o-mini", request.toJson().path("model").asText());
+      assertEquals("gpt-4o-mini", ModelConfig.fromName("gpt-4o-mini").name());
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("named")));
+      assertEquals("named", ish.run(request).path("content").asText());
+    }
+  }
+
+  @Test
+  void aDraftModelGivenByNameIsSentAsTheNameRustResolves() {
+    try (IshClient ish = new IshClient()) {
+      var byName = new IshClient.AgentRequest("prompt").model("gpt-4o-mini").speculativeDraftModel("small");
+      assertEquals("small", byName.toJson().path("speculative_draft_model").asText());
+      var config = new IshClient.AgentRequest("prompt").model("gpt-4o-mini").speculativeDraftModel(ModelConfig.fromName("small"));
+      assertEquals("small", config.toJson().path("speculative_draft_model").path("name").asText());
+      for (var request : java.util.List.of(byName, config)) {
+        request.modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("named")));
+        assertEquals("named", ish.run(request).path("content").asText());
+      }
+      var options = new RunnerOptions().speculativeDraftModel("small");
+      assertEquals("small", options.config().toJson().path("speculative_draft_model").asText());
+    }
+  }
+
+  @Test
   void streamEventsAreDeliveredInOrderAndAHandlerFailureFailsTheStream() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       var request = new IshClient.AgentRequest("m", "system", "prompt");
-      request.modelProvider(model -> MockModelSupport.finalAnswer("streamed"));
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.finalAnswer("streamed")));
       List<String> types = new ArrayList<>();
-      JsonNode result = ish.stream(request, event -> types.add(event.path("type").asText()));
+      JsonNode result = ish.streamTo(request, event -> types.add(event.eventType()));
       assertEquals("streamed", result.path("content").asText());
       assertFalse(types.isEmpty());
-      IshException error = assertThrows(IshException.class, () -> ish.stream(request, event -> {
+      IshException error = assertThrows(IshException.class, () -> ish.streamTo(request, event -> {
         throw new IllegalStateException("handler failed");
       }));
       assertTrue(IshJson.message(error).contains("handler failed") || error.getCause() != null, error.toString());
@@ -254,7 +292,7 @@ class AgentAdapterTest {
 
   @Test
   void cancellationTokensCancelOnceAndRefuseUseAfterClose() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       IshClient.CancellationToken token = ish.newCancellationToken();
       assertFalse(token.isCancelled());
       token.cancel();
@@ -266,13 +304,13 @@ class AgentAdapterTest {
 
   @Test
   void aCancelledTokenStopsTheRunInRust() {
-    try (IshClient ish = IshClient.load(); IshClient.CancellationToken token = ish.newCancellationToken()) {
+    try (IshClient ish = new IshClient(); IshClient.CancellationToken token = ish.newCancellationToken()) {
       var request = new IshClient.AgentRequest("m", "system", "prompt").maxTurns(5)
-          .addTool(IshClient.AgentTool.of("stop", "d", objectSchema(), (arguments, cancellation) -> {
+          .addTool(new IshClient.Tool("stop").description("d").parameters(objectSchema()).execute((arguments, cancellation) -> {
             cancellation.cancel();
             return "stopped";
           }));
-      request.modelProvider(model -> MockModelSupport.toolCall("stop", Map.of()));
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.toolCall("stop", Map.of())));
       IshException error = assertThrows(IshException.class, () -> ish.run(request, token));
       assertTrue(token.isCancelled());
       assertTrue(IshJson.message(error).toLowerCase().contains("cancel"), error.getMessage());
@@ -283,19 +321,20 @@ class AgentAdapterTest {
 
   @Test
   void agentRunsWithItsRequestAndAReplacementPrompt() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> prompts = new CopyOnWriteArrayList<>();
       var request = new IshClient.AgentRequest("m", "system", "first prompt");
-      request.modelProvider(model -> {
+      request.modelProvider(JsonModels.json(model -> {
         for (JsonNode message : model.path("messages")) if ("user".equals(message.path("role").asText())) prompts.add(message.path("content").asText());
         return MockModelSupport.finalAnswer("ok");
-      });
-      try (Agent agent = new Agent(ish, request)) {
+      }));
+      {
+        Agent agent = new Agent(ish, request);
         assertEquals("ok", agent.run().path("content").asText());
         assertEquals("ok", agent.run("second prompt").path("content").asText());
         assertEquals("ok", agent.runAsync().toCompletableFuture().get().path("content").asText());
         List<String> events = new ArrayList<>();
-        assertEquals("ok", agent.stream("third prompt", event -> events.add(event.path("type").asText())).path("content").asText());
+        assertEquals("ok", agent.streamTo("third prompt", event -> events.add(event.eventType())).path("content").asText());
         assertFalse(events.isEmpty());
       }
       assertTrue(prompts.contains("first prompt") && prompts.contains("second prompt"), prompts.toString());
@@ -309,7 +348,7 @@ class AgentAdapterTest {
     JsonNode parameters = MAPPER.readTree("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}");
     return new IshClient.AgentRequest("m", "Use hash_data.", "Hash vault data.").maxTurns(3).sanitizeLiteralArguments(true)
         .inheritedSourceData(MAPPER.createObjectNode().put("vault", "unredacted"))
-        .addTool(IshClient.AgentTool.of("hash_data", "Hash", parameters, arguments -> {
+        .addTool(new IshClient.Tool("hash_data").description("Hash").parameters(parameters).execute(arguments -> {
           toolInputs.add(arguments.path("text").asText());
           return "hashed";
         }));
@@ -317,7 +356,7 @@ class AgentAdapterTest {
 
   @Test
   void policyAuthorizerAndAsyncEvaluatorAnswerRustsPolicyCallbackForRunAndStream() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> inputs = new CopyOnWriteArrayList<>();
       List<String> actions = new CopyOnWriteArrayList<>();
       var request = sanitizingRequest(inputs);
@@ -327,7 +366,7 @@ class AgentAdapterTest {
       inputs.clear();
 
       var again = sanitizingRequest(inputs);
-      again.modelProvider(model -> model.path("messages").size() > 3 || inputs.size() > 0 ? MockModelSupport.finalAnswer("done") : MockModelSupport.toolCall("hash_data", Map.of("text", "private literal")));
+      again.modelProvider(JsonModels.json(model -> model.path("messages").size() > 3 || inputs.size() > 0 ? MockModelSupport.finalAnswer("done") : MockModelSupport.toolCall("hash_data", Map.of("text", "private literal"))));
       JsonNode result = ish.runWithPolicy(again, (IshClient.PolicyEvaluator) request2 -> {
         actions.add(request2.path("action").asText());
         return true;
@@ -337,9 +376,9 @@ class AgentAdapterTest {
 
       List<String> streamedInputs = new CopyOnWriteArrayList<>();
       var streamed = sanitizingRequest(streamedInputs);
-      streamed.modelProvider(model -> streamedInputs.isEmpty() ? MockModelSupport.toolCall("hash_data", Map.of("text", "private literal")) : MockModelSupport.finalAnswer("done"));
+      streamed.modelProvider(JsonModels.json(model -> streamedInputs.isEmpty() ? MockModelSupport.toolCall("hash_data", Map.of("text", "private literal")) : MockModelSupport.finalAnswer("done")));
       List<String> events = new CopyOnWriteArrayList<>();
-      JsonNode answer = ish.streamWithPolicyAsync(streamed, event -> events.add(event.path("type").asText()),
+      JsonNode answer = ish.streamWithPolicyAsync(streamed, event -> events.add(event.eventType()),
           (IshClient.PolicyEvaluator) policyRequest -> CompletableFuture.completedFuture(policyRequest.path("action").asText().equals("sanitize")
               ? Map.of("allowed", true, "sanitized_payload", "[POLICY]") : Map.of("allowed", true))).toCompletableFuture().get();
       assertEquals("done", answer.path("content").asText());
@@ -350,10 +389,10 @@ class AgentAdapterTest {
 
   @Test
   void policyCallbackFailureFailsTheRunClosed() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> inputs = new CopyOnWriteArrayList<>();
       var request = sanitizingRequest(inputs);
-      request.modelProvider(model -> MockModelSupport.toolCall("hash_data", Map.of("text", "private literal")));
+      request.modelProvider(JsonModels.json(model -> MockModelSupport.toolCall("hash_data", Map.of("text", "private literal"))));
       assertThrows(IshException.class, () -> ish.runWithPolicy(request, (IshClient.PolicyEvaluator) policyRequest -> {
         throw new IllegalStateException("policy unavailable");
       }));
@@ -364,25 +403,28 @@ class AgentAdapterTest {
   // ----------------------------------------------------------------------------- policy engine, model cascade
 
   @Test
-  void policyEngineWithoutAnEngineAnswersNothingAndReportsAFailureWhenAsked() {
-    try (IshClient ish = IshClient.load(); DataPlanePolicyEngine rulesOnly = new DataPlanePolicyEngine(ish)) {
+  void policyWithoutAnEngineLeavesTheDecisionToRust() {
+    try (IshClient ish = new IshClient(); DataPlanePolicy rulesOnly = new DataPlanePolicy(ish)) {
       assertFalse(rulesOnly.handle().isBlank());
-      DataPlanePolicyError error = assertThrows(DataPlanePolicyError.class, () -> rulesOnly.evaluateHostCallback(MAPPER.createObjectNode()));
-      assertEquals("No custom policy engine is configured", error.getMessage());
-      assertEquals("plain text", rulesOnly.sanitize("plain text"));
+      // No engine kept: Rust's own policy answers the engine call.
+      assertEquals(PolicyTestSupport.check(rulesOnly, "agent", "", ""),
+          PolicyTestSupport.raw(rulesOnly, MAPPER.createObjectNode()).path("allowed").asBoolean());
+      assertEquals("plain text", PolicyTestSupport.sanitize(rulesOnly, "plain text"));
     }
   }
 
   @Test
   void policyEngineWrapsEngineFailuresAndSupportsCancellation() {
-    try (IshClient ish = IshClient.load()) {
-      try (DataPlanePolicyEngine failing = new DataPlanePolicyEngine(ish, request -> {
+    try (IshClient ish = new IshClient()) {
+      try (DataPlanePolicy failing = new DataPlanePolicy(ish, null).withEngine(request -> {
         throw new IllegalStateException("engine broke");
       })) {
-        IllegalStateException error = assertThrows(IllegalStateException.class, () -> failing.evaluateHostCallback(MAPPER.createObjectNode()));
-        assertEquals("engine broke", error.getMessage());
+        // Rust asks the engine it keeps; the engine's exception is the cause of the failed call.
+        IshException error = assertThrows(IshException.class, () -> PolicyTestSupport.raw(failing, MAPPER.createObjectNode()));
+        assertInstanceOf(IllegalStateException.class, error.getCause());
+        assertEquals("engine broke", error.getCause().getMessage());
       }
-      try (DataPlanePolicyEngine pending = new DataPlanePolicyEngine(ish, request -> new CompletableFuture<Object>())) {
+      try (DataPlanePolicy pending = new DataPlanePolicy(ish, null).withEngine(request -> new CompletableFuture<Object>())) {
         IshClient.CancellationToken token = ish.newCancellationToken();
         CompletableFuture.runAsync(() -> {
           try {
@@ -392,43 +434,46 @@ class AgentAdapterTest {
           }
           token.cancel();
         });
-        // Cancelling the token cancels the pending future; the host exception is propagated unchanged.
-        assertThrows(java.util.concurrent.CancellationException.class, () -> pending.evaluateHostCallback(MAPPER.createObjectNode(), token));
+        // Cancelling the token cancels the call in Rust, which abandons the engine's pending request.
+        assertThrows(CancelledException.class, () -> PolicyTestSupport.raw(pending, MAPPER.createObjectNode(), token));
       }
-      try (DataPlanePolicyEngine allowing = new DataPlanePolicyEngine(ish, request -> Map.of("allowed", true))) {
-        assertTrue(allowing.evaluateHostCallback(MAPPER.createObjectNode()).path("allowed").asBoolean());
-        assertEquals(allowing.handle(), allowing.policy().handle());
+      try (DataPlanePolicy allowing = new DataPlanePolicy(ish, null).withEngine(request -> Map.of("allowed", true))) {
+        assertTrue(PolicyTestSupport.raw(allowing, MAPPER.createObjectNode()).path("allowed").asBoolean());
+        
       }
     }
   }
 
   @Test
   void modelCascadeIsNormalisedByRustAndAttachedToTheRequest() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       JsonNode provider = MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "gpt-4o-mini");
-      ModelCascade cascade = new ModelCascade(ish, List.of(provider));
+      ModelCascade cascade = new ModelCascade(List.of(provider));
       JsonNode expected = ish.invoke(OpNames.MODEL_CASCADE_NORMALIZE, MAPPER.valueToTree(Map.of("providers", List.of(provider)))).path("providers");
-      assertEquals(expected, cascade.toJson().path("providers"));
-      JsonNode payload = new IshClient.AgentRequest("m", "s", "p").modelCascade(cascade).toJson();
+      assertEquals(expected, cascade.toModelConfig().path("providers"));
+      JsonNode payload = new IshClient.AgentRequest("m", "s", "p").model(cascade.toModelConfig()).toJson();
       assertEquals(expected, payload.path("model").path("providers"));
-      assertEquals(expected, new ModelCascade(List.of(provider)).toJson().path("providers"), "the list constructor loads its own library");
+      assertEquals(expected, new ModelCascade(List.of(provider)).toModelConfig().path("providers"), "the list constructor loads its own library");
     }
   }
 
   @Test
   void contextAcceptsAnyObjectOwningARustHandle() {
-    try (IshClient ish = IshClient.load(); ContextStore context = new ContextStore(ish.ops())) {
+    try (IshClient ish = new IshClient(); ContextStore context = new ContextStore(ish)) {
       JsonNode payload = new IshClient.AgentRequest("m", "s", "p").context(context).toJson();
       assertEquals(context.handle(), payload.path("context_handle").asText());
-      assertEquals("custom", new IshClient.AgentRequest("m", "s", "p").context(() -> "custom").toJson().path("context_handle").asText());
+      assertEquals("custom", new IshClient.AgentRequest("m", "s", "p").contextHandle("custom").toJson().path("context_handle").asText());
     }
   }
 
   @Test
   void settersWriteTheWireNamesRustPublishes() {
-    JsonNode payload = new IshClient.AgentRequest("m", "s", "p").maxTokens(5L).maxTurns(2).provider("openai_chat").baseUrl("http://x").temperature(0.5)
-        .modelPromptCostPerMillionTokens(1.5).promptCostPerMillionTokens(2.5).contextOffload(10, "dir", 4).knownSecrets(List.of("a"))
-        .lifecycleObservers(List.of(LifecycleObserver.builder().kind(LifecycleObserverKind.METRICS).handle("h").build())).options(Map.of("custom_member", 1)).toJson();
+    JsonNode payload = new IshClient.AgentRequest("m", "s", "p").maxTotalTokens(5L).maxTurns(2)
+        .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("base_url", "http://x").put("temperature", 0.5).put("prompt_cost_per_million_tokens", 1.5))
+        .promptCostPerMillionTokens(2.5)
+        .contextOffload(MAPPER.createObjectNode().put("max_bytes", 10).put("offload_dir", "dir").put("preview_chars", 4))
+        .knownSecrets(List.of("a"))
+        .lifecycleObservers(List.of(LifecycleObserver.builder().kind(LifecycleObserverKind.METRICS).handle("h").build())).extra(Map.of("custom_member", 1)).toJson();
     assertEquals(5, payload.path("max_total_tokens").asInt());
     assertEquals(2, payload.path("max_turns").asInt());
     assertEquals("openai_chat", payload.path("model").path("provider").asText());

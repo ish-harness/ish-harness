@@ -145,7 +145,12 @@ def check(spec: dict, header: str, catalog: dict) -> list[str]:
                 err(f"{where}: is not a catalog operation")
             properties = catalog["operations"][row["request_operation"]]["request_schema"].get("properties", {})
             dispatch = row.get("dispatch", {})
-            if dispatch.get("registered_field") not in properties:
+            if dispatch.get("by") == "kept":  # the handler a Rust handle keeps (no per-call registration)
+                if dispatch.get("kept_by") not in spec.get("entry_points", {}):
+                    err(f"{where}: dispatch.kept_by {dispatch.get('kept_by')!r} is not an entry point of this spec")
+                if dispatch.get("handle_field") not in properties:
+                    err(f"{where}: dispatch.handle_field {dispatch.get('handle_field')!r} is not a request property")
+            elif dispatch.get("registered_field") not in properties:
                 err(f"{where}: dispatch.registered_field {dispatch.get('registered_field')!r} is not a request property")
             text = dispatch.get("missing_handler_error", "")
             if not text or text.split("<")[0] not in rust_source():

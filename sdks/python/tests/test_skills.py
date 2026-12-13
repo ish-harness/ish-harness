@@ -1,4 +1,5 @@
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, host_of, MockModel
 import json
 import pytest
 from ish.errors import IshError, PermissionDeniedError
@@ -28,7 +29,9 @@ When triaging issues:
 1. Inspect labels
 2. Check for minimal reproduction
 """
-    fm, body = ish.skills.parse_skill_markdown(sample_md)
+    from ish.functions import parse_skill_markdown
+    r = parse_skill_markdown(content=sample_md)
+    fm, body = r["frontmatter"], r["body"]
     assert fm["name"] == "github-triage"
     assert fm["description"] == "Triage GitHub issues, pull requests, and discussions."
     assert fm["compatibility"] == "python >= 3.10"
@@ -54,17 +57,17 @@ metadata:
 # Table Cleanup Guide
 Use validate_table before loading into production.
 """,
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
 
     # Create reference file
     (skill_dir / "references" / "schema.json").write_text(
-        '{"type": "table"}', encoding="utf-8"
+        '{"type": "table"}', encoding="utf-8", newline=""
     )
 
     # Create script file
     (skill_dir / "scripts" / "clean.py").write_text(
-        'print("cleaning")', encoding="utf-8"
+        'print("cleaning")', encoding="utf-8", newline=""
     )
 
     registry = SkillCatalog()
@@ -104,7 +107,7 @@ def test_skill_registry_and_catalog(tmp_path):
         d.mkdir()
         (d / "SKILL.md").write_text(
             f"---\nname: {name}\ndescription: {desc}\n---\n# {name} instructions",
-            encoding="utf-8",
+            encoding="utf-8", newline="",
         )
 
     registry = SkillCatalog()
@@ -163,11 +166,11 @@ def test_python_tools_files_are_not_loaded_as_skill_features(tmp_path):
     valid.mkdir(parents=True)
     invalid.mkdir()
     (valid / "SKILL.md").write_text(
-        "---\nname: valid\ndescription: Good skill\n---\nBody", encoding="utf-8"
+        "---\nname: valid\ndescription: Good skill\n---\nBody", encoding="utf-8", newline=""
     )
-    (invalid / "SKILL.md").write_text("---\nname: broken\n---\nBody", encoding="utf-8")
+    (invalid / "SKILL.md").write_text("---\nname: broken\n---\nBody", encoding="utf-8", newline="")
     (invalid / "tools.py").write_text(
-        "raise RuntimeError('tool setup failed')\n", encoding="utf-8"
+        "raise RuntimeError('tool setup failed')\n", encoding="utf-8", newline=""
     )
 
     registry = SkillCatalog()
@@ -186,7 +189,7 @@ def test_skill_scripts_and_python_tools_remain_inert(tmp_path):
     marker = tmp_path / "executed.txt"
     (skill_dir / "SKILL.md").write_text(
         "---\nname: scripted\ndescription: Contains optional scripts\n---\nRead scripts only when needed.",
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
     (scripts_dir / "run.py").write_text(
         f"from pathlib import Path\nPath({str(marker)!r}).write_text('script ran')\n",
@@ -213,7 +216,7 @@ def test_skill_catalog_ignores_python_tools_file(tmp_path):
     marker = tmp_path / "tools-imported.txt"
     (skill_dir / "SKILL.md").write_text(
         "---\nname: single-skill\ndescription: A test skill\n---\nInstructions.",
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
     (skill_dir / "tools.py").write_text(
         f"from pathlib import Path\nPath({str(marker)!r}).write_text('imported')\ntools = []\n",
@@ -237,8 +240,8 @@ def test_catalog_rust_management_surface_returns_loads_and_removes_skills(tmp_pa
     references = skill_dir / "references"
     references.mkdir(parents=True)
     markdown = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n"
-    (skill_dir / "SKILL.md").write_text(markdown, encoding="utf-8")
-    (references / "trace.md").write_text("trace-id: span-7\n", encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text(markdown, encoding="utf-8", newline="")
+    (references / "trace.md").write_text("trace-id: span-7\n", encoding="utf-8", newline="")
 
     loaded = registry.add_search_path(path=str(tmp_path))
     assert loaded == {"loaded": ["field-guide"], "diagnostics": []}
@@ -261,7 +264,7 @@ def test_catalog_rust_management_surface_returns_loads_and_removes_skills(tmp_pa
 
 
 def test_catalog_does_not_cache_skill_state_outside_rust():
-    from ish.abi import abi_invoke
+    from ish.functions import abi_invoke
 
     registry = SkillCatalog()
     try:
@@ -293,10 +296,10 @@ description: Security auditing and vulnerability scanning
 2. Check for hardcoded API keys.
 See references/cve_rules.md for the scoring policy.
 """,
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
     (skill_a / "references" / "cve_rules.md").write_text(
-        "CVSS score >= 7.0 is critical.", encoding="utf-8"
+        "CVSS score >= 7.0 is critical.", encoding="utf-8", newline=""
     )
 
     # Mock Model simulating progressive disclosure:
@@ -331,11 +334,11 @@ See references/cve_rules.md for the scoring policy.
 
     registry = SkillCatalog()
     registry.add_search_path(path=str(skills_dir))
-    agent = Agent(
-        name="sec_bot",
-        model=mock_model,
-        skills=registry,
-    )
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="sec_bot",
+        model_provider=host_model(mock_model),
+        skill_catalog_handle=registry,
+    )))
 
     # 1. Level 1 check: Rust's plan injects the catalog into the system prompt
     planned = agent._assemble_instructions()
@@ -365,7 +368,7 @@ description: Enriches customer records using a durable pipeline
 # Data Enricher
 Run the enrichment pipeline defined in scripts/pipeline.py.
 """,
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
 
     # User authors an ish workflow as a script inside the skill
@@ -405,15 +408,15 @@ description: Review documents against regulatory standards
 # Compliance Review
 Follow the guidelines in references/REFERENCE.md and forms in references/FORMS.md.
 """,
-        encoding="utf-8",
+        encoding="utf-8", newline="",
     )
 
     # Standard agentskills.io reference markdown files
     (ref_dir / "REFERENCE.md").write_text(
-        "# Technical Reference\nSEC Rule 17a-4 specifications.", encoding="utf-8"
+        "# Technical Reference\nSEC Rule 17a-4 specifications.", encoding="utf-8", newline=""
     )
     (ref_dir / "FORMS.md").write_text(
-        "# Form Templates\nForm ADV-W template format.", encoding="utf-8"
+        "# Form Templates\nForm ADV-W template format.", encoding="utf-8", newline=""
     )
 
     registry = SkillCatalog()
@@ -445,7 +448,7 @@ Follow the guidelines in references/REFERENCE.md and forms in references/FORMS.m
 
 def test_skill_and_agent_expose_no_python_only_skill_bundles():
     skill = Skill(name="review", content="Read the review guide.")
-    agent = Agent(model=MockModel([]))
+    agent = Agent(request=AgentRequest(model_provider=host_model(MockModel([]))))
     assert not hasattr(skill, "tools")
     assert not hasattr(skill, "subagents")
     assert not hasattr(skill, "memory")
@@ -516,11 +519,11 @@ async def test_hundreds_of_skills_progressive_search_and_load():
         ]
     )
 
-    agent = Agent(
-        name="cloud_sre",
-        model=mock_model,
-        skills=registry,
-    )
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="cloud_sre",
+        model_provider=host_model(mock_model),
+        skill_catalog_handle=registry,
+    )))
 
     assert "search_skills" in agent.primitives
     assert "read_skill" in agent.primitives

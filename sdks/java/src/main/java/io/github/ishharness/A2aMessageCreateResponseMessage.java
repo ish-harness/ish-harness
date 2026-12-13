@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param action the action member
+ * @param correlationId the correlation_id member
+ * @param messageId the message_id member
+ * @param payload the payload member
+ * @param recipient the recipient member
+ * @param sender the sender member
+ * @param timestamp the timestamp member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record A2aMessageCreateResponseMessage(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.ALWAYS) String action,
@@ -16,12 +26,20 @@ public record A2aMessageCreateResponseMessage(
     @JsonProperty("sender") @JsonInclude(JsonInclude.Include.ALWAYS) String sender,
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.ALWAYS) Double timestamp
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -44,41 +62,90 @@ public record A2aMessageCreateResponseMessage(
     private String sender = "";
     private Double timestamp;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member
+     * @return this builder
+     */
     public Builder action(String value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets correlationId.
+     *
+     * @param value the correlation_id member
+     * @return this builder
+     */
     public Builder correlationId(String value) {
       this.correlationId = value;
       return this;
     }
 
+    /**
+     * Sets messageId.
+     *
+     * @param value the message_id member
+     * @return this builder
+     */
     public Builder messageId(String value) {
       this.messageId = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets recipient.
+     *
+     * @param value the recipient member
+     * @return this builder
+     */
     public Builder recipient(String value) {
       this.recipient = value;
       return this;
     }
 
+    /**
+     * Sets sender.
+     *
+     * @param value the sender member
+     * @return this builder
+     */
     public Builder sender(String value) {
       this.sender = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Builds the A2aMessageCreateResponseMessage.
+     *
+     * @return the value
+     */
     public A2aMessageCreateResponseMessage build() {
       return new A2aMessageCreateResponseMessage(action, correlationId, messageId, payload, recipient, sender, timestamp);
     }

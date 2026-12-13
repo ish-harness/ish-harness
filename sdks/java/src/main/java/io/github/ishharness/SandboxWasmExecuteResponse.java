@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param exitCode the exit_code member
+ * @param outputTruncated the output_truncated member
+ * @param stderrB64 the stderr_b64 member
+ * @param stdoutB64 the stdout_b64 member
+ * @param timedOut the timed_out member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SandboxWasmExecuteResponse(
     @JsonProperty("exit_code") @JsonInclude(JsonInclude.Include.ALWAYS) Long exitCode,
@@ -14,24 +22,20 @@ public record SandboxWasmExecuteResponse(
     @JsonProperty("stdout_b64") @JsonInclude(JsonInclude.Include.ALWAYS) String stdoutB64,
     @JsonProperty("timed_out") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean timedOut
 ) {
-  /** The bytes of {@code stderrB64} (standard base64 on the wire). */
-  @JsonIgnore
-  public byte[] stderrBytes() {
-    return Base64.getDecoder().decode(stderrB64);
-  }
-
-  /** The bytes of {@code stdoutB64} (standard base64 on the wire). */
-  @JsonIgnore
-  public byte[] stdoutBytes() {
-    return Base64.getDecoder().decode(stdoutB64);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.exitCode = exitCode;
@@ -50,31 +54,68 @@ public record SandboxWasmExecuteResponse(
     private String stdoutB64 = "";
     private Boolean timedOut;
 
+    private Builder() {}
+
+    /**
+     * Sets exitCode.
+     *
+     * @param value the exit_code member
+     * @return this builder
+     */
     public Builder exitCode(Long value) {
       this.exitCode = value;
       return this;
     }
 
+    /**
+     * Sets outputTruncated.
+     *
+     * @param value the output_truncated member
+     * @return this builder
+     */
     public Builder outputTruncated(Boolean value) {
       this.outputTruncated = value;
       return this;
     }
 
+    /**
+     * Sets stderrB64.
+     *
+     * @param value the stderr_b64 member
+     * @return this builder
+     */
     public Builder stderrB64(String value) {
       this.stderrB64 = value;
       return this;
     }
 
+    /**
+     * Sets stdoutB64.
+     *
+     * @param value the stdout_b64 member
+     * @return this builder
+     */
     public Builder stdoutB64(String value) {
       this.stdoutB64 = value;
       return this;
     }
 
+    /**
+     * Sets timedOut.
+     *
+     * @param value the timed_out member
+     * @return this builder
+     */
     public Builder timedOut(Boolean value) {
       this.timedOut = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxWasmExecuteResponse.
+     *
+     * @return the value
+     */
     public SandboxWasmExecuteResponse build() {
       return new SandboxWasmExecuteResponse(exitCode, outputTruncated, stderrB64, stdoutB64, timedOut);
     }

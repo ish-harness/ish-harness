@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param policyHandle Optional data_policy handle; unknown handles are ignored
+ * @param principal the principal member (optional)
+ * @param targetTool the target_tool member (optional)
+ * @param text the text member (optional)
+ */
 public record SecurityMaskerUnmaskRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("policy_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String policyHandle,
@@ -13,12 +21,20 @@ public record SecurityMaskerUnmaskRequest(
     @JsonProperty("target_tool") @JsonInclude(JsonInclude.Include.NON_NULL) String targetTool,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.NON_NULL) String text
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -37,31 +53,68 @@ public record SecurityMaskerUnmaskRequest(
     private String targetTool;
     private String text;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets policyHandle.
+     *
+     * @param value Optional data_policy handle; unknown handles are ignored
+     * @return this builder
+     */
     public Builder policyHandle(String value) {
       this.policyHandle = value;
       return this;
     }
 
+    /**
+     * Sets principal.
+     *
+     * @param value the principal member (optional)
+     * @return this builder
+     */
     public Builder principal(String value) {
       this.principal = value;
       return this;
     }
 
+    /**
+     * Sets targetTool.
+     *
+     * @param value the target_tool member (optional)
+     * @return this builder
+     */
     public Builder targetTool(String value) {
       this.targetTool = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value the text member (optional)
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityMaskerUnmaskRequest.
+     *
+     * @return the value
+     */
     public SecurityMaskerUnmaskRequest build() {
       return new SecurityMaskerUnmaskRequest(handle, policyHandle, principal, targetTool, text);
     }

@@ -11,7 +11,7 @@
     <RootNamespace>Ish.Harness</RootNamespace>
     <AssemblyName>Ish.Harness</AssemblyName>
     <PackageId>Ish.Harness</PackageId>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
     <Description>Native .NET bindings for the ISH agent runtime, generated from the Rust core's published specs.</Description>
     <Authors>ISH Contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
@@ -27,6 +27,7 @@
     <Compile Remove="examples/**/*.cs" />
     <Compile Remove="**/bin/**;**/obj/**" />
     <InternalsVisibleTo Include="Ish.Harness.Tests" />
+    <InternalsVisibleTo Include="Conformance" />
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="../../LICENSE" Pack="true" PackagePath="\" />
     <!-- NuGet selects the matching Rust runtime library for the consumer's RID. -->

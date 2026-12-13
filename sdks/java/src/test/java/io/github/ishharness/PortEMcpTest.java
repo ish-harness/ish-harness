@@ -40,7 +40,7 @@ class PortEMcpTest {
 
   @Test
   void clientRequestAndCompletionsDifferByModernResultType() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode request = call(ish, OpNames.MCP_CLIENT_REQUEST, m("id", 7, "method", "tools/list", "params", Map.of()));
       assertEquals("tools/list", request.path("method").asText());
       JsonNode legacy = call(ish, OpNames.MCP_SERVER_COMPLETE_RESULT, m("id", request.path("id"), "result", Map.of()));
@@ -56,7 +56,7 @@ class PortEMcpTest {
 
   @Test
   void structuredToolResultsAreValidatedAgainstTheOutputSchema() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode schema = json("{\"type\":\"object\",\"properties\":{\"count\":{\"type\":\"integer\"}},\"required\":[\"count\"]}");
       JsonNode valid = json("{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"count\\\":2}\"}],\"structuredContent\":{\"count\":2}}");
       JsonNode invalid = json("{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"count\\\":\\\"two\\\"}\"}],\"structuredContent\":{\"count\":\"two\"}}");
@@ -69,7 +69,7 @@ class PortEMcpTest {
 
   @Test
   void catalogPagesCarryNextCursorAndContinuationIsDecidedByRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode page = call(ish, OpNames.MCP_CLIENT_CATALOG_PAGE,
           m("result", Map.of("tools", List.of(Map.of("name", "lookup")), "nextCursor", "cursor-1"), "kind", "tools"));
       assertEquals("cursor-1", page.path("next_cursor").asText());
@@ -135,7 +135,7 @@ class PortEMcpTest {
 
   @Test
   void serverToolCallReturnsStructuredContentFromTheHostCallback() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode response = server(ish).handle(
           "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"increment\",\"arguments\":{\"value\":4}}}");
       assertEquals(5, response.path("result").path("structuredContent").path("result").asInt());
@@ -144,7 +144,7 @@ class PortEMcpTest {
 
   @Test
   void serverResourceTemplatePromptAndCompletionRequestsAreEncodedByRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       HostServer server = server(ish);
       assertEquals("Use Rust dispatch.", server.handle(
           "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"resources/read\",\"params\":{\"uri\":\"file:///guide\"}}")
@@ -165,7 +165,7 @@ class PortEMcpTest {
 
   @Test
   void binaryResourceBytesAreBase64EncodedByRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       HostServer server = new HostServer(ish, List.of(),
           List.of(json("{\"uri\":\"file://binary\",\"name\":\"binary\",\"mimeType\":\"application/octet-stream\"}")), List.of(), List.of());
       server.callbacks.put("resource:file://binary", action -> {
@@ -183,7 +183,7 @@ class PortEMcpTest {
 
   @Test
   void serverListsToolsForALineOfStdioInput() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       // One line of the stdio protocol: the host reads a line, Rust dispatches it, the host writes the response.
       JsonNode response = server(ish).handle("{\"jsonrpc\":\"2.0\",\"id\":26,\"method\":\"tools/list\"}");
       assertEquals("increment", response.path("result").path("tools").get(0).path("name").asText());

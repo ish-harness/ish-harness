@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param key the key member
+ * @param limitEach the limit_each member (optional)
+ * @param queries the queries member
+ */
 public record ContextDocumentCompareRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("key") @JsonInclude(JsonInclude.Include.ALWAYS) String key,
     @JsonProperty("limit_each") @JsonInclude(JsonInclude.Include.NON_NULL) Long limitEach,
     @JsonProperty("queries") @JsonInclude(JsonInclude.Include.ALWAYS) List<ContextDocumentCompareRequestQueriesItem> queries
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -34,26 +49,57 @@ public record ContextDocumentCompareRequest(
     private Long limitEach;
     private List<ContextDocumentCompareRequestQueriesItem> queries = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets limitEach.
+     *
+     * @param value the limit_each member (optional)
+     * @return this builder
+     */
     public Builder limitEach(Long value) {
       this.limitEach = value;
       return this;
     }
 
+    /**
+     * Sets queries.
+     *
+     * @param value the queries member
+     * @return this builder
+     */
     public Builder queries(List<ContextDocumentCompareRequestQueriesItem> value) {
       this.queries = value;
       return this;
     }
 
+    /**
+     * Builds the ContextDocumentCompareRequest.
+     *
+     * @return the value
+     */
     public ContextDocumentCompareRequest build() {
       return new ContextDocumentCompareRequest(handle, key, limitEach, queries);
     }

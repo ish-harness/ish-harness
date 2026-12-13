@@ -315,10 +315,10 @@
     },
     "_model_config": {
       "sig": "model",
-      "doc": "The Rust model configuration of an Agent model: a configuration mapping (agent.run `model`) as it is, a ModelCascade's providers, or None for a host model object (the host serves it).",
+      "doc": "The Rust model configuration of an Agent model: a model name or a configuration mapping (agent.run `model`) as it is (Rust resolves a name), a ModelCascade's providers, or None for a host model object (the host serves it).",
       "body": [
-        "if isinstance(model, dict):",
-        "    return dict(model)",
+        "if isinstance(model, (str, dict)):",
+        "    return model if isinstance(model, str) else dict(model)",
         "return _probe(model, \"_ish_rust_model_config\", _object)"
       ]
     }

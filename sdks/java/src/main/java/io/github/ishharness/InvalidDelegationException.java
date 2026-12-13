@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) invalid_delegation (crates/ish-core/schemas/error-codes.json). A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain. */
+/** The failure of error code(s) invalid_delegation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain. */
 public final class InvalidDelegationException extends IshException {
   private static final long serialVersionUID = 1L;
 

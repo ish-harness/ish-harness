@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust cycle_detector handle: the handle member of every request is filled by the facade and close releases it. */
 public final class CycleDetector implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'cycle_detector.create' and owns the returned handle. A null req is an empty request. */
-  public CycleDetector(Ops client, CycleDetectorCreateRequest req) {
+  public CycleDetector(IshClient client, CycleDetectorCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'cycle_detector.create' with an empty request and owns the returned handle. */
-  public CycleDetector(Ops client) {
+  public CycleDetector(IshClient client) {
     this(client, (CycleDetectorCreateRequest) null);
   }
 
-  private CycleDetector(Ops client, String handle) {
+  private CycleDetector(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static CycleDetector fromHandle(Ops client, String handle) {
+  public static CycleDetector fromHandle(IshClient client, String handle) {
     return new CycleDetector(client, handle);
   }
 
-  private static String open(Ops client, CycleDetectorCreateRequest source) {
+  private static String open(IshClient client, CycleDetectorCreateRequest source) {
     CycleDetectorCreateRequest request = source == null ? CycleDetectorCreateRequest.builder().build() : source;
     return client.cycleDetectorCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class CycleDetector implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

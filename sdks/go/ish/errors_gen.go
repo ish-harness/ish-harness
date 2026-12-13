@@ -5,9 +5,11 @@ package ish
 import (
 	"encoding/json"
 	"errors"
+
+	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
-// The sentinels of the typed errors of crates/ish-core/schemas/error-codes.json: errors.Is(err, ErrBudgetExceeded) is
+// The sentinels of the typed errors of sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json: errors.Is(err, ErrBudgetExceeded) is
 // true for an *Error whose code has the BudgetExceeded type.
 var (
 	// ErrApprovalRequired is the sentinel of the approval_required code.
@@ -194,24 +196,64 @@ var errorTypeNames = map[string]string{
 	"feature_disabled":                    "FeatureDisabledError",
 }
 
-// FailureReport is what a host callback that returns this error reports to Rust (native.Report): the name of its
-// typed error (Error for no catalogued code), its code and its details.
-func (e *Error) FailureReport() (typeName, code string, details json.RawMessage) {
-	if name, ok := errorTypeNames[e.Code]; ok {
-		typeName = name
-	} else {
-		typeName = "Error"
+func init() { native.Typed = typedReport }
+
+// typedReport is what a host callback that returns a typed ISH error reports to Rust (native.Report): the name of
+// its typed error (Error for no catalogued code), its code and its details.
+func typedReport(err error) (string, string, json.RawMessage, bool) {
+	var typed interface {
+		failureReport() (string, string, json.RawMessage)
 	}
-	return typeName, e.Code, e.Details
+	if !errors.As(err, &typed) {
+		return "", "", nil, false
+	}
+	name, code, details := typed.failureReport()
+	return name, code, details, true
 }
 
-// newError is the *Error of a host-built typed error.
-func newError(message, code string, details map[string]any) *Error {
-	e := &Error{Message: message, Code: code}
+func (e *Error) failureReport() (string, string, json.RawMessage) {
+	if name, ok := errorTypeNames[e.Code]; ok {
+		return name, e.Code, e.Details
+	}
+	return "Error", e.Code, e.Details
+}
+
+// NewError creates the error a host raises: message, code, details (serialized to JSON) and the error that caused it.
+func NewError(message, code string, details map[string]any, cause error) *Error {
+	e := &Error{message: message, Code: code, cause: cause}
 	if details != nil {
 		e.Details, _ = encodeJSON(details)
 	}
 	return e
+}
+
+func (e *Error) detail(name string) json.RawMessage {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(e.Details, &members) != nil {
+		return nil
+	}
+	return members[name]
+}
+
+// CallbackID: The id of the failed host callback (see host_callback_failed) (zero when absent).
+func (e *Error) CallbackID() uint64 {
+	var value uint64
+	_ = json.Unmarshal(e.detail("callback_id"), &value)
+	return value
+}
+
+// CallbackKind: The failed callback's kind: tool, host_subagent, step, side_effect, handler, storage, lifecycle, policy or model (zero when absent).
+func (e *Error) CallbackKind() string {
+	var value string
+	_ = json.Unmarshal(e.detail("callback_kind"), &value)
+	return value
+}
+
+// CallbackName: The failed callback's name (tool, step, handler or lifecycle event), when it has one (zero when absent).
+func (e *Error) CallbackName() string {
+	var value string
+	_ = json.Unmarshal(e.detail("callback_name"), &value)
+	return value
 }
 
 // Is reports whether target is the sentinel of the type of the error's code (ErrBudgetExceeded for budget_exceeded).
@@ -222,87 +264,87 @@ func (e *Error) Is(target error) bool { return target != nil && errorTypes[e.Cod
 func (e *Error) As(target any) bool {
 	switch t := target.(type) {
 	case **ApprovalRequiredError:
-		return errorAs(e, ErrApprovalRequired, t, &ApprovalRequiredError{Err: e})
+		return errorAs(e, ErrApprovalRequired, t, &ApprovalRequiredError{err: e})
 	case **BudgetExceededError:
-		return errorAs(e, ErrBudgetExceeded, t, &BudgetExceededError{Err: e})
+		return errorAs(e, ErrBudgetExceeded, t, &BudgetExceededError{err: e})
 	case **GuardrailViolationError:
-		return errorAs(e, ErrGuardrailViolation, t, &GuardrailViolationError{Err: e})
+		return errorAs(e, ErrGuardrailViolation, t, &GuardrailViolationError{err: e})
 	case **GuardrailConfigurationError:
-		return errorAs(e, ErrGuardrailConfiguration, t, &GuardrailConfigurationError{Err: e})
+		return errorAs(e, ErrGuardrailConfiguration, t, &GuardrailConfigurationError{err: e})
 	case **CostConfigurationError:
-		return errorAs(e, ErrCostConfiguration, t, &CostConfigurationError{Err: e})
+		return errorAs(e, ErrCostConfiguration, t, &CostConfigurationError{err: e})
 	case **StructuredOutputConfigurationError:
-		return errorAs(e, ErrStructuredOutputConfiguration, t, &StructuredOutputConfigurationError{Err: e})
+		return errorAs(e, ErrStructuredOutputConfiguration, t, &StructuredOutputConfigurationError{err: e})
 	case **SessionPersistenceError:
-		return errorAs(e, ErrSessionPersistence, t, &SessionPersistenceError{Err: e})
+		return errorAs(e, ErrSessionPersistence, t, &SessionPersistenceError{err: e})
 	case **TraceError:
-		return errorAs(e, ErrTrace, t, &TraceError{Err: e})
+		return errorAs(e, ErrTrace, t, &TraceError{err: e})
 	case **ToolExecutionError:
-		return errorAs(e, ErrToolExecution, t, &ToolExecutionError{Err: e})
+		return errorAs(e, ErrToolExecution, t, &ToolExecutionError{err: e})
 	case **ToolDispatchError:
-		return errorAs(e, ErrToolDispatch, t, &ToolDispatchError{Err: e})
+		return errorAs(e, ErrToolDispatch, t, &ToolDispatchError{err: e})
 	case **ModelUsageError:
-		return errorAs(e, ErrModelUsage, t, &ModelUsageError{Err: e})
+		return errorAs(e, ErrModelUsage, t, &ModelUsageError{err: e})
 	case **ModelFailureError:
-		return errorAs(e, ErrModelFailure, t, &ModelFailureError{Err: e})
+		return errorAs(e, ErrModelFailure, t, &ModelFailureError{err: e})
 	case **CheckpointError:
-		return errorAs(e, ErrCheckpoint, t, &CheckpointError{Err: e})
+		return errorAs(e, ErrCheckpoint, t, &CheckpointError{err: e})
 	case **RecursionDepthExceededError:
-		return errorAs(e, ErrRecursionDepthExceeded, t, &RecursionDepthExceededError{Err: e})
+		return errorAs(e, ErrRecursionDepthExceeded, t, &RecursionDepthExceededError{err: e})
 	case **CircularDelegationError:
-		return errorAs(e, ErrCircularDelegation, t, &CircularDelegationError{Err: e})
+		return errorAs(e, ErrCircularDelegation, t, &CircularDelegationError{err: e})
 	case **InvalidDelegationError:
-		return errorAs(e, ErrInvalidDelegation, t, &InvalidDelegationError{Err: e})
+		return errorAs(e, ErrInvalidDelegation, t, &InvalidDelegationError{err: e})
 	case **DataPlanePolicyViolationError:
-		return errorAs(e, ErrDataPlanePolicyViolation, t, &DataPlanePolicyViolationError{Err: e})
+		return errorAs(e, ErrDataPlanePolicyViolation, t, &DataPlanePolicyViolationError{err: e})
 	case **MissingHandleError:
-		return errorAs(e, ErrMissingHandle, t, &MissingHandleError{Err: e})
+		return errorAs(e, ErrMissingHandle, t, &MissingHandleError{err: e})
 	case **AmbiguityError:
-		return errorAs(e, ErrAmbiguity, t, &AmbiguityError{Err: e})
+		return errorAs(e, ErrAmbiguity, t, &AmbiguityError{err: e})
 	case **DataPlanePolicyError:
-		return errorAs(e, ErrDataPlanePolicy, t, &DataPlanePolicyError{Err: e})
+		return errorAs(e, ErrDataPlanePolicy, t, &DataPlanePolicyError{err: e})
 	case **SecurityPolicyError:
-		return errorAs(e, ErrSecurityPolicy, t, &SecurityPolicyError{Err: e})
+		return errorAs(e, ErrSecurityPolicy, t, &SecurityPolicyError{err: e})
 	case **CancelledError:
-		return errorAs(e, ErrCancelled, t, &CancelledError{Err: e})
+		return errorAs(e, ErrCancelled, t, &CancelledError{err: e})
 	case **HandlerTimeoutError:
-		return errorAs(e, ErrHandlerTimeout, t, &HandlerTimeoutError{Err: e})
+		return errorAs(e, ErrHandlerTimeout, t, &HandlerTimeoutError{err: e})
 	case **AsyncHandlerInSyncCallError:
-		return errorAs(e, ErrAsyncHandlerInSyncCall, t, &AsyncHandlerInSyncCallError{Err: e})
+		return errorAs(e, ErrAsyncHandlerInSyncCall, t, &AsyncHandlerInSyncCallError{err: e})
 	case **BlockingCallInAsyncContextError:
-		return errorAs(e, ErrBlockingCallInAsyncContext, t, &BlockingCallInAsyncContextError{Err: e})
+		return errorAs(e, ErrBlockingCallInAsyncContext, t, &BlockingCallInAsyncContextError{err: e})
 	case **StreamHandlerFailedError:
-		return errorAs(e, ErrStreamHandlerFailed, t, &StreamHandlerFailedError{Err: e})
+		return errorAs(e, ErrStreamHandlerFailed, t, &StreamHandlerFailedError{err: e})
 	case **HostCallbackFailedError:
-		return errorAs(e, ErrHostCallbackFailed, t, &HostCallbackFailedError{Err: e})
+		return errorAs(e, ErrHostCallbackFailed, t, &HostCallbackFailedError{err: e})
 	case **HostCallbackNotRegisteredError:
-		return errorAs(e, ErrHostCallbackNotRegistered, t, &HostCallbackNotRegisteredError{Err: e})
+		return errorAs(e, ErrHostCallbackNotRegistered, t, &HostCallbackNotRegisteredError{err: e})
 	case **StatusLookupNotProvidedError:
-		return errorAs(e, ErrStatusLookupNotProvided, t, &StatusLookupNotProvidedError{Err: e})
+		return errorAs(e, ErrStatusLookupNotProvided, t, &StatusLookupNotProvidedError{err: e})
 	case **McpCatalogError:
-		return errorAs(e, ErrMcpCatalog, t, &McpCatalogError{Err: e})
+		return errorAs(e, ErrMcpCatalog, t, &McpCatalogError{err: e})
 	case **LifecycleHookFailedError:
-		return errorAs(e, ErrLifecycleHookFailed, t, &LifecycleHookFailedError{Err: e})
+		return errorAs(e, ErrLifecycleHookFailed, t, &LifecycleHookFailedError{err: e})
 	case **ManualReconciliationRequiredError:
-		return errorAs(e, ErrManualReconciliationRequired, t, &ManualReconciliationRequiredError{Err: e})
+		return errorAs(e, ErrManualReconciliationRequired, t, &ManualReconciliationRequiredError{err: e})
 	case **InvalidArgumentError:
-		return errorAs(e, ErrInvalidArgument, t, &InvalidArgumentError{Err: e})
+		return errorAs(e, ErrInvalidArgument, t, &InvalidArgumentError{err: e})
 	case **InvalidTypeError:
-		return errorAs(e, ErrInvalidType, t, &InvalidTypeError{Err: e})
+		return errorAs(e, ErrInvalidType, t, &InvalidTypeError{err: e})
 	case **RevisionConflictError:
-		return errorAs(e, ErrRevisionConflict, t, &RevisionConflictError{Err: e})
+		return errorAs(e, ErrRevisionConflict, t, &RevisionConflictError{err: e})
 	case **BlobNotFoundError:
-		return errorAs(e, ErrBlobNotFound, t, &BlobNotFoundError{Err: e})
+		return errorAs(e, ErrBlobNotFound, t, &BlobNotFoundError{err: e})
 	case **ContextKeyNotFoundError:
-		return errorAs(e, ErrContextKeyNotFound, t, &ContextKeyNotFoundError{Err: e})
+		return errorAs(e, ErrContextKeyNotFound, t, &ContextKeyNotFoundError{err: e})
 	case **FileNotFoundError:
-		return errorAs(e, ErrFileNotFound, t, &FileNotFoundError{Err: e})
+		return errorAs(e, ErrFileNotFound, t, &FileNotFoundError{err: e})
 	case **PermissionDeniedError:
-		return errorAs(e, ErrPermissionDenied, t, &PermissionDeniedError{Err: e})
+		return errorAs(e, ErrPermissionDenied, t, &PermissionDeniedError{err: e})
 	case **UnimplementedError:
-		return errorAs(e, ErrUnimplemented, t, &UnimplementedError{Err: e})
+		return errorAs(e, ErrUnimplemented, t, &UnimplementedError{err: e})
 	case **FeatureDisabledError:
-		return errorAs(e, ErrFeatureDisabled, t, &FeatureDisabledError{Err: e})
+		return errorAs(e, ErrFeatureDisabled, t, &FeatureDisabledError{err: e})
 	}
 	return false
 }
@@ -318,25 +360,9 @@ func errorAs[T any](e *Error, sentinel error, target **T, view *T) bool {
 	return true
 }
 
-// errorText is the text of a typed error: its *Error's message, or the sentinel's text for a view without one.
-func errorText(e *Error, sentinel error) string {
-	if e == nil {
-		return sentinel.Error()
-	}
-	return e.Message
-}
-
-func unwrapError(e *Error) error {
-	if e == nil {
-		return nil
-	}
-	return e
-}
-
 // ApprovalRequiredError is the typed view of an *Error with code approval_required: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type ApprovalRequiredError struct {
-	Err                 *Error         `json:"-"`
 	Kind                string         `json:"kind"`
 	Reason              string         `json:"reason"`
 	SnapshotID          string         `json:"snapshot_id"`
@@ -349,34 +375,53 @@ type ApprovalRequiredError struct {
 	CallbackID          uint64         `json:"callback_id"`
 	CallbackKind        string         `json:"callback_kind"`
 	CallbackName        string         `json:"callback_name"`
+	err                 *Error         `json:"-"`
 }
 
-// NewApprovalRequiredError is the host-facing constructor: a host callback that returns it fails with code approval_required, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewApprovalRequiredError(message string, details map[string]any) *ApprovalRequiredError {
-	view := &ApprovalRequiredError{Err: newError(message, "approval_required", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewApprovalRequiredError creates the error a host raises: a host callback that returns it fails with code approval_required, message,
+// details and cause (Rust classifies the failure).
+func NewApprovalRequiredError(message string, details map[string]any, cause error) *ApprovalRequiredError {
+	view := &ApprovalRequiredError{err: NewError(message, "approval_required", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *ApprovalRequiredError) Error() string {
-	return errorText(e.Err, ErrApprovalRequired)
+// Code is the error's code (approval_required for a view built by hand).
+func (e *ApprovalRequiredError) Code() string {
+	if e.err == nil {
+		return "approval_required"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *ApprovalRequiredError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ApprovalRequiredError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "ApprovalRequiredError", "approval_required", details
+	return e.err.Details
+}
+
+func (e *ApprovalRequiredError) Error() string {
+	if e.err == nil {
+		return ErrApprovalRequired.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ApprovalRequiredError) failureReport() (string, string, json.RawMessage) {
+	return "ApprovalRequiredError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *ApprovalRequiredError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrApprovalRequired.
@@ -385,9 +430,8 @@ func (e *ApprovalRequiredError) Is(target error) bool {
 }
 
 // BudgetExceededError is the typed view of an *Error with code budget_exceeded: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type BudgetExceededError struct {
-	Err          *Error  `json:"-"`
 	Kind         string  `json:"kind"`
 	Reason       string  `json:"reason"`
 	TotalTokens  int64   `json:"total_tokens"`
@@ -395,34 +439,53 @@ type BudgetExceededError struct {
 	CallbackID   uint64  `json:"callback_id"`
 	CallbackKind string  `json:"callback_kind"`
 	CallbackName string  `json:"callback_name"`
+	err          *Error  `json:"-"`
 }
 
-// NewBudgetExceededError is the host-facing constructor: a host callback that returns it fails with code budget_exceeded, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewBudgetExceededError(message string, details map[string]any) *BudgetExceededError {
-	view := &BudgetExceededError{Err: newError(message, "budget_exceeded", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewBudgetExceededError creates the error a host raises: a host callback that returns it fails with code budget_exceeded, message,
+// details and cause (Rust classifies the failure).
+func NewBudgetExceededError(message string, details map[string]any, cause error) *BudgetExceededError {
+	view := &BudgetExceededError{err: NewError(message, "budget_exceeded", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *BudgetExceededError) Error() string {
-	return errorText(e.Err, ErrBudgetExceeded)
+// Code is the error's code (budget_exceeded for a view built by hand).
+func (e *BudgetExceededError) Code() string {
+	if e.err == nil {
+		return "budget_exceeded"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *BudgetExceededError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *BudgetExceededError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "BudgetExceededError", "budget_exceeded", details
+	return e.err.Details
+}
+
+func (e *BudgetExceededError) Error() string {
+	if e.err == nil {
+		return ErrBudgetExceeded.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *BudgetExceededError) failureReport() (string, string, json.RawMessage) {
+	return "BudgetExceededError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *BudgetExceededError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrBudgetExceeded.
@@ -431,44 +494,62 @@ func (e *BudgetExceededError) Is(target error) bool {
 }
 
 // GuardrailViolationError is the typed view of an *Error with code guardrail_violation: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type GuardrailViolationError struct {
-	Err           *Error `json:"-"`
 	Kind          string `json:"kind"`
 	Stage         string `json:"stage"`
 	ViolationType string `json:"violation_type"`
-	Message       string `json:"message"`
+	DetailMessage string `json:"message"`
 	CallbackID    uint64 `json:"callback_id"`
 	CallbackKind  string `json:"callback_kind"`
 	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewGuardrailViolationError is the host-facing constructor: a host callback that returns it fails with code guardrail_violation, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewGuardrailViolationError(message string, details map[string]any) *GuardrailViolationError {
-	view := &GuardrailViolationError{Err: newError(message, "guardrail_violation", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewGuardrailViolationError creates the error a host raises: a host callback that returns it fails with code guardrail_violation, message,
+// details and cause (Rust classifies the failure).
+func NewGuardrailViolationError(message string, details map[string]any, cause error) *GuardrailViolationError {
+	view := &GuardrailViolationError{err: NewError(message, "guardrail_violation", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *GuardrailViolationError) Error() string {
-	return errorText(e.Err, ErrGuardrailViolation)
+// Code is the error's code (guardrail_violation for a view built by hand).
+func (e *GuardrailViolationError) Code() string {
+	if e.err == nil {
+		return "guardrail_violation"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *GuardrailViolationError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *GuardrailViolationError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "GuardrailViolationError", "guardrail_violation", details
+	return e.err.Details
+}
+
+func (e *GuardrailViolationError) Error() string {
+	if e.err == nil {
+		return ErrGuardrailViolation.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *GuardrailViolationError) failureReport() (string, string, json.RawMessage) {
+	return "GuardrailViolationError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *GuardrailViolationError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrGuardrailViolation.
@@ -477,42 +558,60 @@ func (e *GuardrailViolationError) Is(target error) bool {
 }
 
 // GuardrailConfigurationError is the typed view of an *Error with code guardrail_configuration: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type GuardrailConfigurationError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewGuardrailConfigurationError is the host-facing constructor: a host callback that returns it fails with code guardrail_configuration, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewGuardrailConfigurationError(message string, details map[string]any) *GuardrailConfigurationError {
-	view := &GuardrailConfigurationError{Err: newError(message, "guardrail_configuration", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewGuardrailConfigurationError creates the error a host raises: a host callback that returns it fails with code guardrail_configuration, message,
+// details and cause (Rust classifies the failure).
+func NewGuardrailConfigurationError(message string, details map[string]any, cause error) *GuardrailConfigurationError {
+	view := &GuardrailConfigurationError{err: NewError(message, "guardrail_configuration", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *GuardrailConfigurationError) Error() string {
-	return errorText(e.Err, ErrGuardrailConfiguration)
+// Code is the error's code (guardrail_configuration for a view built by hand).
+func (e *GuardrailConfigurationError) Code() string {
+	if e.err == nil {
+		return "guardrail_configuration"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *GuardrailConfigurationError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *GuardrailConfigurationError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "GuardrailConfigurationError", "guardrail_configuration", details
+	return e.err.Details
+}
+
+func (e *GuardrailConfigurationError) Error() string {
+	if e.err == nil {
+		return ErrGuardrailConfiguration.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *GuardrailConfigurationError) failureReport() (string, string, json.RawMessage) {
+	return "GuardrailConfigurationError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *GuardrailConfigurationError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrGuardrailConfiguration.
@@ -521,42 +620,60 @@ func (e *GuardrailConfigurationError) Is(target error) bool {
 }
 
 // CostConfigurationError is the typed view of an *Error with code cost_configuration: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type CostConfigurationError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewCostConfigurationError is the host-facing constructor: a host callback that returns it fails with code cost_configuration, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewCostConfigurationError(message string, details map[string]any) *CostConfigurationError {
-	view := &CostConfigurationError{Err: newError(message, "cost_configuration", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewCostConfigurationError creates the error a host raises: a host callback that returns it fails with code cost_configuration, message,
+// details and cause (Rust classifies the failure).
+func NewCostConfigurationError(message string, details map[string]any, cause error) *CostConfigurationError {
+	view := &CostConfigurationError{err: NewError(message, "cost_configuration", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *CostConfigurationError) Error() string {
-	return errorText(e.Err, ErrCostConfiguration)
+// Code is the error's code (cost_configuration for a view built by hand).
+func (e *CostConfigurationError) Code() string {
+	if e.err == nil {
+		return "cost_configuration"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *CostConfigurationError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *CostConfigurationError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "CostConfigurationError", "cost_configuration", details
+	return e.err.Details
+}
+
+func (e *CostConfigurationError) Error() string {
+	if e.err == nil {
+		return ErrCostConfiguration.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *CostConfigurationError) failureReport() (string, string, json.RawMessage) {
+	return "CostConfigurationError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *CostConfigurationError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrCostConfiguration.
@@ -565,42 +682,60 @@ func (e *CostConfigurationError) Is(target error) bool {
 }
 
 // StructuredOutputConfigurationError is the typed view of an *Error with code structured_output_configuration: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type StructuredOutputConfigurationError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewStructuredOutputConfigurationError is the host-facing constructor: a host callback that returns it fails with code structured_output_configuration, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewStructuredOutputConfigurationError(message string, details map[string]any) *StructuredOutputConfigurationError {
-	view := &StructuredOutputConfigurationError{Err: newError(message, "structured_output_configuration", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewStructuredOutputConfigurationError creates the error a host raises: a host callback that returns it fails with code structured_output_configuration, message,
+// details and cause (Rust classifies the failure).
+func NewStructuredOutputConfigurationError(message string, details map[string]any, cause error) *StructuredOutputConfigurationError {
+	view := &StructuredOutputConfigurationError{err: NewError(message, "structured_output_configuration", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *StructuredOutputConfigurationError) Error() string {
-	return errorText(e.Err, ErrStructuredOutputConfiguration)
+// Code is the error's code (structured_output_configuration for a view built by hand).
+func (e *StructuredOutputConfigurationError) Code() string {
+	if e.err == nil {
+		return "structured_output_configuration"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *StructuredOutputConfigurationError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *StructuredOutputConfigurationError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "StructuredOutputConfigurationError", "structured_output_configuration", details
+	return e.err.Details
+}
+
+func (e *StructuredOutputConfigurationError) Error() string {
+	if e.err == nil {
+		return ErrStructuredOutputConfiguration.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *StructuredOutputConfigurationError) failureReport() (string, string, json.RawMessage) {
+	return "StructuredOutputConfigurationError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *StructuredOutputConfigurationError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrStructuredOutputConfiguration.
@@ -609,42 +744,60 @@ func (e *StructuredOutputConfigurationError) Is(target error) bool {
 }
 
 // SessionPersistenceError is the typed view of an *Error with code session_history: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type SessionPersistenceError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewSessionPersistenceError is the host-facing constructor: a host callback that returns it fails with code session_history, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewSessionPersistenceError(message string, details map[string]any) *SessionPersistenceError {
-	view := &SessionPersistenceError{Err: newError(message, "session_history", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewSessionPersistenceError creates the error a host raises: a host callback that returns it fails with code session_history, message,
+// details and cause (Rust classifies the failure).
+func NewSessionPersistenceError(message string, details map[string]any, cause error) *SessionPersistenceError {
+	view := &SessionPersistenceError{err: NewError(message, "session_history", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *SessionPersistenceError) Error() string {
-	return errorText(e.Err, ErrSessionPersistence)
+// Code is the error's code (session_history for a view built by hand).
+func (e *SessionPersistenceError) Code() string {
+	if e.err == nil {
+		return "session_history"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *SessionPersistenceError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *SessionPersistenceError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "SessionPersistenceError", "session_history", details
+	return e.err.Details
+}
+
+func (e *SessionPersistenceError) Error() string {
+	if e.err == nil {
+		return ErrSessionPersistence.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *SessionPersistenceError) failureReport() (string, string, json.RawMessage) {
+	return "SessionPersistenceError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *SessionPersistenceError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrSessionPersistence.
@@ -653,42 +806,60 @@ func (e *SessionPersistenceError) Is(target error) bool {
 }
 
 // TraceError is the typed view of an *Error with code trace_error: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type TraceError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewTraceError is the host-facing constructor: a host callback that returns it fails with code trace_error, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewTraceError(message string, details map[string]any) *TraceError {
-	view := &TraceError{Err: newError(message, "trace_error", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewTraceError creates the error a host raises: a host callback that returns it fails with code trace_error, message,
+// details and cause (Rust classifies the failure).
+func NewTraceError(message string, details map[string]any, cause error) *TraceError {
+	view := &TraceError{err: NewError(message, "trace_error", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *TraceError) Error() string {
-	return errorText(e.Err, ErrTrace)
+// Code is the error's code (trace_error for a view built by hand).
+func (e *TraceError) Code() string {
+	if e.err == nil {
+		return "trace_error"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *TraceError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *TraceError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "TraceError", "trace_error", details
+	return e.err.Details
+}
+
+func (e *TraceError) Error() string {
+	if e.err == nil {
+		return ErrTrace.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *TraceError) failureReport() (string, string, json.RawMessage) {
+	return "TraceError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *TraceError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrTrace.
@@ -697,42 +868,60 @@ func (e *TraceError) Is(target error) bool {
 }
 
 // ToolExecutionError is the typed view of an *Error with code tool_execution: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type ToolExecutionError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewToolExecutionError is the host-facing constructor: a host callback that returns it fails with code tool_execution, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewToolExecutionError(message string, details map[string]any) *ToolExecutionError {
-	view := &ToolExecutionError{Err: newError(message, "tool_execution", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewToolExecutionError creates the error a host raises: a host callback that returns it fails with code tool_execution, message,
+// details and cause (Rust classifies the failure).
+func NewToolExecutionError(message string, details map[string]any, cause error) *ToolExecutionError {
+	view := &ToolExecutionError{err: NewError(message, "tool_execution", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *ToolExecutionError) Error() string {
-	return errorText(e.Err, ErrToolExecution)
+// Code is the error's code (tool_execution for a view built by hand).
+func (e *ToolExecutionError) Code() string {
+	if e.err == nil {
+		return "tool_execution"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *ToolExecutionError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ToolExecutionError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "ToolExecutionError", "tool_execution", details
+	return e.err.Details
+}
+
+func (e *ToolExecutionError) Error() string {
+	if e.err == nil {
+		return ErrToolExecution.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ToolExecutionError) failureReport() (string, string, json.RawMessage) {
+	return "ToolExecutionError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *ToolExecutionError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrToolExecution.
@@ -741,9 +930,8 @@ func (e *ToolExecutionError) Is(target error) bool {
 }
 
 // ToolDispatchError is the typed view of an *Error with code tool_dispatch_error: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type ToolDispatchError struct {
-	Err           *Error `json:"-"`
 	Kind          string `json:"kind"`
 	Reason        string `json:"reason"`
 	ToolName      string `json:"tool_name"`
@@ -753,34 +941,53 @@ type ToolDispatchError struct {
 	CallbackID    uint64 `json:"callback_id"`
 	CallbackKind  string `json:"callback_kind"`
 	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewToolDispatchError is the host-facing constructor: a host callback that returns it fails with code tool_dispatch_error, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewToolDispatchError(message string, details map[string]any) *ToolDispatchError {
-	view := &ToolDispatchError{Err: newError(message, "tool_dispatch_error", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewToolDispatchError creates the error a host raises: a host callback that returns it fails with code tool_dispatch_error, message,
+// details and cause (Rust classifies the failure).
+func NewToolDispatchError(message string, details map[string]any, cause error) *ToolDispatchError {
+	view := &ToolDispatchError{err: NewError(message, "tool_dispatch_error", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *ToolDispatchError) Error() string {
-	return errorText(e.Err, ErrToolDispatch)
+// Code is the error's code (tool_dispatch_error for a view built by hand).
+func (e *ToolDispatchError) Code() string {
+	if e.err == nil {
+		return "tool_dispatch_error"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *ToolDispatchError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ToolDispatchError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "ToolDispatchError", "tool_dispatch_error", details
+	return e.err.Details
+}
+
+func (e *ToolDispatchError) Error() string {
+	if e.err == nil {
+		return ErrToolDispatch.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ToolDispatchError) failureReport() (string, string, json.RawMessage) {
+	return "ToolDispatchError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *ToolDispatchError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrToolDispatch.
@@ -789,43 +996,61 @@ func (e *ToolDispatchError) Is(target error) bool {
 }
 
 // ModelUsageError is the typed view of an *Error with code model_usage_error: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type ModelUsageError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Reason       string `json:"reason"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	Reason        string `json:"reason"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewModelUsageError is the host-facing constructor: a host callback that returns it fails with code model_usage_error, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewModelUsageError(message string, details map[string]any) *ModelUsageError {
-	view := &ModelUsageError{Err: newError(message, "model_usage_error", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewModelUsageError creates the error a host raises: a host callback that returns it fails with code model_usage_error, message,
+// details and cause (Rust classifies the failure).
+func NewModelUsageError(message string, details map[string]any, cause error) *ModelUsageError {
+	view := &ModelUsageError{err: NewError(message, "model_usage_error", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *ModelUsageError) Error() string {
-	return errorText(e.Err, ErrModelUsage)
+// Code is the error's code (model_usage_error for a view built by hand).
+func (e *ModelUsageError) Code() string {
+	if e.err == nil {
+		return "model_usage_error"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *ModelUsageError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ModelUsageError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "ModelUsageError", "model_usage_error", details
+	return e.err.Details
+}
+
+func (e *ModelUsageError) Error() string {
+	if e.err == nil {
+		return ErrModelUsage.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ModelUsageError) failureReport() (string, string, json.RawMessage) {
+	return "ModelUsageError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *ModelUsageError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrModelUsage.
@@ -834,42 +1059,60 @@ func (e *ModelUsageError) Is(target error) bool {
 }
 
 // ModelFailureError is the typed view of an *Error with code model_failure: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type ModelFailureError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewModelFailureError is the host-facing constructor: a host callback that returns it fails with code model_failure, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewModelFailureError(message string, details map[string]any) *ModelFailureError {
-	view := &ModelFailureError{Err: newError(message, "model_failure", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewModelFailureError creates the error a host raises: a host callback that returns it fails with code model_failure, message,
+// details and cause (Rust classifies the failure).
+func NewModelFailureError(message string, details map[string]any, cause error) *ModelFailureError {
+	view := &ModelFailureError{err: NewError(message, "model_failure", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *ModelFailureError) Error() string {
-	return errorText(e.Err, ErrModelFailure)
+// Code is the error's code (model_failure for a view built by hand).
+func (e *ModelFailureError) Code() string {
+	if e.err == nil {
+		return "model_failure"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *ModelFailureError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ModelFailureError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "ModelFailureError", "model_failure", details
+	return e.err.Details
+}
+
+func (e *ModelFailureError) Error() string {
+	if e.err == nil {
+		return ErrModelFailure.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ModelFailureError) failureReport() (string, string, json.RawMessage) {
+	return "ModelFailureError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *ModelFailureError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrModelFailure.
@@ -878,43 +1121,61 @@ func (e *ModelFailureError) Is(target error) bool {
 }
 
 // CheckpointError is the typed view of an *Error with code checkpoint_error: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type CheckpointError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Reason       string `json:"reason"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	Reason        string `json:"reason"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewCheckpointError is the host-facing constructor: a host callback that returns it fails with code checkpoint_error, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewCheckpointError(message string, details map[string]any) *CheckpointError {
-	view := &CheckpointError{Err: newError(message, "checkpoint_error", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewCheckpointError creates the error a host raises: a host callback that returns it fails with code checkpoint_error, message,
+// details and cause (Rust classifies the failure).
+func NewCheckpointError(message string, details map[string]any, cause error) *CheckpointError {
+	view := &CheckpointError{err: NewError(message, "checkpoint_error", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *CheckpointError) Error() string {
-	return errorText(e.Err, ErrCheckpoint)
+// Code is the error's code (checkpoint_error for a view built by hand).
+func (e *CheckpointError) Code() string {
+	if e.err == nil {
+		return "checkpoint_error"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *CheckpointError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *CheckpointError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "CheckpointError", "checkpoint_error", details
+	return e.err.Details
+}
+
+func (e *CheckpointError) Error() string {
+	if e.err == nil {
+		return ErrCheckpoint.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *CheckpointError) failureReport() (string, string, json.RawMessage) {
+	return "CheckpointError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *CheckpointError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrCheckpoint.
@@ -923,43 +1184,61 @@ func (e *CheckpointError) Is(target error) bool {
 }
 
 // RecursionDepthExceededError is the typed view of an *Error with code subagent_depth_exceeded: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type RecursionDepthExceededError struct {
-	Err          *Error `json:"-"`
 	Depth        int64  `json:"depth"`
 	MaxDepth     int64  `json:"max_depth"`
 	Chain        []any  `json:"chain"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewRecursionDepthExceededError is the host-facing constructor: a host callback that returns it fails with code subagent_depth_exceeded, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewRecursionDepthExceededError(message string, details map[string]any) *RecursionDepthExceededError {
-	view := &RecursionDepthExceededError{Err: newError(message, "subagent_depth_exceeded", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewRecursionDepthExceededError creates the error a host raises: a host callback that returns it fails with code subagent_depth_exceeded, message,
+// details and cause (Rust classifies the failure).
+func NewRecursionDepthExceededError(message string, details map[string]any, cause error) *RecursionDepthExceededError {
+	view := &RecursionDepthExceededError{err: NewError(message, "subagent_depth_exceeded", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *RecursionDepthExceededError) Error() string {
-	return errorText(e.Err, ErrRecursionDepthExceeded)
+// Code is the error's code (subagent_depth_exceeded for a view built by hand).
+func (e *RecursionDepthExceededError) Code() string {
+	if e.err == nil {
+		return "subagent_depth_exceeded"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *RecursionDepthExceededError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *RecursionDepthExceededError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "RecursionDepthExceededError", "subagent_depth_exceeded", details
+	return e.err.Details
+}
+
+func (e *RecursionDepthExceededError) Error() string {
+	if e.err == nil {
+		return ErrRecursionDepthExceeded.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *RecursionDepthExceededError) failureReport() (string, string, json.RawMessage) {
+	return "RecursionDepthExceededError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *RecursionDepthExceededError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrRecursionDepthExceeded.
@@ -968,9 +1247,8 @@ func (e *RecursionDepthExceededError) Is(target error) bool {
 }
 
 // CircularDelegationError is the typed view of an *Error with code subagent_cycle: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type CircularDelegationError struct {
-	Err          *Error `json:"-"`
 	Depth        int64  `json:"depth"`
 	MaxDepth     int64  `json:"max_depth"`
 	Chain        []any  `json:"chain"`
@@ -978,34 +1256,53 @@ type CircularDelegationError struct {
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewCircularDelegationError is the host-facing constructor: a host callback that returns it fails with code subagent_cycle, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewCircularDelegationError(message string, details map[string]any) *CircularDelegationError {
-	view := &CircularDelegationError{Err: newError(message, "subagent_cycle", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewCircularDelegationError creates the error a host raises: a host callback that returns it fails with code subagent_cycle, message,
+// details and cause (Rust classifies the failure).
+func NewCircularDelegationError(message string, details map[string]any, cause error) *CircularDelegationError {
+	view := &CircularDelegationError{err: NewError(message, "subagent_cycle", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *CircularDelegationError) Error() string {
-	return errorText(e.Err, ErrCircularDelegation)
+// Code is the error's code (subagent_cycle for a view built by hand).
+func (e *CircularDelegationError) Code() string {
+	if e.err == nil {
+		return "subagent_cycle"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *CircularDelegationError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *CircularDelegationError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "CircularDelegationError", "subagent_cycle", details
+	return e.err.Details
+}
+
+func (e *CircularDelegationError) Error() string {
+	if e.err == nil {
+		return ErrCircularDelegation.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *CircularDelegationError) failureReport() (string, string, json.RawMessage) {
+	return "CircularDelegationError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *CircularDelegationError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrCircularDelegation.
@@ -1014,43 +1311,61 @@ func (e *CircularDelegationError) Is(target error) bool {
 }
 
 // InvalidDelegationError is the typed view of an *Error with code invalid_delegation: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type InvalidDelegationError struct {
-	Err          *Error `json:"-"`
 	Depth        int64  `json:"depth"`
 	MaxDepth     int64  `json:"max_depth"`
 	Chain        []any  `json:"chain"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewInvalidDelegationError is the host-facing constructor: a host callback that returns it fails with code invalid_delegation, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewInvalidDelegationError(message string, details map[string]any) *InvalidDelegationError {
-	view := &InvalidDelegationError{Err: newError(message, "invalid_delegation", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewInvalidDelegationError creates the error a host raises: a host callback that returns it fails with code invalid_delegation, message,
+// details and cause (Rust classifies the failure).
+func NewInvalidDelegationError(message string, details map[string]any, cause error) *InvalidDelegationError {
+	view := &InvalidDelegationError{err: NewError(message, "invalid_delegation", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *InvalidDelegationError) Error() string {
-	return errorText(e.Err, ErrInvalidDelegation)
+// Code is the error's code (invalid_delegation for a view built by hand).
+func (e *InvalidDelegationError) Code() string {
+	if e.err == nil {
+		return "invalid_delegation"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *InvalidDelegationError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *InvalidDelegationError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "InvalidDelegationError", "invalid_delegation", details
+	return e.err.Details
+}
+
+func (e *InvalidDelegationError) Error() string {
+	if e.err == nil {
+		return ErrInvalidDelegation.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *InvalidDelegationError) failureReport() (string, string, json.RawMessage) {
+	return "InvalidDelegationError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *InvalidDelegationError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrInvalidDelegation.
@@ -1059,48 +1374,66 @@ func (e *InvalidDelegationError) Is(target error) bool {
 }
 
 // DataPlanePolicyViolationError is the typed view of an *Error with code host_handle_access_denied, data_plane_policy_violation: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type DataPlanePolicyViolationError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Access       string `json:"access"`
-	CallingAgent string `json:"calling_agent"`
-	TargetTool   string `json:"target_tool"`
-	Resource     string `json:"resource"`
-	Handle       string `json:"handle"`
-	ErrorClass   string `json:"error_class"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	Access        string `json:"access"`
+	CallingAgent  string `json:"calling_agent"`
+	TargetTool    string `json:"target_tool"`
+	Resource      string `json:"resource"`
+	Handle        string `json:"handle"`
+	ErrorClass    string `json:"error_class"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewDataPlanePolicyViolationError is the host-facing constructor: a host callback that returns it fails with code host_handle_access_denied, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewDataPlanePolicyViolationError(message string, details map[string]any) *DataPlanePolicyViolationError {
-	view := &DataPlanePolicyViolationError{Err: newError(message, "host_handle_access_denied", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewDataPlanePolicyViolationError creates the error a host raises: a host callback that returns it fails with code host_handle_access_denied, message,
+// details and cause (Rust classifies the failure).
+func NewDataPlanePolicyViolationError(message string, details map[string]any, cause error) *DataPlanePolicyViolationError {
+	view := &DataPlanePolicyViolationError{err: NewError(message, "host_handle_access_denied", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *DataPlanePolicyViolationError) Error() string {
-	return errorText(e.Err, ErrDataPlanePolicyViolation)
+// Code is the error's code (host_handle_access_denied for a view built by hand).
+func (e *DataPlanePolicyViolationError) Code() string {
+	if e.err == nil {
+		return "host_handle_access_denied"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *DataPlanePolicyViolationError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *DataPlanePolicyViolationError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "DataPlanePolicyViolationError", "host_handle_access_denied", details
+	return e.err.Details
+}
+
+func (e *DataPlanePolicyViolationError) Error() string {
+	if e.err == nil {
+		return ErrDataPlanePolicyViolation.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *DataPlanePolicyViolationError) failureReport() (string, string, json.RawMessage) {
+	return "DataPlanePolicyViolationError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *DataPlanePolicyViolationError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrDataPlanePolicyViolation.
@@ -1109,46 +1442,64 @@ func (e *DataPlanePolicyViolationError) Is(target error) bool {
 }
 
 // MissingHandleError is the typed view of an *Error with code source_register_missing, missing_handle: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type MissingHandleError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Resolution   string `json:"resolution"`
-	Reference    string `json:"reference"`
-	TargetTool   string `json:"target_tool"`
-	ErrorClass   string `json:"error_class"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	Resolution    string `json:"resolution"`
+	Reference     string `json:"reference"`
+	TargetTool    string `json:"target_tool"`
+	ErrorClass    string `json:"error_class"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewMissingHandleError is the host-facing constructor: a host callback that returns it fails with code source_register_missing, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewMissingHandleError(message string, details map[string]any) *MissingHandleError {
-	view := &MissingHandleError{Err: newError(message, "source_register_missing", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewMissingHandleError creates the error a host raises: a host callback that returns it fails with code source_register_missing, message,
+// details and cause (Rust classifies the failure).
+func NewMissingHandleError(message string, details map[string]any, cause error) *MissingHandleError {
+	view := &MissingHandleError{err: NewError(message, "source_register_missing", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *MissingHandleError) Error() string {
-	return errorText(e.Err, ErrMissingHandle)
+// Code is the error's code (source_register_missing for a view built by hand).
+func (e *MissingHandleError) Code() string {
+	if e.err == nil {
+		return "source_register_missing"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *MissingHandleError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *MissingHandleError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "MissingHandleError", "source_register_missing", details
+	return e.err.Details
+}
+
+func (e *MissingHandleError) Error() string {
+	if e.err == nil {
+		return ErrMissingHandle.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *MissingHandleError) failureReport() (string, string, json.RawMessage) {
+	return "MissingHandleError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *MissingHandleError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrMissingHandle.
@@ -1157,46 +1508,64 @@ func (e *MissingHandleError) Is(target error) bool {
 }
 
 // AmbiguityError is the typed view of an *Error with code source_register_ambiguous_local, source_register_ambiguous_inherited, ambiguity: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type AmbiguityError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Resolution   string `json:"resolution"`
-	Reference    string `json:"reference"`
-	Sources      []any  `json:"sources"`
-	ErrorClass   string `json:"error_class"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	Resolution    string `json:"resolution"`
+	Reference     string `json:"reference"`
+	Sources       []any  `json:"sources"`
+	ErrorClass    string `json:"error_class"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewAmbiguityError is the host-facing constructor: a host callback that returns it fails with code source_register_ambiguous_local, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewAmbiguityError(message string, details map[string]any) *AmbiguityError {
-	view := &AmbiguityError{Err: newError(message, "source_register_ambiguous_local", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewAmbiguityError creates the error a host raises: a host callback that returns it fails with code source_register_ambiguous_local, message,
+// details and cause (Rust classifies the failure).
+func NewAmbiguityError(message string, details map[string]any, cause error) *AmbiguityError {
+	view := &AmbiguityError{err: NewError(message, "source_register_ambiguous_local", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *AmbiguityError) Error() string {
-	return errorText(e.Err, ErrAmbiguity)
+// Code is the error's code (source_register_ambiguous_local for a view built by hand).
+func (e *AmbiguityError) Code() string {
+	if e.err == nil {
+		return "source_register_ambiguous_local"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *AmbiguityError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *AmbiguityError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "AmbiguityError", "source_register_ambiguous_local", details
+	return e.err.Details
+}
+
+func (e *AmbiguityError) Error() string {
+	if e.err == nil {
+		return ErrAmbiguity.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *AmbiguityError) failureReport() (string, string, json.RawMessage) {
+	return "AmbiguityError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *AmbiguityError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrAmbiguity.
@@ -1205,43 +1574,61 @@ func (e *AmbiguityError) Is(target error) bool {
 }
 
 // DataPlanePolicyError is the typed view of an *Error with code source_register_policy_error: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type DataPlanePolicyError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Resolution   string `json:"resolution"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	Resolution    string `json:"resolution"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewDataPlanePolicyError is the host-facing constructor: a host callback that returns it fails with code source_register_policy_error, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewDataPlanePolicyError(message string, details map[string]any) *DataPlanePolicyError {
-	view := &DataPlanePolicyError{Err: newError(message, "source_register_policy_error", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewDataPlanePolicyError creates the error a host raises: a host callback that returns it fails with code source_register_policy_error, message,
+// details and cause (Rust classifies the failure).
+func NewDataPlanePolicyError(message string, details map[string]any, cause error) *DataPlanePolicyError {
+	view := &DataPlanePolicyError{err: NewError(message, "source_register_policy_error", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *DataPlanePolicyError) Error() string {
-	return errorText(e.Err, ErrDataPlanePolicy)
+// Code is the error's code (source_register_policy_error for a view built by hand).
+func (e *DataPlanePolicyError) Code() string {
+	if e.err == nil {
+		return "source_register_policy_error"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *DataPlanePolicyError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *DataPlanePolicyError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "DataPlanePolicyError", "source_register_policy_error", details
+	return e.err.Details
+}
+
+func (e *DataPlanePolicyError) Error() string {
+	if e.err == nil {
+		return ErrDataPlanePolicy.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *DataPlanePolicyError) failureReport() (string, string, json.RawMessage) {
+	return "DataPlanePolicyError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *DataPlanePolicyError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrDataPlanePolicy.
@@ -1250,45 +1637,63 @@ func (e *DataPlanePolicyError) Is(target error) bool {
 }
 
 // SecurityPolicyError is the typed view of an *Error with code security_policy_violation: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type SecurityPolicyError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	TargetTool   string `json:"target_tool"`
-	ArgumentPath string `json:"argument_path"`
-	Marker       string `json:"marker"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	TargetTool    string `json:"target_tool"`
+	ArgumentPath  string `json:"argument_path"`
+	Marker        string `json:"marker"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewSecurityPolicyError is the host-facing constructor: a host callback that returns it fails with code security_policy_violation, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewSecurityPolicyError(message string, details map[string]any) *SecurityPolicyError {
-	view := &SecurityPolicyError{Err: newError(message, "security_policy_violation", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewSecurityPolicyError creates the error a host raises: a host callback that returns it fails with code security_policy_violation, message,
+// details and cause (Rust classifies the failure).
+func NewSecurityPolicyError(message string, details map[string]any, cause error) *SecurityPolicyError {
+	view := &SecurityPolicyError{err: NewError(message, "security_policy_violation", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *SecurityPolicyError) Error() string {
-	return errorText(e.Err, ErrSecurityPolicy)
+// Code is the error's code (security_policy_violation for a view built by hand).
+func (e *SecurityPolicyError) Code() string {
+	if e.err == nil {
+		return "security_policy_violation"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *SecurityPolicyError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *SecurityPolicyError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "SecurityPolicyError", "security_policy_violation", details
+	return e.err.Details
+}
+
+func (e *SecurityPolicyError) Error() string {
+	if e.err == nil {
+		return ErrSecurityPolicy.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *SecurityPolicyError) failureReport() (string, string, json.RawMessage) {
+	return "SecurityPolicyError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *SecurityPolicyError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrSecurityPolicy.
@@ -1297,40 +1702,58 @@ func (e *SecurityPolicyError) Is(target error) bool {
 }
 
 // CancelledError is the typed view of an *Error with code stream_cancelled: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type CancelledError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewCancelledError is the host-facing constructor: a host callback that returns it fails with code stream_cancelled, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewCancelledError(message string, details map[string]any) *CancelledError {
-	view := &CancelledError{Err: newError(message, "stream_cancelled", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewCancelledError creates the error a host raises: a host callback that returns it fails with code stream_cancelled, message,
+// details and cause (Rust classifies the failure).
+func NewCancelledError(message string, details map[string]any, cause error) *CancelledError {
+	view := &CancelledError{err: NewError(message, "stream_cancelled", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *CancelledError) Error() string {
-	return errorText(e.Err, ErrCancelled)
+// Code is the error's code (stream_cancelled for a view built by hand).
+func (e *CancelledError) Code() string {
+	if e.err == nil {
+		return "stream_cancelled"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *CancelledError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *CancelledError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "CancelledError", "stream_cancelled", details
+	return e.err.Details
+}
+
+func (e *CancelledError) Error() string {
+	if e.err == nil {
+		return ErrCancelled.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *CancelledError) failureReport() (string, string, json.RawMessage) {
+	return "CancelledError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *CancelledError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrCancelled.
@@ -1339,40 +1762,58 @@ func (e *CancelledError) Is(target error) bool {
 }
 
 // HandlerTimeoutError is the typed view of an *Error with code handler_timeout: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type HandlerTimeoutError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewHandlerTimeoutError is the host-facing constructor: a host callback that returns it fails with code handler_timeout, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewHandlerTimeoutError(message string, details map[string]any) *HandlerTimeoutError {
-	view := &HandlerTimeoutError{Err: newError(message, "handler_timeout", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewHandlerTimeoutError creates the error a host raises: a host callback that returns it fails with code handler_timeout, message,
+// details and cause (Rust classifies the failure).
+func NewHandlerTimeoutError(message string, details map[string]any, cause error) *HandlerTimeoutError {
+	view := &HandlerTimeoutError{err: NewError(message, "handler_timeout", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *HandlerTimeoutError) Error() string {
-	return errorText(e.Err, ErrHandlerTimeout)
+// Code is the error's code (handler_timeout for a view built by hand).
+func (e *HandlerTimeoutError) Code() string {
+	if e.err == nil {
+		return "handler_timeout"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *HandlerTimeoutError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *HandlerTimeoutError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "HandlerTimeoutError", "handler_timeout", details
+	return e.err.Details
+}
+
+func (e *HandlerTimeoutError) Error() string {
+	if e.err == nil {
+		return ErrHandlerTimeout.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *HandlerTimeoutError) failureReport() (string, string, json.RawMessage) {
+	return "HandlerTimeoutError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *HandlerTimeoutError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrHandlerTimeout.
@@ -1381,40 +1822,58 @@ func (e *HandlerTimeoutError) Is(target error) bool {
 }
 
 // AsyncHandlerInSyncCallError is the typed view of an *Error with code async_handler_in_sync_call: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type AsyncHandlerInSyncCallError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewAsyncHandlerInSyncCallError is the host-facing constructor: a host callback that returns it fails with code async_handler_in_sync_call, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewAsyncHandlerInSyncCallError(message string, details map[string]any) *AsyncHandlerInSyncCallError {
-	view := &AsyncHandlerInSyncCallError{Err: newError(message, "async_handler_in_sync_call", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewAsyncHandlerInSyncCallError creates the error a host raises: a host callback that returns it fails with code async_handler_in_sync_call, message,
+// details and cause (Rust classifies the failure).
+func NewAsyncHandlerInSyncCallError(message string, details map[string]any, cause error) *AsyncHandlerInSyncCallError {
+	view := &AsyncHandlerInSyncCallError{err: NewError(message, "async_handler_in_sync_call", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *AsyncHandlerInSyncCallError) Error() string {
-	return errorText(e.Err, ErrAsyncHandlerInSyncCall)
+// Code is the error's code (async_handler_in_sync_call for a view built by hand).
+func (e *AsyncHandlerInSyncCallError) Code() string {
+	if e.err == nil {
+		return "async_handler_in_sync_call"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *AsyncHandlerInSyncCallError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *AsyncHandlerInSyncCallError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "AsyncHandlerInSyncCallError", "async_handler_in_sync_call", details
+	return e.err.Details
+}
+
+func (e *AsyncHandlerInSyncCallError) Error() string {
+	if e.err == nil {
+		return ErrAsyncHandlerInSyncCall.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *AsyncHandlerInSyncCallError) failureReport() (string, string, json.RawMessage) {
+	return "AsyncHandlerInSyncCallError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *AsyncHandlerInSyncCallError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrAsyncHandlerInSyncCall.
@@ -1423,41 +1882,59 @@ func (e *AsyncHandlerInSyncCallError) Is(target error) bool {
 }
 
 // BlockingCallInAsyncContextError is the typed view of an *Error with code blocking_call_in_async_context: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type BlockingCallInAsyncContextError struct {
-	Err          *Error `json:"-"`
 	Call         string `json:"call"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewBlockingCallInAsyncContextError is the host-facing constructor: a host callback that returns it fails with code blocking_call_in_async_context, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewBlockingCallInAsyncContextError(message string, details map[string]any) *BlockingCallInAsyncContextError {
-	view := &BlockingCallInAsyncContextError{Err: newError(message, "blocking_call_in_async_context", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewBlockingCallInAsyncContextError creates the error a host raises: a host callback that returns it fails with code blocking_call_in_async_context, message,
+// details and cause (Rust classifies the failure).
+func NewBlockingCallInAsyncContextError(message string, details map[string]any, cause error) *BlockingCallInAsyncContextError {
+	view := &BlockingCallInAsyncContextError{err: NewError(message, "blocking_call_in_async_context", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *BlockingCallInAsyncContextError) Error() string {
-	return errorText(e.Err, ErrBlockingCallInAsyncContext)
+// Code is the error's code (blocking_call_in_async_context for a view built by hand).
+func (e *BlockingCallInAsyncContextError) Code() string {
+	if e.err == nil {
+		return "blocking_call_in_async_context"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *BlockingCallInAsyncContextError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *BlockingCallInAsyncContextError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "BlockingCallInAsyncContextError", "blocking_call_in_async_context", details
+	return e.err.Details
+}
+
+func (e *BlockingCallInAsyncContextError) Error() string {
+	if e.err == nil {
+		return ErrBlockingCallInAsyncContext.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *BlockingCallInAsyncContextError) failureReport() (string, string, json.RawMessage) {
+	return "BlockingCallInAsyncContextError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *BlockingCallInAsyncContextError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrBlockingCallInAsyncContext.
@@ -1466,40 +1943,58 @@ func (e *BlockingCallInAsyncContextError) Is(target error) bool {
 }
 
 // StreamHandlerFailedError is the typed view of an *Error with code stream_handler_failed: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type StreamHandlerFailedError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewStreamHandlerFailedError is the host-facing constructor: a host callback that returns it fails with code stream_handler_failed, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewStreamHandlerFailedError(message string, details map[string]any) *StreamHandlerFailedError {
-	view := &StreamHandlerFailedError{Err: newError(message, "stream_handler_failed", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewStreamHandlerFailedError creates the error a host raises: a host callback that returns it fails with code stream_handler_failed, message,
+// details and cause (Rust classifies the failure).
+func NewStreamHandlerFailedError(message string, details map[string]any, cause error) *StreamHandlerFailedError {
+	view := &StreamHandlerFailedError{err: NewError(message, "stream_handler_failed", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *StreamHandlerFailedError) Error() string {
-	return errorText(e.Err, ErrStreamHandlerFailed)
+// Code is the error's code (stream_handler_failed for a view built by hand).
+func (e *StreamHandlerFailedError) Code() string {
+	if e.err == nil {
+		return "stream_handler_failed"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *StreamHandlerFailedError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *StreamHandlerFailedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "StreamHandlerFailedError", "stream_handler_failed", details
+	return e.err.Details
+}
+
+func (e *StreamHandlerFailedError) Error() string {
+	if e.err == nil {
+		return ErrStreamHandlerFailed.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *StreamHandlerFailedError) failureReport() (string, string, json.RawMessage) {
+	return "StreamHandlerFailedError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *StreamHandlerFailedError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrStreamHandlerFailed.
@@ -1508,41 +2003,59 @@ func (e *StreamHandlerFailedError) Is(target error) bool {
 }
 
 // HostCallbackFailedError is the typed view of an *Error with code host_callback_failed: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type HostCallbackFailedError struct {
-	Err          *Error `json:"-"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewHostCallbackFailedError is the host-facing constructor: a host callback that returns it fails with code host_callback_failed, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewHostCallbackFailedError(message string, details map[string]any) *HostCallbackFailedError {
-	view := &HostCallbackFailedError{Err: newError(message, "host_callback_failed", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewHostCallbackFailedError creates the error a host raises: a host callback that returns it fails with code host_callback_failed, message,
+// details and cause (Rust classifies the failure).
+func NewHostCallbackFailedError(message string, details map[string]any, cause error) *HostCallbackFailedError {
+	view := &HostCallbackFailedError{err: NewError(message, "host_callback_failed", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *HostCallbackFailedError) Error() string {
-	return errorText(e.Err, ErrHostCallbackFailed)
+// Code is the error's code (host_callback_failed for a view built by hand).
+func (e *HostCallbackFailedError) Code() string {
+	if e.err == nil {
+		return "host_callback_failed"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *HostCallbackFailedError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *HostCallbackFailedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "HostCallbackFailedError", "host_callback_failed", details
+	return e.err.Details
+}
+
+func (e *HostCallbackFailedError) Error() string {
+	if e.err == nil {
+		return ErrHostCallbackFailed.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *HostCallbackFailedError) failureReport() (string, string, json.RawMessage) {
+	return "HostCallbackFailedError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *HostCallbackFailedError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrHostCallbackFailed.
@@ -1551,40 +2064,58 @@ func (e *HostCallbackFailedError) Is(target error) bool {
 }
 
 // HostCallbackNotRegisteredError is the typed view of an *Error with code host_callback_not_registered: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type HostCallbackNotRegisteredError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewHostCallbackNotRegisteredError is the host-facing constructor: a host callback that returns it fails with code host_callback_not_registered, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewHostCallbackNotRegisteredError(message string, details map[string]any) *HostCallbackNotRegisteredError {
-	view := &HostCallbackNotRegisteredError{Err: newError(message, "host_callback_not_registered", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewHostCallbackNotRegisteredError creates the error a host raises: a host callback that returns it fails with code host_callback_not_registered, message,
+// details and cause (Rust classifies the failure).
+func NewHostCallbackNotRegisteredError(message string, details map[string]any, cause error) *HostCallbackNotRegisteredError {
+	view := &HostCallbackNotRegisteredError{err: NewError(message, "host_callback_not_registered", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *HostCallbackNotRegisteredError) Error() string {
-	return errorText(e.Err, ErrHostCallbackNotRegistered)
+// Code is the error's code (host_callback_not_registered for a view built by hand).
+func (e *HostCallbackNotRegisteredError) Code() string {
+	if e.err == nil {
+		return "host_callback_not_registered"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *HostCallbackNotRegisteredError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *HostCallbackNotRegisteredError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "HostCallbackNotRegisteredError", "host_callback_not_registered", details
+	return e.err.Details
+}
+
+func (e *HostCallbackNotRegisteredError) Error() string {
+	if e.err == nil {
+		return ErrHostCallbackNotRegistered.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *HostCallbackNotRegisteredError) failureReport() (string, string, json.RawMessage) {
+	return "HostCallbackNotRegisteredError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *HostCallbackNotRegisteredError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrHostCallbackNotRegistered.
@@ -1593,40 +2124,58 @@ func (e *HostCallbackNotRegisteredError) Is(target error) bool {
 }
 
 // StatusLookupNotProvidedError is the typed view of an *Error with code status_lookup_not_provided: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type StatusLookupNotProvidedError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewStatusLookupNotProvidedError is the host-facing constructor: a host callback that returns it fails with code status_lookup_not_provided, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewStatusLookupNotProvidedError(message string, details map[string]any) *StatusLookupNotProvidedError {
-	view := &StatusLookupNotProvidedError{Err: newError(message, "status_lookup_not_provided", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewStatusLookupNotProvidedError creates the error a host raises: a host callback that returns it fails with code status_lookup_not_provided, message,
+// details and cause (Rust classifies the failure).
+func NewStatusLookupNotProvidedError(message string, details map[string]any, cause error) *StatusLookupNotProvidedError {
+	view := &StatusLookupNotProvidedError{err: NewError(message, "status_lookup_not_provided", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *StatusLookupNotProvidedError) Error() string {
-	return errorText(e.Err, ErrStatusLookupNotProvided)
+// Code is the error's code (status_lookup_not_provided for a view built by hand).
+func (e *StatusLookupNotProvidedError) Code() string {
+	if e.err == nil {
+		return "status_lookup_not_provided"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *StatusLookupNotProvidedError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *StatusLookupNotProvidedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "StatusLookupNotProvidedError", "status_lookup_not_provided", details
+	return e.err.Details
+}
+
+func (e *StatusLookupNotProvidedError) Error() string {
+	if e.err == nil {
+		return ErrStatusLookupNotProvided.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *StatusLookupNotProvidedError) failureReport() (string, string, json.RawMessage) {
+	return "StatusLookupNotProvidedError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *StatusLookupNotProvidedError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrStatusLookupNotProvided.
@@ -1635,40 +2184,58 @@ func (e *StatusLookupNotProvidedError) Is(target error) bool {
 }
 
 // McpCatalogError is the typed view of an *Error with code catalog_page_limit, catalog_cursor_repeated: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type McpCatalogError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewMcpCatalogError is the host-facing constructor: a host callback that returns it fails with code catalog_page_limit, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewMcpCatalogError(message string, details map[string]any) *McpCatalogError {
-	view := &McpCatalogError{Err: newError(message, "catalog_page_limit", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewMcpCatalogError creates the error a host raises: a host callback that returns it fails with code catalog_page_limit, message,
+// details and cause (Rust classifies the failure).
+func NewMcpCatalogError(message string, details map[string]any, cause error) *McpCatalogError {
+	view := &McpCatalogError{err: NewError(message, "catalog_page_limit", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *McpCatalogError) Error() string {
-	return errorText(e.Err, ErrMcpCatalog)
+// Code is the error's code (catalog_page_limit for a view built by hand).
+func (e *McpCatalogError) Code() string {
+	if e.err == nil {
+		return "catalog_page_limit"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *McpCatalogError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *McpCatalogError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "McpCatalogError", "catalog_page_limit", details
+	return e.err.Details
+}
+
+func (e *McpCatalogError) Error() string {
+	if e.err == nil {
+		return ErrMcpCatalog.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *McpCatalogError) failureReport() (string, string, json.RawMessage) {
+	return "McpCatalogError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *McpCatalogError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrMcpCatalog.
@@ -1677,42 +2244,60 @@ func (e *McpCatalogError) Is(target error) bool {
 }
 
 // LifecycleHookFailedError is the typed view of an *Error with code lifecycle_hook_failed: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type LifecycleHookFailedError struct {
-	Err          *Error `json:"-"`
-	Kind         string `json:"kind"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	Kind          string `json:"kind"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewLifecycleHookFailedError is the host-facing constructor: a host callback that returns it fails with code lifecycle_hook_failed, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewLifecycleHookFailedError(message string, details map[string]any) *LifecycleHookFailedError {
-	view := &LifecycleHookFailedError{Err: newError(message, "lifecycle_hook_failed", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewLifecycleHookFailedError creates the error a host raises: a host callback that returns it fails with code lifecycle_hook_failed, message,
+// details and cause (Rust classifies the failure).
+func NewLifecycleHookFailedError(message string, details map[string]any, cause error) *LifecycleHookFailedError {
+	view := &LifecycleHookFailedError{err: NewError(message, "lifecycle_hook_failed", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *LifecycleHookFailedError) Error() string {
-	return errorText(e.Err, ErrLifecycleHookFailed)
+// Code is the error's code (lifecycle_hook_failed for a view built by hand).
+func (e *LifecycleHookFailedError) Code() string {
+	if e.err == nil {
+		return "lifecycle_hook_failed"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *LifecycleHookFailedError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *LifecycleHookFailedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "LifecycleHookFailedError", "lifecycle_hook_failed", details
+	return e.err.Details
+}
+
+func (e *LifecycleHookFailedError) Error() string {
+	if e.err == nil {
+		return ErrLifecycleHookFailed.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *LifecycleHookFailedError) failureReport() (string, string, json.RawMessage) {
+	return "LifecycleHookFailedError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *LifecycleHookFailedError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrLifecycleHookFailed.
@@ -1721,40 +2306,58 @@ func (e *LifecycleHookFailedError) Is(target error) bool {
 }
 
 // ManualReconciliationRequiredError is the typed view of an *Error with code manual_reconciliation_required: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type ManualReconciliationRequiredError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewManualReconciliationRequiredError is the host-facing constructor: a host callback that returns it fails with code manual_reconciliation_required, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewManualReconciliationRequiredError(message string, details map[string]any) *ManualReconciliationRequiredError {
-	view := &ManualReconciliationRequiredError{Err: newError(message, "manual_reconciliation_required", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewManualReconciliationRequiredError creates the error a host raises: a host callback that returns it fails with code manual_reconciliation_required, message,
+// details and cause (Rust classifies the failure).
+func NewManualReconciliationRequiredError(message string, details map[string]any, cause error) *ManualReconciliationRequiredError {
+	view := &ManualReconciliationRequiredError{err: NewError(message, "manual_reconciliation_required", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *ManualReconciliationRequiredError) Error() string {
-	return errorText(e.Err, ErrManualReconciliationRequired)
+// Code is the error's code (manual_reconciliation_required for a view built by hand).
+func (e *ManualReconciliationRequiredError) Code() string {
+	if e.err == nil {
+		return "manual_reconciliation_required"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *ManualReconciliationRequiredError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ManualReconciliationRequiredError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "ManualReconciliationRequiredError", "manual_reconciliation_required", details
+	return e.err.Details
+}
+
+func (e *ManualReconciliationRequiredError) Error() string {
+	if e.err == nil {
+		return ErrManualReconciliationRequired.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ManualReconciliationRequiredError) failureReport() (string, string, json.RawMessage) {
+	return "ManualReconciliationRequiredError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *ManualReconciliationRequiredError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrManualReconciliationRequired.
@@ -1763,40 +2366,58 @@ func (e *ManualReconciliationRequiredError) Is(target error) bool {
 }
 
 // InvalidArgumentError is the typed view of an *Error with code invalid_argument: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type InvalidArgumentError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewInvalidArgumentError is the host-facing constructor: a host callback that returns it fails with code invalid_argument, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewInvalidArgumentError(message string, details map[string]any) *InvalidArgumentError {
-	view := &InvalidArgumentError{Err: newError(message, "invalid_argument", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewInvalidArgumentError creates the error a host raises: a host callback that returns it fails with code invalid_argument, message,
+// details and cause (Rust classifies the failure).
+func NewInvalidArgumentError(message string, details map[string]any, cause error) *InvalidArgumentError {
+	view := &InvalidArgumentError{err: NewError(message, "invalid_argument", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *InvalidArgumentError) Error() string {
-	return errorText(e.Err, ErrInvalidArgument)
+// Code is the error's code (invalid_argument for a view built by hand).
+func (e *InvalidArgumentError) Code() string {
+	if e.err == nil {
+		return "invalid_argument"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *InvalidArgumentError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *InvalidArgumentError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "InvalidArgumentError", "invalid_argument", details
+	return e.err.Details
+}
+
+func (e *InvalidArgumentError) Error() string {
+	if e.err == nil {
+		return ErrInvalidArgument.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *InvalidArgumentError) failureReport() (string, string, json.RawMessage) {
+	return "InvalidArgumentError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *InvalidArgumentError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrInvalidArgument.
@@ -1805,41 +2426,59 @@ func (e *InvalidArgumentError) Is(target error) bool {
 }
 
 // InvalidTypeError is the typed view of an *Error with code invalid_type: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type InvalidTypeError struct {
-	Err          *Error `json:"-"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewInvalidTypeError is the host-facing constructor: a host callback that returns it fails with code invalid_type, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewInvalidTypeError(message string, details map[string]any) *InvalidTypeError {
-	view := &InvalidTypeError{Err: newError(message, "invalid_type", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewInvalidTypeError creates the error a host raises: a host callback that returns it fails with code invalid_type, message,
+// details and cause (Rust classifies the failure).
+func NewInvalidTypeError(message string, details map[string]any, cause error) *InvalidTypeError {
+	view := &InvalidTypeError{err: NewError(message, "invalid_type", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *InvalidTypeError) Error() string {
-	return errorText(e.Err, ErrInvalidType)
+// Code is the error's code (invalid_type for a view built by hand).
+func (e *InvalidTypeError) Code() string {
+	if e.err == nil {
+		return "invalid_type"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *InvalidTypeError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *InvalidTypeError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "InvalidTypeError", "invalid_type", details
+	return e.err.Details
+}
+
+func (e *InvalidTypeError) Error() string {
+	if e.err == nil {
+		return ErrInvalidType.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *InvalidTypeError) failureReport() (string, string, json.RawMessage) {
+	return "InvalidTypeError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *InvalidTypeError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrInvalidType.
@@ -1848,40 +2487,58 @@ func (e *InvalidTypeError) Is(target error) bool {
 }
 
 // RevisionConflictError is the typed view of an *Error with code revision_conflict: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type RevisionConflictError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewRevisionConflictError is the host-facing constructor: a host callback that returns it fails with code revision_conflict, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewRevisionConflictError(message string, details map[string]any) *RevisionConflictError {
-	view := &RevisionConflictError{Err: newError(message, "revision_conflict", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewRevisionConflictError creates the error a host raises: a host callback that returns it fails with code revision_conflict, message,
+// details and cause (Rust classifies the failure).
+func NewRevisionConflictError(message string, details map[string]any, cause error) *RevisionConflictError {
+	view := &RevisionConflictError{err: NewError(message, "revision_conflict", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *RevisionConflictError) Error() string {
-	return errorText(e.Err, ErrRevisionConflict)
+// Code is the error's code (revision_conflict for a view built by hand).
+func (e *RevisionConflictError) Code() string {
+	if e.err == nil {
+		return "revision_conflict"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *RevisionConflictError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *RevisionConflictError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "RevisionConflictError", "revision_conflict", details
+	return e.err.Details
+}
+
+func (e *RevisionConflictError) Error() string {
+	if e.err == nil {
+		return ErrRevisionConflict.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *RevisionConflictError) failureReport() (string, string, json.RawMessage) {
+	return "RevisionConflictError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *RevisionConflictError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrRevisionConflict.
@@ -1890,40 +2547,58 @@ func (e *RevisionConflictError) Is(target error) bool {
 }
 
 // BlobNotFoundError is the typed view of an *Error with code blob_not_found: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type BlobNotFoundError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewBlobNotFoundError is the host-facing constructor: a host callback that returns it fails with code blob_not_found, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewBlobNotFoundError(message string, details map[string]any) *BlobNotFoundError {
-	view := &BlobNotFoundError{Err: newError(message, "blob_not_found", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewBlobNotFoundError creates the error a host raises: a host callback that returns it fails with code blob_not_found, message,
+// details and cause (Rust classifies the failure).
+func NewBlobNotFoundError(message string, details map[string]any, cause error) *BlobNotFoundError {
+	view := &BlobNotFoundError{err: NewError(message, "blob_not_found", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *BlobNotFoundError) Error() string {
-	return errorText(e.Err, ErrBlobNotFound)
+// Code is the error's code (blob_not_found for a view built by hand).
+func (e *BlobNotFoundError) Code() string {
+	if e.err == nil {
+		return "blob_not_found"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *BlobNotFoundError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *BlobNotFoundError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "BlobNotFoundError", "blob_not_found", details
+	return e.err.Details
+}
+
+func (e *BlobNotFoundError) Error() string {
+	if e.err == nil {
+		return ErrBlobNotFound.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *BlobNotFoundError) failureReport() (string, string, json.RawMessage) {
+	return "BlobNotFoundError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *BlobNotFoundError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrBlobNotFound.
@@ -1932,41 +2607,59 @@ func (e *BlobNotFoundError) Is(target error) bool {
 }
 
 // ContextKeyNotFoundError is the typed view of an *Error with code context_key_not_found: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type ContextKeyNotFoundError struct {
-	Err          *Error `json:"-"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewContextKeyNotFoundError is the host-facing constructor: a host callback that returns it fails with code context_key_not_found, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewContextKeyNotFoundError(message string, details map[string]any) *ContextKeyNotFoundError {
-	view := &ContextKeyNotFoundError{Err: newError(message, "context_key_not_found", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewContextKeyNotFoundError creates the error a host raises: a host callback that returns it fails with code context_key_not_found, message,
+// details and cause (Rust classifies the failure).
+func NewContextKeyNotFoundError(message string, details map[string]any, cause error) *ContextKeyNotFoundError {
+	view := &ContextKeyNotFoundError{err: NewError(message, "context_key_not_found", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *ContextKeyNotFoundError) Error() string {
-	return errorText(e.Err, ErrContextKeyNotFound)
+// Code is the error's code (context_key_not_found for a view built by hand).
+func (e *ContextKeyNotFoundError) Code() string {
+	if e.err == nil {
+		return "context_key_not_found"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *ContextKeyNotFoundError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ContextKeyNotFoundError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "ContextKeyNotFoundError", "context_key_not_found", details
+	return e.err.Details
+}
+
+func (e *ContextKeyNotFoundError) Error() string {
+	if e.err == nil {
+		return ErrContextKeyNotFound.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ContextKeyNotFoundError) failureReport() (string, string, json.RawMessage) {
+	return "ContextKeyNotFoundError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *ContextKeyNotFoundError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrContextKeyNotFound.
@@ -1975,41 +2668,59 @@ func (e *ContextKeyNotFoundError) Is(target error) bool {
 }
 
 // FileNotFoundError is the typed view of an *Error with code file_not_found: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type FileNotFoundError struct {
-	Err          *Error `json:"-"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewFileNotFoundError is the host-facing constructor: a host callback that returns it fails with code file_not_found, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewFileNotFoundError(message string, details map[string]any) *FileNotFoundError {
-	view := &FileNotFoundError{Err: newError(message, "file_not_found", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewFileNotFoundError creates the error a host raises: a host callback that returns it fails with code file_not_found, message,
+// details and cause (Rust classifies the failure).
+func NewFileNotFoundError(message string, details map[string]any, cause error) *FileNotFoundError {
+	view := &FileNotFoundError{err: NewError(message, "file_not_found", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *FileNotFoundError) Error() string {
-	return errorText(e.Err, ErrFileNotFound)
+// Code is the error's code (file_not_found for a view built by hand).
+func (e *FileNotFoundError) Code() string {
+	if e.err == nil {
+		return "file_not_found"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *FileNotFoundError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *FileNotFoundError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "FileNotFoundError", "file_not_found", details
+	return e.err.Details
+}
+
+func (e *FileNotFoundError) Error() string {
+	if e.err == nil {
+		return ErrFileNotFound.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *FileNotFoundError) failureReport() (string, string, json.RawMessage) {
+	return "FileNotFoundError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *FileNotFoundError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrFileNotFound.
@@ -2018,41 +2729,59 @@ func (e *FileNotFoundError) Is(target error) bool {
 }
 
 // PermissionDeniedError is the typed view of an *Error with code permission_denied: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type PermissionDeniedError struct {
-	Err          *Error `json:"-"`
-	Message      string `json:"message"`
-	CallbackID   uint64 `json:"callback_id"`
-	CallbackKind string `json:"callback_kind"`
-	CallbackName string `json:"callback_name"`
+	DetailMessage string `json:"message"`
+	CallbackID    uint64 `json:"callback_id"`
+	CallbackKind  string `json:"callback_kind"`
+	CallbackName  string `json:"callback_name"`
+	err           *Error `json:"-"`
 }
 
-// NewPermissionDeniedError is the host-facing constructor: a host callback that returns it fails with code permission_denied, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewPermissionDeniedError(message string, details map[string]any) *PermissionDeniedError {
-	view := &PermissionDeniedError{Err: newError(message, "permission_denied", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewPermissionDeniedError creates the error a host raises: a host callback that returns it fails with code permission_denied, message,
+// details and cause (Rust classifies the failure).
+func NewPermissionDeniedError(message string, details map[string]any, cause error) *PermissionDeniedError {
+	view := &PermissionDeniedError{err: NewError(message, "permission_denied", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *PermissionDeniedError) Error() string {
-	return errorText(e.Err, ErrPermissionDenied)
+// Code is the error's code (permission_denied for a view built by hand).
+func (e *PermissionDeniedError) Code() string {
+	if e.err == nil {
+		return "permission_denied"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *PermissionDeniedError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *PermissionDeniedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "PermissionDeniedError", "permission_denied", details
+	return e.err.Details
+}
+
+func (e *PermissionDeniedError) Error() string {
+	if e.err == nil {
+		return ErrPermissionDenied.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *PermissionDeniedError) failureReport() (string, string, json.RawMessage) {
+	return "PermissionDeniedError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *PermissionDeniedError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrPermissionDenied.
@@ -2061,40 +2790,58 @@ func (e *PermissionDeniedError) Is(target error) bool {
 }
 
 // UnimplementedError is the typed view of an *Error with code not_implemented: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type UnimplementedError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewUnimplementedError is the host-facing constructor: a host callback that returns it fails with code not_implemented, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewUnimplementedError(message string, details map[string]any) *UnimplementedError {
-	view := &UnimplementedError{Err: newError(message, "not_implemented", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewUnimplementedError creates the error a host raises: a host callback that returns it fails with code not_implemented, message,
+// details and cause (Rust classifies the failure).
+func NewUnimplementedError(message string, details map[string]any, cause error) *UnimplementedError {
+	view := &UnimplementedError{err: NewError(message, "not_implemented", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *UnimplementedError) Error() string {
-	return errorText(e.Err, ErrUnimplemented)
+// Code is the error's code (not_implemented for a view built by hand).
+func (e *UnimplementedError) Code() string {
+	if e.err == nil {
+		return "not_implemented"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *UnimplementedError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *UnimplementedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "UnimplementedError", "not_implemented", details
+	return e.err.Details
+}
+
+func (e *UnimplementedError) Error() string {
+	if e.err == nil {
+		return ErrUnimplemented.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *UnimplementedError) failureReport() (string, string, json.RawMessage) {
+	return "UnimplementedError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *UnimplementedError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrUnimplemented.
@@ -2103,40 +2850,58 @@ func (e *UnimplementedError) Is(target error) bool {
 }
 
 // FeatureDisabledError is the typed view of an *Error with code feature_disabled: errors.As(err, &target) fills it
-// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause.
+// from the envelope's details; Unwrap returns the *Error it was read from.
 type FeatureDisabledError struct {
-	Err          *Error `json:"-"`
 	CallbackID   uint64 `json:"callback_id"`
 	CallbackKind string `json:"callback_kind"`
 	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
 }
 
-// NewFeatureDisabledError is the host-facing constructor: a host callback that returns it fails with code feature_disabled, message
-// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.
-func NewFeatureDisabledError(message string, details map[string]any) *FeatureDisabledError {
-	view := &FeatureDisabledError{Err: newError(message, "feature_disabled", details)}
-	if len(view.Err.Details) > 0 {
-		_ = decodeJSON(view.Err.Details, view)
+// NewFeatureDisabledError creates the error a host raises: a host callback that returns it fails with code feature_disabled, message,
+// details and cause (Rust classifies the failure).
+func NewFeatureDisabledError(message string, details map[string]any, cause error) *FeatureDisabledError {
+	view := &FeatureDisabledError{err: NewError(message, "feature_disabled", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
 	}
 	return view
 }
 
-func (e *FeatureDisabledError) Error() string {
-	return errorText(e.Err, ErrFeatureDisabled)
+// Code is the error's code (feature_disabled for a view built by hand).
+func (e *FeatureDisabledError) Code() string {
+	if e.err == nil {
+		return "feature_disabled"
+	}
+	return e.err.Code
 }
 
-// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.
-func (e *FeatureDisabledError) FailureReport() (string, string, json.RawMessage) {
-	if e.Err != nil {
-		return e.Err.FailureReport()
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *FeatureDisabledError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
 	}
-	details, _ := encodeJSON(e)
-	return "FeatureDisabledError", "feature_disabled", details
+	return e.err.Details
+}
+
+func (e *FeatureDisabledError) Error() string {
+	if e.err == nil {
+		return ErrFeatureDisabled.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *FeatureDisabledError) failureReport() (string, string, json.RawMessage) {
+	return "FeatureDisabledError", e.Code(), e.Details()
 }
 
 // Unwrap returns the *Error the view was read from (nil for a view built by hand).
 func (e *FeatureDisabledError) Unwrap() error {
-	return unwrapError(e.Err)
+	if e.err == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Is reports whether target is ErrFeatureDisabled.

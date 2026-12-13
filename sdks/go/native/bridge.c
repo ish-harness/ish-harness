@@ -23,6 +23,7 @@ struct IshLib {
     __typeof__(&ish_ffi_callback_complete) ish_ffi_callback_complete;
     __typeof__(&ish_ffi_callback_fail) ish_ffi_callback_fail;
     __typeof__(&ish_ffi_callback_reject_async) ish_ffi_callback_reject_async;
+    __typeof__(&ish_ffi_callback_chunk) ish_ffi_callback_chunk;
     __typeof__(&ish_ffi_cancellation_token_create) ish_ffi_cancellation_token_create;
     __typeof__(&ish_ffi_cancellation_token_cancel_id) ish_ffi_cancellation_token_cancel_id;
     __typeof__(&ish_ffi_cancellation_token_release) ish_ffi_cancellation_token_release;
@@ -34,6 +35,7 @@ struct IshLib {
     __typeof__(&ish_ffi_persistence_open_connector_completion) ish_ffi_persistence_open_connector_completion;
     __typeof__(&ish_ffi_async_jobs_open_fleet_completion) ish_ffi_async_jobs_open_fleet_completion;
     __typeof__(&ish_ffi_http_server_open_completion) ish_ffi_http_server_open_completion;
+    __typeof__(&ish_ffi_host_callback_open_completion) ish_ffi_host_callback_open_completion;
     __typeof__(&ish_ffi_call_with_completion_handlers) ish_ffi_call_with_completion_handlers;
 };
 
@@ -85,6 +87,7 @@ IshLib *ish_go_open(const char *path, char **error_out) {
     lib->ish_ffi_callback_complete = (__typeof__(&ish_ffi_callback_complete))load_symbol(handle, "ish_ffi_callback_complete", error_out);
     lib->ish_ffi_callback_fail = (__typeof__(&ish_ffi_callback_fail))load_symbol(handle, "ish_ffi_callback_fail", error_out);
     lib->ish_ffi_callback_reject_async = (__typeof__(&ish_ffi_callback_reject_async))load_symbol(handle, "ish_ffi_callback_reject_async", error_out);
+    lib->ish_ffi_callback_chunk = (__typeof__(&ish_ffi_callback_chunk))load_symbol(handle, "ish_ffi_callback_chunk", error_out);
     lib->ish_ffi_cancellation_token_create = (__typeof__(&ish_ffi_cancellation_token_create))load_symbol(handle, "ish_ffi_cancellation_token_create", error_out);
     lib->ish_ffi_cancellation_token_cancel_id = (__typeof__(&ish_ffi_cancellation_token_cancel_id))load_symbol(handle, "ish_ffi_cancellation_token_cancel_id", error_out);
     lib->ish_ffi_cancellation_token_release = (__typeof__(&ish_ffi_cancellation_token_release))load_symbol(handle, "ish_ffi_cancellation_token_release", error_out);
@@ -96,6 +99,7 @@ IshLib *ish_go_open(const char *path, char **error_out) {
     lib->ish_ffi_persistence_open_connector_completion = (__typeof__(&ish_ffi_persistence_open_connector_completion))load_symbol(handle, "ish_ffi_persistence_open_connector_completion", error_out);
     lib->ish_ffi_async_jobs_open_fleet_completion = (__typeof__(&ish_ffi_async_jobs_open_fleet_completion))load_symbol(handle, "ish_ffi_async_jobs_open_fleet_completion", error_out);
     lib->ish_ffi_http_server_open_completion = (__typeof__(&ish_ffi_http_server_open_completion))load_symbol(handle, "ish_ffi_http_server_open_completion", error_out);
+    lib->ish_ffi_host_callback_open_completion = (__typeof__(&ish_ffi_host_callback_open_completion))load_symbol(handle, "ish_ffi_host_callback_open_completion", error_out);
     lib->ish_ffi_call_with_completion_handlers = (__typeof__(&ish_ffi_call_with_completion_handlers))load_symbol(handle, "ish_ffi_call_with_completion_handlers", error_out);
     if (*error_out) {
         ish_go_close(lib);
@@ -152,6 +156,10 @@ int32_t ish_go_callback_reject_async(IshLib *lib, uint64_t id) {
     return lib->ish_ffi_callback_reject_async(id);
 }
 
+int32_t ish_go_callback_chunk(IshLib *lib, uint64_t id, const char * text) {
+    return lib->ish_ffi_callback_chunk(id, text);
+}
+
 uint64_t ish_go_cancellation_token_create(IshLib *lib) {
     return lib->ish_ffi_cancellation_token_create();
 }
@@ -194,6 +202,10 @@ char *ish_go_async_jobs_open_fleet_completion(IshLib *lib, const char *payload, 
 
 char *ish_go_http_server_open_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
     return lib->ish_ffi_http_server_open_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, callback_timeout_ms);
+}
+
+char *ish_go_host_callback_open_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {
+    return lib->ish_ffi_host_callback_open_completion(payload, (ish_completion_callback)goIshCompletion, (void *)user, callback_timeout_ms);
 }
 
 char *ish_go_call_with_completion_handlers(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers) {

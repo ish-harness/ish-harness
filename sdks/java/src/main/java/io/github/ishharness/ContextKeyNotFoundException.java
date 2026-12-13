@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) context_key_not_found (crates/ish-core/schemas/error-codes.json). context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '&lt;key&gt;' not found in context store"; details.message is "Key '&lt;key&gt;' not found.". */
+/** The failure of error code(s) context_key_not_found (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '&lt;key&gt;' not found in context store"; details.message is "Key '&lt;key&gt;' not found.". */
 public final class ContextKeyNotFoundException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -23,7 +23,7 @@ public final class ContextKeyNotFoundException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

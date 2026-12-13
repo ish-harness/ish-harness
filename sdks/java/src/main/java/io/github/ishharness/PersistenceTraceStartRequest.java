@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param agentName the agent_name member (optional)
+ * @param handle Persistence (WAL) handle from persistence.create
+ * @param inputPrompt the input_prompt member (optional)
+ * @param startTime Unix seconds; defaults to now
+ * @param traceId the trace_id member (optional)
+ */
 public record PersistenceTraceStartRequest(
     @JsonProperty("agent_name") @JsonInclude(JsonInclude.Include.NON_NULL) String agentName,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
@@ -13,12 +21,20 @@ public record PersistenceTraceStartRequest(
     @JsonProperty("start_time") @JsonInclude(JsonInclude.Include.NON_NULL) Double startTime,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.NON_NULL) String traceId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentName = agentName;
@@ -37,31 +53,68 @@ public record PersistenceTraceStartRequest(
     private Double startTime;
     private String traceId;
 
+    private Builder() {}
+
+    /**
+     * Sets agentName.
+     *
+     * @param value the agent_name member (optional)
+     * @return this builder
+     */
     public Builder agentName(String value) {
       this.agentName = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Persistence (WAL) handle from persistence.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets inputPrompt.
+     *
+     * @param value the input_prompt member (optional)
+     * @return this builder
+     */
     public Builder inputPrompt(String value) {
       this.inputPrompt = value;
       return this;
     }
 
+    /**
+     * Sets startTime.
+     *
+     * @param value Unix seconds; defaults to now
+     * @return this builder
+     */
     public Builder startTime(Double value) {
       this.startTime = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member (optional)
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceTraceStartRequest.
+     *
+     * @return the value
+     */
     public PersistenceTraceStartRequest build() {
       return new PersistenceTraceStartRequest(agentName, handle, inputPrompt, startTime, traceId);
     }

@@ -89,9 +89,9 @@ public static class HttpParityTests
     public static async Task StreamSseYieldsRustStreamEventFrames()
     {
         using var client = new IshClient();
-        var agent = new Agent(client, new AgentRunRequest
+        var agent = new Agent(client, new AgentRequest
         {
-            ModelCallbackAsync = (_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("done")),
+            ModelProvider = JsonModels.JsonAsync((_, _) => ValueTask.FromResult<object?>(PortSupport.MockFinal("done"))),
         });
         var frames = new List<string>();
         await foreach (var frame in agent.StreamSseAsync("hi")) frames.Add(frame);

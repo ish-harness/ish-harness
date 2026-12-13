@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param revision the revision member
+ * @param saved the saved member
+ * @param snapshot The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ApprovalResumeSessionSaveProgressResponse(
     @JsonProperty("revision") @JsonInclude(JsonInclude.Include.ALWAYS) Long revision,
     @JsonProperty("saved") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean saved,
     @JsonProperty("snapshot") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> snapshot
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.revision = revision;
@@ -32,21 +46,46 @@ public record ApprovalResumeSessionSaveProgressResponse(
     private Boolean saved;
     private Map<String, Object> snapshot = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets revision.
+     *
+     * @param value the revision member
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Sets saved.
+     *
+     * @param value the saved member
+     * @return this builder
+     */
     public Builder saved(Boolean value) {
       this.saved = value;
       return this;
     }
 
+    /**
+     * Sets snapshot.
+     *
+     * @param value The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+     * @return this builder
+     */
     public Builder snapshot(Map<String, Object> value) {
       this.snapshot = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumeSessionSaveProgressResponse.
+     *
+     * @return the value
+     */
     public ApprovalResumeSessionSaveProgressResponse build() {
       return new ApprovalResumeSessionSaveProgressResponse(revision, saved, snapshot);
     }

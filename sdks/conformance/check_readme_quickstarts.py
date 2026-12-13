@@ -13,6 +13,7 @@ Two layers:
 
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -92,6 +93,11 @@ DECLARATION = {
     "python": r"\bdef\s+(\w+)\s*\(([^)]*)\)|\b(?:def|class)\s+(\w+)|^\s*(\w+(?:\s*,\s*\w+)*)\s*=(?!=)|\bfor\s+(\w+)|\bas\s+(\w+)|\bimport\s+(\w+)",
     "typescript": r"\b(?:const|let|var|function|class|interface|type)\s+(\w+)|\b(\w+)\s*=>|\(\s*(\w+)\s*(?::|\))",
 }
+
+
+def run_tool(command: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """Run a build tool; Windows installs npm and mvn as .cmd files, found only by full path."""
+    return subprocess.run([shutil.which(command[0]) or command[0], *command[1:]], **kwargs)
 
 
 def strip_code(code: str, language: str) -> str:
@@ -256,7 +262,7 @@ def compile_rust_quickstart(snippet: str) -> None:
         raise ValueError(f"refusing to overwrite existing Rust example: {source}")
     source.write_text(snippet + "\n")
     try:
-        subprocess.run(
+        run_tool(
             ["cargo", "check", "-p", "ish-harness", "--example", "readme_quickstart"],
             cwd=ROOT,
             check=True,
@@ -275,7 +281,7 @@ def compile_typescript_quickstart(snippet: str) -> None:
         raise ValueError(f"refusing to overwrite existing TypeScript sample: {source}")
     source.write_text(snippet + "\n")
     try:
-        subprocess.run(
+        run_tool(
             ["npm", "exec", "tsc", "--", "--noEmit", "-p", "tsconfig.json"],
             cwd=ROOT / "sdks/typescript",
             check=True,
@@ -297,7 +303,7 @@ def compile_go_quickstart(snippet: str) -> None:
         + "func TestReadmeQuickstartCompile(t *testing.T) {\n" + body + "\n}\n"
     )
     try:
-        subprocess.run(
+        run_tool(
             ["go", "test", "-run", "^$", "-count=1", "./tests/"],
             cwd=ROOT / "sdks/go",
             check=True,
@@ -322,7 +328,7 @@ def compile_csharp_quickstart(snippet: str) -> None:
         + "\n    }\n}\n"
     )
     try:
-        subprocess.run(
+        run_tool(
             ["dotnet", "build", "tests/Ish.Harness.Tests.csproj", "--nologo"],
             cwd=ROOT / "sdks/csharp",
             check=True,
@@ -345,7 +351,8 @@ def compile_java_quickstart(snippet: str) -> None:
         + "\n  }\n}\n"
     )
     try:
-        subprocess.run(["mvn", "-q", "test-compile"], cwd=ROOT / "sdks/java", check=True)
+        # -U retries artifacts a cached failed download marked missing.
+        run_tool(["mvn", "-q", "-U", "test-compile"], cwd=ROOT / "sdks/java", check=True)
     finally:
         source.unlink(missing_ok=True)
         try:
@@ -366,11 +373,11 @@ def main(argv: list[str] | None = None) -> int:
     snippets = {name: snippet_for(name) for name in
                 ("Rust", "Python", "TypeScript", "Go", "C#", "Java")}
     require(snippets["Rust"], ("use ish_harness::{Agent, OpenAIModel};", "Agent::builder", ".instructions(", ".run("), "Rust")
-    require(snippets["Python"], ("from ish import Agent", '"provider": "openai_chat"', "instructions=", "await agent.run_async(", "agent.close()"), "Python")
-    require(snippets["TypeScript"], ('import { Agent }', "instructions:", "await agent.runAsync(", "agent.close()"), "TypeScript")
-    require(snippets["Go"], ("ish.Open(", "ish.NewAgent(client)", "agent.Defaults.Request = ish.AgentRunRequest{", "SystemPrompt:", "agent.Run(context.Background(), \""), "Go")
-    require(snippets["C#"], ("new Agent(client, new AgentRunRequest", "agent.Run(\"", "SystemPrompt ="), "C#")
-    require(snippets["Java"], ("new Agent(ish, request)", "IshClient.load()", "agent.run()", "io.github.ishharness.Agent"), "Java")
+    require(snippets["Python"], ("from ish import Agent", '"provider": "openai_chat"', "instructions=", "await agent.run_async("), "Python")
+    require(snippets["TypeScript"], ('import { Agent, IshClient }', "instructions:", "await agent.runAsync("), "TypeScript")
+    require(snippets["Go"], ("ish.NewClient(", "ish.NewAgent(client, ish.AgentRequest{", "SystemPrompt:", "agent.Run(context.Background(), \""), "Go")
+    require(snippets["C#"], ("new Agent(client, new AgentRequest", "agent.Run(\"", "SystemPrompt ="), "C#")
+    require(snippets["Java"], ("new Agent(ish, request)", "new IshClient()", "agent.run()", "io.github.ishharness.Agent"), "Java")
     compile_rust_quickstart(snippets["Rust"])
     compile(snippets["Python"], "README Python quickstart", "exec")
     compile_typescript_quickstart(snippets["TypeScript"])
@@ -380,11 +387,11 @@ def main(argv: list[str] | None = None) -> int:
 
     source_expectations = {
         "sdks/csharp/ish/Agent.g.cs": ("public sealed class Agent", "JsonElement Run(string prompt", "StreamAsync("),
-        "sdks/java/src/main/java/io/github/ishharness/Agent.java": ("public final class Agent", "JsonNode run()", "JsonNode stream("),
-        "sdks/go/ish/agent_gen.go": ("func NewAgent(c *Client)", "func (a *Agent) Run(ctx context.Context, prompt string)", "type AgentRequest struct"),
-        "sdks/go/ish/client_gen.go": ("func Open(libraryPath string)",),
-        "sdks/typescript/src/index.ts": ("export class Agent", "async runAsync(", "streamAsync(\n    prompt: string"),
-        "sdks/python/src/ish/primitives/agent.py": ("class Agent:", "async def run_async(", "async def stream_async("),
+        "sdks/java/src/main/java/io/github/ishharness/Agent.java": ("public final class Agent", "JsonNode run()", "IshClient.AgentStream stream("),
+        "sdks/go/ish/agent_gen.go": ("func NewAgent(client *Client, request AgentRequest)", "func (a *Agent) Run(ctx context.Context, prompt string)", "type AgentRequest struct"),
+        "sdks/go/ish/client_gen.go": ("func NewClient(libraryPath string)",),
+        "sdks/typescript/src/index.ts": ("export class Agent", "async runAsync(", "streamAsync(prompt: string"),
+        "sdks/python/src/ish/primitives/agent.py": ("class Agent:", "async def run_async(", "def stream_async("),
     }
     for relative, symbols in source_expectations.items():
         source = (ROOT / relative).read_text()

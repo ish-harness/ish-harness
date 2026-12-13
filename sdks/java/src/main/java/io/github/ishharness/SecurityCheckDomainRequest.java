@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param allowedDomains the allowed_domains member (optional)
+ * @param defaultAllow the default_allow member (optional)
+ * @param url the url member (optional)
+ */
 public record SecurityCheckDomainRequest(
     @JsonProperty("allowed_domains") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> allowedDomains,
     @JsonProperty("default_allow") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean defaultAllow,
     @JsonProperty("url") @JsonInclude(JsonInclude.Include.NON_NULL) String url
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowedDomains = allowedDomains;
@@ -31,21 +45,46 @@ public record SecurityCheckDomainRequest(
     private Boolean defaultAllow;
     private String url;
 
+    private Builder() {}
+
+    /**
+     * Sets allowedDomains.
+     *
+     * @param value the allowed_domains member (optional)
+     * @return this builder
+     */
     public Builder allowedDomains(List<String> value) {
       this.allowedDomains = value;
       return this;
     }
 
+    /**
+     * Sets defaultAllow.
+     *
+     * @param value the default_allow member (optional)
+     * @return this builder
+     */
     public Builder defaultAllow(Boolean value) {
       this.defaultAllow = value;
       return this;
     }
 
+    /**
+     * Sets url.
+     *
+     * @param value the url member (optional)
+     * @return this builder
+     */
     public Builder url(String value) {
       this.url = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityCheckDomainRequest.
+     *
+     * @return the value
+     */
     public SecurityCheckDomainRequest build() {
       return new SecurityCheckDomainRequest(allowedDomains, defaultAllow, url);
     }

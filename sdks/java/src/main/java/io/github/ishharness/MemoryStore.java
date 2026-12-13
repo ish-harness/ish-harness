@@ -7,33 +7,33 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust memory handle: the handle member of every request is filled by the facade and close releases it. */
 public final class MemoryStore implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'memory.create' and owns the returned handle. A null req is an empty request. */
-  public MemoryStore(Ops client, MemoryCreateRequest req, PersistenceStore persistenceHandle) {
-    this(client, open(client, req, persistenceHandle));
+  public MemoryStore(IshClient client, MemoryCreateRequest req, PersistenceStore persistence) {
+    this(client, open(client, req, persistence));
   }
 
   /** Calls Rust operation 'memory.create' with an empty request and owns the returned handle. */
-  public MemoryStore(Ops client) {
+  public MemoryStore(IshClient client) {
     this(client, (MemoryCreateRequest) null, (PersistenceStore) null);
   }
 
-  private MemoryStore(Ops client, String handle) {
+  private MemoryStore(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static MemoryStore fromHandle(Ops client, String handle) {
+  public static MemoryStore fromHandle(IshClient client, String handle) {
     return new MemoryStore(client, handle);
   }
 
-  private static String open(Ops client, MemoryCreateRequest source, PersistenceStore persistenceHandle) {
+  private static String open(IshClient client, MemoryCreateRequest source, PersistenceStore persistence) {
     MemoryCreateRequest request = source == null ? MemoryCreateRequest.builder().build() : source;
-    request = request.toBuilder().persistenceHandle(persistenceHandle != null ? persistenceHandle.handle() : request.persistenceHandle()).build();
+    request = request.toBuilder().persistenceHandle(persistence != null ? persistence.handle() : request.persistenceHandle()).build();
     return client.memoryCreate(request).handle();
   }
 
@@ -44,7 +44,7 @@ public final class MemoryStore implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

@@ -32,7 +32,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void asyncJobLifecycleIsServedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String handle = create(ish, "async_jobs.create");
       JsonNode job = ish.invoke("async_jobs.launch", payload("handle", handle, "subagent_name", "reviewer", "prompt", "Inspect the change")).path("job");
       assertEquals("running", job.path("status").asText());
@@ -43,7 +43,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void durableWorkflowStepsAreExecutedAndKeyedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String handle = create(ish, "persistence.create", "mode", "Memory");
       JsonNode input = payload("text", "shared workflow");
       JsonNode step = ish.invoke("workflow.run_step", payload("handle", handle, "workflow_id", "hash-check", "step_name", "hash",
@@ -67,7 +67,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void eventBusPublishPollAndMqttTopicGrammarAreServedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String bus = create(ish, "events.create");
       String subscription = ish.invoke("events.subscribe", payload("handle", bus, "pattern", "task.*")).path("subscription").asText();
       assertEquals("task.done", ish.invoke("events.publish",
@@ -87,7 +87,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void boundedMailboxSendPopAndStatsAreServedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String mailbox = create(ish, "events.mailbox.create");
       assertEquals(1, ish.invoke("events.mailbox.send", payload("handle", mailbox, "topic", "telemetry", "payload", payload("value", 1))).path("sequence").asInt());
       assertEquals("telemetry", ish.invoke("events.mailbox.pop", payload("handle", mailbox)).path("message").path("topic").asText());
@@ -99,7 +99,7 @@ class PortDRuntimeStoresTest {
   void durableMailboxClaimAndAckAreServedByRustTest() throws Exception {
     Path directory = Files.createTempDirectory("ish-durable-mailbox-");
     Path path = directory.resolve("mailbox.sqlite");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String mailbox = create(ish, "events.durable_mailbox.open", "path", path.toString());
       long sequence = ish.invoke("events.durable_mailbox.send",
           payload("handle", mailbox, "topic", "jobs.review", "payload", payload("task", "inspect"))).path("sequence").asLong();
@@ -117,7 +117,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void lwwScratchpadMergeKeepsTheLatestWriterAndBreaksTiesByNodeIdTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String pad = create(ish, "scratchpad.create", "node_id", "test-node");
       ish.invoke("scratchpad.set", payload("handle", pad, "key", "status", "value", payload("phase", "build"), "timestamp", 10));
       assertEquals("build", get(ish, pad).path("phase").asText());
@@ -142,7 +142,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void dataObjectAndBlobTablesRoundTripBytesThroughRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String objects = create(ish, "data.object.create");
       List<Integer> raw = List.of(0, 127, 255, 10);
       String objectRef = ish.invoke("data.object.store", payload("handle", objects, "bytes", raw)).path("reference").asText();
@@ -170,7 +170,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void planCycleDetectorMetricsAndGuardrailsAreServedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String plan = create(ish, "plan.create");
       var step = payload("step", "inspect", "description", "Inspect repository", "status", "in_progress", "details", "Read code");
       var invalid = payload("task", "Verify behavior", "status", "invalid");
@@ -208,7 +208,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void bm25IndexSearchReturnsMetadataFromRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String index = create(ish, "bm25.create");
       ish.invoke("bm25.add", payload("handle", index, "text", "router deployment rollback steps", "metadata", payload("source", "runbook")));
       JsonNode results = ish.invoke("bm25.search", payload("handle", index, "query", "deployment rollback"));
@@ -218,7 +218,7 @@ class PortDRuntimeStoresTest {
 
   @Test
   void contextCompactionPromptAssemblyAndCacheMarkersAreServedByRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       var conversation = List.of(payload("role", "user", "content", "first"), payload("role", "assistant", "content", "middle"),
           payload("role", "user", "content", "last"));
       JsonNode compacted = ish.invoke("context.compact_messages", payload("messages", conversation, "max_messages", 2, "keep_first", 1, "keep_last", 1));
@@ -246,7 +246,7 @@ class PortDRuntimeStoresTest {
   @Test
   void contextOffloadOperationOffloadsOnlyOversizedOutputTest() throws Exception {
     Path directory = Files.createTempDirectory("ish-output-offload-");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode small = ish.invoke("context.offload_output", payload("output", "small", "max_bytes", 16, "offload_dir", directory.toString(),
           "entity_name", "tool", "span_id", "small", "preview_chars", 8)).path("offloaded");
       assertTrue(small.isNull() || small.isMissingNode(), small.toString());
@@ -264,7 +264,7 @@ class PortDRuntimeStoresTest {
   @Test
   void agentsMdMemoryAppendsGuidanceAndPitfallsThroughRustTest() throws Exception {
     Path file = Files.createTempFile("ish-agents-memory-", ".md");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String memory = create(ish, "agents_md.create", "path", file.toString());
       ish.invoke("agents_md.append", payload("handle", memory, "content", "# Shared guidance"));
       ish.invoke("agents_md.append_pitfall", payload("handle", memory, "pitfall", "Do not skip validation", "context", "Deployment workflow"));

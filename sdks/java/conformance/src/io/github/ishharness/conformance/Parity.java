@@ -24,13 +24,13 @@ final class Parity {
 
   private Parity() {}
 
-  private static IshClient.AgentTool echo(String name) {
-    return IshClient.AgentTool.of(name, "Echo a value", Leftovers.parameters(), arguments -> name + ":ok");
+  private static IshClient.Tool echo(String name) {
+    return new IshClient.Tool(name).description("Echo a value").parameters(Leftovers.parameters()).execute(arguments -> name + ":ok");
   }
 
   // A request served by a scripted host model: the responses in order, then {"content": "done"}.
   private static IshClient.AgentRequest scripted(JsonNode... responses) {
-    return new IshClient.AgentRequest("go").modelProvider(Leftovers.script(new ArrayList<>(), responses));
+    return new IshClient.AgentRequest("go").modelProvider(JsonModels.json(Leftovers.script(new ArrayList<>(), responses)));
   }
 
   private static IshClient.AgentRequest echoRequest() {
@@ -46,8 +46,8 @@ final class Parity {
     return result.path("content").asText(null);
   }
 
-  private static String type(JsonNode event) {
-    return event.path("event_type").asText(null);
+  private static String type(StreamEvent event) {
+    return event.eventType();
   }
 
   // A still-pending answer: completes after a short delay.
@@ -83,12 +83,12 @@ final class Parity {
       }
       // stream_to: blocking callback
       List<String> pushed = new ArrayList<>();
-      Consumer<JsonNode> onEvent = event -> pushed.add(type(event));
-      contents.add(content(onAgent ? agent.apply(null).stream(onEvent) : ish.stream(echoRequest(), onEvent)));
+      IshClient.EventConsumer onEvent = event -> pushed.add(type(event));
+      contents.add(content(onAgent ? agent.apply(null).streamTo(onEvent) : ish.streamTo(echoRequest(), onEvent)));
       types.add(new ArrayList<>(pushed));
       // stream_to_async: asynchronous callback
       pushed.clear();
-      contents.add(content((onAgent ? agent.apply(null).streamAsync(onEvent) : ish.streamAsync(echoRequest(), onEvent)).get()));
+      contents.add(content((onAgent ? agent.apply(null).streamToAsync(onEvent) : ish.streamToAsync(echoRequest(), onEvent)).get()));
       types.add(new ArrayList<>(pushed));
       // stream_sse: blocking pull of frames
       List<String> frames = new ArrayList<>();
@@ -104,11 +104,11 @@ final class Parity {
       }
       // stream_sse_to / stream_sse_to_async: frames to a callback
       pushed.clear();
-      Consumer<String> onFrame = frame -> pushed.add(Leftovers.frameEvent(frame));
-      contents.add(content(onAgent ? agent.apply(null).streamSse(onFrame) : ish.streamSse(echoRequest(), onFrame)));
+      IshClient.FrameConsumer onFrame = frame -> pushed.add(Leftovers.frameEvent(frame));
+      contents.add(content(onAgent ? agent.apply(null).streamSseTo(onFrame) : ish.streamSseTo(echoRequest(), onFrame)));
       types.add(new ArrayList<>(pushed));
       pushed.clear();
-      contents.add(content((onAgent ? agent.apply(null).streamSseAsync(onFrame) : ish.streamSseAsync(echoRequest(), onFrame)).get()));
+      contents.add(content((onAgent ? agent.apply(null).streamSseToAsync(onFrame) : ish.streamSseToAsync(echoRequest(), onFrame)).get()));
       types.add(new ArrayList<>(pushed));
     }
     ObjectNode out = JSON.createObjectNode();
@@ -151,7 +151,7 @@ final class Parity {
       once.accept(() -> onAgent ? agent.apply(null).runWithPolicy(decide) : ish.runWithPolicy(policyRequest(), decide));
       once.accept(() -> (onAgent ? agent.apply(null).runWithPolicyAsync(evaluate) : ish.runWithPolicyAsync(policyRequest(), evaluate)).get());
       List<String> events = new ArrayList<>();
-      Consumer<JsonNode> onEvent = event -> events.add(type(event));
+      IshClient.EventConsumer onEvent = event -> events.add(type(event));
       once.accept(() -> onAgent ? agent.apply(null).streamWithPolicy(onEvent, decide) : ish.streamWithPolicy(policyRequest(), onEvent, decide));
       types.add(new ArrayList<>(events));
       events.clear();
@@ -173,11 +173,11 @@ final class Parity {
   /** agent_registration_forms: tools echo and lookup, workflow publish and the portable subagent helper registered four ways
    * (Agent and request, one at a time and as lists); the sorted tool names the model first sees. */
   static JsonNode registrationForms(IshClient ish) {
-    IshClient.AgentSubagent helper = new IshClient.AgentSubagent("helper", "Help.").description("Helps");
+    IshClient.SubagentDefinition helper = new IshClient.SubagentDefinition("helper").instructions("Help.").description("Helps");
     List<List<String>> results = new ArrayList<>();
     for (int way = 0; way < 4; way++) {
       List<JsonNode> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
-      IshClient.AgentRequest request = new IshClient.AgentRequest("go").modelProvider(Leftovers.script(seen));
+      IshClient.AgentRequest request = new IshClient.AgentRequest("go").modelProvider(JsonModels.json(Leftovers.script(seen)));
       switch (way) {
         case 0 -> new Agent(ish, request).addTool(echo("echo")).addTool(echo("lookup")).addWorkflow(echo("publish")).addSubagent(helper).run();
         case 1 -> new Agent(ish, request).addTools(List.of(echo("echo"), echo("lookup"))).addWorkflows(List.of(echo("publish")))
@@ -203,26 +203,30 @@ final class Parity {
    * runWithPolicy) and by an asynchronous one (runAsync / runWithPolicyAsync): the run's content, or the code of its error. */
   static JsonNode handlerForms(IshClient ish) throws Exception {
     Function<Boolean, IshClient.AgentRequest> tool = sync -> scripted(Leftovers.toolCall("echo", "x")).addTool(sync ? echo("echo")
-        : IshClient.AgentTool.ofAsync("echo", "Echo a value", Leftovers.parameters(), arguments -> later("ok")));
+        : new IshClient.Tool("echo").description("Echo a value").parameters(Leftovers.parameters()).executeAsync(arguments -> later("ok")));
     Function<Boolean, IshClient.AgentRequest> workflow = sync -> scripted(Leftovers.toolCall("publish", "x")).addWorkflow(sync ? echo("publish")
-        : IshClient.AgentTool.ofAsync("publish", "Echo a value", Leftovers.parameters(), arguments -> later("ok")));
+        : new IshClient.Tool("publish").description("Echo a value").parameters(Leftovers.parameters()).executeAsync(arguments -> later("ok")));
     Function<Boolean, IshClient.AgentRequest> subagent = sync -> {
       ObjectNode call = JSON.createObjectNode();
       ObjectNode item = call.putArray("tool_calls").addObject().put("id", "call_1").put("name", "task");
       item.putObject("arguments").put("subagent_name", "helper").put("prompt", "go");
-      IshClient.AgentSubagent helper = new IshClient.AgentSubagent("helper", "Help.").description("Helps");
-      return scripted(call).addSubagent(sync ? helper.hostExecute((arguments, token) -> "ok")
-          : helper.hostExecuteAsync((arguments, token) -> later("ok")));
+      IshClient.HostSubagent helper = sync
+          ? new IshClient.HostSubagent("helper", "Helps", (IshClient.HostSubagentHandler) (task, context, token) -> "ok")
+          : new IshClient.HostSubagent("helper", "Helps", (IshClient.AsyncHostSubagentHandler) (task, context, token) -> later("ok"));
+      return scripted(call).addSubagent(helper);
     };
     Function<Boolean, IshClient.AgentRequest> model = sync -> sync ? scripted()
-        : new IshClient.AgentRequest("go").modelProviderAsync(request -> later(JSON.createObjectNode().put("content", "done")));
+        : new IshClient.AgentRequest("go").modelProvider(JsonModels.json(request -> later(JSON.createObjectNode().put("content", "done"))));
     Function<Boolean, IshClient.AgentRequest> lifecycle = sync -> sync ? scripted().lifecycle(event -> null)
-        : scripted().lifecycleAsync(event -> later((JsonNode) null));
+        : scripted().lifecycle((IshClient.LifecycleHook.Async) event -> later((JsonNode) null));
     Function<Boolean, IshClient.AgentRequest> policy = sync -> policyRequest();
+    Function<Boolean, IshClient.AgentRequest> persistence = sync -> sync
+        ? scripted().hostPersistence(new IshClient.HostPersistence(null, null, null, request -> {}, null))
+        : scripted().hostPersistence(new IshClient.HostPersistence(null, null, null, IshClient.PersistenceHook.async(request -> later((Void) null)), null));
     IshClient.PolicyEvaluator decide = request -> true;
     IshClient.PolicyEvaluator evaluate = request -> later(true);
-    List<String> kinds = List.of("tool", "workflow", "subagent", "model", "lifecycle", "policy");
-    List<Function<Boolean, IshClient.AgentRequest>> requests = List.of(tool, workflow, subagent, model, lifecycle, policy);
+    List<String> kinds = List.of("tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence");
+    List<Function<Boolean, IshClient.AgentRequest>> requests = List.of(tool, workflow, subagent, model, lifecycle, policy, persistence);
     ObjectNode out = JSON.createObjectNode();
     out.set("kinds", JSON.valueToTree(kinds));
     for (int i = 0; i < kinds.size(); i++) {
@@ -253,7 +257,7 @@ final class Parity {
   static JsonNode blockingCallInAsyncContext(IshClient ish) {
     ObjectNode out = JSON.createObjectNode();
     try {
-      ish.ops().hostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest.builder().call("Agent.run").build());
+      ish.hostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest.builder().call("Agent.run").build());
       out.putNull("code");
     } catch (BlockingCallInAsyncContextException error) {
       out.put("code", error.code());

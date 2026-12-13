@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param completionTokens the completion_tokens member (optional)
+ * @param content the content member (optional)
+ * @param estimatedCostUsd the estimated_cost_usd member (optional)
+ * @param model the model member (optional)
+ * @param promptTokens the prompt_tokens member (optional)
+ * @param provider the provider member (optional)
+ * @param toolCalls the tool_calls member (optional)
+ * @param extra members the schema does not name
+ */
 public record ModelGenerateResponse(
     @JsonProperty("completion_tokens") @JsonInclude(JsonInclude.Include.NON_NULL) Long completionTokens,
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.NON_NULL) String content,
@@ -16,18 +27,30 @@ public record ModelGenerateResponse(
     @JsonProperty("tool_calls") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> toolCalls,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.completionTokens = completionTokens;
@@ -52,46 +75,101 @@ public record ModelGenerateResponse(
     private List<Map<String, Object>> toolCalls;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets completionTokens.
+     *
+     * @param value the completion_tokens member (optional)
+     * @return this builder
+     */
     public Builder completionTokens(Long value) {
       this.completionTokens = value;
       return this;
     }
 
+    /**
+     * Sets content.
+     *
+     * @param value the content member (optional)
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets estimatedCostUsd.
+     *
+     * @param value the estimated_cost_usd member (optional)
+     * @return this builder
+     */
     public Builder estimatedCostUsd(Double value) {
       this.estimatedCostUsd = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member (optional)
+     * @return this builder
+     */
     public Builder model(String value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets promptTokens.
+     *
+     * @param value the prompt_tokens member (optional)
+     * @return this builder
+     */
     public Builder promptTokens(Long value) {
       this.promptTokens = value;
       return this;
     }
 
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member (optional)
+     * @return this builder
+     */
     public Builder provider(String value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Sets toolCalls.
+     *
+     * @param value the tool_calls member (optional)
+     * @return this builder
+     */
     public Builder toolCalls(List<Map<String, Object>> value) {
       this.toolCalls = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ModelGenerateResponse.
+     *
+     * @return the value
+     */
     public ModelGenerateResponse build() {
       return new ModelGenerateResponse(completionTokens, content, estimatedCostUsd, model, promptTokens, provider, toolCalls, extra);
     }

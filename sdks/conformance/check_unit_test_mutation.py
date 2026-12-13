@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,8 +42,9 @@ sys.path.insert(0, str(HERE))
 import operation_exercise  # noqa: E402
 
 SURVIVORS = HERE / "mutation_survivors.json"
-LIB = ROOT / "target/release" / ("libish_core.dylib" if sys.platform == "darwin" else "libish_core.so")
-PY = ROOT / "sdks/python/.venv/bin/python"
+LIB = ROOT / "target/release" / (
+    "ish_core.dll" if os.name == "nt" else "libish_core.dylib" if sys.platform == "darwin" else "libish_core.so")
+PY = ROOT / "sdks/python/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 MAX_KILL_ATTEMPTS = 12
 
 
@@ -81,6 +83,8 @@ def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> 
            "DOTNET_ROLL_FORWARD": "Major", "ISH_ABI_TRACE_FILE": str(trace), **extra}
     started = time.time()
     try:
+        # Windows installs mvn as a .cmd file, which CreateProcess finds only by full path.
+        command = [shutil.which(command[0]) or command[0], *command[1:]]
         done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
         code = done.returncode
     except subprocess.TimeoutExpired:

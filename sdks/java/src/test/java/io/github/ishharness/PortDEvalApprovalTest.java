@@ -49,23 +49,23 @@ class PortDEvalApprovalTest {
 
   @Test
   void evaluationArtifactValidationIsOwnedByRustTest() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String handle = memoryPersistence(ish);
       String incomplete = MAPPER.writeValueAsString(MAPPER.createObjectNode().put("version", 2));
-      assertThrows(IshException.class, () -> ish.ops().evalDiff(
+      assertThrows(IshException.class, () -> ish.evalDiff(
           EvalDiffRequest.builder().beforeArtifactJson(incomplete).afterArtifactJson(incomplete).build()));
-      assertThrows(IshException.class, () -> ish.ops().evalRunSave(
+      assertThrows(IshException.class, () -> ish.evalRunSave(
           EvalRunSaveRequest.builder().handle(handle).runId("invalid-artifact").artifactJson(incomplete).build()));
 
-      ish.ops().evalRunClaim(EvalRunClaimRequest.builder().handle(handle).runId("invalid-claimed-artifact").build());
-      assertThrows(IshException.class, () -> ish.ops().evalRunSaveClaimed(
+      ish.evalRunClaim(EvalRunClaimRequest.builder().handle(handle).runId("invalid-claimed-artifact").build());
+      assertThrows(IshException.class, () -> ish.evalRunSaveClaimed(
           EvalRunSaveClaimedRequest.builder().handle(handle).runId("invalid-claimed-artifact").artifactJson(incomplete).build()));
     }
   }
 
   @Test
   void approvalResumeBlankSnapshotIdValidationComesFromRustTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String handle = memoryPersistence(ish);
       var request = MAPPER.createObjectNode().put("handle", handle).put("snapshot_id", " \t ").put("approved", true);
       var error = assertThrows(IshException.class, () -> ish.invoke("approval.resume.begin", request));
@@ -75,7 +75,7 @@ class PortDEvalApprovalTest {
 
   @Test
   void approvalResumeUsesSharedRustClaimLifecycleTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String handle = memoryPersistence(ish);
       var snapshot = MAPPER.createObjectNode()
           .put("snapshot_id", "snap_java_resume")
@@ -126,12 +126,12 @@ class PortDEvalApprovalTest {
 
   @Test
   void transactionalSideEffectDelegatesHandleValidationToRustTest() {
-    try (var ish = IshClient.load()) {
-      var support = TransactionalSideEffect.fromHandle(ish.ops(), "");
+    try (var ish = new IshClient()) {
+      var support = TransactionalSideEffect.fromHandle(ish, "");
       var request = effect("intent_missing_store", "step-1", "key_missing_store", "charge", MAPPER.createObjectNode(),
           TransactionalSideEffectRunRequestCapabilityTier.STABLEIDEMPOTENCY);
       var failure = assertThrows(CompletionException.class, () -> support
-          .executeAsync(request, (input, token) -> text("unexpected"), null)
+          .executeAsync(request, (input, token) -> text("unexpected"))
           .toCompletableFuture().join());
       assertTrue(failure.getCause() instanceof IshException, failure.toString());
       assertTrue(failure.getCause().getMessage().contains("Invalid persistence handle"));
@@ -140,9 +140,9 @@ class PortDEvalApprovalTest {
 
   @Test
   void transactionalSideEffectUsesSharedCapabilityTierRecoveryTest() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String handle = memoryPersistence(ish);
-      var support = TransactionalSideEffect.fromHandle(ish.ops(), handle);
+      var support = TransactionalSideEffect.fromHandle(ish, handle);
       var arguments = MAPPER.createObjectNode().put("amount", 5);
       var stable = effect("intent_java_stable", "step-1", "key_java_stable", "charge", arguments,
           TransactionalSideEffectRunRequestCapabilityTier.STABLEIDEMPOTENCY);
@@ -151,18 +151,18 @@ class PortDEvalApprovalTest {
         stableCalls.incrementAndGet();
         assertEquals(5, input.path("amount").asInt());
         return text("charged");
-      }, null).toCompletableFuture().join();
+      }).toCompletableFuture().join();
       assertEquals("charged", stableResult.asText());
       assertEquals("charged", support.executeAsync(stable, (input, token) -> {
         stableCalls.incrementAndGet();
         return text("duplicate");
-      }, null).toCompletableFuture().join().asText());
+      }).toCompletableFuture().join().asText());
       assertEquals(1, stableCalls.get());
 
       var status = effect("intent_java_status", "step-2", "key_java_status", "transfer", arguments,
           TransactionalSideEffectRunRequestCapabilityTier.STATUSLOOKUP);
       assertThrows(CompletionException.class, () -> support.executeAsync(status,
-          (input, token) -> CompletableFuture.failedFuture(new IllegalStateException("provider timed out")), null)
+          (input, token) -> CompletableFuture.failedFuture(new IllegalStateException("provider timed out")))
           .toCompletableFuture().join());
       AtomicInteger statusExecutions = new AtomicInteger();
       var recovered = support.executeAsync(status, (input, token) -> {
@@ -178,7 +178,7 @@ class PortDEvalApprovalTest {
       var miss = effect("intent_java_status_miss", "step-miss", "key_java_status_miss", "transfer",
           arguments, TransactionalSideEffectRunRequestCapabilityTier.STATUSLOOKUP);
       assertThrows(CompletionException.class, () -> support.executeAsync(miss,
-          (input, token) -> CompletableFuture.failedFuture(new IllegalStateException("crash after commit")), null)
+          (input, token) -> CompletableFuture.failedFuture(new IllegalStateException("crash after commit")))
           .toCompletableFuture().join());
       var retried = support.executeAsync(miss, (input, token) -> text("retried"),
           (input, token) -> CompletableFuture.completedFuture(MAPPER.getNodeFactory().nullNode())).toCompletableFuture().join();
@@ -187,7 +187,7 @@ class PortDEvalApprovalTest {
       var uncertain = effect("intent_java_status_uncertain", "step-uncertain",
           "key_java_status_uncertain", "transfer", arguments, TransactionalSideEffectRunRequestCapabilityTier.STATUSLOOKUP);
       assertThrows(CompletionException.class, () -> support.executeAsync(uncertain,
-          (input, token) -> CompletableFuture.failedFuture(new IllegalStateException("crash after commit")), null)
+          (input, token) -> CompletableFuture.failedFuture(new IllegalStateException("crash after commit")))
           .toCompletableFuture().join());
       assertThrows(CompletionException.class, () -> support.executeAsync(uncertain,
           (input, token) -> text("must not execute"),

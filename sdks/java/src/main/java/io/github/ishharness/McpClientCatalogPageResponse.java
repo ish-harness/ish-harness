@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param items the items member
+ * @param nextCursor the next_cursor member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record McpClientCatalogPageResponse(
     @JsonProperty("items") @JsonInclude(JsonInclude.Include.ALWAYS) List<Object> items,
     @JsonProperty("next_cursor") @JsonInclude(JsonInclude.Include.ALWAYS) String nextCursor
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.items = items;
@@ -29,16 +42,35 @@ public record McpClientCatalogPageResponse(
     private List<Object> items = List.of();
     private String nextCursor = "";
 
+    private Builder() {}
+
+    /**
+     * Sets items.
+     *
+     * @param value the items member
+     * @return this builder
+     */
     public Builder items(List<Object> value) {
       this.items = value;
       return this;
     }
 
+    /**
+     * Sets nextCursor.
+     *
+     * @param value the next_cursor member
+     * @return this builder
+     */
     public Builder nextCursor(String value) {
       this.nextCursor = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientCatalogPageResponse.
+     *
+     * @return the value
+     */
     public McpClientCatalogPageResponse build() {
       return new McpClientCatalogPageResponse(items, nextCursor);
     }

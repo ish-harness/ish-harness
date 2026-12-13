@@ -9,21 +9,21 @@ public static class UErrorsTests
     private static int _modelCalls;
 
     // A scripted host model: call 1 calls the tool with {"value":"x"}, call 2 answers "done".
-    private static AgentRunRequest Probe(string tool, Func<JsonElement, CancellationToken, ValueTask<object?>> execute)
+    private static AgentRequest Probe(string tool, Func<JsonElement, CancellationToken, ValueTask<object?>> execute)
     {
         var calls = 0;
-        return new AgentRunRequest
+        return new AgentRequest
         {
             UserPrompt = "go",
             Model = new ModelConfig { Name = "u-errors-test" },
-            ModelCallbackAsync = (_, _) =>
+            ModelProvider = JsonModels.JsonAsync((_, _) =>
             {
                 Interlocked.Increment(ref _modelCalls);
                 return ValueTask.FromResult<object?>(Interlocked.Increment(ref calls) == 1
                     ? new { tool_calls = new[] { new { id = "call_1", name = tool, arguments = new { value = "x" } } } }
                     : new { content = "done" });
-            },
-            Tools = [new AgentTool { Name = tool, Description = "probe", ExecuteAsync = execute, Parameters = Check.Json("""{"type":"object"}""") }],
+            }),
+            Tools = [new Tool { Name = tool, Description = "probe", ExecuteAsync = execute, Parameters = Check.Json("""{"type":"object"}""") }],
         };
     }
 
@@ -66,7 +66,7 @@ public static class UErrorsTests
         await Task.Delay(50);
         Check.Equal(before, Volatile.Read(ref _modelCalls), "nothing runs before the first pull");
         var types = new List<string?>();
-        await foreach (var item in stream) types.Add(item.GetProperty("event_type").GetString());
+        await foreach (var item in stream) types.Add(item.EventType);
         Check.Equal("tool_start,tool_end,token,done", string.Join(",", types), "the pull stream's events");
         var seen = 0;
         await foreach (var _ in client.StreamAsync(Probe("lookup", async (_, _) => { await Task.Delay(200); return "slow"; })))

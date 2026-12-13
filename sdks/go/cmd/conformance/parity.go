@@ -30,8 +30,8 @@ func later[T any](value T) *ish.Future[T] {
 func echoSetup() (ish.AgentRequest, *script) {
 	s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 	prompt := "go"
-	return ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: &prompt},
-		Tools: []ish.AgentTool{s.tool("echo", "Echo a value")}, Model: s.model}, s
+	return ish.AgentRequest{UserPrompt: &prompt,
+		Tools: []ish.Tool{s.tool("echo", "Echo a value")}, ModelProvider: mapModel(s.model)}, s
 }
 
 // caller runs one call form on the Agent (the setup registered on the agent, the run's request only the prompt) or on
@@ -46,10 +46,10 @@ func newCaller(c *ish.Client, object string, r ish.AgentRequest) caller {
 	if object == "client" {
 		return caller{client: c, r: r}
 	}
-	agent := ish.NewAgent(c)
-	agent.Defaults.Request = r.Request
+	base := r
+	base.Tools = nil
+	agent := ish.NewAgent(c, base)
 	agent.AddTools(r.Tools)
-	agent.Defaults.Model = r.Model
 	return caller{agent: agent, r: r}
 }
 
@@ -72,74 +72,74 @@ func agentStreamForms(c *ish.Client) any {
 				got = append(got, v)
 				mu.Unlock()
 			}
-			onEvent := func(e map[string]any) error { add(e["event_type"]); return nil }
+			onEvent := func(e ish.StreamEvent) error { add(e.EventType); return nil }
 			onFrame := func(f string) error { add(frameEvent(f)); return nil }
 			var out *ish.AgentRunResponse
 			switch {
 			case form == "stream" && k.agent != nil:
-				s := k.agent.StreamEvents(ctx, "go")
+				s := k.agent.Stream(ctx, "go")
 				for e := range s.All() {
 					onEvent(e)
 				}
 				out, _ = s.Result()
 			case form == "stream":
-				s := k.client.StreamEvents(ctx, k.r)
+				s := k.client.Stream(ctx, k.r)
 				for e := range s.All() {
 					onEvent(e)
 				}
 				out, _ = s.Result()
 			case form == "stream_async" && k.agent != nil:
-				s := k.agent.StreamEventsAsync(ctx, "go")
+				s := k.agent.StreamAsync(ctx, "go")
 				for e := range s.Items() {
 					onEvent(e)
 				}
 				out, _ = s.Result().Wait()
 			case form == "stream_async":
-				s := k.client.StreamEventsAsync(ctx, k.r)
+				s := k.client.StreamAsync(ctx, k.r)
 				for e := range s.Items() {
 					onEvent(e)
 				}
 				out, _ = s.Result().Wait()
 			case form == "stream_to" && k.agent != nil:
-				out, _ = k.agent.Stream(ctx, "go", onEvent)
+				out, _ = k.agent.StreamTo(ctx, "go", ish.EventFunc(onEvent))
 			case form == "stream_to":
-				out, _ = k.client.Stream(ctx, k.r, onEvent)
+				out, _ = k.client.StreamTo(ctx, k.r, ish.EventFunc(onEvent))
 			case form == "stream_to_async" && k.agent != nil:
-				out, _ = k.agent.StreamAsync(ctx, "go", onEvent).Wait()
+				out, _ = k.agent.StreamToAsync(ctx, "go", ish.EventFunc(onEvent)).Wait()
 			case form == "stream_to_async":
-				out, _ = k.client.StreamAsync(ctx, k.r, onEvent).Wait()
+				out, _ = k.client.StreamToAsync(ctx, k.r, ish.EventFunc(onEvent)).Wait()
 			case form == "stream_sse" && k.agent != nil:
-				s := k.agent.StreamSSEEvents(ctx, "go")
+				s := k.agent.StreamSse(ctx, "go")
 				for f := range s.All() {
 					onFrame(f)
 				}
 				out, _ = s.Result()
 			case form == "stream_sse":
-				s := k.client.StreamSSEEvents(ctx, k.r)
+				s := k.client.StreamSse(ctx, k.r)
 				for f := range s.All() {
 					onFrame(f)
 				}
 				out, _ = s.Result()
 			case form == "stream_sse_async" && k.agent != nil:
-				s := k.agent.StreamSSEEventsAsync(ctx, "go")
+				s := k.agent.StreamSseAsync(ctx, "go")
 				for f := range s.Items() {
 					onFrame(f)
 				}
 				out, _ = s.Result().Wait()
 			case form == "stream_sse_async":
-				s := k.client.StreamSSEEventsAsync(ctx, k.r)
+				s := k.client.StreamSseAsync(ctx, k.r)
 				for f := range s.Items() {
 					onFrame(f)
 				}
 				out, _ = s.Result().Wait()
 			case form == "stream_sse_to" && k.agent != nil:
-				out, _ = k.agent.StreamSSE(ctx, "go", onFrame)
+				out, _ = k.agent.StreamSseTo(ctx, "go", ish.FrameFunc(onFrame))
 			case form == "stream_sse_to":
-				out, _ = k.client.StreamSSE(ctx, k.r, onFrame)
+				out, _ = k.client.StreamSseTo(ctx, k.r, ish.FrameFunc(onFrame))
 			case form == "stream_sse_to_async" && k.agent != nil:
-				out, _ = k.agent.StreamSSEAsync(ctx, "go", onFrame).Wait()
+				out, _ = k.agent.StreamSseToAsync(ctx, "go", ish.FrameFunc(onFrame)).Wait()
 			case form == "stream_sse_to_async":
-				out, _ = k.client.StreamSSEAsync(ctx, k.r, onFrame).Wait()
+				out, _ = k.client.StreamSseToAsync(ctx, k.r, ish.FrameFunc(onFrame)).Wait()
 			}
 			if events == nil {
 				events = got
@@ -198,7 +198,7 @@ func agentPolicyForms(c *ish.Client) any {
 			}
 			for _, kind := range kinds {
 				r, _ := echoSetup()
-				r.Request.SanitizeLiteralArguments = ref(true) // Rust consults the policy on the tool call's arguments
+				r.SanitizeLiteralArguments = ref(true) // Rust consults the policy on the tool call's arguments
 				k := newCaller(c, object, r)
 				var calls atomic.Int64
 				policy := ish.PolicyDecisionFunc(func(map[string]any) (any, error) {
@@ -210,9 +210,9 @@ func agentPolicyForms(c *ish.Client) any {
 				})
 				var mu sync.Mutex
 				events := []any{}
-				onEvent := func(e map[string]any) error {
+				onEvent := func(e ish.StreamEvent) error {
 					mu.Lock()
-					events = append(events, e["event_type"])
+					events = append(events, e.EventType)
 					mu.Unlock()
 					return nil
 				}
@@ -227,13 +227,13 @@ func agentPolicyForms(c *ish.Client) any {
 				case form == "run_with_policy_async":
 					out, _ = k.client.RunWithPolicyAsync(ctx, k.r, policy).Wait()
 				case form == "stream_with_policy" && k.agent != nil:
-					out, _ = k.agent.StreamWithPolicy(ctx, "go", onEvent, policy)
+					out, _ = k.agent.StreamWithPolicy(ctx, "go", ish.EventFunc(onEvent), policy)
 				case form == "stream_with_policy":
-					out, _ = k.client.StreamWithPolicy(ctx, k.r, onEvent, policy)
+					out, _ = k.client.StreamWithPolicy(ctx, k.r, ish.EventFunc(onEvent), policy)
 				case form == "stream_with_policy_async" && k.agent != nil:
-					out, _ = k.agent.StreamWithPolicyAsync(ctx, "go", onEvent, policy).Wait()
+					out, _ = k.agent.StreamWithPolicyAsync(ctx, "go", ish.EventFunc(onEvent), policy).Wait()
 				case form == "stream_with_policy_async":
-					out, _ = k.client.StreamWithPolicyAsync(ctx, k.r, onEvent, policy).Wait()
+					out, _ = k.client.StreamWithPolicyAsync(ctx, k.r, ish.EventFunc(onEvent), policy).Wait()
 				}
 				got := &outcome{Content: content(out), Requests: calls.Load()}
 				if strings.HasPrefix(form, "stream") {
@@ -253,12 +253,12 @@ func agentPolicyForms(c *ish.Client) any {
 // handlerSetup is a run whose handler of kind is synchronous or asynchronous (a future still pending when returned).
 func handlerSetup(kind string, async bool) ish.AgentRequest {
 	prompt := "go"
-	r := ish.AgentRequest{Request: ish.AgentRunRequest{UserPrompt: &prompt}}
-	executor := func(result any) (ish.ToolFunc, ish.AsyncToolFunc) {
+	r := ish.AgentRequest{UserPrompt: &prompt}
+	executor := func(result any) ish.ToolHandler {
 		if async {
-			return nil, func(context.Context, map[string]any) *ish.Future[any] { return later(result) }
+			return ish.AsyncToolFunc(func(context.Context, map[string]any) *ish.Future[any] { return later(result) })
 		}
-		return func(context.Context, map[string]any) (any, error) { return result, nil }, nil
+		return ish.ToolFunc(func(context.Context, map[string]any) (any, error) { return result, nil })
 	}
 	called := ""
 	arguments := map[string]any{"value": "x"}
@@ -266,16 +266,21 @@ func handlerSetup(kind string, async bool) ish.AgentRequest {
 	switch kind {
 	case "tool", "policy":
 		called = "echo"
-		sync, asyncFn := executor("echo:ok")
-		r.AddTool(ish.AgentTool{Descriptor: ish.AgentRunRequestToolsItem{Name: "echo", Parameters: parameters}, Execute: sync, ExecuteAsync: asyncFn})
+		r.AddTool(ish.Tool{Name: "echo", Parameters: parameters, Execute: executor("echo:ok")})
 	case "workflow":
 		called = "publish"
-		sync, asyncFn := executor("publish:ok")
-		r.AddWorkflow(ish.AgentTool{Descriptor: ish.AgentRunRequestToolsItem{Name: "publish", Parameters: parameters}, Execute: sync, ExecuteAsync: asyncFn})
+		r.AddWorkflow(ish.Tool{Name: "publish", Parameters: parameters, Execute: executor("publish:ok")})
 	case "subagent":
 		called, arguments = "task", map[string]any{"subagent_name": "helper", "prompt": "x"}
-		sync, asyncFn := executor("helper:ok")
-		r.AddSubagent(ish.AgentSubagent{Name: "helper", Description: "Helps", Execute: sync, ExecuteAsync: asyncFn})
+		var execute ish.HostSubagentHandler = ish.HostSubagentFunc(func(context.Context, string, *string) (any, error) { return "helper:ok", nil })
+		if async {
+			execute = ish.AsyncHostSubagentFunc(func(context.Context, string, *string) *ish.Future[any] { return later[any]("helper:ok") })
+		}
+		helper, err := ish.NewHostSubagent("helper", "Helps", execute, nil)
+		if err != nil {
+			panic(err)
+		}
+		r.AddSubagent(helper)
 	}
 	turn := 0
 	var mu sync.Mutex
@@ -290,9 +295,9 @@ func handlerSetup(kind string, async bool) ish.AgentRequest {
 	}
 	switch {
 	case kind == "model" && async:
-		r.ModelAsync = func(context.Context, map[string]any) *ish.Future[map[string]any] { return later(reply()) }
+		r.ModelProvider = mapModelAsync(func(context.Context, map[string]any) *ish.Future[map[string]any] { return later(reply()) })
 	default:
-		r.Model = func(context.Context, map[string]any) (map[string]any, error) { return reply(), nil }
+		r.ModelProvider = mapModel(func(context.Context, map[string]any) (map[string]any, error) { return reply(), nil })
 	}
 	switch {
 	case kind == "lifecycle" && async:
@@ -300,11 +305,15 @@ func handlerSetup(kind string, async bool) ish.AgentRequest {
 	case kind == "lifecycle":
 		r.Lifecycle = func(context.Context, map[string]any) (any, bool, error) { return nil, false, nil }
 	case kind == "policy" && async:
-		r.Request.SanitizeLiteralArguments = ref(true)
-		r.PolicyDecision = func(map[string]any) (any, error) { return later(true), nil }
+		r.SanitizeLiteralArguments = ref(true)
+		r.PolicyEngine = ish.AsyncPolicyDecisionFunc(func(map[string]any) *ish.Future[any] { return later[any](true) })
 	case kind == "policy":
-		r.Request.SanitizeLiteralArguments = ref(true)
-		r.PolicyDecision = func(map[string]any) (any, error) { return true, nil }
+		r.SanitizeLiteralArguments = ref(true)
+		r.PolicyEngine = ish.PolicyDecisionFunc(func(map[string]any) (any, error) { return true, nil })
+	case kind == "persistence" && async:
+		r.HostPersistence = ish.HostPersistence{EndTraceAsync: func(context.Context, ish.HostPersistenceRequest) *ish.Future[any] { return later[any](nil) }}
+	case kind == "persistence":
+		r.HostPersistence = ish.HostPersistence{EndTrace: func(context.Context, ish.HostPersistenceRequest) error { return nil }}
 	}
 	return r
 }
@@ -312,7 +321,7 @@ func handlerSetup(kind string, async bool) ish.AgentRequest {
 // hostHandlerForms: a synchronous and an asynchronous handler of every kind in a blocking run (Agent.Run) and an
 // asynchronous one (Agent.RunAsync): the run's content, or the code of its error.
 func hostHandlerForms(c *ish.Client) any {
-	kinds := []string{"tool", "workflow", "subagent", "model", "lifecycle", "policy"}
+	kinds := []string{"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"}
 	outcome := func(out *ish.AgentRunResponse, err error) any {
 		if code := errorCode(err); code != nil {
 			return code
@@ -325,12 +334,12 @@ func hostHandlerForms(c *ish.Client) any {
 	ctx := context.Background()
 	result := map[string]any{"kinds": anys(kinds)}
 	for _, kind := range kinds {
-		agent := ish.NewAgent(c)
+		agent := ish.NewAgent(c, ish.AgentRequest{})
 		result[kind] = map[string]any{
-			"sync_in_blocking":  outcome(agent.Run(ctx, defaults(agent, handlerSetup(kind, false)))),
-			"sync_in_async":     outcome(agent.RunAsync(ctx, defaults(agent, handlerSetup(kind, false))).Wait()),
-			"async_in_async":    outcome(agent.RunAsync(ctx, defaults(agent, handlerSetup(kind, true))).Wait()),
-			"async_in_blocking": outcome(agent.Run(ctx, defaults(agent, handlerSetup(kind, true)))),
+			"sync_in_blocking":  outcome(agent.Run(ctx, defaults(c, agent, handlerSetup(kind, false)))),
+			"sync_in_async":     outcome(agent.RunAsync(ctx, defaults(c, agent, handlerSetup(kind, false))).Wait()),
+			"async_in_async":    outcome(agent.RunAsync(ctx, defaults(c, agent, handlerSetup(kind, true))).Wait()),
+			"async_in_blocking": outcome(agent.Run(ctx, defaults(c, agent, handlerSetup(kind, true)))),
 		}
 	}
 	return result
@@ -352,14 +361,14 @@ func blockingCallInAsyncContext(c *ish.Client) any {
 	}
 	typeName := fmt.Sprintf("%T", typed)
 	typeName = strings.TrimSuffix(typeName[strings.LastIndex(typeName, ".")+1:], "Error")
-	return map[string]any{"code": ishErr.Code, "type": typeName, "message": ishErr.Message, "details": details}
+	return map[string]any{"code": ishErr.Code, "type": typeName, "message": ishErr.Error(), "details": details}
 }
 
-// defaults makes r the agent's Defaults and returns r's user prompt, the prompt of the agent call.
-func defaults(a *ish.Agent, r ish.AgentRequest) string {
-	a.Defaults = r
-	if r.Request.UserPrompt == nil {
+// defaults makes a an agent of c over r and returns r's user prompt, the prompt of the agent call.
+func defaults(c *ish.Client, a *ish.Agent, r ish.AgentRequest) string {
+	*a = *ish.NewAgent(c, r)
+	if r.UserPrompt == nil {
 		return ""
 	}
-	return *r.Request.UserPrompt
+	return *r.UserPrompt
 }

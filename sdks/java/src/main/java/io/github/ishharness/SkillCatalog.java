@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust skills handle: the handle member of every request is filled by the facade and close releases it. */
 public final class SkillCatalog implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'skills.create' and owns the returned handle. A null req is an empty request. */
-  public SkillCatalog(Ops client, SkillsCreateRequest req) {
+  private SkillCatalog(IshClient client, SkillsCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'skills.create' with an empty request and owns the returned handle. */
-  public SkillCatalog(Ops client) {
+  public SkillCatalog(IshClient client) {
     this(client, (SkillsCreateRequest) null);
   }
 
-  private SkillCatalog(Ops client, String handle) {
+  private SkillCatalog(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static SkillCatalog fromHandle(Ops client, String handle) {
+  public static SkillCatalog fromHandle(IshClient client, String handle) {
     return new SkillCatalog(client, handle);
   }
 
-  private static String open(Ops client, SkillsCreateRequest source) {
+  private static String open(IshClient client, SkillsCreateRequest source) {
     SkillsCreateRequest request = source == null ? SkillsCreateRequest.builder().build() : source;
     return client.skillsCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class SkillCatalog implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 
@@ -63,11 +63,11 @@ public final class SkillCatalog implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'skills.add_search_path'. The handle member is set by the facade. */
-  public SkillsAddSearchPathResponse addSearchPath(SkillsAddSearchPathRequest req) {
+  public SkillLoadResult addSearchPath(SkillsAddSearchPathRequest req) {
     return client.skillsAddSearchPath(req.toBuilder().handle(handle).build());
   }
 
-  public SkillsAddSearchPathResponse addSearchPath() {
+  public SkillLoadResult addSearchPath() {
     return client.skillsAddSearchPath(SkillsAddSearchPathRequest.builder().build().toBuilder().handle(handle).build());
   }
 
@@ -123,7 +123,7 @@ public final class SkillCatalog implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'skills.activate'. The handle member is set by the facade. */
-  public SkillsActivateResponse activate(SkillsActivateRequest req) {
+  public SkillActivation activate(SkillsActivateRequest req) {
     return client.skillsActivate(req.toBuilder().handle(handle).build());
   }
 

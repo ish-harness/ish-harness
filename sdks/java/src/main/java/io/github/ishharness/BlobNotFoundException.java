@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) blob_not_found (crates/ish-core/schemas/error-codes.json). data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'. */
+/** The failure of error code(s) blob_not_found (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'. */
 public final class BlobNotFoundException extends IshException {
   private static final long serialVersionUID = 1L;
 

@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) host_callback_failed (crates/ish-core/schemas/error-codes.json). A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '&lt;name&gt;': &lt;message&gt;". */
+/** The failure of error code(s) host_callback_failed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '&lt;name&gt;': &lt;message&gt;". */
 public final class HostCallbackFailedException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -23,7 +23,7 @@ public final class HostCallbackFailedException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

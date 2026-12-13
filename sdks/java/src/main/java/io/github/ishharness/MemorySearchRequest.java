@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param query the query member
+ * @param scope the scope member (optional)
+ */
 public record MemorySearchRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("query") @JsonInclude(JsonInclude.Include.ALWAYS) String query,
     @JsonProperty("scope") @JsonInclude(JsonInclude.Include.NON_NULL) String scope
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record MemorySearchRequest(
     private String query = "";
     private String scope;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets query.
+     *
+     * @param value the query member
+     * @return this builder
+     */
     public Builder query(String value) {
       this.query = value;
       return this;
     }
 
+    /**
+     * Sets scope.
+     *
+     * @param value the scope member (optional)
+     * @return this builder
+     */
     public Builder scope(String value) {
       this.scope = value;
       return this;
     }
 
+    /**
+     * Builds the MemorySearchRequest.
+     *
+     * @return the value
+     */
     public MemorySearchRequest build() {
       return new MemorySearchRequest(handle, query, scope);
     }

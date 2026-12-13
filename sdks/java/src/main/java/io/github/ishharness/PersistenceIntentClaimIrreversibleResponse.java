@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param claimed the claimed member
+ * @param completedResultJson the completed_result_json member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceIntentClaimIrreversibleResponse(
     @JsonProperty("claimed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean claimed,
     @JsonProperty("completed_result_json") @JsonInclude(JsonInclude.Include.ALWAYS) Object completedResultJson
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.claimed = claimed;
@@ -29,16 +42,35 @@ public record PersistenceIntentClaimIrreversibleResponse(
     private Boolean claimed;
     private Object completedResultJson;
 
+    private Builder() {}
+
+    /**
+     * Sets claimed.
+     *
+     * @param value the claimed member
+     * @return this builder
+     */
     public Builder claimed(Boolean value) {
       this.claimed = value;
       return this;
     }
 
+    /**
+     * Sets completedResultJson.
+     *
+     * @param value the completed_result_json member
+     * @return this builder
+     */
     public Builder completedResultJson(Object value) {
       this.completedResultJson = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceIntentClaimIrreversibleResponse.
+     *
+     * @return the value
+     */
     public PersistenceIntentClaimIrreversibleResponse build() {
       return new PersistenceIntentClaimIrreversibleResponse(claimed, completedResultJson);
     }

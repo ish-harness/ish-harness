@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param durationMs the duration_ms member
+ * @param error the error member
+ * @param input the input member
+ * @param output the output member
+ * @param snapshotId the snapshot_id member
+ * @param status the status member
+ * @param stepKey the step_key member
+ * @param stepName the step_name member
+ * @param workflowId the workflow_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceWorkflowStepsResponseStepsItem(
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.ALWAYS) Double durationMs,
@@ -18,18 +30,20 @@ public record PersistenceWorkflowStepsResponseStepsItem(
     @JsonProperty("step_name") @JsonInclude(JsonInclude.Include.ALWAYS) String stepName,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workflowId
 ) {
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.durationMs = durationMs;
@@ -56,51 +70,112 @@ public record PersistenceWorkflowStepsResponseStepsItem(
     private String stepName = "";
     private String workflowId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value the error member
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets input.
+     *
+     * @param value the input member
+     * @return this builder
+     */
     public Builder input(Object value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value the step_key member
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceWorkflowStepsResponseStepsItem.
+     *
+     * @return the value
+     */
     public PersistenceWorkflowStepsResponseStepsItem build() {
       return new PersistenceWorkflowStepsResponseStepsItem(durationMs, error, input, output, snapshotId, status, stepKey, stepName, workflowId);
     }

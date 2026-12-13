@@ -1,11 +1,13 @@
 """Plain-function tools infer their name, description and parameters schema (Rust's tool.schema_from_signature
 applies the rules to the facts Python reads off the function); explicit @tool arguments win."""
+from ish import AgentRequest
 
 from typing import Literal, Optional
 
 import pytest
 
 from ish import Agent, ModelResponse, tool
+from mock_model import host_model, host_of
 
 
 def get_weather(city: str, days: int = 3, units: Literal["c", "f"] = "c", api_key: Optional[str] = None) -> str:
@@ -36,21 +38,21 @@ class _ToolRecordingModel:
     def __init__(self):
         self.tools = []
 
-    def _generate_sync(self, messages, **kwargs):
-        self.tools.append(kwargs.get("tools"))
+    def generate(self, messages, tools=None, chunks=None, **kwargs):
+        self.tools.append(tools)
         return ModelResponse(content="done")
 
 
 async def _tools_sent_to_model(tools):
     model = _ToolRecordingModel()
-    agent = Agent(model=model, tools=tools)
+    agent = Agent(request=AgentRequest(model_provider=host_model(model), tools=tools))
     await agent.run_async("weather in Paris?")
     return model.tools[0]
 
 
 @pytest.mark.asyncio
 async def test_plain_function_tool_sends_its_inferred_schema_to_the_model():
-    agent = Agent(model=_ToolRecordingModel(), tools=[get_weather])
+    agent = host_of(Agent(request=AgentRequest(model_provider=host_model(_ToolRecordingModel()), tools=[get_weather])))
     assert agent._user_tool_names == {"get_weather"}
     assert await _tools_sent_to_model([get_weather]) == [WEATHER_TOOL]
 
@@ -60,7 +62,7 @@ async def test_tool_call_on_a_plain_function_infers_name_description_and_schema(
     wrapped = tool(get_weather)
     assert wrapped.name == "get_weather"
     assert wrapped.description == "Get weather for a city."
-    assert wrapped.parameters_schema == WEATHER_TOOL["function"]["parameters"]
+    assert wrapped.parameters == WEATHER_TOOL["function"]["parameters"]
     assert await _tools_sent_to_model([wrapped]) == [WEATHER_TOOL]
 
 
@@ -92,12 +94,12 @@ async def test_bare_tool_decorator_infers_and_explicit_arguments_win():
 
     schema = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}
 
-    @tool(name="search", description="Explicit.", parameters_schema=schema)
+    @tool(name="search", description="Explicit.", parameters=schema)
     def explicit(query: str) -> str:
         """Ignored docstring."""
         return query
 
-    assert (explicit.name, explicit.description, explicit.parameters_schema) == ("search", "Explicit.", schema)
+    assert (explicit.name, explicit.description, explicit.parameters) == ("search", "Explicit.", schema)
 
 
 def test_function_without_docstring_falls_back_to_the_entity_description():
@@ -106,7 +108,7 @@ def test_function_without_docstring_falls_back_to_the_entity_description():
 
     wrapped = tool(bare)
     assert wrapped.description == "tool: bare"
-    assert wrapped.parameters_schema == {
+    assert wrapped.parameters == {
         "type": "object",
         "properties": {
             "x": {"type": "array", "items": {"type": "number"}},

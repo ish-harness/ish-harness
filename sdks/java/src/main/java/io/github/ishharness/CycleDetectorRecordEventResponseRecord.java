@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param count the count member
+ * @param payload the payload member
+ * @param timestamp the timestamp member
+ * @param toolName the tool_name member
+ * @param extra members the schema does not name
+ */
 public record CycleDetectorRecordEventResponseRecord(
     @JsonProperty("count") @JsonInclude(JsonInclude.Include.ALWAYS) Long count,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.ALWAYS) Object payload,
@@ -13,18 +21,30 @@ public record CycleDetectorRecordEventResponseRecord(
     @JsonProperty("tool_name") @JsonInclude(JsonInclude.Include.ALWAYS) String toolName,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.count = count;
@@ -43,31 +63,68 @@ public record CycleDetectorRecordEventResponseRecord(
     private String toolName = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets count.
+     *
+     * @param value the count member
+     * @return this builder
+     */
     public Builder count(Long value) {
       this.count = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Sets toolName.
+     *
+     * @param value the tool_name member
+     * @return this builder
+     */
     public Builder toolName(String value) {
       this.toolName = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the CycleDetectorRecordEventResponseRecord.
+     *
+     * @return the value
+     */
     public CycleDetectorRecordEventResponseRecord build() {
       return new CycleDetectorRecordEventResponseRecord(count, payload, timestamp, toolName, extra);
     }

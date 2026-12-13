@@ -32,6 +32,7 @@ ENTRIES = {
     "open": ("ish_ffi_persistence_open_connector_completion", ["payload", "notify", "user", "timeout"]),
     "fleet": ("ish_ffi_async_jobs_open_fleet_completion", ["payload", "notify", "user", "timeout"]),
     "http": ("ish_ffi_http_server_open_completion", ["payload", "notify", "user", "timeout"]),
+    "callback": ("ish_ffi_host_callback_open_completion", ["payload", "notify", "user", "timeout"]),
     "handlers": ("ish_ffi_call_with_completion_handlers", ["payload", "notify", "user", "token"]),
 }
 
@@ -167,6 +168,11 @@ def render(spec) -> dict[str, str]:
     add("  openHttpServer(optionsJson: string,\n"
         "    callback: (invocationJson: string, signal?: AbortSignal) => string | Promise<string>): string;",
         "  openHttpServer: (optionsJson, callback) => kernel().openRetained(ENTRIES.http, optionsJson, { tool: callback }),")
+    # A host callback a Rust handle keeps (ish_ffi_host_callback_open): its requests ({"name", "arguments"}) are served on
+    # this thread's event loop, and on the blocked thread of a blocking call on the owner handle (the pump routes them).
+    add("  openHostCallback(optionsJson: string,\n"
+        "    callback: (invocationJson: string, signal?: AbortSignal) => string | Promise<string>, owner: string): string;",
+        "  openHostCallback: (optionsJson, callback, owner) => kernel().openRetained(ENTRIES.callback, optionsJson, { tool: callback, handle: owner }),")
     for name, roles in AGENT_FUNCTIONS:
         member, impl, _ = agent_function(name, roles)
         add(member, impl)
@@ -176,6 +182,9 @@ def render(spec) -> dict[str, str]:
         "  runAgentSync: (requestJson, handlers, token) => kernel().runBridged(ENTRIES.run, requestJson, handlers, token),")
     add("  streamAgentEvents(requestJson: string, handlers: Handlers, token: bigint | undefined): Generator<string, string>;",
         "  streamAgentEvents: (requestJson, handlers, token) => kernel().bridged(ENTRIES.run, requestJson, handlers, token),")
+    # The partial output of a streaming host-model request (ModelChunks.send): one chunk to ish_ffi_callback_chunk.
+    add("  callbackChunk(request: bigint | number | string, text: string): void;",
+        "  callbackChunk: (request, text) => kernel().chunk(request, text),")
 
     entries = ",\n".join(f'  {k}: {{ proto: "{proto(n, r)}", args: {r!r}{", raw: true" if k in RAW else ""} }}'
                          .replace("'", '"') for k, (n, r) in ENTRIES.items())
@@ -198,5 +207,5 @@ export const nativeAddon: NativeAgentAddon = {{
 {chr(10).join(impls)}
 }};
 """
-    return {"generated/native.ts": text, "generated/library.ts": native_library.typescript(BANNER, minor),
+    return {"generated/native.ts": text, "generated/library.ts": native_library.typescript(BANNER, spec.abi_major, minor),
             "generated/ffi.ts": native_library.typescript_ffi(BANNER, spec.header_text), **typescript_sdk.render(spec)}

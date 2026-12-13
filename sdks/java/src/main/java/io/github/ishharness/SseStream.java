@@ -3,43 +3,56 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.Consumer;
 
 /** The SSE frames of an agent stream, pulled from its {@link IshClient.AgentStream}: each event as the Server-Sent Events
  * frame Rust builds for it ({@code server.stream_record}, event source stream_event). A frame that cannot be built stops the
- * stream as a failed consumer. */
-public final class SseStream implements Iterator<String>, Iterable<String>, AutoCloseable {
+ * stream as a failed consumer. {@link #next()} advances to the next frame (false at the end, when {@link #err()} is the run's
+ * failure); it is also an {@link Iterable} of the frames, which throws that failure at the end. */
+public final class SseStream implements Iterable<String>, AutoCloseable {
   private final IshClient.AgentStream events;
-  private final Ops ops;
+  private final IshClient ops;
 
-  SseStream(IshClient.AgentStream events, Ops ops) {
+  SseStream(IshClient.AgentStream events, IshClient ops) {
     this.events = events;
     this.ops = ops;
   }
 
+  /** The frames as an iterator: it ends at the end of the stream and throws the run's failure there. */
   @Override
   public Iterator<String> iterator() {
-    return this;
+    Iterator<StreamEvent> items = events.iterator();
+    return new Iterator<>() {
+      @Override
+      public boolean hasNext() {
+        return items.hasNext();
+      }
+
+      @Override
+      public String next() {
+        return frame(ops, items.next());
+      }
+    };
   }
 
-  @Override
-  public boolean hasNext() {
-    return events.hasNext();
+  /** Waits for the next frame and reports whether there is one, as {@link IshClient.AgentStream#next()}. */
+  public boolean next() {
+    return events.next();
   }
 
-  @Override
-  public String next() {
-    JsonNode event = events.next();
-    try {
-      return frame(ops, event);
-    } catch (RuntimeException failure) {
-      events.fail(failure);
-      throw failure;
-    }
+  /** The frame of the last successful {@link #next()}: Rust's server.stream_record of the current event. */
+  public String frame() {
+    return frame(ops, events.event());
   }
 
-  /** The run result, once the stream has ended (null before). */
+  /** The run's failure once the stream ended (null while it runs and after a successful run). */
+  public RuntimeException err() {
+    return events.err();
+  }
+
+  /** The run result, once the stream has ended (null before); the run's failure is thrown. */
   public JsonNode result() {
     return events.result();
   }
@@ -51,13 +64,13 @@ public final class SseStream implements Iterator<String>, Iterable<String>, Auto
   }
 
   /** Rust's SSE frame of one stream event. */
-  static String frame(Ops ops, JsonNode event) {
+  static String frame(IshClient ops, StreamEvent event) {
     return ops.serverStreamRecord(ServerStreamRecordRequest.builder().format(ServerStreamRecordRequestFormat.SSE)
-        .eventSource(ServerStreamRecordRequestEventSource.STREAM_EVENT).data(event).build()).record_();
+        .eventSource(ServerStreamRecordRequestEventSource.STREAM_EVENT).data(event.toJson()).build()).record_();
   }
 
   /** An event consumer handing each event's frame to onFrame. */
-  static Consumer<JsonNode> frames(Ops ops, Consumer<String> onFrame) {
+  static Consumer<StreamEvent> frames(IshClient ops, Consumer<String> onFrame) {
     Objects.requireNonNull(onFrame, "onFrame");
     return event -> onFrame.accept(frame(ops, event));
   }

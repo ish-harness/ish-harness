@@ -25,7 +25,7 @@ def _bound_loop(awaitable: Any) -> tuple[bool, Any]:
 def to_openai_tool(self, minify: bool = True) -> dict[str, Any]:
     if callable(getattr(self.func, "to_openai_tool", None)):
         return self.func.to_openai_tool(minify=minify)
-    return {"type": "function", "function": {"name": self.name, "description": self.description, **_ish_core._drop({"parameters": _ish_core._opt(_provider_json_schema, self.parameters_schema)})}}
+    return {"type": "function", "function": {"name": self.name, "description": self.description, **_ish_core._drop({"parameters": _ish_core._opt(_provider_json_schema, self.parameters)})}}
 
 #@ _WrappedTool.finish_tool_output
 def finish_tool_output(self, publish):
@@ -57,17 +57,6 @@ def _execute_prepared_invocation(self, state: dict[str, Any]) -> str:
     source_value = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     self._pending_source_values.append(source_value) if self.defer_source_publication else state.update(source_value=source_value)
     return source_value
-
-#@ _WrappedModel.generate
-def generate(self, messages, tools=None, **kwargs):
-    if hasattr(messages, "messages") and hasattr(messages, "output_schema"):
-        request = type(messages)(messages=messages.messages, tools=messages.tools, output_schema=messages.output_schema, options=messages.options)
-        return _run_python_awaitable(self._async_generate(request))
-    if callable(self._sync_generate):
-        return self._sync_generate(messages, tools=tools, **kwargs)
-    if callable(self._async_generate):
-        return _run_python_awaitable(self._async_generate(messages, tools=tools, **kwargs))
-    raise TypeError("Model must provide a callable generate method")
 
 #@ Runner._init_host_state
 def _init_host_state(self, blob_table, object_table):
@@ -104,7 +93,7 @@ def _build_native_runner(self, barrier_active: bool, artifacts: list[str], struc
     config = self._native_config(known_secrets, structured_output_schema, structured_output_retries, draft_config)
     options = _ish_core._drop({"artifact_barrier": _ish_core._nonempty(barrier_active), "expected_artifacts": _ish_core._nonempty(artifacts), "max_artifact_retries": self.max_artifact_retries})
     return _ish_core.NativeRunner(
-        model=_WrappedModel(self.model, self), tools=list(self._wrapped_tools().values()), workflows=list(self._wrapped_tools(self.workflows).values()),
+        model=self.model, tools=list(self._wrapped_tools().values()), workflows=list(self._wrapped_tools(self.workflows).values()),
         max_turns=self.max_turns, config_json=config, secret_masker=self.secret_masker, policy=native_policy,
         blob_table=self.blob_table, object_table=self.object_table, persistence=persistence,
         speculative_draft_model=None if draft_config is not None else draft, policy_engine=engine,
@@ -126,99 +115,50 @@ def _persistence_host(self):
     return None if self.persistence is None or self._native_trace_logger() is not None else self.persistence
 
 #@ Runner.run_async
-async def run_async(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AgentResult:
+async def run_async(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentResult:
     """One agent.run request: Rust validates it, plans it, runs it and calls the host persistence hooks it declares."""
     loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
-    fields, native = context.run(self._prepare_run, loop, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                 known_secrets, delegation, policy_engine)
+    fields, native = context.run(self._prepare_run, loop, cancellation, *request._arguments())
     # Cancelling the awaiting task stops the run in Rust; its answer (stream_cancelled) is the cancellation's cause.
     return self._result(await _ish_core._await_blocking(self._get_native_executor(), cancellation, context.run, native.run_sync, fields, cancellation))
 
 #@ Runner.stream_async
-async def stream_async(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AsyncIterator[StreamEvent]:
-    """The same agent.run request as run_async(), over Rust's pull stream: each event as Rust sends it; stopping early
-    closes the stream and waits for the run (its cancellation is not raised); a run failure is raised after the events."""
+def stream_async(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AsyncAgentStream:
+    """The same agent.run request as run_async(), over a Rust agent stream (agent.stream.*): the run starts now and Rust
+    holds it until the first next(); each event as Rust sends it, then the run's result or failure."""
     loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
-    fields, native = context.run(self._prepare_run, loop, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                 known_secrets, delegation, policy_engine)
-    executor, ended = self._get_native_executor(), False
-    stream = context.run(native._stream, fields, cancellation)
-    try:
-        while (events := await loop.run_in_executor(executor, stream.next)) is not None:
-            for event in events:
-                yield self._stream_event(event)
-        ended = True
-    finally:
-        if ended is False:  # stopped early: Rust cancels the run and abandons its pending host requests
-            cancellation.cancel()
-            await asyncio.shield(loop.run_in_executor(executor, stream.close))
-    self._result(stream.result)
+    fields, native = context.run(self._prepare_run, loop, cancellation, *request._arguments())
+    return AsyncAgentStream._of(context.run(native._stream, fields, cancellation), self._stream_event, self._result)
+
+#@ Runner._stream_to_async
+async def _stream_to_async(self, request: RunnerRunRequest, on_event: Any, cancellation: Optional[Any] = None) -> AgentResult:
+    """run_async() whose stream events Rust hands to `on_event` (awaited when it returns an awaitable), one at a time;
+    a failing on_event ends the run with stream_handler_failed, whose cause it is."""
+    loop, cancellation, context = asyncio.get_running_loop(), _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(False)
+    fields, native = context.run(self._prepare_run, loop, cancellation, *request._arguments())
+    return self._result(await _ish_core._await_blocking(self._get_native_executor(), cancellation, context.run, native.run_sync, fields, cancellation, lambda event: on_event(self._stream_event(event))))
 
 #@ Runner.run
-def run(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> AgentResult:
+def run(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentResult:
     """The blocking form of run_async, the same request: host handlers answer synchronously on Rust's request threads (an
     awaitable answer ends the run with code async_handler_in_sync_call, as in every SDK)."""
     _ish_core._refuse_on_loop("Runner.run")
     cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
-    fields, native = context.run(self._prepare_run, None, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                 known_secrets, delegation, policy_engine)
+    fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
     return self._result(context.run(native.run_sync, fields, cancellation))
 
 #@ Runner.stream
-def stream(self, agent_name: str, system_prompt: str, user_prompt: str, trace_id: Optional[str] = None,
-        history: Optional[list[ChatMessage]] = None, session_id: Optional[str] = None,
-        expected_artifacts: Optional[list[str]] = None, artifact_barrier: Optional[bool] = None,
-        checkpoint_run_id: Optional[str] = None, resume_checkpoint: bool = False, execution_fingerprint: Optional[str] = None,
-        trace_context: Optional[dict[str, Any]] = None, worker_id: Optional[int] = None,
-        approved_actions: Optional[list[dict[str, Any]]] = None, structured_output_schema: Optional[dict[str, Any]] = None,
-        structured_output_retries: Optional[int] = None, timeout: Optional[float] = None,
-        known_secrets: Optional[list[str]] = None, delegation: Optional[dict[str, Any]] = None,
-        policy_engine: Optional[Callable[[dict[str, Any]], Any]] = None, cancellation: Optional[Any] = None) -> Iterator[StreamEvent]:
+def stream(self, request: RunnerRunRequest, cancellation: Optional[Any] = None) -> AgentStream:
     """The blocking form of stream_async, the same request and events; host handlers answer synchronously (see run)."""
     _ish_core._refuse_on_loop("Runner.stream")
     cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
-    fields, native = context.run(self._prepare_run, None, cancellation, agent_name, system_prompt, user_prompt, trace_id, history,
-                                 session_id, expected_artifacts, artifact_barrier, checkpoint_run_id, resume_checkpoint, execution_fingerprint,
-                                 trace_context, worker_id, approved_actions, structured_output_schema, structured_output_retries, timeout,
-                                 known_secrets, delegation, policy_engine)
-    stream, ended = context.run(native._stream, fields, cancellation), False
-    try:
-        while (events := stream.next()) is not None:
-            for event in events:
-                yield self._stream_event(event)
-        ended = True
-    finally:
-        if ended is False:  # stopped early: Rust cancels the run and abandons its pending host requests
-            cancellation.cancel()
-            stream.close()
-    self._result(stream.result)
+    fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
+    return AgentStream._of(context.run(native._stream, fields, cancellation), self._stream_event, self._result)
+
+#@ Runner._stream_to
+def _stream_to(self, request: RunnerRunRequest, on_event: Any, cancellation: Optional[Any] = None) -> AgentResult:
+    """The blocking form of _stream_to_async; host handlers and on_event answer synchronously (see run)."""
+    _ish_core._refuse_on_loop("Runner.stream")
+    cancellation, context = _ish_core._or(cancellation, _ish_core.NativeCancellationToken()), _ish_core._call_context(True)
+    fields, native = context.run(self._prepare_run, None, cancellation, *request._arguments())
+    return self._result(context.run(native.run_sync, fields, cancellation, lambda event: on_event(self._stream_event(event))))

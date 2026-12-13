@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param allowed the allowed member
+ * @param reason the reason member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataPolicyEngineCheckResponse(
     @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean allowed,
     @JsonProperty("reason") @JsonInclude(JsonInclude.Include.ALWAYS) String reason
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowed = allowed;
@@ -29,16 +42,35 @@ public record DataPolicyEngineCheckResponse(
     private Boolean allowed;
     private String reason = "";
 
+    private Builder() {}
+
+    /**
+     * Sets allowed.
+     *
+     * @param value the allowed member
+     * @return this builder
+     */
     public Builder allowed(Boolean value) {
       this.allowed = value;
       return this;
     }
 
+    /**
+     * Sets reason.
+     *
+     * @param value the reason member
+     * @return this builder
+     */
     public Builder reason(String value) {
       this.reason = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyEngineCheckResponse.
+     *
+     * @return the value
+     */
     public DataPolicyEngineCheckResponse build() {
       return new DataPolicyEngineCheckResponse(allowed, reason);
     }

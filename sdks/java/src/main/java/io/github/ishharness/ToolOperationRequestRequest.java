@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param arguments The model-generated tool arguments; anything but an object counts as no arguments
+ * @param tool An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored.
+ */
 public record ToolOperationRequestRequest(
     @JsonProperty("arguments") @JsonInclude(JsonInclude.Include.NON_NULL) Object arguments,
     @JsonProperty("tool") @JsonInclude(JsonInclude.Include.ALWAYS) ToolOperationRequestRequestTool tool
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.arguments = arguments;
@@ -28,16 +41,35 @@ public record ToolOperationRequestRequest(
     private Object arguments;
     private ToolOperationRequestRequestTool tool;
 
+    private Builder() {}
+
+    /**
+     * Sets arguments.
+     *
+     * @param value The model-generated tool arguments; anything but an object counts as no arguments
+     * @return this builder
+     */
     public Builder arguments(Object value) {
       this.arguments = value;
       return this;
     }
 
+    /**
+     * Sets tool.
+     *
+     * @param value An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored.
+     * @return this builder
+     */
     public Builder tool(ToolOperationRequestRequestTool value) {
       this.tool = value;
       return this;
     }
 
+    /**
+     * Builds the ToolOperationRequestRequest.
+     *
+     * @return the value
+     */
     public ToolOperationRequestRequest build() {
       return new ToolOperationRequestRequest(arguments, tool);
     }

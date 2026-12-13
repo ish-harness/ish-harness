@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param directory the directory member (optional)
+ * @param entityName the entity_name member (optional)
+ * @param maxBytes the max_bytes member (optional)
+ * @param output the output member
+ * @param previewChars the preview_chars member (optional)
+ * @param spanId the span_id member (optional)
+ */
 public record ContextOffloadOutputRequest(
     @JsonProperty("directory") @JsonInclude(JsonInclude.Include.NON_NULL) String directory,
     @JsonProperty("entity_name") @JsonInclude(JsonInclude.Include.NON_NULL) String entityName,
@@ -14,12 +23,20 @@ public record ContextOffloadOutputRequest(
     @JsonProperty("preview_chars") @JsonInclude(JsonInclude.Include.NON_NULL) Long previewChars,
     @JsonProperty("span_id") @JsonInclude(JsonInclude.Include.NON_NULL) String spanId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.directory = directory;
@@ -40,36 +57,79 @@ public record ContextOffloadOutputRequest(
     private Long previewChars;
     private String spanId;
 
+    private Builder() {}
+
+    /**
+     * Sets directory.
+     *
+     * @param value the directory member (optional)
+     * @return this builder
+     */
     public Builder directory(String value) {
       this.directory = value;
       return this;
     }
 
+    /**
+     * Sets entityName.
+     *
+     * @param value the entity_name member (optional)
+     * @return this builder
+     */
     public Builder entityName(String value) {
       this.entityName = value;
       return this;
     }
 
+    /**
+     * Sets maxBytes.
+     *
+     * @param value the max_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxBytes(Long value) {
       this.maxBytes = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member
+     * @return this builder
+     */
     public Builder output(String value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets previewChars.
+     *
+     * @param value the preview_chars member (optional)
+     * @return this builder
+     */
     public Builder previewChars(Long value) {
       this.previewChars = value;
       return this;
     }
 
+    /**
+     * Sets spanId.
+     *
+     * @param value the span_id member (optional)
+     * @return this builder
+     */
     public Builder spanId(String value) {
       this.spanId = value;
       return this;
     }
 
+    /**
+     * Builds the ContextOffloadOutputRequest.
+     *
+     * @return the value
+     */
     public ContextOffloadOutputRequest build() {
       return new ContextOffloadOutputRequest(directory, entityName, maxBytes, output, previewChars, spanId);
     }

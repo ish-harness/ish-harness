@@ -69,12 +69,12 @@ pub fn offload_large_output(
         return None;
     }
     let abs = crate::paths::canonicalize(&fp).ok()?;
+    // A real file URL on every platform (`file:///C:/...` on Windows), not `file://` + native path.
+    let url = url::Url::from_file_path(&abs).ok()?;
     let preview: String = output.chars().take(preview_chars).collect();
     Some(format!(
-        "[Output truncated: {} bytes offloaded to file://{}]\nPreview:\n{}...",
-        byte_len,
-        abs.display(),
-        preview
+        "[Output truncated: {} bytes offloaded to {}]\nPreview:\n{}...",
+        byte_len, url, preview
     ))
 }
 
@@ -216,6 +216,27 @@ mod tests {
         assert!(entries[0].file_type().unwrap().is_file());
         assert!(!outside.exists());
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn offload_reports_a_file_url_that_resolves_to_the_written_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let result = offload_large_output(
+            "0123456789",
+            4,
+            directory.path().to_str().unwrap(),
+            "parity",
+            "probe",
+            3,
+        )
+        .unwrap();
+        let start = result.find("file:///").unwrap();
+        let end = start + result[start..].find(']').unwrap();
+        let path = url::Url::parse(&result[start..end])
+            .unwrap()
+            .to_file_path()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "0123456789");
     }
 
     #[test]

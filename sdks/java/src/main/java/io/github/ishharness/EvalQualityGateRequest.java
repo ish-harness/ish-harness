@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param artifact the artifact member
+ * @param policy the policy member
+ */
 public record EvalQualityGateRequest(
     @JsonProperty("artifact") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> artifact,
     @JsonProperty("policy") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> policy
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.artifact = artifact;
@@ -28,16 +41,35 @@ public record EvalQualityGateRequest(
     private Map<String, Object> artifact = Map.of();
     private Map<String, Object> policy = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets artifact.
+     *
+     * @param value the artifact member
+     * @return this builder
+     */
     public Builder artifact(Map<String, Object> value) {
       this.artifact = value;
       return this;
     }
 
+    /**
+     * Sets policy.
+     *
+     * @param value the policy member
+     * @return this builder
+     */
     public Builder policy(Map<String, Object> value) {
       this.policy = value;
       return this;
     }
 
+    /**
+     * Builds the EvalQualityGateRequest.
+     *
+     * @return the value
+     */
     public EvalQualityGateRequest build() {
       return new EvalQualityGateRequest(artifact, policy);
     }

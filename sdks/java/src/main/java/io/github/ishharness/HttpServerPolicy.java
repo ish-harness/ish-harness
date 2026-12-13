@@ -7,9 +7,9 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle. */
 public final class HttpServerPolicy {
-  private final Ops client;
+  private final IshClient client;
 
-  public HttpServerPolicy(Ops client) {
+  public HttpServerPolicy(IshClient client) {
     this.client = client;
   }
 
@@ -32,7 +32,7 @@ public final class HttpServerPolicy {
   }
 
   /** Calls Rust operation 'server.route'. */
-  public ServerRouteResponse planRoute(ServerRouteRequest req) {
+  public HttpRoutePlan planRoute(ServerRouteRequest req) {
     return client.serverRoute(req);
   }
 

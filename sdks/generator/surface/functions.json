@@ -1,0 +1,217 @@
+{
+ "description": "Stateless module functions of every SDK (surface.json objects named `module`): one Rust operation each, no client parameter, backed by the process-wide native library. The parameters are the request object of the operation (typed from its Rust schema, like the typed client methods). `result` is a response field name (the function returns that field's value) or `*` (the whole response). Go: package function; C#/Java: static method of the generated Functions class; Python: module function; TypeScript: exported function. `op: null` is the generic entry point: it takes the operation name and its JSON payload and returns the data. `constants` are module constants: `has_rust_core` (true: every SDK runs on the Rust core) and `version` (the workspace version of the root Cargo.toml).",
+ "functions": [
+  {
+   "name": "abi_invoke",
+   "op": null,
+   "result": "*"
+  },
+  {
+   "name": "abi_schema",
+   "op": "abi.schema",
+   "result": "*"
+  },
+  {
+   "name": "abi_validate",
+   "op": "abi.validate",
+   "result": "*"
+  },
+  {
+   "name": "accepts_secret_path",
+   "op": "tool.accepts_secret_path",
+   "result": "accepted"
+  },
+  {
+   "name": "aggregate_eval_artifact_by_tag",
+   "op": "eval.aggregate_by_tag",
+   "result": "*"
+  },
+  {
+   "name": "aggregate_eval_results",
+   "op": "eval.aggregate",
+   "result": "*"
+  },
+  {
+   "name": "assert_eval_case",
+   "op": "eval.assert",
+   "result": "*"
+  },
+  {
+   "name": "assess_sandbox_profile",
+   "op": "sandbox.assess",
+   "result": "*"
+  },
+  {
+   "name": "build_otlp_span",
+   "op": "otel.build_span",
+   "result": "*"
+  },
+  {
+   "name": "capture_environment_fingerprint",
+   "op": "env.fingerprint",
+   "result": "*"
+  },
+  {
+   "name": "crypto_info",
+   "op": "crypto.info",
+   "result": "*"
+  },
+  {
+   "name": "derive_child_trace_context",
+   "op": "trace.context.child",
+   "result": "*"
+  },
+  {
+   "name": "diff_eval_artifacts",
+   "op": "eval.diff",
+   "result": "*"
+  },
+  {
+   "name": "evaluate_eval_case",
+   "op": "eval.case",
+   "result": "*"
+  },
+  {
+   "name": "evaluate_eval_quality_gate",
+   "op": "eval.quality_gate",
+   "result": "*"
+  },
+  {
+   "name": "finish_eval_run",
+   "op": "eval.run.finish",
+   "result": "*"
+  },
+  {
+   "name": "format_eval_scoreboard",
+   "op": "eval.format_scoreboard",
+   "result": "scoreboard"
+  },
+  {
+   "name": "format_traceparent",
+   "op": "trace.context.format",
+   "result": "traceparent"
+  },
+  {
+   "name": "generate_id",
+   "op": "id.generate",
+   "result": "id"
+  },
+  {
+   "name": "mark_prompt_cacheable",
+   "op": "model.cacheable_text",
+   "result": "block"
+  },
+  {
+   "name": "minify_json_schema",
+   "op": "schema.minify",
+   "result": "schema"
+  },
+  {
+   "name": "model_supports_temperature",
+   "op": "model.supports_temperature",
+   "result": "supported"
+  },
+  {
+   "name": "normalize_eval_concurrency",
+   "op": "eval.normalize_concurrency",
+   "result": "concurrency"
+  },
+  {
+   "name": "normalize_model_cascade",
+   "op": "model.cascade.normalize",
+   "result": "providers"
+  },
+  {
+   "name": "openai_tool",
+   "op": "tool.openai_tool",
+   "result": "tool"
+  },
+  {
+   "name": "parse_eval_jsonl",
+   "op": "eval.parse_jsonl",
+   "result": "cases"
+  },
+  {
+   "name": "parse_skill_markdown",
+   "op": "skills.parse_markdown",
+   "result": "*"
+  },
+  {
+   "name": "parse_trace_context",
+   "op": "trace.context.parse",
+   "result": "*"
+  },
+  {
+   "name": "parse_traceparent",
+   "op": "trace.context.parse",
+   "result": "traceparent"
+  },
+  {
+   "name": "prepare_eval_run",
+   "op": "eval.run.prepare",
+   "result": "*"
+  },
+  {
+   "name": "project_otel_value",
+   "op": "otel.project",
+   "result": "projected"
+  },
+  {
+   "name": "read_tool_descriptors",
+   "op": "tool.from_descriptors",
+   "result": "tools"
+  },
+  {
+   "name": "record_eval_run_case",
+   "op": "eval.run.record_case",
+   "result": "*"
+  },
+  {
+   "name": "replay_eval_artifact",
+   "op": "eval.replay_artifact",
+   "result": "*"
+  },
+  {
+   "name": "run_eval_suite",
+   "op": "eval.suite",
+   "result": "*"
+  },
+  {
+   "name": "run_wasi_module",
+   "op": "sandbox.wasm.execute",
+   "result": "*"
+  },
+  {
+   "name": "sha256",
+   "op": "crypto.sha256",
+   "result": "sha256"
+  },
+  {
+   "name": "tool_schema_from_signature",
+   "op": "tool.schema_from_signature",
+   "result": "*"
+  },
+  {
+   "name": "validate_eval_cases",
+   "op": "eval.validate_cases",
+   "result": "cases"
+  },
+  {
+   "name": "verify_environment_integrity",
+   "op": "env.verify",
+   "result": "*"
+  }
+ ],
+ "constants": [
+  {
+   "name": "has_rust_core",
+   "type": "bool",
+   "value": true
+  },
+  {
+   "name": "version",
+   "type": "string",
+   "value": "workspace"
+  }
+ ]
+}

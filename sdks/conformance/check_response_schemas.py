@@ -16,6 +16,8 @@ The validator is a small stdlib implementation of the JSON Schema subset the cat
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import re
 import sys
@@ -46,8 +48,23 @@ def _type_ok(name: str, value) -> bool:
 SUPPORTED = {
     "$schema", "$id", "$comment", "title", "description", "default", "examples", "type", "properties", "required",
     "additionalProperties", "items", "enum", "const", "oneOf", "anyOf", "allOf", "minimum", "maximum", "minLength",
-    "maxLength", "pattern", "maxItems", "minItems", "format", "$defs", "$ref",
+    "maxLength", "pattern", "maxItems", "minItems", "format", "$defs", "$ref", "contentEncoding", "exclusiveMinimum",
+    "exclusiveMaximum",
+    # ISH annotations for the SDK generators; they do not constrain a value.
+    "x-ish-string-shorthand",
 }
+
+# The ``contentEncoding`` values the catalog uses, with the check that a string really is so encoded.
+CONTENT_ENCODINGS = {"base64": lambda text: _is_base64(text)}
+
+
+def _is_base64(text: str) -> bool:
+    """Whether ``text`` is standard (RFC 4648, padded) base64."""
+    try:
+        base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return True
 
 
 def validate(schema, value, path="$", root=None) -> list[str]:
@@ -86,6 +103,10 @@ def validate(schema, value, path="$", root=None) -> list[str]:
             errors.append(f"{path}: {value} < minimum {schema['minimum']}")
         if "maximum" in schema and value > schema["maximum"]:
             errors.append(f"{path}: {value} > maximum {schema['maximum']}")
+        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
+            errors.append(f"{path}: {value} <= exclusiveMinimum {schema['exclusiveMinimum']}")
+        if "exclusiveMaximum" in schema and value >= schema["exclusiveMaximum"]:
+            errors.append(f"{path}: {value} >= exclusiveMaximum {schema['exclusiveMaximum']}")
     if isinstance(value, str):
         if "minLength" in schema and len(value) < schema["minLength"]:
             errors.append(f"{path}: shorter than minLength {schema['minLength']}")
@@ -93,6 +114,12 @@ def validate(schema, value, path="$", root=None) -> list[str]:
             errors.append(f"{path}: longer than maxLength {schema['maxLength']}")
         if "pattern" in schema and not re.search(schema["pattern"], value):
             errors.append(f"{path}: does not match pattern {schema['pattern']!r}")
+        if "contentEncoding" in schema:
+            encoding = schema["contentEncoding"]
+            if encoding not in CONTENT_ENCODINGS:
+                raise ValueError(f"{path}: unsupported contentEncoding {encoding!r}")
+            if not CONTENT_ENCODINGS[encoding](value):
+                errors.append(f"{path}: not valid {encoding} (contentEncoding)")
     if isinstance(value, list):
         if "maxItems" in schema and len(value) > schema["maxItems"]:
             errors.append(f"{path}: more than maxItems")

@@ -5,32 +5,50 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param catalogPageSize Items per catalog list page; omitted/null keeps the Rust default (100).
+ * @param instructions the instructions member (optional)
+ * @param maxLineBytes Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).
+ * @param prompts Prompt descriptors (name, description, arguments). Handler 'prompt:&lt;name&gt;'; the first of a name wins.
+ * @param resourceTemplates Resource templates (uriTemplate, name, description, mimeType). Handler 'template:&lt;uriTemplate&gt;'; the first of a uriTemplate wins.
+ * @param resources Resource descriptors (uri, name, description, mimeType). Handler 'resource:&lt;uri&gt;'; the first descriptor of a uri wins.
+ * @param serverName Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+ * @param serverVersion Server version in the initialize result; omitted, null or empty selects the ISH core version.
+ * @param tools Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:&lt;name&gt;'.
+ */
 public record McpServerServeStdioRequest(
     @JsonProperty("catalog_page_size") @JsonInclude(JsonInclude.Include.NON_NULL) Long catalogPageSize,
     @JsonProperty("instructions") @JsonInclude(JsonInclude.Include.NON_NULL) String instructions,
     @JsonProperty("max_line_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxLineBytes,
     @JsonProperty("prompts") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> prompts,
-    @JsonProperty("registered_handlers") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> registeredHandlers,
     @JsonProperty("resource_templates") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> resourceTemplates,
     @JsonProperty("resources") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> resources,
     @JsonProperty("server_name") @JsonInclude(JsonInclude.Include.NON_NULL) String serverName,
     @JsonProperty("server_version") @JsonInclude(JsonInclude.Include.NON_NULL) String serverVersion,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.catalogPageSize = catalogPageSize;
     $b.instructions = instructions;
     $b.maxLineBytes = maxLineBytes;
     $b.prompts = prompts;
-    $b.registeredHandlers = registeredHandlers;
     $b.resourceTemplates = resourceTemplates;
     $b.resources = resources;
     $b.serverName = serverName;
@@ -45,65 +63,120 @@ public record McpServerServeStdioRequest(
     private String instructions;
     private Long maxLineBytes;
     private List<Map<String, Object>> prompts;
-    private List<String> registeredHandlers;
     private List<Map<String, Object>> resourceTemplates;
     private List<Map<String, Object>> resources;
     private String serverName;
     private String serverVersion;
     private List<Map<String, Object>> tools;
 
+    private Builder() {}
+
+    /**
+     * Sets catalogPageSize.
+     *
+     * @param value Items per catalog list page; omitted/null keeps the Rust default (100).
+     * @return this builder
+     */
     public Builder catalogPageSize(Long value) {
       this.catalogPageSize = value;
       return this;
     }
 
+    /**
+     * Sets instructions.
+     *
+     * @param value the instructions member (optional)
+     * @return this builder
+     */
     public Builder instructions(String value) {
       this.instructions = value;
       return this;
     }
 
+    /**
+     * Sets maxLineBytes.
+     *
+     * @param value Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).
+     * @return this builder
+     */
     public Builder maxLineBytes(Long value) {
       this.maxLineBytes = value;
       return this;
     }
 
+    /**
+     * Sets prompts.
+     *
+     * @param value Prompt descriptors (name, description, arguments). Handler 'prompt:&lt;name&gt;'; the first of a name wins.
+     * @return this builder
+     */
     public Builder prompts(List<Map<String, Object>> value) {
       this.prompts = value;
       return this;
     }
 
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
+    /**
+     * Sets resourceTemplates.
+     *
+     * @param value Resource templates (uriTemplate, name, description, mimeType). Handler 'template:&lt;uriTemplate&gt;'; the first of a uriTemplate wins.
+     * @return this builder
+     */
     public Builder resourceTemplates(List<Map<String, Object>> value) {
       this.resourceTemplates = value;
       return this;
     }
 
+    /**
+     * Sets resources.
+     *
+     * @param value Resource descriptors (uri, name, description, mimeType). Handler 'resource:&lt;uri&gt;'; the first descriptor of a uri wins.
+     * @return this builder
+     */
     public Builder resources(List<Map<String, Object>> value) {
       this.resources = value;
       return this;
     }
 
+    /**
+     * Sets serverName.
+     *
+     * @param value Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+     * @return this builder
+     */
     public Builder serverName(String value) {
       this.serverName = value;
       return this;
     }
 
+    /**
+     * Sets serverVersion.
+     *
+     * @param value Server version in the initialize result; omitted, null or empty selects the ISH core version.
+     * @return this builder
+     */
     public Builder serverVersion(String value) {
       this.serverVersion = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:&lt;name&gt;'.
+     * @return this builder
+     */
     public Builder tools(List<Map<String, Object>> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the McpServerServeStdioRequest.
+     *
+     * @return the value
+     */
     public McpServerServeStdioRequest build() {
-      return new McpServerServeStdioRequest(catalogPageSize, instructions, maxLineBytes, prompts, registeredHandlers, resourceTemplates, resources, serverName, serverVersion, tools);
+      return new McpServerServeStdioRequest(catalogPageSize, instructions, maxLineBytes, prompts, resourceTemplates, resources, serverName, serverVersion, tools);
     }
   }
 }

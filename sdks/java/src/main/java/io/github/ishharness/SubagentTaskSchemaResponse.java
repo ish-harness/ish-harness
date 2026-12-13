@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param description the description member (optional)
+ * @param parameters the parameters member
+ * @param tool the tool member (optional)
+ * @param unknownMessage the unknown_message member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SubagentTaskSchemaResponse(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
@@ -13,12 +20,20 @@ public record SubagentTaskSchemaResponse(
     @JsonProperty("tool") @JsonInclude(JsonInclude.Include.NON_NULL) SubagentTaskSchemaResponseTool tool,
     @JsonProperty("unknown_message") @JsonInclude(JsonInclude.Include.NON_NULL) String unknownMessage
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -35,26 +50,57 @@ public record SubagentTaskSchemaResponse(
     private SubagentTaskSchemaResponseTool tool;
     private String unknownMessage;
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value the description member (optional)
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets parameters.
+     *
+     * @param value the parameters member
+     * @return this builder
+     */
     public Builder parameters(SubagentTaskSchemaResponseParameters value) {
       this.parameters = value;
       return this;
     }
 
+    /**
+     * Sets tool.
+     *
+     * @param value the tool member (optional)
+     * @return this builder
+     */
     public Builder tool(SubagentTaskSchemaResponseTool value) {
       this.tool = value;
       return this;
     }
 
+    /**
+     * Sets unknownMessage.
+     *
+     * @param value the unknown_message member (optional)
+     * @return this builder
+     */
     public Builder unknownMessage(String value) {
       this.unknownMessage = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskSchemaResponse.
+     *
+     * @return the value
+     */
     public SubagentTaskSchemaResponse build() {
       return new SubagentTaskSchemaResponse(description, parameters, tool, unknownMessage);
     }

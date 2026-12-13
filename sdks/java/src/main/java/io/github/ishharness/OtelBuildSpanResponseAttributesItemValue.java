@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param boolValue the boolValue member (optional)
+ * @param doubleValue the doubleValue member (optional)
+ * @param intValue Decimal integer string.
+ * @param stringValue the stringValue member (optional)
+ * @param extra members the schema does not name
+ */
 public record OtelBuildSpanResponseAttributesItemValue(
     @JsonProperty("boolValue") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean boolValue,
     @JsonProperty("doubleValue") @JsonInclude(JsonInclude.Include.NON_NULL) Double doubleValue,
@@ -13,18 +21,30 @@ public record OtelBuildSpanResponseAttributesItemValue(
     @JsonProperty("stringValue") @JsonInclude(JsonInclude.Include.NON_NULL) String stringValue,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.boolValue = boolValue;
@@ -43,31 +63,68 @@ public record OtelBuildSpanResponseAttributesItemValue(
     private String stringValue;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets boolValue.
+     *
+     * @param value the boolValue member (optional)
+     * @return this builder
+     */
     public Builder boolValue(Boolean value) {
       this.boolValue = value;
       return this;
     }
 
+    /**
+     * Sets doubleValue.
+     *
+     * @param value the doubleValue member (optional)
+     * @return this builder
+     */
     public Builder doubleValue(Double value) {
       this.doubleValue = value;
       return this;
     }
 
+    /**
+     * Sets intValue.
+     *
+     * @param value Decimal integer string.
+     * @return this builder
+     */
     public Builder intValue(String value) {
       this.intValue = value;
       return this;
     }
 
+    /**
+     * Sets stringValue.
+     *
+     * @param value the stringValue member (optional)
+     * @return this builder
+     */
     public Builder stringValue(String value) {
       this.stringValue = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the OtelBuildSpanResponseAttributesItemValue.
+     *
+     * @return the value
+     */
     public OtelBuildSpanResponseAttributesItemValue build() {
       return new OtelBuildSpanResponseAttributesItemValue(boolValue, doubleValue, intValue, stringValue, extra);
     }

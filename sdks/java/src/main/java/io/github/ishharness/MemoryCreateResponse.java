@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param defaultScope the default_scope member
+ * @param handle the handle member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record MemoryCreateResponse(
     @JsonProperty("default_scope") @JsonInclude(JsonInclude.Include.ALWAYS) String defaultScope,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultScope = defaultScope;
@@ -29,16 +42,35 @@ public record MemoryCreateResponse(
     private String defaultScope = "";
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets defaultScope.
+     *
+     * @param value the default_scope member
+     * @return this builder
+     */
     public Builder defaultScope(String value) {
       this.defaultScope = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Builds the MemoryCreateResponse.
+     *
+     * @return the value
+     */
     public MemoryCreateResponse build() {
       return new MemoryCreateResponse(defaultScope, handle);
     }

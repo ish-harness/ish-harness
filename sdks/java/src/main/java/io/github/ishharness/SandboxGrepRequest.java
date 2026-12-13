@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param caseSensitive the case_sensitive member (optional)
+ * @param handle Sandbox handle from sandbox.create
+ * @param path the path member (optional)
+ * @param query the query member
+ */
 public record SandboxGrepRequest(
     @JsonProperty("case_sensitive") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean caseSensitive,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("path") @JsonInclude(JsonInclude.Include.NON_NULL) String path,
     @JsonProperty("query") @JsonInclude(JsonInclude.Include.ALWAYS) String query
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.caseSensitive = caseSensitive;
@@ -34,26 +49,57 @@ public record SandboxGrepRequest(
     private String path;
     private String query = "";
 
+    private Builder() {}
+
+    /**
+     * Sets caseSensitive.
+     *
+     * @param value the case_sensitive member (optional)
+     * @return this builder
+     */
     public Builder caseSensitive(Boolean value) {
       this.caseSensitive = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Sandbox handle from sandbox.create
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value the path member (optional)
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Sets query.
+     *
+     * @param value the query member
+     * @return this builder
+     */
     public Builder query(String value) {
       this.query = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxGrepRequest.
+     *
+     * @return the value
+     */
     public SandboxGrepRequest build() {
       return new SandboxGrepRequest(caseSensitive, handle, path, query);
     }

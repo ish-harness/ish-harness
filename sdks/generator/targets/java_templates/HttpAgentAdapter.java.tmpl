@@ -9,17 +9,26 @@ import com.fasterxml.jackson.databind.JsonNode;
  * or the server stops. stream and events return the request's events; Rust pulls them one at a time from the iterator (an
  * {@link AutoCloseable} iterator or iterable is closed when the stream ends), and an exception the iterator throws ends the stream with
  * Rust's error frame. run and resume ask for a human approval by throwing {@link ApprovalRequiredException}; Rust then answers 202 and
- * delivers the approval webhook. Every callback may answer synchronously or with a CompletionStage of its answer (awaited on
- * the request's thread; cancelling the request cancels the stage).
+ * delivers the approval webhook. Each callback has a blocking form answering synchronously and an async form answering with a
+ * CompletionStage of its answer (awaited on the request's thread; cancelling the request cancels the stage): run / runAsync, ...;
+ * when both are set the blocking one serves.
  *
- * @param run runs the agent (required)
+ * @param run runs the agent (run or runAsync is required)
  * @param stream the events of a streamed run, or null
  * @param events the events of an event-feed subscription, or null
  * @param lookupApproval the approval record of a snapshot, or null
  * @param resume resumes a paused run, or null
- * @param onApprovalRequired notified when run asks for approval, or null */
+ * @param onApprovalRequired notified when run asks for approval, or null
+ * @param runAsync run answering with a CompletionStage, or null
+ * @param streamAsync stream answering with a CompletionStage, or null
+ * @param eventsAsync events answering with a CompletionStage, or null
+ * @param lookupApprovalAsync lookupApproval answering with a CompletionStage, or null
+ * @param resumeAsync resume answering with a CompletionStage, or null
+ * @param onApprovalRequiredAsync onApprovalRequired answering with a CompletionStage, or null */
 public record HttpAgentAdapter(RunCallback run, StreamCallback stream, EventsCallback events, LookupApprovalCallback lookupApproval,
-    ResumeCallback resume, ApprovalRequiredCallback onApprovalRequired) {
+    ResumeCallback resume, ApprovalRequiredCallback onApprovalRequired, AsyncRunCallback runAsync, AsyncStreamCallback streamAsync,
+    AsyncEventsCallback eventsAsync, AsyncLookupApprovalCallback lookupApprovalAsync, AsyncResumeCallback resumeAsync,
+    AsyncApprovalRequiredCallback onApprovalRequiredAsync) {
   /** Runs the agent on prompt and returns its result (any JSON value). */
   @FunctionalInterface
   public interface RunCallback {
@@ -29,14 +38,14 @@ public record HttpAgentAdapter(RunCallback run, StreamCallback stream, EventsCal
   /** The events of one streamed agent run. */
   @FunctionalInterface
   public interface StreamCallback {
-    /** An Iterable of events, or a CompletionStage of one. */
+    /** An Iterable of events. */
     Object stream(String prompt, IshClient.CancellationToken cancellation) throws Exception;
   }
 
   /** The events of one event-feed subscription. */
   @FunctionalInterface
   public interface EventsCallback {
-    /** An Iterable of events, or a CompletionStage of one. */
+    /** An Iterable of events. */
     Object events(String topic, IshClient.CancellationToken cancellation) throws Exception;
   }
 
@@ -55,7 +64,42 @@ public record HttpAgentAdapter(RunCallback run, StreamCallback stream, EventsCal
   /** Notified when run asks for approval. */
   @FunctionalInterface
   public interface ApprovalRequiredCallback {
-    /** null, or a CompletionStage completing once handled. */
     Object onApprovalRequired(ApprovalRequiredException approval, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** run's async form. */
+  @FunctionalInterface
+  public interface AsyncRunCallback {
+    java.util.concurrent.CompletionStage<?> run(String prompt, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** stream's async form: a stage of the Iterable of events. */
+  @FunctionalInterface
+  public interface AsyncStreamCallback {
+    java.util.concurrent.CompletionStage<?> stream(String prompt, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** events' async form: a stage of the Iterable of events. */
+  @FunctionalInterface
+  public interface AsyncEventsCallback {
+    java.util.concurrent.CompletionStage<?> events(String topic, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** lookupApproval's async form. */
+  @FunctionalInterface
+  public interface AsyncLookupApprovalCallback {
+    java.util.concurrent.CompletionStage<?> lookupApproval(String snapshotId, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** resume's async form. */
+  @FunctionalInterface
+  public interface AsyncResumeCallback {
+    java.util.concurrent.CompletionStage<?> resume(String snapshotId, boolean approved, JsonNode feedback, IshClient.CancellationToken cancellation) throws Exception;
+  }
+
+  /** onApprovalRequired's async form: a stage completing once handled. */
+  @FunctionalInterface
+  public interface AsyncApprovalRequiredCallback {
+    java.util.concurrent.CompletionStage<?> onApprovalRequired(ApprovalRequiredException approval, IshClient.CancellationToken cancellation) throws Exception;
   }
 }

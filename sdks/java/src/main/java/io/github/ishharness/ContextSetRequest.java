@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param author the author member (optional)
+ * @param description the description member (optional)
+ * @param expectedRev the expected_rev member (optional)
+ * @param handle the handle member
+ * @param key the key member
+ * @param timestamp the timestamp member (optional)
+ * @param value the value member
+ */
 public record ContextSetRequest(
     @JsonProperty("author") @JsonInclude(JsonInclude.Include.NON_NULL) String author,
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
@@ -15,12 +25,20 @@ public record ContextSetRequest(
     @JsonProperty("timestamp") @JsonInclude(JsonInclude.Include.NON_NULL) Double timestamp,
     @JsonProperty("value") @JsonInclude(JsonInclude.Include.ALWAYS) Object value
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.author = author;
@@ -43,41 +61,90 @@ public record ContextSetRequest(
     private Double timestamp;
     private Object value;
 
+    private Builder() {}
+
+    /**
+     * Sets author.
+     *
+     * @param value the author member (optional)
+     * @return this builder
+     */
     public Builder author(String value) {
       this.author = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value the description member (optional)
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets expectedRev.
+     *
+     * @param value the expected_rev member (optional)
+     * @return this builder
+     */
     public Builder expectedRev(Long value) {
       this.expectedRev = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets key.
+     *
+     * @param value the key member
+     * @return this builder
+     */
     public Builder key(String value) {
       this.key = value;
       return this;
     }
 
+    /**
+     * Sets timestamp.
+     *
+     * @param value the timestamp member (optional)
+     * @return this builder
+     */
     public Builder timestamp(Double value) {
       this.timestamp = value;
       return this;
     }
 
+    /**
+     * Sets value.
+     *
+     * @param value the value member
+     * @return this builder
+     */
     public Builder value(Object value) {
       this.value = value;
       return this;
     }
 
+    /**
+     * Builds the ContextSetRequest.
+     *
+     * @return the value
+     */
     public ContextSetRequest build() {
       return new ContextSetRequest(author, description, expectedRev, handle, key, timestamp, value);
     }

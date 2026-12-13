@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+ * @param method the method member
+ * @param params the params member (optional)
+ */
 public record McpTransportRequestRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("method") @JsonInclude(JsonInclude.Include.ALWAYS) String method,
     @JsonProperty("params") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> params
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record McpTransportRequestRequest(
     private String method = "";
     private Map<String, Object> params;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets method.
+     *
+     * @param value the method member
+     * @return this builder
+     */
     public Builder method(String value) {
       this.method = value;
       return this;
     }
 
+    /**
+     * Sets params.
+     *
+     * @param value the params member (optional)
+     * @return this builder
+     */
     public Builder params(Map<String, Object> value) {
       this.params = value;
       return this;
     }
 
+    /**
+     * Builds the McpTransportRequestRequest.
+     *
+     * @return the value
+     */
     public McpTransportRequestRequest build() {
       return new McpTransportRequestRequest(handle, method, params);
     }

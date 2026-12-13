@@ -132,23 +132,24 @@ import (
 \t"strings"
 )
 
+// Typed reads the typed ISH error err is (or wraps): the name of its typed error, its code and its details. Package ish
+// sets it; Report adds code and details when ok.
+var Typed func(err error) (typeName, code string, details json.RawMessage, ok bool)
+
 // Report is the failure report of a failed host callback, the text Rust parses and classifies once: compact JSON
 // {{"type", "message"}} plus "code" and "details" when err is (or wraps) a typed ISH error.
 func Report(err error) string {{
 \ttypeName := fmt.Sprintf("%T", err)
 \treport := map[string]any{{"type": typeName[strings.LastIndexAny(typeName, ".*")+1:], "message": err.Error()}}
-\tvar typed interface {{
-\t\tFailureReport() (typeName, code string, details json.RawMessage)
-\t}}
-\tif errors.As(err, &typed) {{
-\t\tvar code string
-\t\tvar details json.RawMessage
-\t\treport["type"], code, details = typed.FailureReport()
-\t\tif code != "" {{
-\t\t\treport["code"] = code
-\t\t}}
-\t\tif len(details) > 0 {{
-\t\t\treport["details"] = details
+\tif Typed != nil {{
+\t\tif name, code, details, ok := Typed(err); ok {{
+\t\t\treport["type"] = name
+\t\t\tif code != "" {{
+\t\t\t\treport["code"] = code
+\t\t\t}}
+\t\t\tif len(details) > 0 {{
+\t\t\t\treport["details"] = details
+\t\t\t}}
 \t\t}}
 \t}}
 \ttext, _ := json.Marshal(report)
@@ -170,6 +171,9 @@ func (l *Lib) Settle(id uint64, out string, err error) {{
 \t\tl.CallbackComplete(id, out)
 \t}}
 }}
+
+// ChunkKey is the context key of the partial-output sink (ish_ffi_callback_chunk) of the request a handler serves.
+type ChunkKey struct{{}}
 
 // CancelNoticeID is the request id an "__ish_cancel" notice names.
 func CancelNoticeID(args string) (uint64, bool) {{
@@ -274,7 +278,7 @@ public static class NativeLoader
 
 def java(banner: str, pkg: str) -> str:
     return f"""{banner}
-package {pkg}.ffi;
+package {pkg};
 
 import java.io.File;
 import java.io.IOException;
@@ -287,7 +291,7 @@ import java.util.Set;
 
 /** Finds and loads the native library. {" ".join(ORDER)} The bundled library is the native/&lt;os-arch&gt;/ resource of
  * the jar, extracted once per process. */
-public final class NativeLocator {{
+final class NativeLocator {{
   /** The environment variable that names the native library. */
   public static final String ENV = "{ENV}";
   private static Path extracted;
@@ -397,7 +401,7 @@ export const PROTOS: Record<string, string> = {{
 """
 
 
-def typescript(banner: str, abi_minor: int) -> str:
+def typescript(banner: str, abi_major: int, abi_minor: int) -> str:
     return f"""{banner}
 {comment("//")}
 import koffi from "koffi";
@@ -408,7 +412,7 @@ import {{ CALLBACKS, PROTOS }} from "./ffi.js";
 /** The environment variable that names the native library. */
 export const LIBRARY_ENV = "{ENV}";
 /** The ABI major of libish_core, and the minimum minor (sdks/c/abi/operations.json). */
-export const ABI_MAJOR = 1;
+export const ABI_MAJOR = {abi_major};
 export const ABI_MINOR = {abi_minor};
 const FILE = process.platform === "win32" ? "{FILES['windows']}" : process.platform === "darwin" ? "{FILES['macos']}" : "{FILES['linux']}";
 /** A bound entry point of ish.h (koffi is dynamically typed). */
@@ -458,7 +462,7 @@ export function loadLibrary(explicit?: string): Loaded {{
 """
 
 
-def python(banner: str, abi_minor: int, prototypes: str) -> str:
+def python(banner: str, abi_major: int, abi_minor: int, prototypes: str) -> str:
     return f'''{banner}
 """The native layer of the Python SDK: library lookup, the ctypes prototypes of ish.h and the error envelope."""
 
@@ -473,7 +477,7 @@ import threading
 from pathlib import Path
 
 ENV = "{ENV}"
-ABI_MAJOR, ABI_MINOR = 1, {abi_minor}
+ABI_MAJOR, ABI_MINOR = {abi_major}, {abi_minor}
 FILE = {{"darwin": "{FILES['macos']}", "win32": "{FILES['windows']}"}}.get(sys.platform, "{FILES['linux']}")
 
 
@@ -547,18 +551,8 @@ def _same(a, b):
         return False
 
 
-class IshError(RuntimeError):
-    """An `{{"ok":false}}` envelope from Rust: Rust's message verbatim, `code`, `details`."""
-
-    __str__ = Exception.__str__  # the message verbatim (a KeyError subclass would quote it)
-
-    def __init__(self, message, code=None, details=None):
-        super().__init__(message)
-        self.code, self.details = code, {{}} if details is None else details
-
-
-# The typed error of each catalogue code (filled by the generated `ish.errors`); any other failure is an IshError.
-ERRORS: dict = {{}}
+# The SDK's base error and the typed error class of each catalogue code: the generated public `ish.errors`.
+from .errors import IshError, _ERRORS as ERRORS  # noqa: E402
 
 
 class Settled(BaseException):
@@ -569,8 +563,9 @@ class Settled(BaseException):
 def error(envelope, cause=None):
     """The typed error of a failure envelope, chained to `cause` (the host error that failed the call, if any)."""
     code, details, cls = envelope.get("code"), envelope.get("details"), ERRORS.get(envelope.get("code"))
-    raised = IshError(envelope["error"], code, details) if cls is None else cls(envelope["error"], details)
-    raised.code, raised.__cause__ = code, None if isinstance(cause, Settled) else cause
+    cause = None if isinstance(cause, Settled) else cause
+    raised = IshError(envelope["error"], code, details, cause) if cls is None else cls(envelope["error"], details, cause)
+    raised.code = code
     return raised
 
 

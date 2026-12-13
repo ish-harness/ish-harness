@@ -2,7 +2,7 @@
 
 `ish-core` is the shared Rust implementation of ISH Harness. Every language SDK binds it through this C ABI: UTF-8 JSON operations plus opaque, process-local handles.
 
-The ABI is at version 1.118 and accepts 461 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
+The ABI is at version 2.0 and accepts 467 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
 
 ## How the SDKs use the ABI
 
@@ -54,7 +54,7 @@ This program checks the ABI major version, calls one operation and releases the 
 
 int main(void) {
     uint32_t version = ish_ffi_abi_version();
-    if ((version >> 16) != 1) {
+    if ((version >> 16) != ISH_ABI_VERSION_MAJOR) {
         fprintf(stderr, "incompatible ISH ABI major %u\n", (unsigned)(version >> 16));
         return 1;
     }
@@ -101,10 +101,11 @@ target/release/ish_abi_smoke target/release/libish_core.so
 
 Include `include/ish.h`. The header is generated from the Rust entry points and their doc comments by `sdks/generator/targets/c_abi.py`; do not edit it by hand.
 
-- `ish_ffi_abi_version()` returns `0x00010076` for ABI 1.118.
+- `ish_ffi_abi_version()` returns `0x00020000` for ABI 2.0.
 - The high 16 bits are the ABI major; the low 16 bits are the minor.
-- Wrappers should reject an incompatible major.
-- New operations and optional JSON fields may be added within an ABI major.
+- `ISH_ABI_VERSION_MAJOR` and `ISH_ABI_VERSION_MINOR` in `ish.h` are the ABI the header describes.
+- Wrappers should reject an incompatible major (one other than `ISH_ABI_VERSION_MAJOR`) and a minor below `ISH_ABI_VERSION_MINOR`.
+- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces).
 
 ### Calling an operation
 
@@ -183,6 +184,7 @@ The ABI does not expose Python objects. Host-language tools use the explicit `is
 | `ish_ffi_transactional_side_effect_run` and its `_completion` form | Transactional side effects |
 | `ish_ffi_async_jobs_open_fleet` | Async delegation fleet |
 | `ish_ffi_http_server_open` and its `_completion` form | Agent HTTP server |
+| `ish_ffi_host_callback_open` and its `_completion` form | A host callback a handle keeps (a data policy's `policy_engine`) |
 
 ### Streaming
 
@@ -268,7 +270,7 @@ See [CALLBACKS.md](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/C
 ### Schemas and validation
 
 - The [machine-readable operation inventory](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/abi/operations.json) records the current ABI version and accepted operation names.
-- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 461 operations with a request and a response schema each.
+- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 467 operations with a request and a response schema each.
 - A new operation cannot land without its schemas: the checker fails when any manifest operation is missing from the catalog.
 - `abi.validate` asks the Rust validator to check a payload against a published request schema. Ordinary calls keep their existing defaulting behavior.
 - CI checks schema field reads and ensures the catalog uses only validator-supported keywords. Coverage is complete.
@@ -566,6 +568,8 @@ Handler deadline: when `handler_timeout_ms` is omitted, the request timeout (def
 
 `ish_ffi_async_jobs_open_fleet` opens an async delegation fleet whose job threads, cancellation and drain Rust owns. The host supplies the named subagent handlers and a `__ish_cancel` hook, then drives the fleet through the `async_fleet.*` operations.
 
+`ish_ffi_host_callback_open(options_json, handler, release, on_close, user_data)` registers a host callback that a handle keeps: `{"owner": handle, "handler": name}`. A data policy keeps its `policy_engine`, which the `data_policy.engine.*` operations ask whenever a call registers none; registering again replaces it, and `on_close` runs once after the policy is closed (or the callback replaced) and its last call returned. The `_completion` form uses completion requests and the `__ish_host_callback_closed` notice.
+
 ### Completion-mode handlers for `agent.run` (`ish_ffi_agent_*_completion_v2`)
 
 The `handlers` mask routes extra kinds to the host through `notify`. Unknown bits stay an error.
@@ -664,7 +668,7 @@ The complete operation name reference is the last section of this page so that t
 
 ## Complete operation name reference
 
-This list contains all 461 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
+This list contains all 467 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
 
 ### a2a
 
@@ -697,12 +701,15 @@ This list contains all 461 operation names currently accepted by the Rust C ABI 
 
 - `agent.host_runner.prepare`
 - `agent.options.validate`
+- `agent.request.compose`
 - `agent.request.plan`
 - `agent.resume.plan`
 - `agent.run`
+- `agent.stream.advance`
 - `agent.stream.close`
-- `agent.stream.next`
+- `agent.stream.event`
 - `agent.stream.open`
+- `agent.stream.result`
 
 ### agents_md
 
@@ -966,6 +973,7 @@ This list contains all 461 operation names currently accepted by the Rust C ABI 
 ### host
 
 - `host.blocking_call_in_async_context`
+- `host.handlers.add`
 
 ### http_server
 
@@ -1233,6 +1241,7 @@ This list contains all 461 operation names currently accepted by the Rust C ABI 
 
 ### subagent
 
+- `subagent.definition.normalize`
 - `subagent.guard.check`
 - `subagent.task.format_report`
 - `subagent.task.normalize`
@@ -1245,6 +1254,7 @@ This list contains all 461 operation names currently accepted by the Rust C ABI 
 
 - `tool.accepts_secret_path`
 - `tool.execution_metadata.normalize`
+- `tool.from_descriptors`
 - `tool.names.validate`
 - `tool.openai_tool`
 - `tool.operation.request`

@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param diagnosticCapacity the diagnostic_capacity member (optional)
+ * @param grammar the grammar member (optional)
+ * @param subscriptionBuffer Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).
+ */
 public record EventsCreateRequest(
     @JsonProperty("diagnostic_capacity") @JsonInclude(JsonInclude.Include.NON_NULL) Long diagnosticCapacity,
     @JsonProperty("grammar") @JsonInclude(JsonInclude.Include.NON_NULL) String grammar,
     @JsonProperty("subscription_buffer") @JsonInclude(JsonInclude.Include.NON_NULL) Long subscriptionBuffer
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.diagnosticCapacity = diagnosticCapacity;
@@ -31,21 +45,46 @@ public record EventsCreateRequest(
     private String grammar;
     private Long subscriptionBuffer;
 
+    private Builder() {}
+
+    /**
+     * Sets diagnosticCapacity.
+     *
+     * @param value the diagnostic_capacity member (optional)
+     * @return this builder
+     */
     public Builder diagnosticCapacity(Long value) {
       this.diagnosticCapacity = value;
       return this;
     }
 
+    /**
+     * Sets grammar.
+     *
+     * @param value the grammar member (optional)
+     * @return this builder
+     */
     public Builder grammar(String value) {
       this.grammar = value;
       return this;
     }
 
+    /**
+     * Sets subscriptionBuffer.
+     *
+     * @param value Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).
+     * @return this builder
+     */
     public Builder subscriptionBuffer(Long value) {
       this.subscriptionBuffer = value;
       return this;
     }
 
+    /**
+     * Builds the EventsCreateRequest.
+     *
+     * @return the value
+     */
     public EventsCreateRequest build() {
       return new EventsCreateRequest(diagnosticCapacity, grammar, subscriptionBuffer);
     }

@@ -5,7 +5,23 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param completionTokens the completion_tokens member
+ * @param content the content member
+ * @param costIsEstimate the cost_is_estimate member (optional)
+ * @param data the data member (optional)
+ * @param durationMs the duration_ms member
+ * @param history the history member
+ * @param modelUsages the model_usages member (optional)
+ * @param promptTokens the prompt_tokens member
+ * @param toolCallsCount the tool_calls_count member
+ * @param totalCostUsd the total_cost_usd member
+ * @param totalTokens the total_tokens member
+ * @param traceId the trace_id member
+ * @param extra members the schema does not name
+ */
 public record AgentRunResponse(
     @JsonProperty("completion_tokens") @JsonInclude(JsonInclude.Include.ALWAYS) Long completionTokens,
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.ALWAYS) String content,
@@ -21,24 +37,30 @@ public record AgentRunResponse(
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.ALWAYS) String traceId,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.completionTokens = completionTokens;
@@ -73,71 +95,156 @@ public record AgentRunResponse(
     private String traceId = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets completionTokens.
+     *
+     * @param value the completion_tokens member
+     * @return this builder
+     */
     public Builder completionTokens(Long value) {
       this.completionTokens = value;
       return this;
     }
 
+    /**
+     * Sets content.
+     *
+     * @param value the content member
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets costIsEstimate.
+     *
+     * @param value the cost_is_estimate member (optional)
+     * @return this builder
+     */
     public Builder costIsEstimate(Boolean value) {
       this.costIsEstimate = value;
       return this;
     }
 
+    /**
+     * Sets data.
+     *
+     * @param value the data member (optional)
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets history.
+     *
+     * @param value the history member
+     * @return this builder
+     */
     public Builder history(List<Object> value) {
       this.history = value;
       return this;
     }
 
+    /**
+     * Sets modelUsages.
+     *
+     * @param value the model_usages member (optional)
+     * @return this builder
+     */
     public Builder modelUsages(List<AgentRunResponseModelUsagesItem> value) {
       this.modelUsages = value;
       return this;
     }
 
+    /**
+     * Sets promptTokens.
+     *
+     * @param value the prompt_tokens member
+     * @return this builder
+     */
     public Builder promptTokens(Long value) {
       this.promptTokens = value;
       return this;
     }
 
+    /**
+     * Sets toolCallsCount.
+     *
+     * @param value the tool_calls_count member
+     * @return this builder
+     */
     public Builder toolCallsCount(Long value) {
       this.toolCallsCount = value;
       return this;
     }
 
+    /**
+     * Sets totalCostUsd.
+     *
+     * @param value the total_cost_usd member
+     * @return this builder
+     */
     public Builder totalCostUsd(Double value) {
       this.totalCostUsd = value;
       return this;
     }
 
+    /**
+     * Sets totalTokens.
+     *
+     * @param value the total_tokens member
+     * @return this builder
+     */
     public Builder totalTokens(Long value) {
       this.totalTokens = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunResponse.
+     *
+     * @return the value
+     */
     public AgentRunResponse build() {
       return new AgentRunResponse(completionTokens, content, costIsEstimate, data, durationMs, history, modelUsages, promptTokens, toolCallsCount, totalCostUsd, totalTokens, traceId, extra);
     }

@@ -1,4 +1,5 @@
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, with_request, MockModel
 import asyncio
 import pytest
 import json
@@ -31,16 +32,13 @@ approved_calls = []
 
 @pytest.mark.asyncio
 async def test_approved_action_shape_validation_is_rust_owned():
-    agent = Agent(model=MockModel([ModelResponse(content="unused")]))
+    agent = Agent(request=AgentRequest(model_provider=host_model(MockModel([ModelResponse(content="unused")]))))
     # Rust's agent.run refuses the shape (the same error in every SDK).
     with pytest.raises(
         IshError,
         match="approved_actions entries require a string name and object arguments",
     ):
-        await agent.run_async(
-            "ignored",
-            approved_actions=[{"name": "write_file", "arguments": []}],
-        )
+        await with_request(agent, approved_actions=[{"name": "write_file", "arguments": []}]).run_async("ignored")
 
 
 @pytest.mark.asyncio
@@ -87,8 +85,8 @@ async def test_rust_resume_inspection_reports_drift_before_claiming(tmp_path):
 @pytest.mark.asyncio
 async def test_run_scoped_approved_actions_are_consumed_by_rust():
     approved_calls.clear()
-    agent = Agent(
-        model=MockModel(
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(MockModel(
             [
                 ModelResponse(
                     content="",
@@ -98,21 +96,18 @@ async def test_run_scoped_approved_actions_are_consumed_by_rust():
                 ),
                 ModelResponse(content="done"),
             ]
-        ),
+        )),
         tools=[approved_once],
-    )
-    result = await agent.run_async(
-        "Run the approved action",
-        approved_actions=[{"name": "approved_once", "arguments": {"value": "x"}}],
-    )
+    ))
+    result = await with_request(agent, approved_actions=[{"name": "approved_once", "arguments": {"value": "x"}}]).run_async("Run the approved action")
     assert result.content == "done"
     assert approved_calls == ["x"]
 
 
 @pytest.mark.asyncio
 async def test_agent_accepts_raw_structured_output_schema_and_retry_override():
-    agent = Agent(
-        model=MockModel([ModelResponse(content='{"answer":42}')]),
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(MockModel([ModelResponse(content='{"answer":42}')])),
         structured_output_schema={
             "type": "object",
             "properties": {"answer": {"type": "integer"}},
@@ -120,7 +115,7 @@ async def test_agent_accepts_raw_structured_output_schema_and_retry_override():
             "additionalProperties": False,
         },
         structured_output_retries=0,
-    )
+    ))
     result = await agent.run_async("Return a typed result")
     assert result.content == '{"answer":42}'
 
@@ -134,15 +129,15 @@ async def test_structured_output_retry_bounds_are_normalized_by_rust(retry_overr
             ModelResponse(content='{"answer":"ok"}'),
         ]
     )
-    agent = Agent(
-        model=model,
+    agent = Agent(request=AgentRequest(
+        model_provider=host_model(model),
         structured_output_schema={
             "type": "object",
             "properties": {"answer": {"type": "string"}},
             "required": ["answer"],
         },
         structured_output_retries=retry_override,
-    )
+    ))
 
     result = await agent.run_async("Return a typed result")
 
@@ -152,7 +147,7 @@ async def test_structured_output_retry_bounds_are_normalized_by_rust(retry_overr
 
 @pytest.mark.asyncio
 async def test_non_object_structured_schema_uses_rust_configuration_error():
-    agent = Agent(model=MockModel([]), structured_output_schema="not-an-object")
+    agent = Agent(request=AgentRequest(model_provider=host_model(MockModel([])), structured_output_schema="not-an-object"))
 
     with pytest.raises(
         RuntimeError,
@@ -285,12 +280,12 @@ async def test_an_approval_pause_is_persisted_and_loadable_by_snapshot_id(tmp_pa
         return f"restarted {cluster_name}"
 
     logger = PersistenceStore(path=str(tmp_path / "pause.db"))
-    agent = Agent(
-        name="ops",
-        model=MockModel([ModelResponse(tool_calls=[ToolCall(id="call-restart", name="restart_cluster", arguments={"cluster_name": "prod"})])]),
+    agent = Agent(request=AgentRequest(
+        agent_name="ops",
+        model_provider=host_model(MockModel([ModelResponse(tool_calls=[ToolCall(id="call-restart", name="restart_cluster", arguments={"cluster_name": "prod"})])])),
         tools=[restart_cluster],
-        persistence=logger,
-    )
+        persistence_handle=logger,
+    ))
     with pytest.raises(ApprovalRequiredError) as gate:
         await agent.run_async("restart prod")
     snapshot = logger.get_snapshot(gate.value.snapshot_id)
@@ -298,4 +293,3 @@ async def test_an_approval_pause_is_persisted_and_loadable_by_snapshot_id(tmp_pa
     payload = snapshot["payload"]
     assert payload["status"] == "pending_approval"
     assert json.loads(payload["pending_actions_json"])[0]["name"] == "restart_cluster"
-    agent.close()

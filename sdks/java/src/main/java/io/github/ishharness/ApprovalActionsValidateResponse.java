@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param valid the valid member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ApprovalActionsValidateResponse(
     @JsonProperty("valid") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean valid
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.valid = valid;
@@ -26,11 +38,24 @@ public record ApprovalActionsValidateResponse(
   public static final class Builder {
     private Boolean valid;
 
+    private Builder() {}
+
+    /**
+     * Sets valid.
+     *
+     * @param value the valid member
+     * @return this builder
+     */
     public Builder valid(Boolean value) {
       this.valid = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalActionsValidateResponse.
+     *
+     * @return the value
+     */
     public ApprovalActionsValidateResponse build() {
       return new ApprovalActionsValidateResponse(valid);
     }

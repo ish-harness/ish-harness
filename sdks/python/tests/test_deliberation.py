@@ -1,6 +1,8 @@
+from ish import AgentRequest
 import pytest
 from ish import Agent, tool, ToolCall, ModelResponse, ChatMessage
 from ish.errors import IshError
+from mock_model import host_model, host_of
 
 
 class ScriptedModel:
@@ -10,7 +12,7 @@ class ScriptedModel:
         self.captured_tools = []
         self.captured_messages = []
 
-    async def generate(self, messages, tools=None):
+    async def generate_async(self, messages, tools=None, chunks=None):
         self.captured_messages.append(
             [ChatMessage(**m) if isinstance(m, dict) else m for m in messages]
         )
@@ -81,12 +83,12 @@ def test_tool_mutation_flags_are_independent_and_parallel_safe_is_overridable():
     assert inferred_parallel_reader.mutates is False
     assert inferred_parallel_reader.parallel_safe is None
 
-    agent = Agent(
-        name="metadata_agent",
-        model=ScriptedModel([]),
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="metadata_agent",
+        model_provider=host_model(ScriptedModel([])),
         instructions="Inspect tool metadata.",
         tools=[conflicting_mutator, conflicting_reader, inferred_parallel_reader],
-    )
+    )))
     wrapped = agent.runner._wrapped_tools()
     assert (
         wrapped["conflicting_mutator"].read_only,
@@ -133,12 +135,12 @@ async def test_pure_react_immediate_termination():
     instructions = (
         "You are a specialized test assistant with strict system instructions."
     )
-    agent = Agent(
-        name="react_agent",
-        model=model,
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="react_agent",
+        model_provider=host_model(model),
         instructions=instructions,
         tools=[write_data],
-    )
+    )))
 
     result = await agent.run_async("Perform write")
 
@@ -168,10 +170,10 @@ async def test_reasoning_tokens_telemetry():
         ]
     )
 
-    agent = Agent(
-        name="reasoning_agent",
-        model=model,
-    )
+    agent = Agent(request=AgentRequest(
+        agent_name="reasoning_agent",
+        model_provider=host_model(model),
+    ))
 
     result = await agent.run_async("Solve complex logic puzzle")
     assert result.content == "Thinking completed."
@@ -186,10 +188,10 @@ async def test_agent_reasoning_effort_is_a_run_field_rust_applies_over_the_model
     (what a host model sees in its options) is the agent's, over the model's own."""
     from ish import HostModelProvider
 
-    agent_default = Agent(name="default_agent", model="gpt-5")
+    agent_default = host_of(Agent(request=AgentRequest(agent_name="default_agent", model="gpt-5")))
     assert agent_default.reasoning_effort is None
-    assert agent_default.model == {"model": "gpt-5"}
-    assert Agent(name="high_agent", model="gpt-5", reasoning_effort="high").model == {"model": "gpt-5"}
+    assert agent_default._model == "gpt-5"  # a name: Rust resolves it
+    assert host_of(Agent(request=AgentRequest(agent_name="high_agent", model="gpt-5", reasoning_effort="high")))._model == "gpt-5"
 
     seen = []
 
@@ -198,8 +200,8 @@ async def test_agent_reasoning_effort_is_a_run_field_rust_applies_over_the_model
         return ModelResponse(content="ok")
 
     model = HostModelProvider(generate, options={"reasoning_effort": "low"})
-    await Agent(name="effort", model=model, reasoning_effort="high").run_async("go")
-    await Agent(name="own", model=model).run_async("go")
+    await Agent(request=AgentRequest(agent_name="effort", model_provider=host_model(model), reasoning_effort="high")).run_async("go")
+    await Agent(request=AgentRequest(agent_name="own", model_provider=host_model(model))).run_async("go")
     assert [options.get("reasoning_effort") for options in seen] == ["high", "low"]
     with pytest.raises(IshError, match="reasoning_effort must be a string or None"):
-        await Agent(name="bad", model=model, reasoning_effort=3).run_async("go")
+        await Agent(request=AgentRequest(agent_name="bad", model_provider=host_model(model), reasoning_effort=3)).run_async("go")

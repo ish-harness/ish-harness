@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param baseDir Directory the hashed files are relative to.
+ * @param fileHashes Map of relative path to expected sha256 hex digest; non-string values are ignored.
+ */
 public record EnvVerifyRequest(
     @JsonProperty("base_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String baseDir,
     @JsonProperty("file_hashes") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> fileHashes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.baseDir = baseDir;
@@ -28,16 +41,35 @@ public record EnvVerifyRequest(
     private String baseDir;
     private Map<String, Object> fileHashes;
 
+    private Builder() {}
+
+    /**
+     * Sets baseDir.
+     *
+     * @param value Directory the hashed files are relative to.
+     * @return this builder
+     */
     public Builder baseDir(String value) {
       this.baseDir = value;
       return this;
     }
 
+    /**
+     * Sets fileHashes.
+     *
+     * @param value Map of relative path to expected sha256 hex digest; non-string values are ignored.
+     * @return this builder
+     */
     public Builder fileHashes(Map<String, Object> value) {
       this.fileHashes = value;
       return this;
     }
 
+    /**
+     * Builds the EnvVerifyRequest.
+     *
+     * @return the value
+     */
     public EnvVerifyRequest build() {
       return new EnvVerifyRequest(baseDir, fileHashes);
     }

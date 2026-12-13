@@ -32,8 +32,8 @@ public sealed class Sandbox : IDisposable
     public string Glob(string? pattern = null, string? path = null) => _f.Glob(J.Req<SandboxGlobRequest>(new { pattern, path }));
     public string Grep(string query, string? path = null) => _f.Grep(J.Req<SandboxGrepRequest>(new { query, path }));
 
-    public IReadOnlyList<AgentTool> AgentTools() =>
-        AgentTool.FromDescriptors(_client.SandboxTools(new SandboxToolsRequest()).Tools)
+    public IReadOnlyList<Tool> AgentTools() =>
+        Tool.FromDescriptors(_client.SandboxTools(new SandboxToolsRequest()).Tools)
             .Select(tool => tool with { BasePayload = J.Value(new Dictionary<string, object?>(
                 tool.BasePayload is { ValueKind: JsonValueKind.Object } bp ? bp.Deserialize<Dictionary<string, object?>>()! : []) { ["handle"] = _f.Handle }) })
             .ToArray();
@@ -68,7 +68,7 @@ public static class WebTools
     public static string FetchPage(IshClient client, string url, int? maxChars = null) =>
         client.G.WebFetchPage(J.Req<WebFetchPageRequest>(new { url, max_chars = maxChars })).Output;
 
-    public static IReadOnlyList<AgentTool> AgentTools(IshClient client) => AgentTool.FromDescriptors(client.G.WebTools(new WebToolsRequest()).Tools);
+    public static IReadOnlyList<Tool> AgentTools(IshClient client) => Tool.FromDescriptors(client.G.WebTools(new WebToolsRequest()).Tools);
 }
 
 public static class NativeUtilities

@@ -5,21 +5,37 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param cacheControl the cache_control member
+ * @param connection close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked).
+ * @param contentType the content_type member
+ * @param reasonPhrase the reason_phrase member
+ * @param status the status member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ServerStreamPlanResponse(
     @JsonProperty("cache_control") @JsonInclude(JsonInclude.Include.ALWAYS) String cacheControl,
-    @JsonProperty("connection") @JsonInclude(JsonInclude.Include.ALWAYS) String connection,
+    @JsonProperty("connection") @JsonInclude(JsonInclude.Include.ALWAYS) ServerStreamPlanResponseConnection connection,
     @JsonProperty("content_type") @JsonInclude(JsonInclude.Include.ALWAYS) ServerStreamPlanResponseContentType contentType,
     @JsonProperty("reason_phrase") @JsonInclude(JsonInclude.Include.ALWAYS) String reasonPhrase,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) Long status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.cacheControl = cacheControl;
@@ -33,36 +49,73 @@ public record ServerStreamPlanResponse(
   /** Builder of {@link ServerStreamPlanResponse}. */
   public static final class Builder {
     private String cacheControl = "";
-    private String connection = "";
+    private ServerStreamPlanResponseConnection connection;
     private ServerStreamPlanResponseContentType contentType;
     private String reasonPhrase = "";
     private Long status;
 
+    private Builder() {}
+
+    /**
+     * Sets cacheControl.
+     *
+     * @param value the cache_control member
+     * @return this builder
+     */
     public Builder cacheControl(String value) {
       this.cacheControl = value;
       return this;
     }
 
-    public Builder connection(String value) {
+    /**
+     * Sets connection.
+     *
+     * @param value close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked).
+     * @return this builder
+     */
+    public Builder connection(ServerStreamPlanResponseConnection value) {
       this.connection = value;
       return this;
     }
 
+    /**
+     * Sets contentType.
+     *
+     * @param value the content_type member
+     * @return this builder
+     */
     public Builder contentType(ServerStreamPlanResponseContentType value) {
       this.contentType = value;
       return this;
     }
 
+    /**
+     * Sets reasonPhrase.
+     *
+     * @param value the reason_phrase member
+     * @return this builder
+     */
     public Builder reasonPhrase(String value) {
       this.reasonPhrase = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(Long value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the ServerStreamPlanResponse.
+     *
+     * @return the value
+     */
     public ServerStreamPlanResponse build() {
       return new ServerStreamPlanResponse(cacheControl, connection, contentType, reasonPhrase, status);
     }

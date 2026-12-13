@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param blackboardOnly A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice).
+ * @param documentFullReadChars Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+ * @param documentMaxOutputChars Longest document tool output in characters; omitted/null keeps the Rust default (9000).
+ * @param documentMaxReadLines Most lines one document read returns; omitted/null keeps the Rust default (80).
+ * @param namespace Required with persistence_handle; isolates durable state.
+ * @param persistenceHandle Optional persistence handle for durable state.
+ * @param storageDir Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read, context.file.write and context.check_storage_path use it when their own storage_dir is absent.
+ */
 public record ContextCreateRequest(
     @JsonProperty("blackboard_only") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean blackboardOnly,
     @JsonProperty("document_full_read_chars") @JsonInclude(JsonInclude.Include.NON_NULL) Long documentFullReadChars,
@@ -15,12 +25,20 @@ public record ContextCreateRequest(
     @JsonProperty("persistence_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String persistenceHandle,
     @JsonProperty("storage_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String storageDir
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.blackboardOnly = blackboardOnly;
@@ -43,41 +61,90 @@ public record ContextCreateRequest(
     private String persistenceHandle;
     private String storageDir;
 
+    private Builder() {}
+
+    /**
+     * Sets blackboardOnly.
+     *
+     * @param value A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice).
+     * @return this builder
+     */
     public Builder blackboardOnly(Boolean value) {
       this.blackboardOnly = value;
       return this;
     }
 
+    /**
+     * Sets documentFullReadChars.
+     *
+     * @param value Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+     * @return this builder
+     */
     public Builder documentFullReadChars(Long value) {
       this.documentFullReadChars = value;
       return this;
     }
 
+    /**
+     * Sets documentMaxOutputChars.
+     *
+     * @param value Longest document tool output in characters; omitted/null keeps the Rust default (9000).
+     * @return this builder
+     */
     public Builder documentMaxOutputChars(Long value) {
       this.documentMaxOutputChars = value;
       return this;
     }
 
+    /**
+     * Sets documentMaxReadLines.
+     *
+     * @param value Most lines one document read returns; omitted/null keeps the Rust default (80).
+     * @return this builder
+     */
     public Builder documentMaxReadLines(Long value) {
       this.documentMaxReadLines = value;
       return this;
     }
 
+    /**
+     * Sets namespace.
+     *
+     * @param value Required with persistence_handle; isolates durable state.
+     * @return this builder
+     */
     public Builder namespace(String value) {
       this.namespace = value;
       return this;
     }
 
+    /**
+     * Sets persistenceHandle.
+     *
+     * @param value Optional persistence handle for durable state.
+     * @return this builder
+     */
     public Builder persistenceHandle(String value) {
       this.persistenceHandle = value;
       return this;
     }
 
+    /**
+     * Sets storageDir.
+     *
+     * @param value Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read, context.file.write and context.check_storage_path use it when their own storage_dir is absent.
+     * @return this builder
+     */
     public Builder storageDir(String value) {
       this.storageDir = value;
       return this;
     }
 
+    /**
+     * Builds the ContextCreateRequest.
+     *
+     * @return the value
+     */
     public ContextCreateRequest build() {
       return new ContextCreateRequest(blackboardOnly, documentFullReadChars, documentMaxOutputChars, documentMaxReadLines, namespace, persistenceHandle, storageDir);
     }

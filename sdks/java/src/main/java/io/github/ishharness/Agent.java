@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 
 /** A reusable agent: a client plus a request (its registered tools, workflows and subagents), run with or without a new prompt.
  * It exposes every call form {@link IshClient} does (generated from the same list, see AgentCalls). */
-public final class Agent implements AutoCloseable {
+public final class Agent {
   private final IshClient client;
   private final IshClient.AgentRequest request;
 
@@ -18,398 +18,341 @@ public final class Agent implements AutoCloseable {
     this.request = Objects.requireNonNull(request, "request");
   }
 
-  /** Runs the agent through Rust's agent.run; host callbacks are served synchronously on the calling thread. (this agent's request; see IshClient#run). */
+  /** The agent's name (its request's agent_name), or null when it has none. */
+  String agentName() {
+    return request.toJson().path("agent_name").isTextual() ? request.toJson().get("agent_name").asText() : null;
+  }
+
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (this agent's request; see IshClient#run). */
   public JsonNode run() {
     return client.run(request, (IshClient.CancellationToken) null);
   }
 
-  /** Runs the agent through Rust's agent.run; host callbacks are served synchronously on the calling thread. (this agent's request, cancellable; see IshClient#run). */
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (this agent's request, cancellable; see IshClient#run). */
   public JsonNode run(IshClient.CancellationToken token) {
     return client.run(request, token);
   }
 
-  /** Runs the agent through Rust's agent.run; host callbacks are served synchronously on the calling thread. (this agent's request with another prompt; see IshClient#run). */
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (this agent's request with another prompt; see IshClient#run). */
   public JsonNode run(String prompt) {
     return client.run(prompted(prompt), (IshClient.CancellationToken) null);
   }
 
-  /** Runs the agent through Rust's agent.run; host callbacks are served synchronously on the calling thread. (this agent's request with another prompt, cancellable; see IshClient#run). */
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (this agent's request with another prompt, cancellable; see IshClient#run). */
   public JsonNode run(String prompt, IshClient.CancellationToken token) {
     return client.run(prompted(prompt), token);
   }
 
-  /** run on a worker thread; host callbacks may complete asynchronously. Cancelling the future cancels the run in Rust. (this agent's request; see IshClient#runAsync). */
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (async) (this agent's request; see IshClient#runAsync). */
   public CompletableFuture<JsonNode> runAsync() {
     return client.runAsync(request, (IshClient.CancellationToken) null);
   }
 
-  /** run on a worker thread; host callbacks may complete asynchronously. Cancelling the future cancels the run in Rust. (this agent's request, cancellable; see IshClient#runAsync). */
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (async) (this agent's request, cancellable; see IshClient#runAsync). */
   public CompletableFuture<JsonNode> runAsync(IshClient.CancellationToken token) {
     return client.runAsync(request, token);
   }
 
-  /** run on a worker thread; host callbacks may complete asynchronously. Cancelling the future cancels the run in Rust. (this agent's request with another prompt; see IshClient#runAsync). */
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (async) (this agent's request with another prompt; see IshClient#runAsync). */
   public CompletableFuture<JsonNode> runAsync(String prompt) {
     return client.runAsync(prompted(prompt), (IshClient.CancellationToken) null);
   }
 
-  /** run on a worker thread; host callbacks may complete asynchronously. Cancelling the future cancels the run in Rust. (this agent's request with another prompt, cancellable; see IshClient#runAsync). */
+  /** Runs the agent through Rust's agent.request.compose and agent.run. (async) (this agent's request with another prompt, cancellable; see IshClient#runAsync). */
   public CompletableFuture<JsonNode> runAsync(String prompt, IshClient.CancellationToken token) {
     return client.runAsync(prompted(prompt), token);
   }
 
-  /** The run's events as a lazy blocking pull iterator over Rust's stream (the run starts at the first pull). (this agent's request; see IshClient#stream). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (this agent's request; see IshClient#stream). */
   public IshClient.AgentStream stream() {
     return client.stream(request, (IshClient.CancellationToken) null);
   }
 
-  /** The run's events as a lazy blocking pull iterator over Rust's stream (the run starts at the first pull). (this agent's request, cancellable; see IshClient#stream). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (this agent's request, cancellable; see IshClient#stream). */
   public IshClient.AgentStream stream(IshClient.CancellationToken token) {
     return client.stream(request, token);
   }
 
-  /** The run's events as a lazy blocking pull iterator over Rust's stream (the run starts at the first pull). (this agent's request with another prompt; see IshClient#stream). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (this agent's request with another prompt; see IshClient#stream). */
   public IshClient.AgentStream stream(String prompt) {
     return client.stream(prompted(prompt), (IshClient.CancellationToken) null);
   }
 
-  /** The run's events as a lazy blocking pull iterator over Rust's stream (the run starts at the first pull). (this agent's request with another prompt, cancellable; see IshClient#stream). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (this agent's request with another prompt, cancellable; see IshClient#stream). */
   public IshClient.AgentStream stream(String prompt, IshClient.CancellationToken token) {
     return client.stream(prompted(prompt), token);
   }
 
-  /** The run's events as an asynchronous pull stream: each next() is a future of the next event. (this agent's request; see IshClient#streamAsync). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (async) (this agent's request; see IshClient#streamAsync). */
   public AsyncAgentStream streamAsync() {
     return client.streamAsync(request, (IshClient.CancellationToken) null);
   }
 
-  /** The run's events as an asynchronous pull stream: each next() is a future of the next event. (this agent's request, cancellable; see IshClient#streamAsync). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (async) (this agent's request, cancellable; see IshClient#streamAsync). */
   public AsyncAgentStream streamAsync(IshClient.CancellationToken token) {
     return client.streamAsync(request, token);
   }
 
-  /** The run's events as an asynchronous pull stream: each next() is a future of the next event. (this agent's request with another prompt; see IshClient#streamAsync). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (async) (this agent's request with another prompt; see IshClient#streamAsync). */
   public AsyncAgentStream streamAsync(String prompt) {
     return client.streamAsync(prompted(prompt), (IshClient.CancellationToken) null);
   }
 
-  /** The run's events as an asynchronous pull stream: each next() is a future of the next event. (this agent's request with another prompt, cancellable; see IshClient#streamAsync). */
+  /** Returns a lazy pull stream of agent events from Rust's agent.stream.*. (async) (this agent's request with another prompt, cancellable; see IshClient#streamAsync). */
   public AsyncAgentStream streamAsync(String prompt, IshClient.CancellationToken token) {
     return client.streamAsync(prompted(prompt), token);
   }
 
-  /** Streams the run's events to onEvent on the calling thread, in order, and returns the run result. (this agent's request; see IshClient#stream). */
-  public JsonNode stream(Consumer<JsonNode> onEvent) {
-    return client.stream(request, onEvent, (IshClient.CancellationToken) null);
+  /** Delivers each streamed event to on_event in order and returns the run result. (this agent's request; see IshClient#streamTo). */
+  public JsonNode streamTo(IshClient.EventConsumer onEvent) {
+    return client.streamTo(request, onEvent, (IshClient.CancellationToken) null);
   }
 
-  /** Streams the run's events to onEvent on the calling thread, in order, and returns the run result. (this agent's request, cancellable; see IshClient#stream). */
-  public JsonNode stream(Consumer<JsonNode> onEvent, IshClient.CancellationToken token) {
-    return client.stream(request, onEvent, token);
+  /** Delivers each streamed event to on_event in order and returns the run result. (this agent's request, cancellable; see IshClient#streamTo). */
+  public JsonNode streamTo(IshClient.EventConsumer onEvent, IshClient.CancellationToken token) {
+    return client.streamTo(request, onEvent, token);
   }
 
-  /** Streams the run's events to onEvent on the calling thread, in order, and returns the run result. (this agent's request with another prompt; see IshClient#stream). */
-  public JsonNode stream(String prompt, Consumer<JsonNode> onEvent) {
-    return client.stream(prompted(prompt), onEvent, (IshClient.CancellationToken) null);
+  /** Delivers each streamed event to on_event in order and returns the run result. (this agent's request with another prompt; see IshClient#streamTo). */
+  public JsonNode streamTo(String prompt, IshClient.EventConsumer onEvent) {
+    return client.streamTo(prompted(prompt), onEvent, (IshClient.CancellationToken) null);
   }
 
-  /** Streams the run's events to onEvent on the calling thread, in order, and returns the run result. (this agent's request with another prompt, cancellable; see IshClient#stream). */
-  public JsonNode stream(String prompt, Consumer<JsonNode> onEvent, IshClient.CancellationToken token) {
-    return client.stream(prompted(prompt), onEvent, token);
+  /** Delivers each streamed event to on_event in order and returns the run result. (this agent's request with another prompt, cancellable; see IshClient#streamTo). */
+  public JsonNode streamTo(String prompt, IshClient.EventConsumer onEvent, IshClient.CancellationToken token) {
+    return client.streamTo(prompted(prompt), onEvent, token);
   }
 
-  /** stream with a callback on a worker thread; the future completes with the run result. (this agent's request; see IshClient#streamAsync). */
-  public CompletableFuture<JsonNode> streamAsync(Consumer<JsonNode> onEvent) {
-    return client.streamAsync(request, onEvent, (IshClient.CancellationToken) null);
+  /** Delivers each streamed event to on_event in order and returns the run result. (async) (this agent's request; see IshClient#streamToAsync). */
+  public CompletableFuture<JsonNode> streamToAsync(IshClient.EventConsumer onEvent) {
+    return client.streamToAsync(request, onEvent, (IshClient.CancellationToken) null);
   }
 
-  /** stream with a callback on a worker thread; the future completes with the run result. (this agent's request, cancellable; see IshClient#streamAsync). */
-  public CompletableFuture<JsonNode> streamAsync(Consumer<JsonNode> onEvent, IshClient.CancellationToken token) {
-    return client.streamAsync(request, onEvent, token);
+  /** Delivers each streamed event to on_event in order and returns the run result. (async) (this agent's request, cancellable; see IshClient#streamToAsync). */
+  public CompletableFuture<JsonNode> streamToAsync(IshClient.EventConsumer onEvent, IshClient.CancellationToken token) {
+    return client.streamToAsync(request, onEvent, token);
   }
 
-  /** stream with a callback on a worker thread; the future completes with the run result. (this agent's request with another prompt; see IshClient#streamAsync). */
-  public CompletableFuture<JsonNode> streamAsync(String prompt, Consumer<JsonNode> onEvent) {
-    return client.streamAsync(prompted(prompt), onEvent, (IshClient.CancellationToken) null);
+  /** Delivers each streamed event to on_event in order and returns the run result. (async) (this agent's request with another prompt; see IshClient#streamToAsync). */
+  public CompletableFuture<JsonNode> streamToAsync(String prompt, IshClient.EventConsumer onEvent) {
+    return client.streamToAsync(prompted(prompt), onEvent, (IshClient.CancellationToken) null);
   }
 
-  /** stream with a callback on a worker thread; the future completes with the run result. (this agent's request with another prompt, cancellable; see IshClient#streamAsync). */
-  public CompletableFuture<JsonNode> streamAsync(String prompt, Consumer<JsonNode> onEvent, IshClient.CancellationToken token) {
-    return client.streamAsync(prompted(prompt), onEvent, token);
+  /** Delivers each streamed event to on_event in order and returns the run result. (async) (this agent's request with another prompt, cancellable; see IshClient#streamToAsync). */
+  public CompletableFuture<JsonNode> streamToAsync(String prompt, IshClient.EventConsumer onEvent, IshClient.CancellationToken token) {
+    return client.streamToAsync(prompted(prompt), onEvent, token);
   }
 
-  /** The run's Server-Sent Events frames (Rust's server.stream_record) as a lazy blocking pull iterator. (this agent's request; see IshClient#streamSse). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (this agent's request; see IshClient#streamSse). */
   public SseStream streamSse() {
     return client.streamSse(request, (IshClient.CancellationToken) null);
   }
 
-  /** The run's Server-Sent Events frames (Rust's server.stream_record) as a lazy blocking pull iterator. (this agent's request, cancellable; see IshClient#streamSse). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (this agent's request, cancellable; see IshClient#streamSse). */
   public SseStream streamSse(IshClient.CancellationToken token) {
     return client.streamSse(request, token);
   }
 
-  /** The run's Server-Sent Events frames (Rust's server.stream_record) as a lazy blocking pull iterator. (this agent's request with another prompt; see IshClient#streamSse). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (this agent's request with another prompt; see IshClient#streamSse). */
   public SseStream streamSse(String prompt) {
     return client.streamSse(prompted(prompt), (IshClient.CancellationToken) null);
   }
 
-  /** The run's Server-Sent Events frames (Rust's server.stream_record) as a lazy blocking pull iterator. (this agent's request with another prompt, cancellable; see IshClient#streamSse). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (this agent's request with another prompt, cancellable; see IshClient#streamSse). */
   public SseStream streamSse(String prompt, IshClient.CancellationToken token) {
     return client.streamSse(prompted(prompt), token);
   }
 
-  /** The run's SSE frames as an asynchronous pull stream. (this agent's request; see IshClient#streamSseAsync). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (async) (this agent's request; see IshClient#streamSseAsync). */
   public AsyncSseStream streamSseAsync() {
     return client.streamSseAsync(request, (IshClient.CancellationToken) null);
   }
 
-  /** The run's SSE frames as an asynchronous pull stream. (this agent's request, cancellable; see IshClient#streamSseAsync). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (async) (this agent's request, cancellable; see IshClient#streamSseAsync). */
   public AsyncSseStream streamSseAsync(IshClient.CancellationToken token) {
     return client.streamSseAsync(request, token);
   }
 
-  /** The run's SSE frames as an asynchronous pull stream. (this agent's request with another prompt; see IshClient#streamSseAsync). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (async) (this agent's request with another prompt; see IshClient#streamSseAsync). */
   public AsyncSseStream streamSseAsync(String prompt) {
     return client.streamSseAsync(prompted(prompt), (IshClient.CancellationToken) null);
   }
 
-  /** The run's SSE frames as an asynchronous pull stream. (this agent's request with another prompt, cancellable; see IshClient#streamSseAsync). */
+  /** Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record). (async) (this agent's request with another prompt, cancellable; see IshClient#streamSseAsync). */
   public AsyncSseStream streamSseAsync(String prompt, IshClient.CancellationToken token) {
     return client.streamSseAsync(prompted(prompt), token);
   }
 
-  /** Streams the run's SSE frames to onFrame on the calling thread and returns the run result. (this agent's request; see IshClient#streamSse). */
-  public JsonNode streamSse(Consumer<String> onFrame) {
-    return client.streamSse(request, onFrame, (IshClient.CancellationToken) null);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (this agent's request; see IshClient#streamSseTo). */
+  public JsonNode streamSseTo(IshClient.FrameConsumer onFrame) {
+    return client.streamSseTo(request, onFrame, (IshClient.CancellationToken) null);
   }
 
-  /** Streams the run's SSE frames to onFrame on the calling thread and returns the run result. (this agent's request, cancellable; see IshClient#streamSse). */
-  public JsonNode streamSse(Consumer<String> onFrame, IshClient.CancellationToken token) {
-    return client.streamSse(request, onFrame, token);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (this agent's request, cancellable; see IshClient#streamSseTo). */
+  public JsonNode streamSseTo(IshClient.FrameConsumer onFrame, IshClient.CancellationToken token) {
+    return client.streamSseTo(request, onFrame, token);
   }
 
-  /** Streams the run's SSE frames to onFrame on the calling thread and returns the run result. (this agent's request with another prompt; see IshClient#streamSse). */
-  public JsonNode streamSse(String prompt, Consumer<String> onFrame) {
-    return client.streamSse(prompted(prompt), onFrame, (IshClient.CancellationToken) null);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (this agent's request with another prompt; see IshClient#streamSseTo). */
+  public JsonNode streamSseTo(String prompt, IshClient.FrameConsumer onFrame) {
+    return client.streamSseTo(prompted(prompt), onFrame, (IshClient.CancellationToken) null);
   }
 
-  /** Streams the run's SSE frames to onFrame on the calling thread and returns the run result. (this agent's request with another prompt, cancellable; see IshClient#streamSse). */
-  public JsonNode streamSse(String prompt, Consumer<String> onFrame, IshClient.CancellationToken token) {
-    return client.streamSse(prompted(prompt), onFrame, token);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (this agent's request with another prompt, cancellable; see IshClient#streamSseTo). */
+  public JsonNode streamSseTo(String prompt, IshClient.FrameConsumer onFrame, IshClient.CancellationToken token) {
+    return client.streamSseTo(prompted(prompt), onFrame, token);
   }
 
-  /** streamSse with a callback on a worker thread; the future completes with the run result. (this agent's request; see IshClient#streamSseAsync). */
-  public CompletableFuture<JsonNode> streamSseAsync(Consumer<String> onFrame) {
-    return client.streamSseAsync(request, onFrame, (IshClient.CancellationToken) null);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (async) (this agent's request; see IshClient#streamSseToAsync). */
+  public CompletableFuture<JsonNode> streamSseToAsync(IshClient.FrameConsumer onFrame) {
+    return client.streamSseToAsync(request, onFrame, (IshClient.CancellationToken) null);
   }
 
-  /** streamSse with a callback on a worker thread; the future completes with the run result. (this agent's request, cancellable; see IshClient#streamSseAsync). */
-  public CompletableFuture<JsonNode> streamSseAsync(Consumer<String> onFrame, IshClient.CancellationToken token) {
-    return client.streamSseAsync(request, onFrame, token);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (async) (this agent's request, cancellable; see IshClient#streamSseToAsync). */
+  public CompletableFuture<JsonNode> streamSseToAsync(IshClient.FrameConsumer onFrame, IshClient.CancellationToken token) {
+    return client.streamSseToAsync(request, onFrame, token);
   }
 
-  /** streamSse with a callback on a worker thread; the future completes with the run result. (this agent's request with another prompt; see IshClient#streamSseAsync). */
-  public CompletableFuture<JsonNode> streamSseAsync(String prompt, Consumer<String> onFrame) {
-    return client.streamSseAsync(prompted(prompt), onFrame, (IshClient.CancellationToken) null);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (async) (this agent's request with another prompt; see IshClient#streamSseToAsync). */
+  public CompletableFuture<JsonNode> streamSseToAsync(String prompt, IshClient.FrameConsumer onFrame) {
+    return client.streamSseToAsync(prompted(prompt), onFrame, (IshClient.CancellationToken) null);
   }
 
-  /** streamSse with a callback on a worker thread; the future completes with the run result. (this agent's request with another prompt, cancellable; see IshClient#streamSseAsync). */
-  public CompletableFuture<JsonNode> streamSseAsync(String prompt, Consumer<String> onFrame, IshClient.CancellationToken token) {
-    return client.streamSseAsync(prompted(prompt), onFrame, token);
+  /** Delivers each Server-Sent Events frame to on_frame in order and returns the run result. (async) (this agent's request with another prompt, cancellable; see IshClient#streamSseToAsync). */
+  public CompletableFuture<JsonNode> streamSseToAsync(String prompt, IshClient.FrameConsumer onFrame, IshClient.CancellationToken token) {
+    return client.streamSseToAsync(prompted(prompt), onFrame, token);
   }
 
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request; see IshClient#runWithPolicy). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (this agent's request; see IshClient#runWithPolicy). */
   public JsonNode runWithPolicy(IshClient.PolicyEvaluator policy) {
     return client.runWithPolicy(request, policy, (IshClient.CancellationToken) null);
   }
 
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request, cancellable; see IshClient#runWithPolicy). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (this agent's request, cancellable; see IshClient#runWithPolicy). */
   public JsonNode runWithPolicy(IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.runWithPolicy(request, policy, token);
   }
 
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request with another prompt; see IshClient#runWithPolicy). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (this agent's request with another prompt; see IshClient#runWithPolicy). */
   public JsonNode runWithPolicy(String prompt, IshClient.PolicyEvaluator policy) {
     return client.runWithPolicy(prompted(prompt), policy, (IshClient.CancellationToken) null);
   }
 
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request with another prompt, cancellable; see IshClient#runWithPolicy). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (this agent's request with another prompt, cancellable; see IshClient#runWithPolicy). */
   public JsonNode runWithPolicy(String prompt, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.runWithPolicy(prompted(prompt), policy, token);
   }
 
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request; see IshClient#runWithPolicyAsync). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (async) (this agent's request; see IshClient#runWithPolicyAsync). */
   public CompletableFuture<JsonNode> runWithPolicyAsync(IshClient.PolicyEvaluator policy) {
     return client.runWithPolicyAsync(request, policy, (IshClient.CancellationToken) null);
   }
 
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request, cancellable; see IshClient#runWithPolicyAsync). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (async) (this agent's request, cancellable; see IshClient#runWithPolicyAsync). */
   public CompletableFuture<JsonNode> runWithPolicyAsync(IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.runWithPolicyAsync(request, policy, token);
   }
 
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt; see IshClient#runWithPolicyAsync). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (async) (this agent's request with another prompt; see IshClient#runWithPolicyAsync). */
   public CompletableFuture<JsonNode> runWithPolicyAsync(String prompt, IshClient.PolicyEvaluator policy) {
     return client.runWithPolicyAsync(prompted(prompt), policy, (IshClient.CancellationToken) null);
   }
 
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt, cancellable; see IshClient#runWithPolicyAsync). */
+  /** Runs the agent with a host policy callback answering Rust's policy decisions. (async) (this agent's request with another prompt, cancellable; see IshClient#runWithPolicyAsync). */
   public CompletableFuture<JsonNode> runWithPolicyAsync(String prompt, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.runWithPolicyAsync(prompted(prompt), policy, token);
   }
 
-  /** stream with a callback and a host policy; returns the run result. (this agent's request; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (this agent's request; see IshClient#streamWithPolicy). */
+  public JsonNode streamWithPolicy(IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy) {
     return client.streamWithPolicy(request, onEvent, policy, (IshClient.CancellationToken) null);
   }
 
-  /** stream with a callback and a host policy; returns the run result. (this agent's request, cancellable; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (this agent's request, cancellable; see IshClient#streamWithPolicy). */
+  public JsonNode streamWithPolicy(IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.streamWithPolicy(request, onEvent, policy, token);
   }
 
-  /** stream with a callback and a host policy; returns the run result. (this agent's request with another prompt; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(String prompt, Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (this agent's request with another prompt; see IshClient#streamWithPolicy). */
+  public JsonNode streamWithPolicy(String prompt, IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy) {
     return client.streamWithPolicy(prompted(prompt), onEvent, policy, (IshClient.CancellationToken) null);
   }
 
-  /** stream with a callback and a host policy; returns the run result. (this agent's request with another prompt, cancellable; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(String prompt, Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (this agent's request with another prompt, cancellable; see IshClient#streamWithPolicy). */
+  public JsonNode streamWithPolicy(String prompt, IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.streamWithPolicy(prompted(prompt), onEvent, policy, token);
   }
 
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (async) (this agent's request; see IshClient#streamWithPolicyAsync). */
+  public CompletableFuture<JsonNode> streamWithPolicyAsync(IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy) {
     return client.streamWithPolicyAsync(request, onEvent, policy, (IshClient.CancellationToken) null);
   }
 
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request, cancellable; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (async) (this agent's request, cancellable; see IshClient#streamWithPolicyAsync). */
+  public CompletableFuture<JsonNode> streamWithPolicyAsync(IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.streamWithPolicyAsync(request, onEvent, policy, token);
   }
 
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(String prompt, Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (async) (this agent's request with another prompt; see IshClient#streamWithPolicyAsync). */
+  public CompletableFuture<JsonNode> streamWithPolicyAsync(String prompt, IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy) {
     return client.streamWithPolicyAsync(prompted(prompt), onEvent, policy, (IshClient.CancellationToken) null);
   }
 
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt, cancellable; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(String prompt, Consumer<JsonNode> onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
-    return client.streamWithPolicyAsync(prompted(prompt), onEvent, policy, token);
-  }
-
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request; see IshClient#runWithPolicy). */
-  public JsonNode runWithPolicy(DataPlanePolicyEngine policy) {
-    return client.runWithPolicy(request, policy, (IshClient.CancellationToken) null);
-  }
-
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request, cancellable; see IshClient#runWithPolicy). */
-  public JsonNode runWithPolicy(DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
-    return client.runWithPolicy(request, policy, token);
-  }
-
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request with another prompt; see IshClient#runWithPolicy). */
-  public JsonNode runWithPolicy(String prompt, DataPlanePolicyEngine policy) {
-    return client.runWithPolicy(prompted(prompt), policy, (IshClient.CancellationToken) null);
-  }
-
-  /** run with a host policy answering Rust's policy decisions (a failure fails the run closed). (this agent's request with another prompt, cancellable; see IshClient#runWithPolicy). */
-  public JsonNode runWithPolicy(String prompt, DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
-    return client.runWithPolicy(prompted(prompt), policy, token);
-  }
-
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request; see IshClient#runWithPolicyAsync). */
-  public CompletableFuture<JsonNode> runWithPolicyAsync(DataPlanePolicyEngine policy) {
-    return client.runWithPolicyAsync(request, policy, (IshClient.CancellationToken) null);
-  }
-
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request, cancellable; see IshClient#runWithPolicyAsync). */
-  public CompletableFuture<JsonNode> runWithPolicyAsync(DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
-    return client.runWithPolicyAsync(request, policy, token);
-  }
-
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt; see IshClient#runWithPolicyAsync). */
-  public CompletableFuture<JsonNode> runWithPolicyAsync(String prompt, DataPlanePolicyEngine policy) {
-    return client.runWithPolicyAsync(prompted(prompt), policy, (IshClient.CancellationToken) null);
-  }
-
-  /** runWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt, cancellable; see IshClient#runWithPolicyAsync). */
-  public CompletableFuture<JsonNode> runWithPolicyAsync(String prompt, DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
-    return client.runWithPolicyAsync(prompted(prompt), policy, token);
-  }
-
-  /** stream with a callback and a host policy; returns the run result. (this agent's request; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy) {
-    return client.streamWithPolicy(request, onEvent, policy, (IshClient.CancellationToken) null);
-  }
-
-  /** stream with a callback and a host policy; returns the run result. (this agent's request, cancellable; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
-    return client.streamWithPolicy(request, onEvent, policy, token);
-  }
-
-  /** stream with a callback and a host policy; returns the run result. (this agent's request with another prompt; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(String prompt, Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy) {
-    return client.streamWithPolicy(prompted(prompt), onEvent, policy, (IshClient.CancellationToken) null);
-  }
-
-  /** stream with a callback and a host policy; returns the run result. (this agent's request with another prompt, cancellable; see IshClient#streamWithPolicy). */
-  public JsonNode streamWithPolicy(String prompt, Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
-    return client.streamWithPolicy(prompted(prompt), onEvent, policy, token);
-  }
-
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy) {
-    return client.streamWithPolicyAsync(request, onEvent, policy, (IshClient.CancellationToken) null);
-  }
-
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request, cancellable; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
-    return client.streamWithPolicyAsync(request, onEvent, policy, token);
-  }
-
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(String prompt, Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy) {
-    return client.streamWithPolicyAsync(prompted(prompt), onEvent, policy, (IshClient.CancellationToken) null);
-  }
-
-  /** streamWithPolicy on a worker thread; the policy may complete asynchronously. (this agent's request with another prompt, cancellable; see IshClient#streamWithPolicyAsync). */
-  public CompletableFuture<JsonNode> streamWithPolicyAsync(String prompt, Consumer<JsonNode> onEvent, DataPlanePolicyEngine policy, IshClient.CancellationToken token) {
+  /** Streams events to on_event with a host policy callback answering Rust's policy decisions. (async) (this agent's request with another prompt, cancellable; see IshClient#streamWithPolicyAsync). */
+  public CompletableFuture<JsonNode> streamWithPolicyAsync(String prompt, IshClient.EventConsumer onEvent, IshClient.PolicyEvaluator policy, IshClient.CancellationToken token) {
     return client.streamWithPolicyAsync(prompted(prompt), onEvent, policy, token);
   }
 
   /** Registers on this agent's request (see IshClient.AgentRequest#addTool); returns this agent. */
-  public Agent addTool(IshClient.AgentTool tool) {
+  public Agent addTool(IshClient.Tool tool) {
     request.addTool(tool);
     return this;
   }
 
   /** Registers on this agent's request (see IshClient.AgentRequest#addTools); returns this agent. */
-  public Agent addTools(Collection<IshClient.AgentTool> tools) {
+  public Agent addTools(Collection<IshClient.Tool> tools) {
     request.addTools(tools);
     return this;
   }
 
   /** Registers on this agent's request (see IshClient.AgentRequest#addWorkflow); returns this agent. */
-  public Agent addWorkflow(IshClient.AgentTool workflow) {
+  public Agent addWorkflow(IshClient.Tool workflow) {
+    request.addWorkflow(workflow);
+    return this;
+  }
+
+  /** Registers on this agent's request (see IshClient.AgentRequest#addWorkflow); returns this agent. */
+  public Agent addWorkflow(IshClient.Workflow workflow) {
     request.addWorkflow(workflow);
     return this;
   }
 
   /** Registers on this agent's request (see IshClient.AgentRequest#addWorkflows); returns this agent. */
-  public Agent addWorkflows(Collection<IshClient.AgentTool> workflows) {
+  public Agent addWorkflows(Collection<IshClient.Tool> workflows) {
     request.addWorkflows(workflows);
     return this;
   }
 
   /** Registers on this agent's request (see IshClient.AgentRequest#addSubagent); returns this agent. */
-  public Agent addSubagent(IshClient.AgentSubagent subagent) {
+  public Agent addSubagent(IshClient.SubagentDefinition subagent) {
+    request.addSubagent(subagent);
+    return this;
+  }
+
+  /** Registers on this agent's request (see IshClient.AgentRequest#addSubagent); returns this agent. */
+  public Agent addSubagent(IshClient.HostSubagent subagent) {
+    request.addSubagent(subagent);
+    return this;
+  }
+
+  /** Registers on this agent's request (see IshClient.AgentRequest#addSubagent); returns this agent. */
+  public Agent addSubagent(IshClient.Subagent subagent) {
     request.addSubagent(subagent);
     return this;
   }
 
   /** Registers on this agent's request (see IshClient.AgentRequest#addSubagents); returns this agent. */
-  public Agent addSubagents(Collection<IshClient.AgentSubagent> subagents) {
+  public Agent addSubagents(Collection<?> subagents) {
     request.addSubagents(subagents);
     return this;
   }
@@ -417,7 +360,7 @@ public final class Agent implements AutoCloseable {
   /** The resume claim Rust keeps for a snapshot of this agent's persistence store (persistence.snapshot.get_resume_claim on
    * the request's persistence_handle), or null when there is none. */
   public PersistenceSnapshotGetResumeClaimResponseClaim getResumeClaim(String snapshotId) {
-    return client.ops().persistenceSnapshotGetResumeClaim(PersistenceSnapshotGetResumeClaimRequest.builder().handle(persistenceHandle())
+    return client.persistenceSnapshotGetResumeClaim(PersistenceSnapshotGetResumeClaimRequest.builder().handle(persistenceHandle())
         .snapshotId(Objects.requireNonNull(snapshotId, "snapshotId")).build()).claim();
   }
 
@@ -445,8 +388,4 @@ public final class Agent implements AutoCloseable {
   private IshClient.AgentRequest prompted(String prompt) {
     return request.withUserPrompt(Objects.requireNonNull(prompt, "prompt"));
   }
-
-  /** The agent owns no native resource. */
-  @Override
-  public void close() {}
 }

@@ -29,7 +29,7 @@
   },
   {
    "stmt": [
-    "from ish.abi import abi_invoke"
+    "from ish.functions import abi_invoke"
    ]
   },
   {
@@ -40,57 +40,6 @@
   {
    "stmt": [
     "from .types import _BaseTypeMixin"
-   ]
-  },
-  {
-   "class": "AsyncJob",
-   "decorators": [
-    "dataclass(slots=True)"
-   ],
-   "bases": "(_BaseTypeMixin)",
-   "items": [
-    {
-     "stmt": [
-      "job_id: str"
-     ]
-    },
-    {
-     "stmt": [
-      "subagent_name: str"
-     ]
-    },
-    {
-     "stmt": [
-      "prompt: str"
-     ]
-    },
-    {
-     "stmt": [
-      "started_at: float"
-     ]
-    },
-    {
-     "stmt": [
-      "status: Literal[\"running\", \"completed\", \"failed\", \"cancelled\", \"interrupted\"] = (",
-      "    \"running\"",
-      ")"
-     ]
-    },
-    {
-     "stmt": [
-      "result: Optional[str] = None"
-     ]
-    },
-    {
-     "stmt": [
-      "error: Optional[str] = None"
-     ]
-    },
-    {
-     "stmt": [
-      "completed_at: Optional[float] = None"
-     ]
-    }
    ]
   },
   {
@@ -109,6 +58,28 @@
      "glue": "AsyncDelegationFleet.__init__"
     },
     {
+     "def": "handle",
+     "decorators": [
+      "property"
+     ],
+     "sig": "(self) -> str",
+     "body": [
+      "\"\"\"The Rust fleet handle.\"\"\"",
+      "return self._handle"
+     ]
+    },
+    {
+     "def": "store_handle",
+     "decorators": [
+      "property"
+     ],
+     "sig": "(self) -> str",
+     "body": [
+      "\"\"\"The fleet's job store handle, usable with the async_jobs.* operations until close.\"\"\"",
+      "return self._store_handle"
+     ]
+    },
+    {
      "glue": "AsyncDelegationFleet.register_subagent"
     },
     {
@@ -116,7 +87,7 @@
      "sig": "(self) -> list[Tool]",
      "body": [
       "definitions = abi_invoke(Op.AsyncFleetToolDefinitions, {\"handle\": self._handle})[\"tools\"]",
-      "return _ish_core._descriptor_tools(Tool, definitions, _ish_core._operation_tool_call(abi_invoke))"
+      "return Tool.from_descriptors(definitions)"
      ]
     },
     {
@@ -151,6 +122,14 @@
     },
     {
      "def": "drain",
+     "sig": "(self, timeout_seconds: Optional[float] = None) -> dict[str, Any]",
+     "body": [
+      "\"\"\"Wait until no job runs or `timeout_seconds` (Rust's default when None) elapsed: {idle, running}.\"\"\"",
+      "return abi_invoke(Op.AsyncFleetDrain, _ish_core._drop({\"handle\": self._handle, \"timeout_seconds\": timeout_seconds}))"
+     ]
+    },
+    {
+     "def": "drain_async",
      "async": true,
      "sig": "(self, timeout_seconds: Optional[float] = None) -> dict[str, Any]",
      "body": [
@@ -160,6 +139,9 @@
     },
     {
      "glue": "AsyncDelegationFleet.close"
+    },
+    {
+     "glue": "AsyncDelegationFleet.close_async"
     },
     {
      "def": "__aenter__",
@@ -174,7 +156,7 @@
      "async": true,
      "sig": "(self, *_: Any) -> None",
      "body": [
-      "await self.close()"
+      "await self.close_async()"
      ]
     }
    ]

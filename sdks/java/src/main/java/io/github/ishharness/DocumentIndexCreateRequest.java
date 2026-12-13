@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param formatHint the format_hint member (optional)
+ * @param fullReadChars Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+ * @param handle the handle member (optional)
+ * @param maxOutputChars Longest tool output in characters; omitted/null keeps the Rust default (9000).
+ * @param maxReadLines Most lines one read returns; omitted/null keeps the Rust default (80).
+ * @param source the source member
+ */
 public record DocumentIndexCreateRequest(
     @JsonProperty("format_hint") @JsonInclude(JsonInclude.Include.NON_NULL) String formatHint,
     @JsonProperty("full_read_chars") @JsonInclude(JsonInclude.Include.NON_NULL) Long fullReadChars,
@@ -14,12 +23,20 @@ public record DocumentIndexCreateRequest(
     @JsonProperty("max_read_lines") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxReadLines,
     @JsonProperty("source") @JsonInclude(JsonInclude.Include.ALWAYS) String source
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.formatHint = formatHint;
@@ -40,36 +57,79 @@ public record DocumentIndexCreateRequest(
     private Long maxReadLines;
     private String source = "";
 
+    private Builder() {}
+
+    /**
+     * Sets formatHint.
+     *
+     * @param value the format_hint member (optional)
+     * @return this builder
+     */
     public Builder formatHint(String value) {
       this.formatHint = value;
       return this;
     }
 
+    /**
+     * Sets fullReadChars.
+     *
+     * @param value Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+     * @return this builder
+     */
     public Builder fullReadChars(Long value) {
       this.fullReadChars = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member (optional)
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets maxOutputChars.
+     *
+     * @param value Longest tool output in characters; omitted/null keeps the Rust default (9000).
+     * @return this builder
+     */
     public Builder maxOutputChars(Long value) {
       this.maxOutputChars = value;
       return this;
     }
 
+    /**
+     * Sets maxReadLines.
+     *
+     * @param value Most lines one read returns; omitted/null keeps the Rust default (80).
+     * @return this builder
+     */
     public Builder maxReadLines(Long value) {
       this.maxReadLines = value;
       return this;
     }
 
+    /**
+     * Sets source.
+     *
+     * @param value the source member
+     * @return this builder
+     */
     public Builder source(String value) {
       this.source = value;
       return this;
     }
 
+    /**
+     * Builds the DocumentIndexCreateRequest.
+     *
+     * @return the value
+     */
     public DocumentIndexCreateRequest build() {
       return new DocumentIndexCreateRequest(formatHint, fullReadChars, handle, maxOutputChars, maxReadLines, source);
     }

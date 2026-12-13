@@ -6,32 +6,35 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** An A2A message log whose endpoints are host handlers. Rust creates, routes and records messages; send routes through Rust, which
- * calls the recipient's handler. The other a2a.* operations are forwarded to the handle. */
+ * calls the recipient's handler. */
 public final class A2ARouter implements AutoCloseable {
-  private final Ops client;
-  private final A2aHandle handle;
+  private final IshClient client;
+  private final String handle;
   private final Map<String, HostHandler> endpoints = new java.util.concurrent.ConcurrentHashMap<>();
 
-  /** Creates the Rust message log; a null options is Rust's defaults. */
-  public A2ARouter(Ops client, A2aCreateRequest options) {
-    this.client = client;
-    handle = client.a2aCreateHandle(options == null ? A2aCreateRequest.builder().build() : options);
+  /** Creates the Rust message log; null limits leave Rust's defaults. */
+  public A2ARouter(IshClient client, Long maxMessages, Long maxBytes) {
+    this.client = Objects.requireNonNull(client, "client");
+    A2aCreateRequest.Builder builder = A2aCreateRequest.builder();
+    if (maxMessages != null) builder.maxMessages(maxMessages);
+    if (maxBytes != null) builder.maxBytes(maxBytes);
+    handle = client.a2aCreate(builder.build()).handle();
   }
 
   /** Creates the Rust message log with its default history limits. */
-  public A2ARouter(Ops client) {
-    this(client, null);
+  public A2ARouter(IshClient client) {
+    this(client, null, null);
   }
 
-  /** The Rust handle every operation of this router runs on. */
-  public A2aHandle handle() {
+  /** The Rust handle id every operation of this router runs on. */
+  public String handle() {
     return handle;
   }
 
   /** Registers the endpoint in Rust and serves it with handler (called with the message Rust dispatches). */
   public void registerEndpoint(String name, HostHandler handler) {
     if (handler == null) throw new IshException("endpoint handler is required");
-    handle.endpointRegister(A2aEndpointRegisterRequest.builder().name(name).build());
+    client.a2aEndpointRegister(A2aEndpointRegisterRequest.builder().handle(handle).name(name).build());
     endpoints.put(name, handler);
   }
 
@@ -42,7 +45,7 @@ public final class A2ARouter implements AutoCloseable {
 
   /** Removes the endpoint in Rust and drops its handler; reports whether Rust knew the endpoint. */
   public boolean unregisterEndpoint(String name) {
-    A2aEndpointUnregisterResponse out = handle.endpointUnregister(A2aEndpointUnregisterRequest.builder().name(name).build());
+    A2aEndpointUnregisterResponse out = client.a2aEndpointUnregister(A2aEndpointUnregisterRequest.builder().handle(handle).name(name).build());
     endpoints.remove(name);
     return Boolean.TRUE.equals(out.removed());
   }
@@ -55,7 +58,7 @@ public final class A2ARouter implements AutoCloseable {
 
   /** send with a cancellation token: cancelling it cancels the call in Rust. */
   public A2aMessageSendResponse send(Map<String, Object> message, Cancellation cancellation) {
-    return client.a2aMessageSend(A2aMessageSendRequest.builder().handle(handle.id()).message(message).build(), Map.copyOf(endpoints), cancellation);
+    return client.a2aMessageSend(A2aMessageSendRequest.builder().handle(handle).message(message).build(), new HostHandlers(endpoints), cancellation);
   }
 
   /** send on a worker thread: its handlers may complete asynchronously; cancelling the future or the cancellation cancels the call in Rust. */
@@ -76,8 +79,7 @@ public final class A2ARouter implements AutoCloseable {
 
   /** request with a cancellation: cancelling it cancels the call in Rust. */
   public A2aMessageSendResponse request(String sender, String recipient, String action, Object payload, Cancellation cancellation) {
-    Object message = createMessage(A2aMessageCreateRequest.builder().sender(sender).recipient(recipient).action(action).payload(payload).build()).message();
-    return send(IshJson.MAPPER.convertValue(message, JSON_OBJECT), cancellation);
+    return send(createMessage(sender, recipient, action, payload, null), cancellation);
   }
 
   /** request on a worker thread: its handlers may complete asynchronously; cancelling the future or the cancellation cancels the call in Rust. */
@@ -91,67 +93,47 @@ public final class A2ARouter implements AutoCloseable {
     return requestAsync(sender, recipient, action, payload, null);
   }
 
-  private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> JSON_OBJECT = new com.fasterxml.jackson.core.type.TypeReference<>() {};
-
-  /** Calls 'a2a.clear' with this router's handle. */
-  public A2aClearResponse clear(A2aClearRequest req) {
-    return handle.clear(req);
+  /** Asks Rust to build a message (identity and timestamp are Rust's) and returns it for send. */
+  public Map<String, Object> createMessage(String sender, String recipient, String action, Object payload, String correlationId) {
+    A2aMessageCreateRequest.Builder builder = A2aMessageCreateRequest.builder().handle(handle).sender(sender).recipient(recipient).action(action).payload(payload);
+    if (correlationId != null) builder.correlationId(correlationId);
+    return IshJson.MAPPER.convertValue(client.a2aMessageCreate(builder.build()).message(), JSON_OBJECT);
   }
 
-  /** Calls 'a2a.clear' with this router's handle and no other member. */
-  public A2aClearResponse clear() {
-    return handle.clear();
+  /** Records and routes a message in Rust without running a handler; returns Rust's routing answer. */
+  public A2aMessageRouteResponse route(Map<String, Object> message) {
+    return client.a2aMessageRoute(A2aMessageRouteRequest.builder().handle(handle).message(message).build());
   }
 
-  /** Calls 'a2a.history' with this router's handle. */
-  public A2aHistoryResponse history(A2aHistoryRequest req) {
-    return handle.history(req);
+  /** Appends a message to the Rust log; false when Rust refuses it. */
+  public boolean appendMessage(Map<String, Object> message) {
+    return client.a2aMessageAppend(A2aMessageAppendRequest.builder().handle(handle).message(message).build()).appended();
   }
 
-  /** Calls 'a2a.history' with this router's handle and no other member. */
-  public A2aHistoryResponse history() {
-    return handle.history();
+  /** The logged messages, optionally of one correlation id (null: all) and at most limit of them (null: Rust's default). */
+  public List<Object> history(String correlationId, Long limit) {
+    A2aHistoryRequest.Builder builder = A2aHistoryRequest.builder().handle(handle);
+    if (correlationId != null) builder.correlationId(correlationId);
+    if (limit != null) builder.limit(limit);
+    return List.copyOf(client.a2aHistory(builder.build()).messages());
   }
 
-  /** Calls 'a2a.message.append' with this router's handle. */
-  public A2aMessageAppendResponse appendMessage(A2aMessageAppendRequest req) {
-    return handle.messageAppend(req);
-  }
-
-  /** Calls 'a2a.message.append' with this router's handle and no other member. */
-  public A2aMessageAppendResponse appendMessage() {
-    return handle.messageAppend();
-  }
-
-  /** Calls 'a2a.message.create' with this router's handle. */
-  public A2aMessageCreateResponse createMessage(A2aMessageCreateRequest req) {
-    return handle.messageCreate(req);
-  }
-
-  /** Calls 'a2a.message.create' with this router's handle and no other member. */
-  public A2aMessageCreateResponse createMessage() {
-    return handle.messageCreate();
-  }
-
-  /** Calls 'a2a.message.route' with this router's handle. */
-  public A2aMessageRouteResponse route(A2aMessageRouteRequest req) {
-    return handle.messageRoute(req);
-  }
-
-  /** Calls 'a2a.stats' with this router's handle. */
-  public A2aStatsResponse stats(A2aStatsRequest req) {
-    return handle.stats(req);
-  }
-
-  /** Calls 'a2a.stats' with this router's handle and no other member. */
+  /** Rust's message log statistics. */
   public A2aStatsResponse stats() {
-    return handle.stats();
+    return client.a2aStats(A2aStatsRequest.builder().handle(handle).build());
   }
+
+  /** Empties the Rust message log. */
+  public void clear() {
+    client.a2aClear(A2aClearRequest.builder().handle(handle).build());
+  }
+
+  private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> JSON_OBJECT = new com.fasterxml.jackson.core.type.TypeReference<>() {};
 
   /** Releases the Rust handle and drops every endpoint handler. */
   @Override
   public void close() {
-    handle.close();
+    client.closeHandle(handle);
     endpoints.clear();
   }
 }

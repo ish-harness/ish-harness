@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) blocking_call_in_async_context (crates/ish-core/schemas/error-codes.json). A blocking call was made on a thread that is running an asynchronous event loop (for example a running asyncio loop), where it would block the loop that serves its own asynchronous work. The SDK refuses it through operation host.blocking_call_in_async_context before the call starts; use the asynchronous form of the call. details: call (the refused call's name). */
+/** The failure of error code(s) blocking_call_in_async_context (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A blocking call was made on a thread that is running an asynchronous event loop (for example a running asyncio loop), where it would block the loop that serves its own asynchronous work. The SDK refuses it through operation host.blocking_call_in_async_context before the call starts; use the asynchronous form of the call. details: call (the refused call's name). */
 public final class BlockingCallInAsyncContextException extends IshException {
   private static final long serialVersionUID = 1L;
 

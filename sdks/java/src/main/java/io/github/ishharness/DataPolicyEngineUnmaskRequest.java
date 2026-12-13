@@ -5,23 +5,40 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param argumentPath the argument_path member (optional)
+ * @param failClosed the fail_closed member (optional)
+ * @param handle the handle member
+ * @param maskerHandle security.masker.create handle
+ * @param principal the principal member (optional)
+ * @param targetTool the target_tool member (optional)
+ * @param value Any JSON value; strings are unmasked recursively
+ */
 public record DataPolicyEngineUnmaskRequest(
     @JsonProperty("argument_path") @JsonInclude(JsonInclude.Include.NON_NULL) String argumentPath,
     @JsonProperty("fail_closed") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean failClosed,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("masker_handle") @JsonInclude(JsonInclude.Include.ALWAYS) String maskerHandle,
     @JsonProperty("principal") @JsonInclude(JsonInclude.Include.NON_NULL) String principal,
-    @JsonProperty("registered_handlers") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> registeredHandlers,
     @JsonProperty("target_tool") @JsonInclude(JsonInclude.Include.NON_NULL) String targetTool,
     @JsonProperty("value") @JsonInclude(JsonInclude.Include.NON_NULL) Object value
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.argumentPath = argumentPath;
@@ -29,7 +46,6 @@ public record DataPolicyEngineUnmaskRequest(
     $b.handle = handle;
     $b.maskerHandle = maskerHandle;
     $b.principal = principal;
-    $b.registeredHandlers = registeredHandlers;
     $b.targetTool = targetTool;
     $b.value = value;
     return $b;
@@ -42,52 +58,95 @@ public record DataPolicyEngineUnmaskRequest(
     private String handle = "";
     private String maskerHandle = "";
     private String principal;
-    private List<String> registeredHandlers;
     private String targetTool;
     private Object value;
 
+    private Builder() {}
+
+    /**
+     * Sets argumentPath.
+     *
+     * @param value the argument_path member (optional)
+     * @return this builder
+     */
     public Builder argumentPath(String value) {
       this.argumentPath = value;
       return this;
     }
 
+    /**
+     * Sets failClosed.
+     *
+     * @param value the fail_closed member (optional)
+     * @return this builder
+     */
     public Builder failClosed(Boolean value) {
       this.failClosed = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets maskerHandle.
+     *
+     * @param value security.masker.create handle
+     * @return this builder
+     */
     public Builder maskerHandle(String value) {
       this.maskerHandle = value;
       return this;
     }
 
+    /**
+     * Sets principal.
+     *
+     * @param value the principal member (optional)
+     * @return this builder
+     */
     public Builder principal(String value) {
       this.principal = value;
       return this;
     }
 
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
+    /**
+     * Sets targetTool.
+     *
+     * @param value the target_tool member (optional)
+     * @return this builder
+     */
     public Builder targetTool(String value) {
       this.targetTool = value;
       return this;
     }
 
+    /**
+     * Sets value.
+     *
+     * @param value Any JSON value; strings are unmasked recursively
+     * @return this builder
+     */
     public Builder value(Object value) {
       this.value = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyEngineUnmaskRequest.
+     *
+     * @return the value
+     */
     public DataPolicyEngineUnmaskRequest build() {
-      return new DataPolicyEngineUnmaskRequest(argumentPath, failClosed, handle, maskerHandle, principal, registeredHandlers, targetTool, value);
+      return new DataPolicyEngineUnmaskRequest(argumentPath, failClosed, handle, maskerHandle, principal, targetTool, value);
     }
   }
 }

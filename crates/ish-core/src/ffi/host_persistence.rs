@@ -7,7 +7,9 @@
 //! and decides everything else: when each hook runs, which spans are logged
 //! (`persistence.plan_run_spans`), their ids (`sp_<entity_type>_<trace>_<index>_<6 hex>`), which
 //! messages are new to the session, and which failures are ignored (`start_trace` and
-//! `end_trace`, as in 0.1.2) or fail the run (the other three).
+//! `end_trace`, as in 0.1.2) or fail the run (the other three). A hook that answers a blocking run
+//! with a pending awaitable is not a failure of the hook but a handler the run can never complete:
+//! it ends the run with `async_handler_in_sync_call` whichever hook it is, in every SDK.
 
 use super::{
     call_host_tool_callback, plan_run_spans, run_on_shared_ffi_runtime, IshToolCallCallback,
@@ -140,11 +142,27 @@ impl HostPersistence {
             .map_err(|error| format!("host persistence {hook} returned invalid JSON: {error}"))
     }
 
+    /// The outcome of a hook whose failure is ignored: `Ok` for a failure, except a hook that
+    /// answered a blocking run with a pending awaitable (`async_handler_in_sync_call`), which ends
+    /// the run like any other hook's failure.
+    fn ignore_failure(result: Result<Option<Value>, String>) -> Result<(), String> {
+        match result {
+            Err(error)
+                if super::host_failure::outcome_of(&error).is_some_and(|outcome| {
+                    outcome.code == ish_data_plane::host_error::ASYNC_HANDLER_IN_SYNC_CALL
+                }) =>
+            {
+                Err(error)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn duration_ms(&self) -> f64 {
         self.started.elapsed().as_secs_f64() * 1000.0
     }
 
-    /// `start_trace` (a failure is ignored), then the session history the host holds for
+    /// `start_trace` (a failure is ignored, a pending answer is not), then the session history the host holds for
     /// `session_id`: the history the run continues is that history followed by the caller's.
     /// Returns `(run history, persisted session history)`.
     pub(crate) fn begin(
@@ -155,11 +173,11 @@ impl HostPersistence {
         session_id: Option<&str>,
         caller_history: Option<Vec<ChatMessage>>,
     ) -> Result<(Option<Vec<ChatMessage>>, Vec<ChatMessage>), String> {
-        let _ = self.call(
+        Self::ignore_failure(self.call(
             "start_trace",
             json!({"trace_id": trace_id, "agent_name": agent_name, "input_prompt": user_prompt,
                    "start_time": now_seconds()}),
-        );
+        ))?;
         let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {
             return Ok((caller_history, Vec::new()));
         };
@@ -180,7 +198,7 @@ impl HostPersistence {
     }
 
     /// After a successful run: one `log_span` per planned span of the run's new messages, then
-    /// `end_trace` (a failure is ignored), then `save_session_message` for each message the
+    /// `end_trace` (a failure is ignored, a pending answer is not), then `save_session_message` for each message the
     /// session does not hold yet.
     #[allow(clippy::too_many_arguments)] // The run facts the 0.1.2 finalizer read.
     pub(crate) fn finish(
@@ -229,12 +247,12 @@ impl HostPersistence {
                        "input_payload": {}, "output_payload": span["output"]}),
             )?;
         }
-        let _ = self.call(
+        Self::ignore_failure(self.call(
             "end_trace",
             json!({"trace_id": trace_id,
                    "output_response": result.get("content").cloned().unwrap_or_else(|| json!("")),
                    "end_time": now_seconds(), "duration_ms": self.duration_ms()}),
-        );
+        ))?;
         let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {
             return Ok(());
         };

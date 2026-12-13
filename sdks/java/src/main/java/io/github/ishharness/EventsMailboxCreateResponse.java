@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param handle the handle member
+ * @param quota The flow-control limits in effect, defaults included.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsMailboxCreateResponse(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("quota") @JsonInclude(JsonInclude.Include.ALWAYS) EventsMailboxCreateResponseQuota quota
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -29,16 +42,35 @@ public record EventsMailboxCreateResponse(
     private String handle = "";
     private EventsMailboxCreateResponseQuota quota;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets quota.
+     *
+     * @param value The flow-control limits in effect, defaults included.
+     * @return this builder
+     */
     public Builder quota(EventsMailboxCreateResponseQuota value) {
       this.quota = value;
       return this;
     }
 
+    /**
+     * Builds the EventsMailboxCreateResponse.
+     *
+     * @return the value
+     */
     public EventsMailboxCreateResponse build() {
       return new EventsMailboxCreateResponse(handle, quota);
     }

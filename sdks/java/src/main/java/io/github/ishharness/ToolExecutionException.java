@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) tool_execution (crates/ish-core/schemas/error-codes.json). agent.run: a tool failed fatally. details: kind, message. */
+/** The failure of error code(s) tool_execution (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a tool failed fatally. details: kind, message. */
 public final class ToolExecutionException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -28,7 +28,7 @@ public final class ToolExecutionException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

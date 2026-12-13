@@ -19,7 +19,7 @@ public static class PortAsyncHandlerTests
         Raw(new { jsonrpc = "2.0", id, method = "tools/call", @params = new { name, arguments = new { } } });
 
     [Test]
-    public static void McpAsyncHandlersAwaitAndReceiveTheirRequestsToken()
+    public static async Task McpAsyncHandlersAwaitAndReceiveTheirRequestsToken()
     {
         using var client = new IshClient();
         var server = new McpServer(client);
@@ -35,7 +35,7 @@ public static class PortAsyncHandlerTests
             seen = token;
             return ValueTask.FromResult<object?>("saw-token");
         });
-        var later = server.HandleRequest(CallTool("later"))!;
+        var later = (await server.HandleRequestAsync(CallTool("later")))!;
         Check.Equal("async-result", El(later["result"]).GetProperty("content")[0].GetProperty("text").GetString(), "awaited result");
         var answered = server.HandleRequest(CallTool("token", 2), source.Token)!;
         Check.Equal("saw-token", El(answered["result"]).GetProperty("content")[0].GetProperty("text").GetString(), "token handler result");
@@ -51,13 +51,13 @@ public static class PortAsyncHandlerTests
             catch (OperationCanceledException) { cancelled.TrySetResult(); throw; }
             return "never";
         });
-        try { server.HandleRequest(CallTool("wait", 3), midway.Token); }
+        try { await server.HandleRequestAsync(CallTool("wait", 3), midway.Token); }
         catch (IshException) { }
         Check.That(cancelled.Task.Wait(TimeSpan.FromSeconds(10)), "cancelling the call cancels the handler's token");
     }
 
     [Test]
-    public static void McpAsyncHandlerFailureIsTheHandlersFailure()
+    public static async Task McpAsyncHandlerFailureIsTheHandlersFailure()
     {
         using var client = new IshClient();
         var server = new McpServer(client);
@@ -66,7 +66,7 @@ public static class PortAsyncHandlerTests
             await Task.Yield();
             throw new InvalidOperationException("async handler exploded");
         });
-        var response = server.HandleRequest(CallTool("boom"))!;
+        var response = (await server.HandleRequestAsync(CallTool("boom")))!;
         var text = Raw(response);
         Check.That(text.Contains("async handler exploded", StringComparison.Ordinal), $"failure text: {text}");
     }
@@ -86,7 +86,7 @@ public static class PortAsyncHandlerTests
             return "never";
         });
         using var source = new CancellationTokenSource();
-        var call = Task.Run(() => server.HandleRequest(CallTool("wait"), source.Token));
+        var call = server.HandleRequestAsync(CallTool("wait"), source.Token);
         Check.That(started.Task.Wait(TimeSpan.FromSeconds(10)), "the handler started");
         source.Cancel();
         Check.That(observed.Task.Wait(TimeSpan.FromSeconds(10)), "the handler observed the cancellation of the call");
@@ -95,7 +95,7 @@ public static class PortAsyncHandlerTests
     }
 
     [Test]
-    public static void McpAsyncFixedHandlerSetterWorks()
+    public static async Task McpAsyncFixedHandlerSetterWorks()
     {
         using var client = new IshClient();
         var server = new McpServer(client);
@@ -104,13 +104,13 @@ public static class PortAsyncHandlerTests
             await Task.Yield();
             return "resource-body";
         });
-        var read = server.HandleRequest(Raw(new { jsonrpc = "2.0", id = 1, method = "resources/read", @params = new { uri = "mem://a" } }))!;
+        var read = (await server.HandleRequestAsync(Raw(new { jsonrpc = "2.0", id = 1, method = "resources/read", @params = new { uri = "mem://a" } })))!;
         Check.That(Raw(read).Contains("resource-body", StringComparison.Ordinal), $"resource: {Raw(read)}");
         Check.Throws<ArgumentNullException>(() => server.AddTool(Tool("x"), (Func<JsonElement, CancellationToken, ValueTask<object?>>)null!), "null async handler");
     }
 
     [Test]
-    public static void A2AAsyncEndpointHandlerRuns()
+    public static async Task A2AAsyncEndpointHandlerRuns()
     {
         using var client = new IshClient();
         using var router = new A2ARouter(client);
@@ -119,8 +119,8 @@ public static class PortAsyncHandlerTests
             await Task.Delay(20, token);
             return new { accepted = true, task = message.GetProperty("payload").GetProperty("task").GetString() };
         });
-        var created = router.CreateMessage("a", "worker", "ping", new { task = "async" }).Message;
-        var reply = router.Send(created);
+        var created = router.CreateMessage("a", "worker", "ping", new { task = "async" });
+        var reply = await router.SendAsync(created);
         Check.Equal("dispatched", El(reply.Status).GetString(), "status");
         Check.That(Raw(reply).Contains("async", StringComparison.Ordinal), $"reply: {Raw(reply)}");
     }
@@ -130,7 +130,8 @@ public static class PortAsyncHandlerTests
     {
         using var client = new IshClient();
         CancellationToken seen = default;
-        using var acp = ACPServer.Async(client, async (prompt, _, token) =>
+        using var acp = new ACPServer(client);
+        acp.SetRunner(async (prompt, _, token) =>
         {
             seen = token;
             await Task.Delay(20, token);
@@ -141,7 +142,7 @@ public static class PortAsyncHandlerTests
         var reply = acp.HandleRPC(Raw(new { jsonrpc = "2.0", id = 5, method = "session/prompt", @params = new { sessionId, prompt = "go" } }), source.Token)!.Value;
         Check.That(reply.GetRawText().Contains("async:go", StringComparison.Ordinal), $"reply: {reply}");
         Check.That(seen.CanBeCanceled, "runner token is cancellable");
-        Check.Throws<ArgumentNullException>(() => ACPServer.Async(client, null!), "runner is required");
+        Check.Throws<ArgumentNullException>(() => acp.SetRunner((Func<string, string, CancellationToken, ValueTask<string>>)null!), "runner is required");
     }
 
     [Test]

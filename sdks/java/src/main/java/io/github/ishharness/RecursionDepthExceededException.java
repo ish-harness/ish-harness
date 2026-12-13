@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) subagent_depth_exceeded (crates/ish-core/schemas/error-codes.json). A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain. */
+/** The failure of error code(s) subagent_depth_exceeded (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain. */
 public final class RecursionDepthExceededException extends IshException {
   private static final long serialVersionUID = 1L;
 

@@ -30,18 +30,23 @@
         "    CircularDelegationError,",
         "    RecursionDepthExceededError,",
         "    StreamEvent,",
-        "    current_delegation,",
+        "    _current_delegation,",
         ")"
       ]
     },
     {
       "stmt": [
-        "from .base import BasePrimitive, EntityType, Subagent, SubagentDefinition, Tool, Workflow, tool"
+        "from .base import BasePrimitive, EntityType, HostSubagent, Subagent, SubagentDefinition, Tool, Workflow, tool"
       ]
     },
     {
       "stmt": [
-        "from .runner import Runner, _current_worker_id"
+        "from .runner import Runner, RunnerOptions, RunnerRunRequest, _current_worker_id"
+      ]
+    },
+    {
+      "stmt": [
+        "from .streams import AgentStream, AsyncAgentStream, AsyncSseStream, SseStream"
       ]
     },
     {
@@ -68,11 +73,6 @@
     },
     {
       "stmt": [
-        "from ish.integrations.persistence import PersistenceProvider"
-      ]
-    },
-    {
-      "stmt": [
         "from ish.skills import (",
         "    SkillCatalog,",
         ")"
@@ -90,6 +90,9 @@
         "raw = _ish_core.ish_invoke_json_py(operation, json.dumps(payload))",
         "return _ish_core._unwrap(operation, raw)"
       ]
+    },
+    {
+      "glue": "_resolve_subagent"
     },
     {
       "glue": "_accepts_host_context"
@@ -113,7 +116,17 @@
       "glue": "_subagent_context"
     },
     {
-      "class": "Agent",
+      "stmt": [
+        "from typing import Mapping"
+      ]
+    },
+    {
+      "stmt": [
+        "import ish.client as _client"
+      ]
+    },
+    {
+      "class": "_HostAgent",
       "bases": "",
       "items": [
         {
@@ -235,7 +248,6 @@
             "    context_default_key,",
             "    circuit_breaker_threshold,",
             ")",
-            "self._closed = False",
             "(",
             "    self.primitives,",
             "    self._user_tool_names,",
@@ -253,16 +265,14 @@
             "    \"context_storage_dir\": _ish_core._or(context_storage_dir, None if context is None else getattr(context, \"storage_directory\", None)),",
             "})",
             "context_store = self._attach_initial_context()",
-            "self.runner = Runner(",
-            "    model=self.model,",
+            "self.runner = Runner(RunnerOptions(",
+            "    model=self._model,",
             "    primitives=self.primitives,",
             "    workflows=self._workflows,",
             "    persistence=self.persistence,",
             "    context_store=context_store,",
             "    context_offload=self.context_offload_config,",
             "    max_turns=self.max_turns,",
-            "    user_tool_names=self._user_tool_names,",
-            "    context_tool_names=self._context_tool_names,",
             "    data_plane_policy=self.data_plane_policy,",
             "    policy_engine=policy_engine,",
             "    auto_virtualize=self.auto_virtualize,",
@@ -294,8 +304,6 @@
             "    structured_output_retries=self.structured_output_retries,",
             "    max_unfolded_calls=self.max_unfolded_calls,",
             "    sanitize_literal_arguments=self.sanitize_literal_arguments,",
-            "    native_lifecycle=self.lifecycle,",
-            "    planner_options=self._planner_options, host_subagent_callback=self._serve_subagent, host_subagents=self._host_subagents,",
             "    lifecycle_observers=self.lifecycle_observers,",
             "    resolve_source_data_in_rust=resolve_source_data_in_rust,",
             "    skip_rust_deref=skip_rust_deref,",
@@ -304,14 +312,22 @@
             "    expected_artifacts=self.expected_artifacts,",
             "    max_artifact_retries=self.max_artifact_retries,",
             "    guardrails=self.guardrails,",
-            "    native_subagents=self._native_subagents,",
             "    max_depth=self.max_depth,",
             "    pass_by_reference=self.pass_by_reference,",
             "    preset=self.preset,",
             "    sovereign=self.sovereign,",
-            ")",
+            "    host_subagents=self._host_subagents,",
+            "))",
+            "self.runner.native_lifecycle, self.runner.planner_options, self.runner.host_subagent_callback, self.runner.native_subagents = self.lifecycle, self._planner_options, self._serve_subagent, self._native_subagents",
             "self.runner.skill_catalog = self.skill_registry",
             "self._seed_source_data(initial_source_data, inherited_source_data)"
+          ]
+        },
+        {
+          "def": "_host_agent",
+          "sig": "(self)",
+          "body": [
+            "return self"
           ]
         },
         {
@@ -324,10 +340,10 @@
           ]
         },
         {
-          "glue": "Agent._register_tools"
+          "glue": "_HostAgent._register_tools"
         },
         {
-          "glue": "Agent._register_skills"
+          "glue": "_HostAgent._register_skills"
         },
         {
           "def": "_attach_initial_context",
@@ -348,10 +364,10 @@
           ]
         },
         {
-          "glue": "Agent._wrap_tool"
+          "glue": "_HostAgent._wrap_tool"
         },
         {
-          "glue": "Agent._wrap_subagent"
+          "glue": "_HostAgent._wrap_subagent"
         },
         {
           "def": "_build_subagent_prompt",
@@ -361,7 +377,7 @@
           ]
         },
         {
-          "glue": "Agent._build_subagent_prompt_for_context"
+          "glue": "_HostAgent._build_subagent_prompt_for_context"
         },
         {
           "def": "_prepare_subagent_task",
@@ -379,21 +395,21 @@
           ]
         },
         {
-          "glue": "Agent._register_subagent_task_tool"
+          "glue": "_HostAgent._register_subagent_task_tool"
         },
         {
-          "glue": "Agent._serve_subagent"
+          "glue": "_HostAgent._serve_subagent"
         },
         {
-          "glue": "Agent._delegated"
+          "glue": "_HostAgent._delegated"
         },
         {
           "def": "_assemble_instructions",
           "sig": "(self) -> str",
           "body": [
-            "\"\"\"Rust plans the system prompt and the tool precedence; the host keeps its callbacks in Rust's order.\"\"\"",
+            "\"\"\"Rust composes the request (system prompt and tool precedence); the host keeps its callbacks in Rust's order.\"\"\"",
             "context = self.context",
-            "planned = _invoke_data(Op.AgentRequestPlan, {",
+            "composed = _invoke_data(Op.AgentRequestCompose, {\"request\": {",
             "    \"agent_name\": self.name,",
             "    \"instructions\": self.instructions,",
             "    \"tools\": [primitive._plan_descriptor(name) for name, primitive in self.primitives.items()],",
@@ -403,13 +419,12 @@
             "    \"context_keys\": self.context_keys,",
             "    \"skill_catalog_handle\": self._skill_handle,",
             "    \"max_active_skills\": self.max_active_skills,",
-            "    \"order_host_tools\": True,",
             "    **self._planner_options,",
-            "})",
-            "ordered = {name: self.primitives[name] for name in planned[\"host_tool_order\"]}",
+            "}})[\"request\"]",
+            "ordered = {name: self.primitives[name] for name in composed[\"registered_tools\"]}",
             "self.primitives.clear()",
             "self.primitives.update(ordered)",
-            "return planned[\"system_prompt\"]"
+            "return composed[\"system_prompt\"]"
           ]
         },
         {
@@ -420,21 +435,6 @@
             "tools = {item.name: item for item in context.agent_tools(agent_name=self.name, storage_dir=getattr(context, \"storage_directory\", None))}",
             "self.primitives.update(tools)",
             "self._context_tool_names.update(tools)"
-          ]
-        },
-        {
-          "def": "_ensure_open",
-          "sig": "(self) -> None",
-          "body": [
-            "_ish_core._check_open(self, \"Agent\")"
-          ]
-        },
-        {
-          "def": "close",
-          "sig": "(self) -> None",
-          "body": [
-            "\"\"\"Mark the host wrapper closed without taking ownership of Context.\"\"\"",
-            "self._closed = True"
           ]
         },
         {
@@ -459,7 +459,7 @@
           ]
         },
         {
-          "glue": "Agent.add_subagent"
+          "glue": "_HostAgent.add_subagent"
         },
         {
           "def": "add_tools",
@@ -489,42 +489,6 @@
           ]
         },
         {
-          "def": "__enter__",
-          "sig": "(self) -> 'Agent'",
-          "body": [
-            "self._ensure_open()",
-            "return self"
-          ]
-        },
-        {
-          "def": "__exit__",
-          "sig": "(self, exc_type: Any, exc: Any, traceback: Any) -> None",
-          "body": [
-            "self.close()"
-          ]
-        },
-        {
-          "def": "model",
-          "decorators": [
-            "property"
-          ],
-          "sig": "(self)",
-          "body": [
-            "return self._model"
-          ]
-        },
-        {
-          "def": "last_history",
-          "sig": "(self) -> list[ChatMessage]",
-          "decorators": [
-            "property"
-          ],
-          "body": [
-            "\"\"\"The history of this agent's last finished run.\"\"\"",
-            "return self.runner.last_history"
-          ]
-        },
-        {
           "def": "run",
           "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AgentResult",
           "body": [
@@ -532,8 +496,7 @@
             "answer synchronously (an awaitable answer ends the run with code async_handler_in_sync_call, as in every SDK); the",
             "coroutine form is run_async. `delegation` defaults to the state of the host subagent call this run serves.\"\"\"",
             "_ish_core._refuse_on_loop(\"Agent.run\")",
-            "self._ensure_open()",
-            "return self.runner.run(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation)"
+            "return self.runner.run(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get())), cancellation=cancellation)"
           ]
         },
         {
@@ -542,55 +505,48 @@
           "body": [
             "\"\"\"One agent.run request, asynchronously (the same fields in every SDK): Rust plans, validates and runs it; `delegation` defaults to",
             "the state of the host subagent call this run serves.\"\"\"",
-            "self._ensure_open()",
             "self._bind_persistence_loop()",
-            "return await self.runner.run_async(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation)"
+            "return await self.runner.run_async(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get())), cancellation=cancellation)"
           ],
           "async": true
         },
         {
-          "glue": "Agent._bind_persistence_loop"
+          "glue": "_HostAgent._bind_persistence_loop"
         },
         {
           "def": "stream",
-          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> Iterator[StreamEvent]",
+          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AgentStream",
           "body": [
             "\"\"\"The events of the same agent.run request as run(), as Rust sends them, blocking (host handlers answer synchronously).\"\"\"",
             "_ish_core._refuse_on_loop(\"Agent.stream\")",
-            "self._ensure_open()"
-          ],
-          "yield_from": "self.runner.stream(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation)"
+            "return self.runner.stream(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get())), cancellation=cancellation)"
+          ]
         },
         {
           "def": "stream_async",
-          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AsyncIterator[StreamEvent]",
+          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AsyncAgentStream",
           "body": [
             "\"\"\"The events of the same agent.run request as run_async(), as Rust sends them.\"\"\"",
-            "self._ensure_open()",
-            "self._bind_persistence_loop()"
-          ],
-          "async": true,
-          "yield_from": "self.runner.stream_async(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation)"
+            "self._bind_persistence_loop()",
+            "return self.runner.stream_async(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get())), cancellation=cancellation)"
+          ]
         },
         {
           "def": "stream_sse",
-          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> Iterator[str]",
+          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> SseStream",
           "body": [
             "\"\"\"stream() as server-sent-event frames (StreamEvent.to_sse), blocking.\"\"\"",
-            "_ish_core._refuse_on_loop(\"Agent.stream_sse\")"
-          ],
-          "yield_from": "self.stream(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation)",
-          "yield": "_item.to_sse()"
+            "_ish_core._refuse_on_loop(\"Agent.stream_sse\")",
+            "return SseStream._of(self.stream(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation))"
+          ]
         },
         {
           "def": "stream_sse_async",
-          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AsyncIterator[str]",
+          "sig": "(self, prompt: str, trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AsyncSseStream",
           "body": [
-            "\"\"\"stream_async() as server-sent-event frames (StreamEvent.to_sse).\"\"\""
-          ],
-          "async": true,
-          "yield_from": "self.stream_async(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation)",
-          "yield": "_item.to_sse()"
+            "\"\"\"stream_async() as server-sent-event frames (StreamEvent.to_sse).\"\"\"",
+            "return AsyncSseStream._of(self.stream_async(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation))"
+          ]
         },
         {
           "def": "stream_to",
@@ -598,7 +554,7 @@
           "body": [
             "\"\"\"The push form of stream(), blocking: `on_event(event)` for each event as Rust sends it; returns the run result.\"\"\"",
             "_ish_core._refuse_on_loop(\"Agent.stream_to\")",
-            "return _ish_core._drain(self.stream(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation), on_event)"
+            "return self.runner._stream_to(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get())), on_event, cancellation=cancellation)"
           ]
         },
         {
@@ -606,7 +562,7 @@
           "sig": "(self, prompt: str, on_event: Callable[[StreamEvent], Any], trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AgentResult",
           "body": [
             "\"\"\"The push form of stream_async(): `on_event(event)` for each event (awaited when it returns an awaitable); returns the run result.\"\"\"",
-            "return await _ish_core._drain_async(self.stream_async(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation), on_event)"
+            "return await self.runner._stream_to_async(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get())), on_event, cancellation=cancellation)"
           ],
           "async": true
         },
@@ -616,7 +572,7 @@
           "body": [
             "\"\"\"The push form of stream_sse(), blocking: `on_frame(frame)` for each server-sent-event frame; returns the run result.\"\"\"",
             "_ish_core._refuse_on_loop(\"Agent.stream_sse_to\")",
-            "return _ish_core._drain(self.stream_sse(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation), on_frame)"
+            "return self.stream_to(prompt=prompt, on_event=lambda event: on_frame(event.to_sse()), trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation)"
           ]
         },
         {
@@ -624,7 +580,7 @@
           "sig": "(self, prompt: str, on_frame: Callable[[str], Any], trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AgentResult",
           "body": [
             "\"\"\"The push form of stream_sse_async(): `on_frame(frame)` for each frame (awaited when it returns an awaitable); returns the run result.\"\"\"",
-            "return await _ish_core._drain_async(self.stream_sse_async(prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation), on_frame)"
+            "return await self.stream_to_async(prompt=prompt, on_event=lambda event: on_frame(event.to_sse()), trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=delegation, cancellation=cancellation)"
           ],
           "async": true
         },
@@ -634,8 +590,7 @@
           "body": [
             "\"\"\"run() with a host policy callback for this run: `policy` gets Rust's policy request and returns a bool or a PolicyDecision (an awaitable answer ends a blocking run with code async_handler_in_sync_call); Rust validates and applies it.\"\"\"",
             "_ish_core._refuse_on_loop(\"Agent.run_with_policy\")",
-            "self._ensure_open()",
-            "return self.runner.run(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation, policy_engine=policy)"
+            "return self.runner.run(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get()), policy_engine=policy), cancellation=cancellation)"
           ]
         },
         {
@@ -643,9 +598,8 @@
           "sig": "(self, prompt: str, policy: Callable[[dict[str, Any]], Any], trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AgentResult",
           "body": [
             "\"\"\"run_async() with a host policy callback for this run: `policy` returns a bool, a PolicyDecision or an awaitable of either.\"\"\"",
-            "self._ensure_open()",
             "self._bind_persistence_loop()",
-            "return await self.runner.run_async(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation, policy_engine=policy)"
+            "return await self.runner.run_async(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get()), policy_engine=policy), cancellation=cancellation)"
           ],
           "async": true
         },
@@ -655,8 +609,7 @@
           "body": [
             "\"\"\"stream_to() with a host policy callback for this run (as run_with_policy); returns the run result.\"\"\"",
             "_ish_core._refuse_on_loop(\"Agent.stream_with_policy\")",
-            "self._ensure_open()",
-            "return _ish_core._drain(self.runner.stream(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation, policy_engine=policy), on_event)"
+            "return self.runner._stream_to(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get()), policy_engine=policy), on_event, cancellation=cancellation)"
           ]
         },
         {
@@ -664,9 +617,8 @@
           "sig": "(self, prompt: str, on_event: Callable[[StreamEvent], Any], policy: Callable[[dict[str, Any]], Any], trace_id: Optional[str]=None, history: Optional[list[ChatMessage]]=None, session_id: Optional[str]=None, expected_artifacts: Optional[list[str]]=None, artifact_barrier: Optional[bool]=None, checkpoint_run_id: Optional[str]=None, resume_checkpoint: bool=False, execution_fingerprint: Optional[str]=None, trace_context: Optional[dict[str, Any]]=None, worker_id: Optional[int]=None, approved_actions: Optional[list[dict[str, Any]]]=None, structured_output_schema: Optional[dict[str, Any]]=None, structured_output_retries: Optional[int]=None, timeout: Optional[float]=None, known_secrets: Optional[list[str]]=None, delegation: Optional[dict[str, Any]]=None, cancellation: Optional[Any]=None) -> AgentResult",
           "body": [
             "\"\"\"stream_to_async() with a host policy callback for this run (as run_with_policy_async); returns the run result.\"\"\"",
-            "self._ensure_open()",
             "self._bind_persistence_loop()",
-            "return await _ish_core._drain_async(self.runner.stream_async(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, current_delegation.get()), cancellation=cancellation, policy_engine=policy), on_event)"
+            "return await self.runner._stream_to_async(RunnerRunRequest(agent_name=self.name, system_prompt=self._assemble_instructions(), user_prompt=prompt, trace_id=trace_id, history=history, session_id=session_id, expected_artifacts=expected_artifacts, artifact_barrier=artifact_barrier, checkpoint_run_id=checkpoint_run_id, resume_checkpoint=resume_checkpoint, execution_fingerprint=execution_fingerprint, trace_context=trace_context, worker_id=worker_id, approved_actions=approved_actions, structured_output_schema=structured_output_schema, structured_output_retries=structured_output_retries, timeout=timeout, known_secrets=known_secrets, delegation=_ish_core._or(delegation, _current_delegation.get()), policy_engine=policy), on_event, cancellation=cancellation)"
           ],
           "async": true
         },
@@ -687,6 +639,236 @@
             "the agent's persistence handle): `resolution` is \"retry\" or \"completed\"; whether Rust reconciled it.\"\"\"",
             "return _invoke_data(Op.PersistenceSnapshotReconcileResume, _ish_core._drop({",
             "    \"handle\": getattr(self.persistence, \"_handle\", None), \"snapshot_id\": snapshot_id, \"resolution\": resolution,",
+            "    \"process_stopped\": process_stopped, \"safe_to_retry\": safe_to_retry,",
+            "}, (\"handle\",)))[\"reconciled\"]"
+          ]
+        }
+      ]
+    },
+    {
+      "class": "Agent",
+      "bases": "",
+      "items": [
+        {
+          "def": "__init__",
+          "sig": "(self, client: '_client.IshClient | None' = None, request: '_client.AgentRequest | Mapping[str, Any] | None' = None)",
+          "body": [
+            "\"\"\"`client` (None: a client of the process library) and the AgentRequest every call runs, with the call's",
+            "prompt as its `user_prompt`.\"\"\"",
+            "self._client = _ish_core._or(client, _client.IshClient())",
+            "self._request = _client.AgentRequest(request)"
+          ]
+        },
+        {
+          "def": "add_tool",
+          "sig": "(self, tool: Any) -> 'Agent'",
+          "body": [
+            "\"\"\"Registers one tool, as one item of the request's `tools`; returns this agent.\"\"\"",
+            "self._request.add_tool(tool)",
+            "return self"
+          ]
+        },
+        {
+          "def": "add_tools",
+          "sig": "(self, tools: list[Any]) -> 'Agent'",
+          "body": [
+            "\"\"\"Registers each tool, as add_tool does; returns this agent.\"\"\"",
+            "self._request.add_tools(tools)",
+            "return self"
+          ]
+        },
+        {
+          "def": "add_workflow",
+          "sig": "(self, workflow: Any) -> 'Agent'",
+          "body": [
+            "\"\"\"Registers one workflow, as one item of the request's `workflows`; returns this agent.\"\"\"",
+            "self._request.add_workflow(workflow)",
+            "return self"
+          ]
+        },
+        {
+          "def": "add_workflows",
+          "sig": "(self, workflows: list[Any]) -> 'Agent'",
+          "body": [
+            "\"\"\"Registers each workflow, as add_workflow does; returns this agent.\"\"\"",
+            "self._request.add_workflows(workflows)",
+            "return self"
+          ]
+        },
+        {
+          "def": "add_subagent",
+          "sig": "(self, subagent: Any) -> 'Agent'",
+          "body": [
+            "\"\"\"Registers one subagent, as one item of the request's `subagents`; returns this agent.\"\"\"",
+            "self._request.add_subagent(subagent)",
+            "return self"
+          ]
+        },
+        {
+          "def": "add_subagents",
+          "sig": "(self, subagents: list[Any]) -> 'Agent'",
+          "body": [
+            "\"\"\"Registers each subagent, as add_subagent does; returns this agent.\"\"\"",
+            "self._request.add_subagents(subagents)",
+            "return self"
+          ]
+        },
+        {
+          "def": "_host_agent",
+          "sig": "(self)",
+          "body": [
+            "return self._request._host()[0]"
+          ]
+        },
+        {
+          "def": "_call",
+          "sig": "(self, prompt: str) -> Any",
+          "body": [
+            "\"\"\"This agent's request with `prompt` as its user prompt.\"\"\"",
+            "return _client.AgentRequest({**self._request, \"user_prompt\": prompt})"
+          ]
+        },
+        {
+          "def": "run",
+          "sig": "(self, prompt: str, cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"Runs `prompt`, blocking: host handlers answer synchronously. `cancellation` cancels the run in Rust.\"\"\"",
+            "_ish_core._refuse_on_loop(\"Agent.run\")",
+            "return self._client.run(self._call(prompt), cancellation)"
+          ]
+        },
+        {
+          "def": "run_async",
+          "sig": "(self, prompt: str, cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"Runs `prompt` for a coroutine caller (host handlers may be coroutines). `cancellation` cancels the run in Rust.\"\"\"",
+            "return await self._client.run_async(self._call(prompt), cancellation)"
+          ],
+          "async": true
+        },
+        {
+          "def": "stream",
+          "sig": "(self, prompt: str, cancellation: Optional[Any]=None) -> AgentStream",
+          "body": [
+            "\"\"\"The run's events as Rust sends them, blocking (a pull iterator). `cancellation` cancels the run in Rust.\"\"\"",
+            "_ish_core._refuse_on_loop(\"Agent.stream\")",
+            "return self._client.stream(self._call(prompt), cancellation)"
+          ]
+        },
+        {
+          "def": "stream_async",
+          "sig": "(self, prompt: str, cancellation: Optional[Any]=None) -> AsyncAgentStream",
+          "body": [
+            "\"\"\"The run's events as Rust sends them (an async pull iterator). `cancellation` cancels the run in Rust.\"\"\"",
+            "return self._client.stream_async(self._call(prompt), cancellation)"
+          ]
+        },
+        {
+          "def": "stream_to",
+          "sig": "(self, prompt: str, on_event: Callable[[StreamEvent], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"The push form of stream(), blocking: `on_event(event)` for each event; returns the run result. `cancellation` cancels the run in Rust.\"\"\"",
+            "_ish_core._refuse_on_loop(\"Agent.stream_to\")",
+            "return self._client.stream_to(self._call(prompt), on_event, cancellation)"
+          ]
+        },
+        {
+          "def": "stream_to_async",
+          "sig": "(self, prompt: str, on_event: Callable[[StreamEvent], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"The push form of stream_async(): `on_event(event)` for each event (awaited when awaitable); returns the run result. `cancellation` cancels the run in Rust.\"\"\"",
+            "return await self._client.stream_to_async(self._call(prompt), on_event, cancellation)"
+          ],
+          "async": true
+        },
+        {
+          "def": "stream_sse",
+          "sig": "(self, prompt: str, cancellation: Optional[Any]=None) -> SseStream",
+          "body": [
+            "\"\"\"stream() as server-sent-event frames, blocking. `cancellation` cancels the run in Rust.\"\"\"",
+            "_ish_core._refuse_on_loop(\"Agent.stream_sse\")",
+            "return self._client.stream_sse(self._call(prompt), cancellation)"
+          ]
+        },
+        {
+          "def": "stream_sse_async",
+          "sig": "(self, prompt: str, cancellation: Optional[Any]=None) -> AsyncSseStream",
+          "body": [
+            "\"\"\"stream_async() as server-sent-event frames. `cancellation` cancels the run in Rust.\"\"\"",
+            "return self._client.stream_sse_async(self._call(prompt), cancellation)"
+          ]
+        },
+        {
+          "def": "stream_sse_to",
+          "sig": "(self, prompt: str, on_frame: Callable[[str], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"The push form of stream_sse(), blocking: `on_frame(frame)` for each frame; returns the run result. `cancellation` cancels the run in Rust.\"\"\"",
+            "_ish_core._refuse_on_loop(\"Agent.stream_sse_to\")",
+            "return self._client.stream_sse_to(self._call(prompt), on_frame, cancellation)"
+          ]
+        },
+        {
+          "def": "stream_sse_to_async",
+          "sig": "(self, prompt: str, on_frame: Callable[[str], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"The push form of stream_sse_async(): `on_frame(frame)` for each frame (awaited when awaitable); returns the run result. `cancellation` cancels the run in Rust.\"\"\"",
+            "return await self._client.stream_sse_to_async(self._call(prompt), on_frame, cancellation)"
+          ],
+          "async": true
+        },
+        {
+          "def": "run_with_policy",
+          "sig": "(self, prompt: str, policy: Callable[[dict[str, Any]], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"run() with a host policy callback: it gets Rust's policy request and returns a bool or a PolicyDecision. `cancellation` cancels the run in Rust.\"\"\"",
+            "_ish_core._refuse_on_loop(\"Agent.run_with_policy\")",
+            "return self._client.run_with_policy(self._call(prompt), policy, cancellation)"
+          ]
+        },
+        {
+          "def": "run_with_policy_async",
+          "sig": "(self, prompt: str, policy: Callable[[dict[str, Any]], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"run_async() with a host policy callback returning a bool, a PolicyDecision or an awaitable of either. `cancellation` cancels the run in Rust.\"\"\"",
+            "return await self._client.run_with_policy_async(self._call(prompt), policy, cancellation)"
+          ],
+          "async": true
+        },
+        {
+          "def": "stream_with_policy",
+          "sig": "(self, prompt: str, on_event: Callable[[StreamEvent], Any], policy: Callable[[dict[str, Any]], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"stream_to() with a host policy callback (as run_with_policy); returns the run result. `cancellation` cancels the run in Rust.\"\"\"",
+            "_ish_core._refuse_on_loop(\"Agent.stream_with_policy\")",
+            "return self._client.stream_with_policy(self._call(prompt), on_event, policy, cancellation)"
+          ]
+        },
+        {
+          "def": "stream_with_policy_async",
+          "sig": "(self, prompt: str, on_event: Callable[[StreamEvent], Any], policy: Callable[[dict[str, Any]], Any], cancellation: Optional[Any]=None) -> AgentResult",
+          "body": [
+            "\"\"\"stream_to_async() with a host policy callback (as run_with_policy_async); returns the run result. `cancellation` cancels the run in Rust.\"\"\"",
+            "return await self._client.stream_with_policy_async(self._call(prompt), on_event, policy, cancellation)"
+          ],
+          "async": true
+        },
+        {
+          "def": "get_resume_claim",
+          "sig": "(self, snapshot_id: str) -> Optional[dict[str, Any]]",
+          "body": [
+            "\"\"\"The resume claim Rust keeps for a snapshot in this agent's persistence store ({status, updated_at}), or None",
+            "(persistence.snapshot.get_resume_claim on the request's persistence_handle).\"\"\"",
+            "return _invoke_data(Op.PersistenceSnapshotGetResumeClaim, _ish_core._drop({\"handle\": getattr(self._request.get(\"persistence_handle\"), \"_handle\", self._request.get(\"persistence_handle\")), \"snapshot_id\": snapshot_id}, (\"handle\",)))[\"claim\"]"
+          ]
+        },
+        {
+          "def": "reconcile_resume",
+          "sig": "(self, snapshot_id: str, resolution: str, process_stopped: bool, *, safe_to_retry: Optional[bool]=None) -> bool",
+          "body": [
+            "\"\"\"Resolves the resume claim of a snapshot in this agent's persistence store (persistence.snapshot.reconcile_resume on",
+            "the request's persistence_handle): `resolution` is \"retry\" or \"completed\"; whether Rust reconciled it.\"\"\"",
+            "return _invoke_data(Op.PersistenceSnapshotReconcileResume, _ish_core._drop({",
+            "    \"handle\": getattr(self._request.get(\"persistence_handle\"), \"_handle\", self._request.get(\"persistence_handle\")), \"snapshot_id\": snapshot_id, \"resolution\": resolution,",
             "    \"process_stopped\": process_stopped, \"safe_to_retry\": safe_to_retry,",
             "}, (\"handle\",)))[\"reconciled\"]"
           ]

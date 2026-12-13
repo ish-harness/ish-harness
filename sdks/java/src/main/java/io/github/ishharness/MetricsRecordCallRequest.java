@@ -5,24 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param durationMs Optional; added to total_duration_ms when numeric.
+ * @param entityType the entity_type member (optional)
+ * @param handle the handle member
+ */
 public record MetricsRecordCallRequest(
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Double durationMs,
     @JsonProperty("entity_type") @JsonInclude(JsonInclude.Include.NON_NULL) String entityType,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return durationMs == null ? null : java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.durationMs = durationMs;
@@ -37,27 +45,46 @@ public record MetricsRecordCallRequest(
     private String entityType;
     private String handle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets durationMs.
+     *
+     * @param value Optional; added to total_duration_ms when numeric.
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets entityType.
+     *
+     * @param value the entity_type member (optional)
+     * @return this builder
+     */
     public Builder entityType(String value) {
       this.entityType = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
-    /** Sets {@code durationMs} from a Duration. */
-    public Builder duration(java.time.Duration value) {
-      this.durationMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Builds the MetricsRecordCallRequest.
+     *
+     * @return the value
+     */
     public MetricsRecordCallRequest build() {
       return new MetricsRecordCallRequest(durationMs, entityType, handle);
     }

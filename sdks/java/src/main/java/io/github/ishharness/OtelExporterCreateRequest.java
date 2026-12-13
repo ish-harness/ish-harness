@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param apiKey the api_key member (optional)
+ * @param disabled the disabled member (optional)
+ * @param endpoint the endpoint member (optional)
+ * @param exportTimeoutMs Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms.
+ * @param exportToMemory the export_to_memory member (optional)
+ * @param genai the genai member (optional)
+ * @param headers the headers member (optional)
+ * @param preset the preset member (optional)
+ * @param secretKey the secret_key member (optional)
+ * @param serviceName Defaults to ish-agent.
+ * @param traceExportData the trace_export_data member (optional)
+ */
 public record OtelExporterCreateRequest(
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.NON_NULL) String apiKey,
     @JsonProperty("disabled") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean disabled,
@@ -19,18 +33,20 @@ public record OtelExporterCreateRequest(
     @JsonProperty("service_name") @JsonInclude(JsonInclude.Include.NON_NULL) String serviceName,
     @JsonProperty("trace_export_data") @JsonInclude(JsonInclude.Include.NON_NULL) String traceExportData
 ) {
-  /** {@code exportTimeoutMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration exportTimeoutDuration() {
-    return exportTimeoutMs == null ? null : java.time.Duration.ofNanos((long) (exportTimeoutMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.apiKey = apiKey;
@@ -61,67 +77,134 @@ public record OtelExporterCreateRequest(
     private String serviceName;
     private String traceExportData;
 
+    private Builder() {}
+
+    /**
+     * Sets apiKey.
+     *
+     * @param value the api_key member (optional)
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets disabled.
+     *
+     * @param value the disabled member (optional)
+     * @return this builder
+     */
     public Builder disabled(Boolean value) {
       this.disabled = value;
       return this;
     }
 
+    /**
+     * Sets endpoint.
+     *
+     * @param value the endpoint member (optional)
+     * @return this builder
+     */
     public Builder endpoint(String value) {
       this.endpoint = value;
       return this;
     }
 
+    /**
+     * Sets exportTimeoutMs.
+     *
+     * @param value Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms.
+     * @return this builder
+     */
     public Builder exportTimeoutMs(Double value) {
       this.exportTimeoutMs = value;
       return this;
     }
 
+    /**
+     * Sets exportToMemory.
+     *
+     * @param value the export_to_memory member (optional)
+     * @return this builder
+     */
     public Builder exportToMemory(Boolean value) {
       this.exportToMemory = value;
       return this;
     }
 
+    /**
+     * Sets genai.
+     *
+     * @param value the genai member (optional)
+     * @return this builder
+     */
     public Builder genai(Boolean value) {
       this.genai = value;
       return this;
     }
 
+    /**
+     * Sets headers.
+     *
+     * @param value the headers member (optional)
+     * @return this builder
+     */
     public Builder headers(Map<String, String> value) {
       this.headers = value;
       return this;
     }
 
+    /**
+     * Sets preset.
+     *
+     * @param value the preset member (optional)
+     * @return this builder
+     */
     public Builder preset(String value) {
       this.preset = value;
       return this;
     }
 
+    /**
+     * Sets secretKey.
+     *
+     * @param value the secret_key member (optional)
+     * @return this builder
+     */
     public Builder secretKey(String value) {
       this.secretKey = value;
       return this;
     }
 
+    /**
+     * Sets serviceName.
+     *
+     * @param value Defaults to ish-agent.
+     * @return this builder
+     */
     public Builder serviceName(String value) {
       this.serviceName = value;
       return this;
     }
 
+    /**
+     * Sets traceExportData.
+     *
+     * @param value the trace_export_data member (optional)
+     * @return this builder
+     */
     public Builder traceExportData(String value) {
       this.traceExportData = value;
       return this;
     }
 
-    /** Sets {@code exportTimeoutMs} from a Duration. */
-    public Builder exportTimeoutDuration(java.time.Duration value) {
-      this.exportTimeoutMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Builds the OtelExporterCreateRequest.
+     *
+     * @return the value
+     */
     public OtelExporterCreateRequest build() {
       return new OtelExporterCreateRequest(apiKey, disabled, endpoint, exportTimeoutMs, exportToMemory, genai, headers, preset, secretKey, serviceName, traceExportData);
     }

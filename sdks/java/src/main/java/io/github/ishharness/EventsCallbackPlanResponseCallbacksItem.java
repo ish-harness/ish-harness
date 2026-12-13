@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param callbackId the callback_id member
+ * @param handlerLabel the handler_label member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsCallbackPlanResponseCallbacksItem(
     @JsonProperty("callback_id") @JsonInclude(JsonInclude.Include.ALWAYS) String callbackId,
     @JsonProperty("handler_label") @JsonInclude(JsonInclude.Include.ALWAYS) String handlerLabel
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.callbackId = callbackId;
@@ -29,16 +42,35 @@ public record EventsCallbackPlanResponseCallbacksItem(
     private String callbackId = "";
     private String handlerLabel = "";
 
+    private Builder() {}
+
+    /**
+     * Sets callbackId.
+     *
+     * @param value the callback_id member
+     * @return this builder
+     */
     public Builder callbackId(String value) {
       this.callbackId = value;
       return this;
     }
 
+    /**
+     * Sets handlerLabel.
+     *
+     * @param value the handler_label member
+     * @return this builder
+     */
     public Builder handlerLabel(String value) {
       this.handlerLabel = value;
       return this;
     }
 
+    /**
+     * Builds the EventsCallbackPlanResponseCallbacksItem.
+     *
+     * @return the value
+     */
     public EventsCallbackPlanResponseCallbacksItem build() {
       return new EventsCallbackPlanResponseCallbacksItem(callbackId, handlerLabel);
     }

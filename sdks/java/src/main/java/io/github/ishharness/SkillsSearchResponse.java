@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param records With `records: true`: each listed skill the catalog holds, in list order.
+ * @param skills Matching skill names.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SkillsSearchResponse(
     @JsonProperty("records") @JsonInclude(JsonInclude.Include.NON_NULL) List<SkillsSearchResponseRecordsItem> records,
     @JsonProperty("skills") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> skills
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.records = records;
@@ -29,16 +42,35 @@ public record SkillsSearchResponse(
     private List<SkillsSearchResponseRecordsItem> records;
     private List<String> skills = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets records.
+     *
+     * @param value With `records: true`: each listed skill the catalog holds, in list order.
+     * @return this builder
+     */
     public Builder records(List<SkillsSearchResponseRecordsItem> value) {
       this.records = value;
       return this;
     }
 
+    /**
+     * Sets skills.
+     *
+     * @param value Matching skill names.
+     * @return this builder
+     */
     public Builder skills(List<String> value) {
       this.skills = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsSearchResponse.
+     *
+     * @return the value
+     */
     public SkillsSearchResponse build() {
       return new SkillsSearchResponse(records, skills);
     }

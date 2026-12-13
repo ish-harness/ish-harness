@@ -610,11 +610,11 @@ func TestAgentStreamSSEYieldsRustStreamEventFrames(t *testing.T) {
 	c := open(t)
 	model := func(context.Context, map[string]any) (map[string]any, error) { return modelReply("done"), nil }
 	var frames []string
-	ag7 := ish.NewAgent(c)
-	if _, err := ag7.StreamSSE(context.Background(), defaults(ag7, ish.AgentRequest{Model: model}), func(frame string) error {
+	ag7 := ish.NewAgent(c, ish.AgentRequest{})
+	if _, err := ag7.StreamSseTo(context.Background(), defaults(c, ag7, ish.AgentRequest{ModelProvider: mapModel(model)}), ish.FrameFunc(func(frame string) error {
 		frames = append(frames, frame)
 		return nil
-	}); err != nil || len(frames) == 0 {
+	})); err != nil || len(frames) == 0 {
 		t.Fatalf("frames=%q err=%v", frames, err)
 	}
 	for _, frame := range frames {

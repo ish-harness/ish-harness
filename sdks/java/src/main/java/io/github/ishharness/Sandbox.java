@@ -7,18 +7,18 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust sandbox handle: the handle member of every request is filled by the facade and close releases it. */
 public final class Sandbox implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final String kernelIsolationBackend;
   private final String rootDir;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'sandbox.create' and owns the returned handle. A null req is an empty request. */
-  public Sandbox(Ops client, SandboxCreateRequest req) {
+  public Sandbox(IshClient client, SandboxCreateRequest req) {
     this(client, open(client, req));
   }
 
-  private Sandbox(Ops client, SandboxCreateResponse created) {
+  private Sandbox(IshClient client, SandboxCreateResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.kernelIsolationBackend = created.kernelIsolationBackend();
@@ -26,11 +26,11 @@ public final class Sandbox implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'sandbox.create' with an empty request and owns the returned handle. */
-  public Sandbox(Ops client) {
+  public Sandbox(IshClient client) {
     this(client, (SandboxCreateRequest) null);
   }
 
-  private Sandbox(Ops client, String handle) {
+  private Sandbox(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.kernelIsolationBackend = null;
@@ -38,11 +38,11 @@ public final class Sandbox implements AutoCloseable, RustHandle {
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static Sandbox fromHandle(Ops client, String handle) {
+  public static Sandbox fromHandle(IshClient client, String handle) {
     return new Sandbox(client, handle);
   }
 
-  private static SandboxCreateResponse open(Ops client, SandboxCreateRequest source) {
+  private static SandboxCreateResponse open(IshClient client, SandboxCreateRequest source) {
     SandboxCreateRequest request = source == null ? SandboxCreateRequest.builder().build() : source;
     return client.sandboxCreate(request);
   }
@@ -54,7 +54,7 @@ public final class Sandbox implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 
@@ -146,7 +146,7 @@ public final class Sandbox implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'sandbox.process.execute'. The handle member is set by the facade. */
-  public SandboxProcessExecuteResponse executeProcess(SandboxProcessExecuteRequest req) {
+  public ProcessExecution executeProcess(SandboxProcessExecuteRequest req) {
     return client.sandboxProcessExecute(req.toBuilder().handle(handle).build());
   }
 

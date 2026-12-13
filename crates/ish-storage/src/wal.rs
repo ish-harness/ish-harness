@@ -70,7 +70,8 @@ pub fn parse_sqlite_dsn(dsn: &str) -> Result<(String, Option<String>), String> {
         None
     } else if let Some(path) = dsn.strip_prefix("sqlite:///") {
         (!path.is_empty()).then(|| {
-            if path.starts_with('/') {
+            if path.starts_with('/') || has_windows_drive(path) {
+                // `sqlite:////abs` and, on Windows, `sqlite:///C:\abs` (or `C:/abs`) name the path as is.
                 path.to_owned()
             } else {
                 format!("/{path}")
@@ -82,6 +83,15 @@ pub fn parse_sqlite_dsn(dsn: &str) -> Result<(String, Option<String>), String> {
         Some(dsn.to_owned())
     };
     Ok((scheme, path))
+}
+
+/// `C:\...` or `C:/...`: a Windows drive path, which a leading `/` would make invalid.
+fn has_windows_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\')
 }
 
 fn sqlite_path_mode(path: Option<&str>) -> WalMode {
@@ -2665,6 +2675,21 @@ mod runner_checkpoint_store_tests {
             OverflowPolicy::Reject,
         )
         .is_err());
+    }
+
+    #[test]
+    fn sqlite_dsn_keeps_windows_drive_paths() {
+        for (dsn, path) in [
+            (r"sqlite:///C:\data\agents.db", r"C:\data\agents.db"),
+            ("sqlite:///d:/data/agents.db", "d:/data/agents.db"),
+            ("sqlite:////var/agents.db", "/var/agents.db"),
+            ("sqlite:///agents.db", "/agents.db"),
+        ] {
+            assert_eq!(
+                super::parse_sqlite_dsn(dsn).unwrap(),
+                ("sqlite".to_string(), Some(path.to_string()))
+            );
+        }
     }
 
     #[test]

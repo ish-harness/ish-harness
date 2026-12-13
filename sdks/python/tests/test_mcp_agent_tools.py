@@ -1,5 +1,6 @@
 """McpToolSet.tools() builds its tools from Rust's mcp.transport.agent_tools descriptors: Tool objects (name,
 description, schemas, text results) whose calls run the descriptor's mcp.transport.call."""
+from ish import AgentRequest
 
 import asyncio
 import json
@@ -7,7 +8,7 @@ import sys
 import time
 
 import pytest
-from mock_model import MockModel
+from mock_model import host_model, MockModel
 
 from ish import Agent, McpToolSet, ModelResponse, ToolCall
 
@@ -63,12 +64,12 @@ async def test_mcp_tool_set_tools_are_tool_objects(server):
         assert list(by_name) == ["echo", "nodesc", "emptydesc", "noschema", "badschema", "structured", "fails", "slow"]
         echo = by_name["echo"]
         assert echo.description == "Echo" and echo.func.__name__ == "echo" and echo.func.__doc__ == "Echo"
-        assert echo.parameters_schema == {"type": "object", "properties": {"value": {"type": "integer"}}, "required": ["value"]}
+        assert echo.parameters == {"type": "object", "properties": {"value": {"type": "integer"}}, "required": ["value"]}
         assert echo.output_schema is None
         assert by_name["nodesc"].description == by_name["nodesc"].func.__doc__ == "MCP tool nodesc"
         assert by_name["emptydesc"].description == "MCP tool emptydesc"
         assert by_name["structured"].output_schema == {"type": "object", "properties": {"n": {"type": "integer"}}}
-        assert echo.to_openai_tool()["function"]["parameters"] == echo.parameters_schema
+        assert echo.to_openai_tool()["function"]["parameters"] == echo.parameters
 
         # Text results: every text content block joined; structured content as its text; an isError result's text.
         result = json.loads((await echo(value=1, name="n", handle="h")).split("\n")[0])
@@ -91,7 +92,7 @@ async def test_an_agent_runs_loaded_mcp_tools(server):
             ModelResponse(content="", tool_calls=[ToolCall(name="echo", arguments={"value": 7})]),
             ModelResponse(content="done", tool_calls=[]),
         ])
-        result = await Agent(name="mcp_agent", model=model, tools=tools).run_async("echo 7")
+        result = await Agent(request=AgentRequest(agent_name="mcp_agent", model_provider=host_model(model), tools=tools)).run_async("echo 7")
         assert result.content == "done" and result.tool_calls_count == 1
         tool_message = next(m for m in result.history if m.role == "tool")
         assert '"value": 7' in tool_message.content

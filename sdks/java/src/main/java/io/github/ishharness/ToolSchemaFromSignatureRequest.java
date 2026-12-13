@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param description Explicit description.
+ * @param entityType Entity type used in the default description.
+ * @param function The function facts; null when there is no function (only the explicit values are returned).
+ * @param name Explicit tool name.
+ * @param parametersSchema Explicit parameters schema (returned unchanged).
+ */
 public record ToolSchemaFromSignatureRequest(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
     @JsonProperty("entity_type") @JsonInclude(JsonInclude.Include.NON_NULL) String entityType,
@@ -13,12 +21,20 @@ public record ToolSchemaFromSignatureRequest(
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.NON_NULL) String name,
     @JsonProperty("parameters_schema") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> parametersSchema
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -37,31 +53,68 @@ public record ToolSchemaFromSignatureRequest(
     private String name;
     private Map<String, Object> parametersSchema;
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value Explicit description.
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets entityType.
+     *
+     * @param value Entity type used in the default description.
+     * @return this builder
+     */
     public Builder entityType(String value) {
       this.entityType = value;
       return this;
     }
 
+    /**
+     * Sets function.
+     *
+     * @param value The function facts; null when there is no function (only the explicit values are returned).
+     * @return this builder
+     */
     public Builder function(ToolSchemaFromSignatureRequestFunction value) {
       this.function = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value Explicit tool name.
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets parametersSchema.
+     *
+     * @param value Explicit parameters schema (returned unchanged).
+     * @return this builder
+     */
     public Builder parametersSchema(Map<String, Object> value) {
       this.parametersSchema = value;
       return this;
     }
 
+    /**
+     * Builds the ToolSchemaFromSignatureRequest.
+     *
+     * @return the value
+     */
     public ToolSchemaFromSignatureRequest build() {
       return new ToolSchemaFromSignatureRequest(description, entityType, function, name, parametersSchema);
     }

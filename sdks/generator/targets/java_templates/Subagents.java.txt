@@ -1,0 +1,266 @@
+  /** The reader of a constructor's options: each key is a wire name from the allowed set, anything else is refused. */
+  private static ObjectNode readOptions(Map<String, ?> options, Set<String> allowed) {
+    ObjectNode read = JSON.createObjectNode();
+    if (options != null) {
+      options.forEach((key, item) -> {
+        if (!allowed.contains(key)) throw new IllegalArgumentException("unknown option '" + key + "'; options are " + new TreeSet<>(allowed));
+        read.set(key, JSON.valueToTree(item));
+      });
+    }
+    return read;
+  }
+
+  private static ToolOpenaiToolResponseTool openaiToolOf(String name, String description, JsonNode parameters, boolean minify) {
+    ToolOpenaiToolRequest.Builder request = ToolOpenaiToolRequest.builder().name(name).minify(minify);
+    if (description != null && !description.isEmpty()) request.description(description);
+    if (parameters != null) request.parametersSchema(JSON.convertValue(parameters, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
+    return Functions.openaiTool(request.build());
+  }
+
+  /** The model-facing facts every host primitive has: a name, a description and a parameter schema, around an opaque host function. */
+  public static class BasePrimitive {
+    private static final Set<String> OPTIONS = Set.of("name", "description", "entity_type", "requires_approval", "parameters");
+    private final Object execute;
+    private final ObjectNode options;
+
+    /** A primitive by its options (name, description, entity_type, requires_approval, parameters) around a host function. */
+    public BasePrimitive(Object execute, Map<String, ?> options) {
+      this.execute = execute;
+      this.options = readOptions(options, OPTIONS);
+    }
+
+    /** The primitive's name ("" when unset). */
+    public String name() { return options.path("name").asText(""); }
+
+    /** What the primitive does, as the model reads it ("" when unset). */
+    public String description() { return options.path("description").asText(""); }
+
+    /** JSON Schema of the primitive's arguments, or null when unset. */
+    public JsonNode parameters() { return options.has("parameters") ? options.get("parameters").deepCopy() : null; }
+
+    /** The primitive in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool). */
+    public ToolOpenaiToolResponseTool toOpenaiTool(boolean minify) { return openaiToolOf(name(), description(), parameters(), minify); }
+  }
+
+  /** A portable child agent: the `subagents` item of agent.run, which the shared Rust runner executes. */
+  public static final class SubagentDefinition {
+    private static final Set<String> OPTIONS = Set.of("description", "instructions", "tools", "max_turns", "max_depth", "pass_by_reference",
+        "subagents", "model", "return_direct", "parameters");
+    private final ObjectNode value = JSON.createObjectNode();
+
+    public SubagentDefinition(String name) {
+      value.put("name", Objects.requireNonNull(name, "name"));
+    }
+
+    /** A definition by name and its options (description, instructions, tools, max_turns, max_depth, pass_by_reference, subagents,
+     * model, return_direct, parameters), read as the schema reads them; Rust validates the definition when an agent runs it. */
+    public SubagentDefinition(String name, Map<String, ?> options) {
+      this(name);
+      readOptions(options, OPTIONS).fields().forEachRemaining(entry -> value.set(entry.getKey(), entry.getValue()));
+    }
+
+    /** The subagent's name. */
+    public String name() { return value.get("name").asText(); }
+    /** What the subagent does, as the model reads it ("" when unset). */
+    public String description() { return value.path("description").asText(""); }
+    /** Sets the description. */
+    public SubagentDefinition description(String description) { value.put("description", description); return this; }
+    /** Sets the child's instructions. */
+    public SubagentDefinition instructions(String instructions) { value.put("instructions", instructions); return this; }
+    /** A child-specific provider/model configuration object; omission inherits the parent. */
+    public SubagentDefinition model(JsonNode config) { value.set("model", Objects.requireNonNull(config, "config").deepCopy()); return this; }
+    public SubagentDefinition model(@@MODEL_TYPE@@ config) { value.set("model", JSON.valueToTree(Objects.requireNonNull(config, "config"))); return this; }
+    public SubagentDefinition tools(Collection<String> names) { value.set("tools", JSON.valueToTree(names)); return this; }
+    public SubagentDefinition maxTurns(int count) { value.put("max_turns", count); return this; }
+    public SubagentDefinition maxDepth(int count) { value.put("max_depth", count); return this; }
+    public SubagentDefinition passByReference(boolean enabled) { value.put("pass_by_reference", enabled); return this; }
+    /** Returns this child's result directly when it is the only configured child. */
+    public SubagentDefinition returnDirect(boolean enabled) { value.put("return_direct", enabled); return this; }
+    /** JSON Schema of the task tool's arguments, for {@link #toOpenaiTool}; not sent to Rust. */
+    public SubagentDefinition parameters(JsonNode schema) { value.set("parameters", Objects.requireNonNull(schema, "schema").deepCopy()); return this; }
+    /** The JSON Schema of the task tool's arguments, or null when unset. */
+    public JsonNode parameters() { return value.has("parameters") ? value.get("parameters").deepCopy() : null; }
+    public SubagentDefinition subagents(Collection<SubagentDefinition> children) {
+      ArrayNode values = JSON.createArrayNode();
+      children.forEach(child -> values.add(child.toDict()));
+      value.set("subagents", values);
+      return this;
+    }
+
+    /** The definition as Rust's agent.run `subagents` item (Rust subagent.definition.normalize: unset members are left out). */
+    public ObjectNode toDict() {
+      ObjectNode item = value.deepCopy();
+      item.remove("parameters");
+      Map<String, Object> definition = JSON.convertValue(item, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+      return JSON.valueToTree(Functions.processClient().subagentDefinitionNormalize(new SubagentDefinitionNormalizeRequest(definition)).definition());
+    }
+
+    /** The definition in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool). */
+    public ToolOpenaiToolResponseTool toOpenaiTool(boolean minify) { return openaiToolOf(name(), description(), parameters(), minify); }
+  }
+
+  /** A process-local child-agent callback: Rust plans its `task` tool and calls the handler with the task (and its optional
+   * context) when the model delegates. A nested agent run inside the handler inherits the delegation. */
+  public static final class HostSubagent {
+    private static final Set<String> OPTIONS = Set.of("return_direct", "requires_approval");
+    private final String name;
+    private final String description;
+    private final ObjectNode options;
+    private final HostSubagentHandler execute;
+
+    /** A host subagent served by a synchronous handler (task, context, cancellation) to result; options are return_direct and requires_approval. */
+    public HostSubagent(String name, String description, HostSubagentHandler execute, Map<String, ?> options) {
+      this.name = Objects.requireNonNull(name, "name");
+      this.description = description == null ? "" : description;
+      this.execute = Objects.requireNonNull(execute, "execute");
+      this.options = readOptions(options, OPTIONS);
+    }
+
+    public HostSubagent(String name, String description, HostSubagentHandler execute) {
+      this(name, description, execute, Map.of());
+    }
+
+    /** A host subagent served by an asynchronous handler: its stage is awaited by asynchronous calls and refused while pending by
+     * blocking ones (see {@link IshClient#awaitStage}). */
+    public HostSubagent(String name, String description, AsyncHostSubagentHandler executeAsync, Map<String, ?> options) {
+      this(name, description, (HostSubagentHandler) (task, context, token) -> awaitStage(executeAsync.invoke(task, context, token), token), options);
+    }
+
+    public HostSubagent(String name, String description, AsyncHostSubagentHandler executeAsync) {
+      this(name, description, executeAsync, Map.of());
+    }
+
+    /** The subagent's name, as the model delegates to it. */
+    public String name() { return name; }
+    /** What the subagent does, as the model reads it. */
+    public String description() { return description; }
+    /** Whether the task result goes to the user without another model turn; null keeps Rust's default. */
+    public Boolean returnDirect() { return options.has("return_direct") ? options.get("return_direct").asBoolean() : null; }
+    /** Whether the task tool needs approval; null keeps Rust's default. */
+    public Boolean requiresApproval() { return options.has("requires_approval") ? options.get("requires_approval").asBoolean() : null; }
+
+    /** Runs the handler for one task and its optional context (null when absent). */
+    public Object invokeTask(String task, String context) throws Exception {
+      return execute.invoke(task, context, new CancellationToken());
+    }
+
+    /** The descriptor Rust plans the task tool from (the `host_subagents` item). */
+    ObjectNode descriptor() {
+      ObjectNode item = JSON.createObjectNode().put("name", name).put("description", description);
+      options.fields().forEachRemaining(entry -> item.set(entry.getKey(), entry.getValue()));
+      return item;
+    }
+
+    Object serve(JsonNode arguments, CancellationToken token) throws Exception {
+      JsonNode context = arguments.path("context");
+      return execute.invoke(arguments.path("prompt").asText(""), context.isTextual() ? context.asText() : null, token);
+    }
+
+    /** The subagent as an ordinary host tool: Rust builds its `task` tool (subagent.task.schema) and normalizes the model's
+     * arguments (subagent.task.normalize) before the handler runs. */
+    public Tool toTool() {
+      IshClient client = Functions.processClient();
+      SubagentTaskSchemaRequestHostSubagentsItem.Builder declared = SubagentTaskSchemaRequestHostSubagentsItem.builder().name(name).description(description);
+      if (returnDirect() != null) declared.returnDirect(returnDirect());
+      if (requiresApproval() != null) declared.requiresApproval(requiresApproval());
+      SubagentTaskSchemaResponse schema = client.subagentTaskSchema(SubagentTaskSchemaRequest.builder().standalone(true).hostSubagents(List.of(declared.build())).build());
+      SubagentTaskSchemaResponseTool described = Objects.requireNonNull(schema.tool(), "subagent.task.schema returned no tool");
+      return new Tool(described.name()).description(described.description()).parameters(JSON.valueToTree(described.parameters()))
+          .returnDirect(described.returnDirect()).requiresApproval(described.requiresApproval())
+          .execute((CancellableToolHandler) (arguments, token) -> {
+            SubagentTaskNormalizeResponse task = client.subagentTaskNormalize(SubagentTaskNormalizeRequest.builder().standalone(true)
+                .arguments(JSON.convertValue(arguments, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {})).build());
+            return execute.invoke(task.prompt(), task.context(), token);
+          });
+    }
+  }
+
+  /** A host function the model can call as a workflow; an agent registers it as it registers a workflow {@link Tool}. */
+  public static final class Workflow extends BasePrimitive {
+    private static final Set<String> OPTIONS = Set.of("name", "description", "requires_approval", "return_direct", "parameters");
+    private final Tool tool;
+
+    /** A workflow served by a handler of the arguments; options are name, description, requires_approval, return_direct and parameters. */
+    public Workflow(ToolHandler execute, Map<String, ?> options) {
+      super(execute, described(options));
+      this.tool = declared(options).execute(execute);
+    }
+
+    /** A workflow served by a handler of the arguments and the call's cancellation. */
+    public Workflow(CancellableToolHandler execute, Map<String, ?> options) {
+      super(execute, described(options));
+      this.tool = declared(options).execute(execute);
+    }
+
+    /** A workflow served by an asynchronous handler of the arguments. */
+    public Workflow(AsyncToolHandler executeAsync, Map<String, ?> options) {
+      super(executeAsync, described(options));
+      this.tool = declared(options).executeAsync(executeAsync);
+    }
+
+    /** A workflow served by an asynchronous handler of the arguments and the call's cancellation. */
+    public Workflow(CancellableAsyncToolHandler executeAsync, Map<String, ?> options) {
+      super(executeAsync, described(options));
+      this.tool = declared(options).executeAsync(executeAsync);
+    }
+
+    private static Map<String, Object> described(Map<String, ?> options) {
+      ObjectNode read = readOptions(options, OPTIONS);
+      read.remove("return_direct");
+      read.put("entity_type", "workflow");
+      return JSON.convertValue(read, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+    }
+
+    /** The workflow's tool as Rust reads its descriptor (tool.from_descriptors), as for every Tool. */
+    private Tool declared(Map<String, ?> options) {
+      ObjectNode read = readOptions(options, OPTIONS).put("name", name()).put("entity_type", "workflow");
+      return Tool.fromDescriptors(JSON.createArrayNode().add(read)).get(0);
+    }
+
+    /** The workflow as the Tool an agent registers: the tool Rust read from its descriptor. */
+    public Tool toTool() { return tool; }
+  }
+
+  /** A host function, or an agent, that serves a `task` call; an agent registers it like a {@link HostSubagent}. */
+  public static final class Subagent {
+    private static final Set<String> OPTIONS = Set.of("name", "description", "requires_approval", "return_direct", "parameters");
+    private final HostSubagent host;
+    private final ObjectNode options;
+
+    /** A subagent served by a synchronous handler (task, context, cancellation) to result, or, with an agent instance, by that agent's run (its
+     * content answers the task); options are name, description, requires_approval, return_direct and parameters. An agent supplies
+     * its own name unless the options name the subagent. */
+    public Subagent(HostSubagentHandler execute, Agent agentInstance, Map<String, ?> options) {
+      this(execute == null && agentInstance != null ? runAgent(agentInstance) : execute, agentInstance, options, 0);
+    }
+
+    /** A subagent served by an asynchronous handler, or, with an agent instance, by that agent's run. */
+    public Subagent(AsyncHostSubagentHandler executeAsync, Agent agentInstance, Map<String, ?> options) {
+      this(executeAsync == null && agentInstance != null ? runAgent(agentInstance)
+          : (HostSubagentHandler) (task, context, token) -> awaitStage(executeAsync.invoke(task, context, token), token), agentInstance, options, 0);
+    }
+
+    private Subagent(HostSubagentHandler execute, Agent agentInstance, Map<String, ?> options, int unused) {
+      this.options = readOptions(options, OPTIONS);
+      if (execute == null) throw new IllegalArgumentException("a subagent needs an execute handler or an agent");
+      String name = this.options.has("name") ? this.options.get("name").asText() : agentInstance != null && agentInstance.agentName() != null ? agentInstance.agentName() : "subagent";
+      ObjectNode hostOptions = JSON.createObjectNode();
+      for (String key : List.of("return_direct", "requires_approval")) if (this.options.has(key)) hostOptions.set(key, this.options.get(key));
+      this.host = new HostSubagent(name, description(), execute, JSON.convertValue(hostOptions, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {}));
+    }
+
+    private static HostSubagentHandler runAgent(Agent agentInstance) {
+      return (task, context, token) -> agentInstance.run(task, token).path("content").asText();
+    }
+
+    /** The subagent's name. */
+    public String name() { return host.name(); }
+    /** What the subagent does, as the model reads it ("" when unset). */
+    public String description() { return options.path("description").asText(""); }
+    /** JSON Schema of the task arguments, or null when unset. */
+    public JsonNode parameters() { return options.has("parameters") ? options.get("parameters").deepCopy() : null; }
+    /** The subagent in the model-facing function-tool form, minified unless minify is false (Rust tool.openai_tool). */
+    public ToolOpenaiToolResponseTool toOpenaiTool(boolean minify) { return openaiToolOf(name(), description(), parameters(), minify); }
+
+    HostSubagent host() { return host; }
+  }

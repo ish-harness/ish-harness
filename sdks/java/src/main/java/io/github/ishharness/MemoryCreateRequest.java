@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param defaultScope the default_scope member (optional)
+ * @param namespace Required with persistence_handle; isolates durable state.
+ * @param persistenceHandle Optional persistence handle for durable state.
+ */
 public record MemoryCreateRequest(
     @JsonProperty("default_scope") @JsonInclude(JsonInclude.Include.NON_NULL) String defaultScope,
     @JsonProperty("namespace") @JsonInclude(JsonInclude.Include.NON_NULL) String namespace,
     @JsonProperty("persistence_handle") @JsonInclude(JsonInclude.Include.NON_NULL) String persistenceHandle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultScope = defaultScope;
@@ -31,21 +45,46 @@ public record MemoryCreateRequest(
     private String namespace;
     private String persistenceHandle;
 
+    private Builder() {}
+
+    /**
+     * Sets defaultScope.
+     *
+     * @param value the default_scope member (optional)
+     * @return this builder
+     */
     public Builder defaultScope(String value) {
       this.defaultScope = value;
       return this;
     }
 
+    /**
+     * Sets namespace.
+     *
+     * @param value Required with persistence_handle; isolates durable state.
+     * @return this builder
+     */
     public Builder namespace(String value) {
       this.namespace = value;
       return this;
     }
 
+    /**
+     * Sets persistenceHandle.
+     *
+     * @param value Optional persistence handle for durable state.
+     * @return this builder
+     */
     public Builder persistenceHandle(String value) {
       this.persistenceHandle = value;
       return this;
     }
 
+    /**
+     * Builds the MemoryCreateRequest.
+     *
+     * @return the value
+     */
     public MemoryCreateRequest build() {
       return new MemoryCreateRequest(defaultScope, namespace, persistenceHandle);
     }

@@ -66,7 +66,7 @@ def test_reject_pending_workflow_step(tmp_path):
         snapshot_id="snap-r", workflow_id="wf-r", step_name="step", status="pending_approval",
         input={"x": 1},
     )
-    workflow = DurableWorkflow.with_persistence_store(logger, "wf-r")
+    workflow = DurableWorkflow("wf-r", persistence=logger)
     workflow.reject("snap-r", feedback="not allowed")
     with pytest.raises(IshError, match="Workflow approval snapshot 'missing' was not found"):
         workflow.reject("missing")

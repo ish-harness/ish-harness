@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param completedAt the completed_at member
+ * @param error the error member
+ * @param jobId the job_id member
+ * @param prompt the prompt member
+ * @param result the result member
+ * @param startedAt the started_at member
+ * @param status the status member
+ * @param subagentName the subagent_name member
+ * @param extra members the schema does not name
+ */
 public record AsyncJobsListResponseJobsItem(
     @JsonProperty("completed_at") @JsonInclude(JsonInclude.Include.ALWAYS) Double completedAt,
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.ALWAYS) String error,
@@ -17,18 +29,30 @@ public record AsyncJobsListResponseJobsItem(
     @JsonProperty("subagent_name") @JsonInclude(JsonInclude.Include.ALWAYS) String subagentName,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.completedAt = completedAt;
@@ -55,51 +79,112 @@ public record AsyncJobsListResponseJobsItem(
     private String subagentName = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets completedAt.
+     *
+     * @param value the completed_at member
+     * @return this builder
+     */
     public Builder completedAt(Double value) {
       this.completedAt = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value the error member
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets jobId.
+     *
+     * @param value the job_id member
+     * @return this builder
+     */
     public Builder jobId(String value) {
       this.jobId = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value the result member
+     * @return this builder
+     */
     public Builder result(String value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets startedAt.
+     *
+     * @param value the started_at member
+     * @return this builder
+     */
     public Builder startedAt(Double value) {
       this.startedAt = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets subagentName.
+     *
+     * @param value the subagent_name member
+     * @return this builder
+     */
     public Builder subagentName(String value) {
       this.subagentName = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsListResponseJobsItem.
+     *
+     * @return the value
+     */
     public AsyncJobsListResponseJobsItem build() {
       return new AsyncJobsListResponseJobsItem(completedAt, error, jobId, prompt, result, startedAt, status, subagentName, extra);
     }

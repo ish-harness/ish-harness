@@ -7,73 +7,77 @@ from .base import BasePrimitive
 from .types import ApprovalRequiredError, EntityType, ToolCall
 
 
-def condition(op: str, path: str, value: Any=None) -> dict[str, Any]:
+def _condition(op: str, path: str, value: Any=None) -> dict[str, Any]:
     """Build a JSON predicate evaluated by Rust during workflow routing."""
     return {"op": op, "path": path, **({} if value is None else {"value": value})}
 
 
-class Condition:
-    """JSON predicate builders for Rust-owned workflow routing."""
+class Condition(dict):
+    """A JSON predicate for Rust-owned workflow routing (a dict of the predicate), built with the static builders."""
 
     @staticmethod
     def eq(path, value):
-        return condition('eq', path, value)
+        return Condition(_condition('eq', path, value))
 
     @staticmethod
     def ne(path, value):
-        return condition('ne', path, value)
+        return Condition(_condition('ne', path, value))
 
     @staticmethod
     def gt(path, value):
-        return condition('gt', path, value)
+        return Condition(_condition('gt', path, value))
 
     @staticmethod
     def gte(path, value):
-        return condition('gte', path, value)
+        return Condition(_condition('gte', path, value))
 
     @staticmethod
     def lt(path, value):
-        return condition('lt', path, value)
+        return Condition(_condition('lt', path, value))
 
     @staticmethod
     def lte(path, value):
-        return condition('lte', path, value)
+        return Condition(_condition('lte', path, value))
 
     @staticmethod
     def contains(path, value):
-        return condition('contains', path, value)
+        return Condition(_condition('contains', path, value))
 
     @staticmethod
-    def in_(path, values):
-        return condition('in', path, values)
+    def in_(path, value):
+        return Condition(_condition('in', path, value))
 
     @staticmethod
-    def not_in(path, values):
-        return condition('not_in', path, values)
+    def not_in(path, value):
+        return Condition(_condition('not_in', path, value))
 
     @staticmethod
     def starts_with(path, value):
-        return condition('starts_with', path, value)
+        return Condition(_condition('starts_with', path, value))
 
     @staticmethod
     def exists(path):
-        return condition('exists', path)
+        return Condition(_condition('exists', path))
 
     @staticmethod
     def is_empty(path):
-        return condition('is_empty', path)
+        return Condition(_condition('is_empty', path))
 
     @staticmethod
     def all(*items):
-        return {'all': list(items)}
+        return Condition({'all': list(items)})
 
     @staticmethod
     def any(*items):
-        return {'any': list(items)}
+        return Condition({'any': list(items)})
 
     @staticmethod
-    def not_(item):
-        return {'not': item}
+    def not_(not_):
+        return Condition({'not': not_})
+
+    @property
+    def value(self):
+        return dict(self)
 
 
 from ish.facades import DurableWorkflow

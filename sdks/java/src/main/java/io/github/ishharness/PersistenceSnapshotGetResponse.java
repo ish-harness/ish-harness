@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param payload the payload member
+ * @param payloadText The stored payload text verbatim (null when the snapshot is absent)
+ * @param revision the revision member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceSnapshotGetResponse(
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> payload,
     @JsonProperty("payload_text") @JsonInclude(JsonInclude.Include.NON_NULL) String payloadText,
     @JsonProperty("revision") @JsonInclude(JsonInclude.Include.ALWAYS) Long revision
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.payload = payload;
@@ -32,21 +46,46 @@ public record PersistenceSnapshotGetResponse(
     private String payloadText;
     private Long revision;
 
+    private Builder() {}
+
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member
+     * @return this builder
+     */
     public Builder payload(Map<String, Object> value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets payloadText.
+     *
+     * @param value The stored payload text verbatim (null when the snapshot is absent)
+     * @return this builder
+     */
     public Builder payloadText(String value) {
       this.payloadText = value;
       return this;
     }
 
+    /**
+     * Sets revision.
+     *
+     * @param value the revision member
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSnapshotGetResponse.
+     *
+     * @return the value
+     */
     public PersistenceSnapshotGetResponse build() {
       return new PersistenceSnapshotGetResponse(payload, payloadText, revision);
     }

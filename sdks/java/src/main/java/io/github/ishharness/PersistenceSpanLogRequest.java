@@ -5,7 +5,19 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param durationMs the duration_ms member (optional)
+ * @param entityType the entity_type member (optional)
+ * @param handle the handle member
+ * @param name the name member
+ * @param output the output member (optional)
+ * @param outputText Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output
+ * @param parentSpanId the parent_span_id member (optional)
+ * @param spanId the span_id member
+ * @param traceId the trace_id member
+ */
 public record PersistenceSpanLogRequest(
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Double durationMs,
     @JsonProperty("entity_type") @JsonInclude(JsonInclude.Include.NON_NULL) String entityType,
@@ -17,18 +29,20 @@ public record PersistenceSpanLogRequest(
     @JsonProperty("span_id") @JsonInclude(JsonInclude.Include.ALWAYS) String spanId,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.ALWAYS) String traceId
 ) {
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return durationMs == null ? null : java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.durationMs = durationMs;
@@ -55,57 +69,112 @@ public record PersistenceSpanLogRequest(
     private String spanId = "";
     private String traceId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member (optional)
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets entityType.
+     *
+     * @param value the entity_type member (optional)
+     * @return this builder
+     */
     public Builder entityType(String value) {
       this.entityType = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member (optional)
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets outputText.
+     *
+     * @param value Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output
+     * @return this builder
+     */
     public Builder outputText(String value) {
       this.outputText = value;
       return this;
     }
 
+    /**
+     * Sets parentSpanId.
+     *
+     * @param value the parent_span_id member (optional)
+     * @return this builder
+     */
     public Builder parentSpanId(String value) {
       this.parentSpanId = value;
       return this;
     }
 
+    /**
+     * Sets spanId.
+     *
+     * @param value the span_id member
+     * @return this builder
+     */
     public Builder spanId(String value) {
       this.spanId = value;
       return this;
     }
 
+    /**
+     * Sets traceId.
+     *
+     * @param value the trace_id member
+     * @return this builder
+     */
     public Builder traceId(String value) {
       this.traceId = value;
       return this;
     }
 
-    /** Sets {@code durationMs} from a Duration. */
-    public Builder duration(java.time.Duration value) {
-      this.durationMs = value == null ? null : value.toNanos() / 1_000_000.0;
-      return this;
-    }
-
+    /**
+     * Builds the PersistenceSpanLogRequest.
+     *
+     * @return the value
+     */
     public PersistenceSpanLogRequest build() {
       return new PersistenceSpanLogRequest(durationMs, entityType, handle, name, output, outputText, parentSpanId, spanId, traceId);
     }

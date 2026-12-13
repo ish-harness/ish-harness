@@ -3,13 +3,19 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, openStorageConnector, openWorkflowAdapter, ApprovalResumeSession, ToolDefinitions } from "../../typescript/dist/index.js";
+import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, SubagentDefinition, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, ApprovalResumeSession, ToolDefinitions, Condition, HostModelProvider } from "../../typescript/dist/index.js";
 import { AgentHttpServer, AGUIStream, AsyncJobStore, CodeEvaluator, ContextCompactor, CycleDetector, DurableMailbox, GuardrailChecker, SubagentSupport, TransactionalSideEffect, WorkflowGraphBuilder, delegationFromContext, withDelegation } from "../../typescript/dist/index.js";
 // The bytes every runner serves through McpServer's stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
 // CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
 const PROTOCOL_STDIO_INPUT = '{"jsonrpc":"2.0","id":1,"method":"ping"}\r\n\n{bad\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dup","arguments":{}}}';
 // Rust's JSON is parsed exactly (integers beyond 2^53 are bigint), so the report is written with the SDK's exact writer.
 import { stringifyJson } from "../../typescript/dist/glue/storage.js";
+
+// The agent with `options` over its own (Agent calls take no per-call options; the agent's options are its request).
+const sharedAgentClient = new IshClient();
+function withAgentOptions(agent, options) {
+  return new Agent(sharedAgentClient, { ...agent.request, ...options });
+}
 
 const testCase = JSON.parse(process.env.ISH_CONFORMANCE_CASE_FILE
   ? readFileSync(process.env.ISH_CONFORMANCE_CASE_FILE, "utf8")
@@ -82,6 +88,11 @@ if (["observation_tombstone", "nano_preset"].includes(testCase.kind)) {
     { role: "tool", name: "heavy_query", content: `latest-result:${"y".repeat(120)}` },
   ];
 }
+// A DurableWorkflow whose steps are recorded in an open PersistenceStore.
+const durableWorkflowOn = (store, workflowId) =>
+  new DurableWorkflow(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }), workflowId, { persistence: store });
+// A request-based model object ({ generate(request, signal), options? }) as the HostModelProvider a run takes.
+const asHostModel = (m) => (m instanceof HostModelProvider ? m : new HostModelProvider((request, signal) => m.generate(request, signal), m.options));
 const model = testCase.kind === "model_providers_facade"
   // The run's model is what ModelProviders builds, passed to the agent unchanged.
   ? new ModelProviders(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })).openaiChat({
@@ -127,14 +138,14 @@ const traceStoreClient = testCase.kind === "agent_trace_context"
 const agentTraceConnector = testCase.storage_connector_test ? createConformanceStorageConnector() : null;
 const agentTraceStore = traceStoreClient
   ? agentTraceConnector
-    ? openStorageConnector(traceStoreClient, agentTraceConnector, { mode: "Memory" })
+    ? traceStoreClient.openStorageConnector(agentTraceConnector, { mode: "Memory" })
     : new PersistenceStore(traceStoreClient, { mode: "Memory" })
   : null;
 const checkpointStoreClient = ["agent_checkpoint", "agent_checkpoint_stream"].includes(testCase.kind) || testCase.agent_checkpoint_reconcile
   ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const checkpointStoreRoot = checkpointStoreClient ? mkdtempSync(join(tmpdir(), "ish-conformance-checkpoint-store-")) : null;
 const agentCheckpointStore = checkpointStoreClient
-  ? new RunnerCheckpointStore(checkpointStoreClient, join(checkpointStoreRoot, "runner-checkpoint.sqlite"))
+  ? new RunnerCheckpointStore(checkpointStoreClient, { path: join(checkpointStoreRoot, "runner-checkpoint.sqlite") })
   : null;
 
 const planningClient = testCase.kind === "plan_agent_tool"
@@ -165,9 +176,14 @@ if (testCase.protocol_adapters) {
   const duplicateList = await duplicate.handleRequestAsync({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   const duplicateCall = await duplicate.handleRequestAsync({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "dup", arguments: {} } });
   const stdioChunks = [];
-  const stdioHandled = await duplicate.serveStdioAsync(
+  const stdioHandled = duplicate.serveStdio(
     Readable.from([Buffer.from(PROTOCOL_STDIO_INPUT)]),
     new Writable({ write(chunk, _encoding, done) { stdioChunks.push(Buffer.from(chunk)); done(); } }),
+  );
+  const stdioAsyncChunks = [];
+  const stdioAsyncHandled = await duplicate.serveStdioAsync(
+    Readable.from([Buffer.from(PROTOCOL_STDIO_INPUT)]),
+    new Writable({ write(chunk, _encoding, done) { stdioAsyncChunks.push(Buffer.from(chunk)); done(); } }),
   );
   const router = new A2ARouter(protocolClient);
   router.registerEndpoint("worker", (message) => `received: ${message.payload.task}`);
@@ -180,7 +196,8 @@ if (testCase.protocol_adapters) {
   await limitedRouter.requestAsync("client", "worker", "delegate", { task: "second" });
   const limitedHistory = limitedRouter.history();
   const a2aSingleCapacityOverrideEnforced = limitedHistory.length === 1 && limitedHistory[0].payload.task === "second";
-  const acp = new ACPServer(protocolClient, async (prompt) => `handled: ${prompt}`);
+  const acp = new ACPServer(protocolClient);
+  acp.setRunner(async (prompt) => `handled: ${prompt}`);
   await acp.handleRpcAsync('{"jsonrpc":"2.0","id":3,"method":"initialize"}');
   const created = await acp.handleRpcAsync('{"jsonrpc":"2.0","id":4,"method":"session/create"}');
   const sessionId = created.result.sessionId;
@@ -214,6 +231,10 @@ if (testCase.protocol_adapters) {
     mcp_stdio: {
       handled: stdioHandled,
       responses: Buffer.concat(stdioChunks).toString("utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)),
+    },
+    mcp_stdio_async: {
+      handled: stdioAsyncHandled,
+      responses: Buffer.concat(stdioAsyncChunks).toString("utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)),
     },
     acp_status: acp.sessionStatus(sessionId),
     agui_events: aguiEvents,
@@ -415,15 +436,13 @@ if (testCase.kind === "duplicate_tool_names") {
   let errorMessage = null;
   let duplicateAgent;
   try {
-    duplicateAgent = new Agent();
-    await duplicateAgent.runAsync("validate tool declarations", { model, tools: [
+    duplicateAgent = new Agent(sharedAgentClient);
+    await withAgentOptions(duplicateAgent, { model, tools: [
       { name: "duplicate_lookup", execute: ({ value }) => value },
       { name: "duplicate_lookup", execute: ({ value }) => value },
-    ] });
+    ] }).runAsync("validate tool declarations");
   } catch (error) {
     errorMessage = error instanceof Error ? error.message : String(error);
-  } finally {
-    duplicateAgent?.close();
   }
   const abi = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }).invoke("abi.schema", {});
   await new Promise((resolve) => process.stdout.write(stringifyJson({
@@ -443,10 +462,15 @@ const attachedSecretMaskerClient = testCase.kind === "secret_masker_attachment"
   ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const attachedSecretMasker = attachedSecretMaskerClient
   ? new SecretMasker(attachedSecretMaskerClient, { knownSecrets: ["private-token-456"] }) : null;
-const attachedDataPolicyClient = testCase.kind === "data_policy_handle_attachment"
+const attachedDataPolicyClient = ["data_policy_handle_attachment", "literal_argument_sanitization"].includes(testCase.kind)
   ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
-const attachedDataPolicy = attachedDataPolicyClient
-  ? new DataPlanePolicy(attachedDataPolicyClient, { maskSecrets: true, maskPii: true }) : null;
+const attachedDataPolicy = !attachedDataPolicyClient ? null
+  : testCase.kind === "literal_argument_sanitization"
+    // The run's data policy keeps the sanitizer as its engine; Rust asks it.
+    ? new DataPlanePolicy(attachedDataPolicyClient, {}).withEngine((request) => request.action === "sanitize"
+      ? { allowed: true, sanitized_payload: String(request.payload ?? "").replace("ticket=ISH-7731", "ticket=[KEPT_ENGINE]") }
+      : { allowed: true })
+    : new DataPlanePolicy(attachedDataPolicyClient, { maskSecrets: true, maskPii: true });
 const attachedObjectTableClient = ["object_table_handle_resolution", "object_table_binary_reference_resolution"].includes(testCase.kind)
   ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
 const attachedObjectTable = attachedObjectTableClient ? new ObjectTable(attachedObjectTableClient) : null;
@@ -465,8 +489,8 @@ if (attachedBlobTable) {
   if (reference !== testCase.blob_reference) throw new Error(`blob table reference mismatch: ${reference}`);
 }
 const agentOptions = {
-  name: testCase.agent_name ?? "agent",
-  model,
+  agent_name: testCase.agent_name ?? "agent",
+  ...(testCase.kind === "host_model_callback" ? { model_provider: asHostModel(model) } : { model }),
   speculative_draft_model: testCase.kind === "speculative_prefetch" ? {
     provider: "openai_chat", name: "draft-model", base_url: process.env.ISH_CONFORMANCE_MOCK_URL,
     api_key: "conformance-test-key", retry_attempts: 0, temperature: 0,
@@ -480,14 +504,9 @@ const agentOptions = {
   blob_table_handle: attachedBlobTable?.handle,
   sanitize_literal_arguments: testCase.sanitize_literal_arguments,
   sovereign: testCase.sovereign,
-  policy_engine: testCase.kind === "literal_argument_sanitization"
-    ? (request) => request.action === "sanitize"
-      ? { allowed: true, sanitized_payload: String(request.payload ?? "").replace("password=hunter2", "password=[REDACTED_PASSWORD]") }
-      : { allowed: true }
-    : undefined,
   approved_actions: testCase.agent_options?.approved_actions,
   context: sharedContext ?? undefined,
-  skill_catalog: skillCatalog ?? undefined,
+  skill_catalog_handle: skillCatalog?.handle,
   max_active_skills: skillCatalog ? 1 : undefined,
   persistence_handle: agentTraceStore?.handle ?? agentCheckpointStore?.handle,
   ...(agentInstructions === undefined ? {} : { instructions: agentInstructions }),
@@ -593,11 +612,11 @@ const agentOptions = {
     : undefined,
   ...(testCase.agent_options ?? {}),
 };
-const agent = new Agent();
+const agent = new Agent(sharedAgentClient);
 const runAgent = (prompt, options = {}) =>
-  agent.runAsync(prompt, { ...agentOptions, ...options });
+  withAgentOptions(agent, { ...agentOptions, ...options }).runAsync(prompt);
 const streamAgent = (prompt, options = {}) =>
-  agent.streamAsync(prompt, { ...agentOptions, ...options });
+  withAgentOptions(agent, { ...agentOptions, ...options }).streamAsync(prompt);
 
 let result;
 let httpSocketResults = null;
@@ -713,29 +732,29 @@ if (testCase.kind === "portable_rust_helpers") {
     const environmentDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-env-"));
     const sourcePath = join(environmentDirectory, "source.txt");
     writeFileSync(sourcePath, "environment baseline", "utf8");
-    const fingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, 1);
-    const emptyFingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, 0);
-    const maxSafeFingerprint = captureEnvironmentFingerprint(helperClient, environmentDirectory, Number.MAX_SAFE_INTEGER);
-    const unchangedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
+    const fingerprint = captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: 1 });
+    const emptyFingerprint = captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: 0 });
+    const maxSafeFingerprint = captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: Number.MAX_SAFE_INTEGER });
+    const unchangedDrift = verifyEnvironmentIntegrity({ file_hashes: fingerprint.file_hashes, base_dir: environmentDirectory }).drift ?? {};
     writeFileSync(sourcePath, "environment changed", "utf8");
-    const modifiedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
+    const modifiedDrift = verifyEnvironmentIntegrity({ file_hashes: fingerprint.file_hashes, base_dir: environmentDirectory }).drift ?? {};
     rmSync(sourcePath);
-    const deletedDrift = verifyEnvironmentIntegrity(helperClient, fingerprint, environmentDirectory);
+    const deletedDrift = verifyEnvironmentIntegrity({ file_hashes: fingerprint.file_hashes, base_dir: environmentDirectory }).drift ?? {};
     let abiGenericUnknownError = null;
     try { helperClient.invoke("not.a.real.operation", {}); }
     catch (error) { abiGenericUnknownError = error instanceof Error ? error.message : String(error); }
     let rejectsNegativeMaxFiles = false;
-    try { captureEnvironmentFingerprint(helperClient, environmentDirectory, -1); } catch { rejectsNegativeMaxFiles = true; }
+    try { captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: -1 }); } catch { rejectsNegativeMaxFiles = true; }
     let rejectsUnsafeMaxFiles = false;
-    try { captureEnvironmentFingerprint(helperClient, environmentDirectory, Number.MAX_SAFE_INTEGER + 1); } catch { rejectsUnsafeMaxFiles = true; }
+    try { captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: Number.MAX_SAFE_INTEGER + 1 }); } catch { rejectsUnsafeMaxFiles = true; }
     const offloadDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-offload-"));
     const offloader = new ContextOffloader(helperClient);
     const atLimit = offloader.offload({ output: "0123456789", maxBytes: 10, directory: offloadDirectory });
     const offloaded = offloader.offload({
       output: "0123456789", maxBytes: 4, directory: offloadDirectory, entityName: "parity", spanId: "probe", previewChars: 3,
     });
-    const artifactUrl = offloaded.split("file://", 2)[1].split("]", 1)[0];
-    const artifactMatches = readFileSync(new URL(`file://${artifactUrl}`), "utf8") === "0123456789";
+    const artifactUrl = `file://${offloaded.split("file://", 2)[1].split("]", 1)[0]}`;
+    const artifactMatches = readFileSync(new URL(artifactUrl), "utf8") === "0123456789";
     const previewMatches = offloaded.includes("10 bytes offloaded") && offloaded.includes("Preview:\n012...");
     let rejectsNegativeOffloadMaxBytes = false;
     try { offloader.offload({ output: "x", maxBytes: -1, directory: offloadDirectory }); } catch { rejectsNegativeOffloadMaxBytes = true; }
@@ -799,8 +818,8 @@ if (testCase.kind === "portable_rust_helpers") {
       environment_max_files_zero_count: Object.keys(emptyFingerprint.file_hashes).length,
       environment_max_files_safe_boundary_count: Object.keys(maxSafeFingerprint.file_hashes).length,
       environment_unchanged_empty: Object.keys(unchangedDrift).length === 0,
-      environment_detects_modification: Boolean(modifiedDrift["source.txt"] && modifiedDrift["source.txt"].current !== fingerprint.file_hashes["source.txt"]),
-      environment_detects_deletion: deletedDrift["source.txt"]?.current === "DELETED",
+      environment_detects_modification: Boolean(modifiedDrift["source.txt"] && modifiedDrift["source.txt"][1] !== fingerprint.file_hashes["source.txt"]),
+      environment_detects_deletion: deletedDrift["source.txt"]?.[1] === "DELETED",
       environment_rejects_negative_max_files: rejectsNegativeMaxFiles,
       environment_rejects_unsafe_max_files: rejectsUnsafeMaxFiles,
       context_offload_exact_limit_returns_none: atLimit === null,
@@ -905,23 +924,22 @@ if (testCase.kind === "portable_rust_helpers") {
           return connectorRows.delete(`${collection}/${key}`);
         },
       };
-      const graphStore = openStorageConnector(helperClient, graphConnector, { mode: "Memory" });
-      const graph = DurableWorkflow.withPersistenceStore(graphStore, "conformance-graph-run").entry("start")
-        .addNode("start", "noop")
-        .addMapNode("map", "map_item", "items", "mapped", 2)
-        .addNode("fork", "noop")
-        .addNode("branch_a", "branch_a").addNode("branch_b", "branch_b")
-        .addJoinNode("join", "noop").addNode("draft", "draft", { max_visits: 2 }).addNode("verify", "noop")
+      const graphStore = helperClient.openStorageConnector(graphConnector, { mode: "Memory" });
+      const graphCalls = [];
+      // Each step's callback names the handler it plays, so one handler function serves several nodes.
+      const by = (name) => (input) => graphStep(name, input);
+      const graph = durableWorkflowOn(graphStore, "conformance-graph-run").entry("start")
+        .addStep("start", by("noop"))
+        .addMapStep("map", by("map_item"), "items", "mapped", 2)
+        .addStep("fork", by("noop"))
+        .addStep("branch_a", by("branch_a")).addStep("branch_b", by("branch_b"))
+        .addJoinStep("join", by("noop")).addStep("draft", by("draft"), { maxVisits: 2 }).addStep("verify", by("noop"))
         .addEdge("start", "map").addEdge("map", "fork")
-        .addParallelEdges("fork", "branch_a", "branch_b")
+        .addParallel("fork", "branch_a", "branch_b")
         .addEdge("branch_a", "join").addEdge("branch_b", "join")
         .addEdge("join", "draft").addEdge("draft", "verify")
-        .addConditionalEdges("verify", [{ when: { all: [
-          { op: "lt", path: "score", value: 0.8 },
-          { op: "gte", path: "score", value: 0 },
-        ] }, to: "draft" }], "END")
-        .setReducer("ordered", "append").setReducer("sum", "sum").withMaxSteps(24);
-      const graphCalls = [];
+        .addConditional("verify", [{ when: Condition.all(Condition.lt("score", 0.8), Condition.gte("score", 0)), to: "draft" }], "END")
+        .setReducer("ordered", "append").setReducer("sum", "sum").maxSteps(24);
       const graphStep = async (name, input) => {
         graphCalls.push(name);
         if (name === "map_item") {
@@ -938,9 +956,9 @@ if (testCase.kind === "portable_rust_helpers") {
       };
       const initialGraphState = { items: ["first", "second", "third"], score: 0 };
       try {
-        const graphResult = await graph.runAsync(initialGraphState, graphStep);
+        const graphResult = await graph.runAsync(initialGraphState);
         const callsAfterFirst = graphCalls.length;
-        const replayResult = await graph.runAsync(initialGraphState, graphStep);
+        const replayResult = await graph.runAsync(initialGraphState);
         portableHelperResults.workflow_execution = {
           status: graphResult.status,
           state: graphResult.state,
@@ -954,21 +972,21 @@ if (testCase.kind === "portable_rust_helpers") {
         };
         if (testCase.id === "workflow_fanout_conditional_loop_and_replay") {
           const approvalTrial = async (store, workflowId) => {
-            const approvalGraph = DurableWorkflow.withPersistenceStore(store, workflowId).entry("prepare")
-              .addNode("prepare", "prepare")
-              .addNode("deploy", "deploy", { requires_approval: true })
-              .addEdge("prepare", "deploy").addEdge("deploy", "END");
             const callbacks = [];
             const step = async (name) => { callbacks.push(name); return name === "prepare" ? { prepared: true } : { deployed: true }; };
-            const pending = await approvalGraph.runAsync({}, step);
+            const approvalGraph = durableWorkflowOn(store, workflowId).entry("prepare")
+              .addStep("prepare", () => step("prepare"))
+              .addStep("deploy", () => step("deploy"), { requiresApproval: true })
+              .addEdge("prepare", "deploy").addEdge("deploy", "END");
+            const pending = await approvalGraph.runAsync({});
             const snapshot = store.getStep({ snapshotId: pending.snapshot_id });
             if (!snapshot) throw new Error("approval graph snapshot was not persisted");
             store.saveStep({ snapshotId: pending.snapshot_id, workflowId, stepName: "deploy",
               stepKey: snapshot.step_key, status: "approved", input: snapshot.input,
               output: snapshot.output, error: snapshot.error, durationMs: snapshot.duration_ms });
-            const resumed = await approvalGraph.runAsync({}, step);
+            const resumed = await approvalGraph.runAsync({});
             const afterResume = callbacks.length;
-            const replayed = await approvalGraph.runAsync({}, step);
+            const replayed = await approvalGraph.runAsync({});
             return {
               pause_status: pending.status, approval_node: pending.node_id, pre_approval_callback_count: 1,
               resume_status: resumed.status, post_resume_callback_count: afterResume,
@@ -1113,13 +1131,13 @@ if (testCase.kernel_isolation) {
   try {
     const result = kernelSandbox.executeProcess({ command: "printf 'kernel-parity-ok'", kernelIsolation: true, timeoutMs: 5_000,
       network: false });
-    safeOutcome = backend !== null
+    safeOutcome = backend != null
       && result.isolation_backend === backend
       && result.exit_code === 0
       && !result.timed_out
       && result.stdout.includes("kernel-parity-ok");
   } catch (error) {
-    safeOutcome = backend === null
+    safeOutcome = backend == null
       && String(error).includes("Kernel isolation is unavailable; refusing to run unrestricted.");
   }
   if (!safeOutcome) throw new Error("kernel isolation did not execute or fail closed");
@@ -1286,7 +1304,7 @@ if (testCase.prompt_helpers) {
       baseInstructions: "Base rules", subagents: [{ name: "researcher", description: "Find sources" }],
       contextProjections: [{ key: "ticket", value: "T-42" }], contextBlock: "Context tools available",
     }),
-    cacheable_block: markPromptCacheable(promptClient, "stable instructions"),
+    cacheable_block: markPromptCacheable({ content: "stable instructions" }),
   };
 }
 
@@ -1964,13 +1982,12 @@ if (testCase.kind === "context_result_publication" && sharedContext && !failed) 
 }
 if (skillReferenceRoot) rmSync(skillReferenceRoot, { recursive: true, force: true });
 sharedContext?.close();
-if (testCase.kind === "implicit_context") agent.close();
 let workflowResults = null;
 if (testCase.kind === "workflow_adapter") {
   const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const rows = new Map();
   const key = (request) => `${request.workflow_id}/${request.step_name}/${request.step_key}`;
-  const store = openWorkflowAdapter(client, {
+  const store = client.openWorkflowStepStore({
     getStepResult(request) { return rows.get(key(request)) ?? null; },
     claimWorkflowStep(request) {
       const id = key(request);
@@ -1981,7 +1998,7 @@ if (testCase.kind === "workflow_adapter") {
     saveStepResult(request) { rows.set(key(request), { snapshot_id: request.snapshot_id,
       status: request.status, input: request.input_payload, output: request.output_payload }); },
   });
-  const wf = DurableWorkflow.withPersistenceStore(store, "adapter-workflow");
+  const wf = durableWorkflowOn(store, "adapter-workflow");
   let callbackCount = 0;
   const execute = () => { callbackCount += 1; return { answer: 42 }; };
   try {
@@ -1993,7 +2010,7 @@ if (testCase.kind === "workflow_adapter") {
 if (testCase.kind === "workflow_callback_step_lifecycle") {
   const callbackClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const store = new PersistenceStore(callbackClient);
-  const workflow = DurableWorkflow.withPersistenceStore(store, "conformance-callback-lifecycle");
+  const workflow = durableWorkflowOn(store, "conformance-callback-lifecycle");
   const input = { value: 1 };
   const options = { stepKey: "callback-lifecycle-key", requiresApproval: true, retries: 1, backoffSeconds: 0 };
   let callbackCount = 0;
@@ -2004,14 +2021,14 @@ if (testCase.kind === "workflow_callback_step_lifecycle") {
   };
   let approval;
   try {
-    approval = await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options);
+    approval = await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options.signal);
   } catch (error) { throw error; }
   if (approval.status !== "pending_approval") throw new Error("callback step did not pause for approval");
   const pausedCount = callbackCount;
   try {
     workflow.approve({ snapshotId: approval.snapshot_id });
-    const resumed = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options)).output;
-    const replay = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options)).output;
+    const resumed = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options.signal)).output;
+    const replay = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options.signal)).output;
     workflowResults = {
       pending_status: "pending_approval",
       callback_count_at_pause: pausedCount,
@@ -2138,7 +2155,7 @@ if (testCase.kind === "workflow_implicit_positions") {
   };
   try {
     for (let run = 0; run < 2; run++) {
-      const workflow = DurableWorkflow.withPersistenceStore(store, "implicit-position-workflow");
+      const workflow = durableWorkflowOn(store, "implicit-position-workflow");
       try {
         await workflow.runHostStepAsync({ stepName: "repeat_same", input }, execute);
         await workflow.runHostStepAsync({ stepName: "repeat_same", input, stepKey: "explicit-key" }, execute);
@@ -2459,8 +2476,8 @@ if (testCase.kind.startsWith("facade_surface_")) {
       }
       case "facade_surface_graph_builder": {
         const graph = new WorkflowGraphBuilder().entry("fetch").maxSteps(5)
-          .addStep("fetch", "fetch", { outputKey: "page" })
-          .addStep("summarize", "summarize", { requiresApproval: true })
+          .addNode({ id: "fetch", kind: "step", handler: "fetch", output_key: "page" })
+          .addNode({ id: "summarize", kind: "step", handler: "summarize", requires_approval: true })
           .addEdge("fetch", "summarize").addEdge("summarize", "END").build();
         const validated = facadeClient.invoke("workflow.graph.validate", { graph, registered_handlers: ["fetch", "summarize"] });
         workflowResults = { graph, valid: validated.valid, node_count: validated.node_count };
@@ -2468,7 +2485,9 @@ if (testCase.kind.startsWith("facade_surface_")) {
       }
       case "facade_surface_delegation": {
         const outside = delegationFromContext() ?? null;
-        const inside = withDelegation({ agent: "child", depth: 1 }, () => delegationFromContext() ?? null);
+        const scope = withDelegation({ agent: "child", depth: 1 });
+        let inside;
+        try { inside = delegationFromContext() ?? null; } finally { scope.close(); }
         workflowResults = { outside, inside, after: delegationFromContext() ?? null };
         break;
       }
@@ -2774,7 +2793,7 @@ if (testCase.kind === "mcp_tool_set_facade") {
   const ownedTools = owned.tools();
   owned.close();
   const mcp = new McpClient(client, { command, timeout: 5 });
-  const borrowed = McpToolSet.withMcpClient(mcp);
+  const borrowed = new McpToolSet(client, { mcpTransport: mcp });
   const borrowedTools = borrowed.tools();
   borrowed.close();
   workflowResults = {
@@ -2829,7 +2848,7 @@ if (testCase.kind === "durable_workflow_methods") {
   // The full DurableWorkflow method set, generated from facades.json.
   const methodsClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const store = new PersistenceStore(methodsClient);
-  const workflow = DurableWorkflow.withPersistenceStore(store, "wf-methods");
+  const workflow = durableWorkflowOn(store, "wf-methods");
   const decision = workflow.decideStep({ status: "completed", input: { a: 1 }, storedInput: { a: 1 }, storedOutput: { ok: true } });
   const runStep = workflow.runStep({ operation: "crypto.sha256", stepName: "hash", input: { text: "hello" } });
   let hostStepFailed = false;
@@ -2845,20 +2864,20 @@ if (testCase.kind === "durable_workflow_methods") {
   const replay = await workflow.runHostStepAsync({ stepName: "charge", stepKey: "charge-1", input: { amount: 7 } }, () => { replayCalls += 1; return { x: 1 }; });
   const stepStatuses = workflow.steps().map((step) => `${step.step_name}:${step.status}`).sort();
   let approvedCalls = 0;
-  const approveFlow = DurableWorkflow.withPersistenceStore(store, "wf-approve")
-    .addStep("deploy", () => { approvedCalls += 1; return { deployed: true }; }, { requires_approval: true })
+  const approveFlow = durableWorkflowOn(store, "wf-approve")
+    .addStep("deploy", () => { approvedCalls += 1; return { deployed: true }; }, { requiresApproval: true })
     .entry("deploy").addEdge("deploy", "END");
   const pending = await approveFlow.runAsync({});
   approveFlow.approve({ snapshotId: pending.snapshot_id });
   const approved = await approveFlow.runAsync({});
-  const rejectFlow = DurableWorkflow.withPersistenceStore(store, "wf-reject")
-    .addStep("publish", () => ({ published: true }), { requires_approval: true })
+  const rejectFlow = durableWorkflowOn(store, "wf-reject")
+    .addStep("publish", () => ({ published: true }), { requiresApproval: true })
     .entry("publish").addEdge("publish", "END");
   const rejectPending = await rejectFlow.runAsync({});
   rejectFlow.reject({ snapshotId: rejectPending.snapshot_id, feedback: "not now" });
   const rejectedRerun = await rejectFlow.runAsync({});
-  const raiseFlow = DurableWorkflow.withPersistenceStore(store, "wf-raise").raiseOnPendingApproval(true)
-    .addStep("gate", () => ({}), { requires_approval: true }).entry("gate").addEdge("gate", "END");
+  const raiseFlow = durableWorkflowOn(store, "wf-raise").raiseOnPendingApproval(true)
+    .addStep("gate", () => ({}), { requiresApproval: true }).entry("gate").addEdge("gate", "END");
   let raisedApprovalRequired = false;
   try { await raiseFlow.runAsync({}); } catch (error) { raisedApprovalRequired = error instanceof ApprovalRequiredError; }
   workflowResults = {
@@ -3099,7 +3118,7 @@ if (testCase.persistence_limits) {
 async function httpServerSocketResults(spec) {
   const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const defaults = new AgentHttpServer(client, { run: async (prompt) => ({ echo: prompt }) });
-  await defaults.stop();
+  await defaults.stopAsync();
   let cancelled = 0;
   const server = new AgentHttpServer(client, {
     run: async (prompt, signal) => {
@@ -3130,8 +3149,8 @@ async function httpServerSocketResults(spec) {
   await new Promise((resolve) => setTimeout(resolve, 200));
   socket.destroy();
   for (let waited = 0; cancelled === beforeCancel && waited < 5000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
-  const stopped = await server.stop();
-  const stoppedAgain = await server.stop();
+  const stopped = await server.stopAsync();
+  const stoppedAgain = await server.stopAsync();
   client.close();
   return {
     default_host: defaults.settings.host,
@@ -3248,8 +3267,8 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A host model: call 1 asks for tool `tool` with {"value": "x"}, call 2 answers "done".
 function scriptedModel(tool) {
   const state = { calls: 0 };
-  state.model = { generate: async () => (++state.calls === 1
-    ? { content: null, tool_calls: [{ id: "call_1", name: tool, arguments: { value: "x" } }] } : { content: "done" }) };
+  state.model = asHostModel({ generate: async () => (++state.calls === 1
+    ? { content: null, tool_calls: [{ id: "call_1", name: tool, arguments: { value: "x" } }] } : { content: "done" }) });
   return state;
 }
 const probeTool = (name, execute) => ({
@@ -3258,7 +3277,7 @@ const probeTool = (name, execute) => ({
 async function hostToolApprovalProbe() {
   const thrown = new ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
   try {
-    await new Agent().runAsync("go", { model: scriptedModel("ship").model, tools: [probeTool("ship", () => { throw thrown; })] });
+    await new Agent(sharedAgentClient, { model_provider: scriptedModel("ship").model, tools: [probeTool("ship", () => { throw thrown; })] }).runAsync("go");
     return { error_type: null, code: null, message: null, cause_is_original: false };
   } catch (error) {
     return { error_type: errorType(error), code: error.code ?? null, message: error.message, cause_is_original: error.cause === thrown };
@@ -3266,7 +3285,7 @@ async function hostToolApprovalProbe() {
 }
 async function streamPullProbe() {
   const first = scriptedModel("lookup");
-  const stream = new Agent().streamAsync("go", { model: first.model, tools: [probeTool("lookup", () => "found")] });
+  const stream = new Agent(sharedAgentClient, { model_provider: first.model, tools: [probeTool("lookup", () => "found")] }).streamAsync("go");
   await delay(100);
   const modelCallsBeforeFirstPull = first.calls;
   const eventTypes = [];
@@ -3274,7 +3293,7 @@ async function streamPullProbe() {
   const slow = scriptedModel("lookup");
   let eventsSeen = 0, error = null, runStopped = false;
   try {
-    for await (const _event of new Agent().streamAsync("go", { model: slow.model, tools: [probeTool("lookup", async () => { await delay(200); return "slow"; })] })) {
+    for await (const _event of new Agent(sharedAgentClient, { model_provider: slow.model, tools: [probeTool("lookup", async () => { await delay(200); return "slow"; })] }).streamAsync("go")) {
       eventsSeen += 1;
       break; // closes the stream, pulls until it is done and awaits the run
     }
@@ -3290,22 +3309,22 @@ async function cancelCodeProbe() {
     signal.addEventListener("abort", () => { toolSawCancel = true; reject(signal.reason); }, { once: true });
     toolStarted();
   }));
-  const running = new Agent().runAsync("go", { model: scriptedModel("wait_for_cancel").model, tools: [waitForCancel] }, controller.signal);
+  const running = new Agent(sharedAgentClient, { model_provider: scriptedModel("wait_for_cancel").model, tools: [waitForCancel] }).runAsync("go", controller.signal);
   await started;
   controller.abort();
   let cancelled = null, precancelled = null;
   try { await running; } catch (error) { cancelled = error; }
   const aborted = new AbortController();
   aborted.abort();
-  try { await new Agent().runAsync("go", { model: scriptedModel("x").model }, aborted.signal); } catch (error) { precancelled = error; }
+  try { await new Agent(sharedAgentClient, { model_provider: scriptedModel("x").model }).runAsync("go", aborted.signal); } catch (error) { precancelled = error; }
   return { code: cancelled?.code ?? null, error_type: cancelled ? errorType(cancelled) : null, tool_saw_cancel: toolSawCancel,
     precancelled_code: precancelled?.code ?? null };
 }
 async function workflowPendingRaiseProbe() {
   const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const store = new PersistenceStore(client);
-  const gate = (id) => DurableWorkflow.withPersistenceStore(store, id).entry("gate")
-    .addStep("gate", (input) => input, { requires_approval: true }).addEdge("gate", "END");
+  const gate = (id) => durableWorkflowOn(store, id).entry("gate")
+    .addStep("gate", (input) => input, { requiresApproval: true }).addEdge("gate", "END");
   const pending = await gate("u_errors_pending_default").run({ n: 0 });
   let raise = null;
   try { await gate("u_errors_pending_raise").raiseOnPendingApproval(true).run({ n: 0 }); }
@@ -3336,7 +3355,7 @@ async function jsonNumbersProbe() {
 // A scripted host model answering `responses` in order (then "done"), recording each request.
 function scriptModel(responses) {
   const state = { requests: [] };
-  state.model = { generate: (request) => (state.requests.push(request), responses[state.requests.length - 1] ?? { content: "done" }) };
+  state.model = asHostModel({ generate: (request) => (state.requests.push(request), responses[state.requests.length - 1] ?? { content: "done" }) });
   return state;
 }
 const toolCall = (name, args) => ({ content: null, tool_calls: [{ id: "call_1", name, arguments: args }] });
@@ -3350,18 +3369,18 @@ async function agentWorkflowsProbe() {
   const metrics = new MetricsInterceptor(client);
   const script = scriptModel([toolCall("publish", { value: "q3" }), { content: "published" }]);
   const calls = [];
-  const result = await new Agent().runAsync("publish the report", {
-    model: script.model,
+  const result = await new Agent(sharedAgentClient, {
+    model_provider: script.model,
     tools: [leftoverTool("lookup", "Look a value up", calls)],
     workflows: [leftoverTool("publish", "Publish a report", calls)],
     lifecycle_observers: [metrics.observer({ events: ["after_tool"] })],
-  });
+  }).runAsync("publish the report");
   const lifecycleCalls = metrics.snapshot().calls;
   metrics.close();
   let duplicate = null;
   try {
-    await new Agent().runAsync("go", { model: scriptModel([]).model, tools: [leftoverTool("publish", "a tool", [])],
-      workflows: [leftoverTool("publish", "a workflow", [])] });
+    await new Agent(sharedAgentClient, { model_provider: scriptModel([]).model, tools: [leftoverTool("publish", "a tool", [])],
+      workflows: [leftoverTool("publish", "a workflow", [])] }).runAsync("go");
   } catch (error) { duplicate = error.message; }
   return { content: result.content, model_tool_names: modelToolNames(script.requests[0]), workflow_calls: calls,
     lifecycle_calls: lifecycleCalls, duplicate_name_error: duplicate };
@@ -3370,7 +3389,7 @@ async function agentResumeClaimProbe() {
   const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const store = new PersistenceStore(client, { mode: "Memory" });
   const handle = store.handle;
-  const agent = new Agent({ persistence_handle: handle });
+  const agent = new Agent(sharedAgentClient, { persistence_handle: handle });
   client.invoke("persistence.snapshot.save", { handle, snapshot_id: "snap_claim", payload: {
     snapshot_id: "snap_claim", trace_id: "tr_claim", status: "pending_approval", step_index: 0, history_json: "[]",
     pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]' } });
@@ -3397,7 +3416,7 @@ async function agentStreamPolicyProbe() {
       return request.action === "sanitize"
         ? { allowed: true, sanitized_payload: request.payload.replace("password=hunter2", "password=[REDACTED_PASSWORD]") } : true;
     };
-    const request = { user_prompt: "go", sanitize_literal_arguments: true, model: script.model, tools: [{
+    const request = { user_prompt: "go", sanitize_literal_arguments: true, model_provider: script.model, tools: [{
       name: "echo", description: "Echo a value", parameters: { type: "object", properties: { value: { type: "string" } } },
       execute: (args) => (toolArguments.push(args.value), "echo:ok") }] };
     const onEvent = (event) => eventTypes.push(event.event_type);
@@ -3421,7 +3440,7 @@ async function agentSseProbe() {
   const frames = async () => {
     const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
     const out = [];
-    for await (const frame of new Agent().streamSseAsync("go", { model: script.model, tools: [leftoverTool("echo", "Echo a value", [])] })) out.push(frame);
+    for await (const frame of new Agent(sharedAgentClient, { model_provider: script.model, tools: [leftoverTool("echo", "Echo a value", [])] }).streamSseAsync("go")) out.push(frame);
     return out.map(frameEvent);
   };
   const first = await frames(), second = await frames();
@@ -3432,7 +3451,7 @@ async function agentSseFormsProbe() {
   // TypeScript's agent streams are async only: stream pairs with streamSse, its one SSE form.
   const agent = () => {
     const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-    return new Agent({ model: script.model, tools: [leftoverTool("echo", "Echo a value", [])] });
+    return new Agent(sharedAgentClient, { model_provider: script.model, tools: [leftoverTool("echo", "Echo a value", [])] });
   };
   const streamEvents = [];
   for await (const event of agent().streamAsync("go")) streamEvents.push(event.event_type);
@@ -3444,8 +3463,8 @@ async function agentSseFormsProbe() {
 }
 async function agentHistoryProbe() {
   const script = scriptModel([{ content: "continued" }]);
-  const result = await new Agent().runAsync("and now?", { model: script.model, history: [
-    { role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" }] });
+  const result = await new Agent(sharedAgentClient, { model_provider: script.model, history: [
+    { role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" }] }).runAsync("and now?");
   const seen = (script.requests[0]?.messages ?? []).filter((message) => message.role !== "system")
     .map((message) => ({ role: message.role, content: message.content }));
   return { content: result.content, model_saw: seen };
@@ -3458,18 +3477,18 @@ async function agentCallFormsProbe() {
   const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const setup = () => {
     const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-    return { options: { model: script.model, tools: [leftoverTool("echo", "Echo a value", [])] }, request: { user_prompt: "go", model: script.model,
+    return { options: { model_provider: script.model, tools: [leftoverTool("echo", "Echo a value", [])] }, request: { user_prompt: "go", model_provider: script.model,
       tools: [leftoverTool("echo", "Echo a value", [])] } };
   };
   const allow = () => true, types = (events) => events.map((event) => event.event_type);
   const collect = async (items) => { const out = []; for await (const item of items) out.push(item); return out; };
   const forms = {
-    run: ({ options }) => new Agent(options).run("go").content,
-    run_async: async ({ options }) => (await new Agent(options).runAsync("go")).content,
-    stream: ({ options }) => types([...new Agent(options).stream("go")]),
-    stream_async: async ({ options }) => types(await collect(new Agent(options).streamAsync("go"))),
-    stream_sse: ({ options }) => [...new Agent(options).streamSse("go")].map(frameEvent),
-    stream_sse_async: async ({ options }) => (await collect(new Agent(options).streamSseAsync("go"))).map(frameEvent),
+    run: ({ options }) => new Agent(sharedAgentClient, options).run("go").content,
+    run_async: async ({ options }) => (await new Agent(sharedAgentClient, options).runAsync("go")).content,
+    stream: ({ options }) => types([...new Agent(sharedAgentClient, options).stream("go")]),
+    stream_async: async ({ options }) => types(await collect(new Agent(sharedAgentClient, options).streamAsync("go"))),
+    stream_sse: ({ options }) => [...new Agent(sharedAgentClient, options).streamSse("go")].map(frameEvent),
+    stream_sse_async: async ({ options }) => (await collect(new Agent(sharedAgentClient, options).streamSseAsync("go"))).map(frameEvent),
     run_with_policy: ({ request }) => client.runWithPolicy(request, allow).content,
     run_with_policy_async: async ({ request }) => (await client.runWithPolicyAsync(request, async () => true)).content,
     stream_with_policy: ({ request }) => { const events = []; client.streamWithPolicy(request, (e) => events.push(e), allow); return types(events); },
@@ -3482,11 +3501,11 @@ async function agentCallFormsProbe() {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const asyncTool = () => {
     const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-    return { model: script.model, tools: [{ ...leftoverTool("echo", "Echo a value", []), execute: async () => "echo:ok" }] };
+    return { model_provider: script.model, tools: [{ ...leftoverTool("echo", "Echo a value", []), execute: async () => "echo:ok" }] };
   };
   let code = null;
-  try { new Agent(asyncTool()).run("go"); } catch (error) { code = error.code ?? null; }
-  const awaited = await new Agent(asyncTool()).runAsync("go");
+  try { new Agent(sharedAgentClient, asyncTool()).run("go"); } catch (error) { code = error.code ?? null; }
+  const awaited = await new Agent(sharedAgentClient, asyncTool()).runAsync("go");
   return { forms: CALL_FORMS, content: outcomes[0], event_types: outcomes[2],
     sync_equals_async: [0, 2, 4, 6, 8].every((i) => same(outcomes[i], outcomes[i + 1])),
     async_handler_in_sync_call: { code, async_form_content: awaited.content } };
@@ -3496,7 +3515,7 @@ async function agentRegistrationFormsProbe() {
   const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
   const tools = () => [leftoverTool("echo", "Echo a value", []), leftoverTool("lookup", "Look a value up", [])];
   const workflows = () => [leftoverTool("publish", "Publish a report", [])];
-  const subagents = () => [{ name: "helper", description: "Helps", instructions: "Help." }];
+  const subagents = () => [new SubagentDefinition({ name: "helper", description: "Helps", instructions: "Help." })];
   const register = (target, form) => {
     if (form === "list") return target.addTools(tools()).addWorkflows(workflows()).addSubagents(subagents());
     for (const item of tools()) target.addTool(item);
@@ -3508,8 +3527,8 @@ async function agentRegistrationFormsProbe() {
   for (const object of ["agent", "request"]) {
     for (const form of ["single", "list"]) {
       const script = scriptModel([{ content: "done" }]);
-      if (object === "agent") await register(new Agent(), form).runAsync("go", { model: script.model });
-      else await client.runAsync(register(new AgentRequest({ user_prompt: "go", model: script.model }), form));
+      if (object === "agent") await register(new Agent(sharedAgentClient, { model_provider: script.model }), form).runAsync("go");
+      else await client.runAsync(register(new AgentRequest({ user_prompt: "go", model_provider: script.model }), form));
       names[`${object}/${form}`] = modelToolNames(script.requests[0]).slice().sort();
     }
   }
@@ -3541,8 +3560,8 @@ async function agentStreamFormsProbe() {
     for (const form of STREAM_FORMS) {
       const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
       const tool = leftoverTool("echo", "Echo a value", []);
-      const [target, first] = object === "agent" ? [new Agent({ model: script.model, tools: [tool] }), "go"]
-        : [client, new AgentRequest({ user_prompt: "go", model: script.model }).addTool(tool)];
+      const [target, first] = object === "agent" ? [new Agent(sharedAgentClient, { model_provider: script.model, tools: [tool] }), "go"]
+        : [client, new AgentRequest({ user_prompt: "go", model_provider: script.model }).addTool(tool)];
       outcomes.push(await forms[form](target, first));
     }
   }
@@ -3571,8 +3590,8 @@ async function agentPolicyFormsProbe() {
         const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
         const tool = leftoverTool("echo", "Echo a value", []);
         // sanitize_literal_arguments: Rust asks the policy about the tool call's literal arguments.
-        const [target, first] = object === "agent" ? [new Agent({ model: script.model, tools: [tool], sanitize_literal_arguments: true }), "go"]
-          : [client, new AgentRequest({ user_prompt: "go", model: script.model, sanitize_literal_arguments: true }).addTool(tool)];
+        const [target, first] = object === "agent" ? [new Agent(sharedAgentClient, { model_provider: script.model, tools: [tool], sanitize_literal_arguments: true }), "go"]
+          : [client, new AgentRequest({ user_prompt: "go", model_provider: script.model, sanitize_literal_arguments: true }).addTool(tool)];
         // The Agent forms take the policy after the prompt and the onEvent of a stream; the client forms the same.
         const content = await forms[form](target, first, policy);
         outcomes.push({ content, requests });
@@ -3590,24 +3609,26 @@ async function hostHandlerFormsProbe() {
   const echo = (async) => ({ ...leftoverTool("echo", "Echo a value", []), execute: () => answer(async, "echo:ok") });
   const twoTurns = (name, args) => scriptModel([toolCall(name, args), { content: "done" }]).model;
   const kinds = {
-    tool: (async) => ({ model: twoTurns("echo", { value: "x" }), tools: [echo(async)] }),
-    workflow: (async) => ({ model: twoTurns("publish", { value: "x" }),
+    tool: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(async)] }),
+    workflow: (async) => ({ model_provider: twoTurns("publish", { value: "x" }),
       workflows: [{ ...leftoverTool("publish", "Publish a report", []), execute: () => answer(async, "published") }] }),
-    subagent: (async) => ({ model: twoTurns("task", { subagent_name: "helper", prompt: "x" }),
+    subagent: (async) => ({ model_provider: twoTurns("task", { subagent_name: "helper", prompt: "x" }),
       subagents: [new HostSubagent({ name: "helper", description: "Helps", execute: () => answer(async, "helped") })] }),
-    model: (async) => ({ model: { generate: () => answer(async, { content: "done" }) } }),
-    lifecycle: (async) => ({ model: twoTurns("echo", { value: "x" }), tools: [echo(false)], lifecycle: () => answer(async, undefined) }),
-    policy: (async) => ({ model: twoTurns("echo", { value: "x" }), tools: [echo(false)], sanitize_literal_arguments: true,
+    model: (async) => ({ model_provider: asHostModel({ generate: () => answer(async, { content: "done" }) }) }),
+    lifecycle: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(false)], lifecycle: () => answer(async, undefined) }),
+    policy: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(false)], sanitize_literal_arguments: true,
       policy_engine: () => answer(async, true) }),
+    persistence: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(false)],
+      host_persistence: { endTrace: () => answer(async, null) } }),
   };
   const outcome = async (run) => { try { return (await run()).content; } catch (error) { return error.code ?? String(error); } };
   const result = { kinds: Object.keys(kinds) };
   for (const [kind, options] of Object.entries(kinds)) {
     result[kind] = {
-      sync_in_blocking: await outcome(() => new Agent(options(false)).run("go")),
-      sync_in_async: await outcome(() => new Agent(options(false)).runAsync("go")),
-      async_in_async: await outcome(() => new Agent(options(true)).runAsync("go")),
-      async_in_blocking: await outcome(() => new Agent(options(true)).run("go")),
+      sync_in_blocking: await outcome(() => new Agent(sharedAgentClient, options(false)).run("go")),
+      sync_in_async: await outcome(() => new Agent(sharedAgentClient, options(false)).runAsync("go")),
+      async_in_async: await outcome(() => new Agent(sharedAgentClient, options(true)).runAsync("go")),
+      async_in_blocking: await outcome(() => new Agent(sharedAgentClient, options(true)).run("go")),
     };
   }
   return result;

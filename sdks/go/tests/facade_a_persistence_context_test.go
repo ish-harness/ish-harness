@@ -23,12 +23,12 @@ func facAPersistence(t *testing.T, c *ish.Client, path string) *ish.PersistenceS
 	return p
 }
 
-func facASampleIntent(id, key string) ish.PersistenceIntentSaveRequestIntent {
-	return ish.PersistenceIntentSaveRequestIntent{
+func facASampleIntent(id, key string) ish.SideEffectIntent {
+	return ish.SideEffectIntent{
 		IntentId: id, StepId: "step-1", IdempotencyKey: key, ToolName: "charge",
 		ArgumentsJson:  `{"amount":10}`,
-		CapabilityTier: ptr(ish.PersistenceIntentSaveRequestIntentCapabilityTierStableIdempotency),
-		Status:         ptr(ish.PersistenceIntentSaveRequestIntentStatusPendingIntent),
+		CapabilityTier: ptr(ish.SideEffectCapabilityTierStableIdempotency),
+		Status:         ptr(ish.SideEffectStatusPendingIntent),
 		CreatedAt:      ptr(1.0), UpdatedAt: ptr(1.0),
 	}
 }

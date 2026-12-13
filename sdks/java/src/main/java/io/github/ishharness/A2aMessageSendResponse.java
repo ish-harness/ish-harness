@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param error Rust's routing error when status is not dispatched.
+ * @param result The recipient handler's JSON result when status is dispatched.
+ * @param status the status member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record A2aMessageSendResponse(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
     @JsonProperty("result") @JsonInclude(JsonInclude.Include.NON_NULL) Object result,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) A2aMessageSendResponseStatus status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -32,21 +46,46 @@ public record A2aMessageSendResponse(
     private Object result;
     private A2aMessageSendResponseStatus status;
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value Rust's routing error when status is not dispatched.
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets result.
+     *
+     * @param value The recipient handler's JSON result when status is dispatched.
+     * @return this builder
+     */
     public Builder result(Object value) {
       this.result = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(A2aMessageSendResponseStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the A2aMessageSendResponse.
+     *
+     * @return the value
+     */
     public A2aMessageSendResponse build() {
       return new A2aMessageSendResponse(error, result, status);
     }

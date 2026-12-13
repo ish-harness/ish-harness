@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param b the b member (optional)
+ * @param k1 the k1 member (optional)
+ */
 public record Bm25CreateRequest(
     @JsonProperty("b") @JsonInclude(JsonInclude.Include.NON_NULL) Double b,
     @JsonProperty("k1") @JsonInclude(JsonInclude.Include.NON_NULL) Double k1
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.b = b;
@@ -28,16 +41,35 @@ public record Bm25CreateRequest(
     private Double b;
     private Double k1;
 
+    private Builder() {}
+
+    /**
+     * Sets b.
+     *
+     * @param value the b member (optional)
+     * @return this builder
+     */
     public Builder b(Double value) {
       this.b = value;
       return this;
     }
 
+    /**
+     * Sets k1.
+     *
+     * @param value the k1 member (optional)
+     * @return this builder
+     */
     public Builder k1(Double value) {
       this.k1 = value;
       return this;
     }
 
+    /**
+     * Builds the Bm25CreateRequest.
+     *
+     * @return the value
+     */
     public Bm25CreateRequest build() {
       return new Bm25CreateRequest(b, k1);
     }

@@ -11,7 +11,7 @@
 //!   the result `{"approval_required": {"snapshot_id","reason","action"}}`; one with a missing,
 //!   null or empty `snapshot_id` is answered 500.
 //! * `stream` `{prompt, ndjson}` and `events` `{topic}` open a producer; then `stream_next`
-//!   `{max_events: 1}` answers as `agent.stream.next` does, `{"events": [item], "done": bool}`
+//!   `{max_events: 1}` answers with one Rust stream pull, `{"events": [item], "done": bool}`
 //!   (Rust's one pull contract), only after the previous frame was written, and `stream_close` `{}` is called once after an opened producer ended,
 //!   failed or its client left. A producer error ends the stream with an error frame.
 //! * `approval_lookup` `{snapshot_id}` and `approval_resume` `{snapshot_id, approved, feedback}`
@@ -1042,7 +1042,7 @@ impl Server<'_> {
     ///
     /// The pull contract is Rust's: `handler` (`stream` `{prompt, ndjson}` or `events` `{topic}`)
     /// opens the producer, then each [`STREAM_NEXT`] `{max_events: 1}` call answers as
-    /// `agent.stream.next` does, `{"events": [item], "done": bool}` (one pull contract for every
+    /// a Rust stream pull does, `{"events": [item], "done": bool}` (one pull contract for every
     /// Rust pull stream, [`super::stream::batch`]), and [`STREAM_CLOSE`] is called once after an opened producer ended (done,
     /// failed, or the client left). Rust asks for the next item only after the previous frame was
     /// written, so the host buffers nothing. A producer error ends the stream with an error frame
@@ -1221,7 +1221,7 @@ impl Server<'_> {
                     }
                 };
                 let Some(result) = result else { break };
-                // One pull answers like agent.stream.next: {"events": [item], "done": bool}.
+                // One pull answers like a Rust stream pull: {"events": [item], "done": bool}.
                 let batch = result.and_then(|value| {
                     let (events, done) = super::stream::batch(value).map_err(|error| {
                         format!("the {handler} producer's {STREAM_NEXT}: {error}")

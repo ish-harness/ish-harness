@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) handler_timeout (crates/ish-core/schemas/error-codes.json). A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'. */
+/** The failure of error code(s) handler_timeout (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'. */
 public final class HandlerTimeoutException extends IshException {
   private static final long serialVersionUID = 1L;
 

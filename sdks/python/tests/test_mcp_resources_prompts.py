@@ -248,13 +248,13 @@ def test_mcp_client_takes_exactly_one_transport():
 
 def test_mcp_tool_set_borrows_or_owns_the_transport():
     with McpClient(command=[sys.executable, str(FIXTURE)], timeout=10) as client:
-        borrowed = McpToolSet.with_mcp_client(client)
+        borrowed = McpToolSet(mcp_transport=client)
         assert [tool.name for tool in borrowed.tools()] == ["echo"]
         borrowed.close()
         assert client.request("ping") == {"pong": True}
     with McpToolSet(command=[sys.executable, str(FIXTURE)], timeout=10) as owned:
         (echo,) = owned.tools()
-        assert echo.parameters_schema["required"] == ["value"]
+        assert echo.parameters["required"] == ["value"]
 
 
 def test_mcp_client_protocol_helpers_page_catalogs_and_join_tool_text():

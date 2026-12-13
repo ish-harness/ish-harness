@@ -1,3 +1,5 @@
+from mock_model import host_model
+from ish import AgentRequest
 import asyncio
 
 import pytest
@@ -19,7 +21,7 @@ async def test_fleet_routes_job_actions_and_callback_results_through_rust():
         assert "launched in background" in launch_text
         job_id = launch_text.split("job_id: '", 1)[1].split("'", 1)[0]
 
-        assert (await fleet.drain(5))["idle"] is True
+        assert (await fleet.drain_async(5))["idle"] is True
         jobs_text = await tools["list_subagents"]()
         assert "COMPLETED" in jobs_text
         completed = await tools["check_subagent"](job_id=job_id)
@@ -43,9 +45,9 @@ def test_fleet_tool_descriptors_come_from_rust():
             "list_subagents",
             "reconcile_subagent",
         ]
-        assert all(tool.parameters_schema for tool in tools)
+        assert all(tool.parameters for tool in tools)
     finally:
-        asyncio.run(fleet.close())
+        asyncio.run(fleet.close_async())
 
 
 @pytest.mark.asyncio
@@ -62,7 +64,7 @@ async def test_launch_get_list_and_drain_run_jobs_on_the_callers_loop():
         launched = fleet.launch("worker", "one")
         assert launched["job"]["status"] == "running"
         job_id = launched["job"]["job_id"]
-        assert (await fleet.drain(5)) == {"idle": True, "running": 0}
+        assert (await fleet.drain_async(5)) == {"idle": True, "running": 0}
         job = fleet.get(job_id)
         assert job["status"] == "completed" and job["result"] == "ONE"
         assert [item["job_id"] for item in fleet.list()] == [job_id]
@@ -91,7 +93,7 @@ async def test_cancel_cancels_the_callback_task_and_records_the_job_cancelled():
         cancelled = fleet.cancel(job_id)
         assert cancelled["job"]["status"] == "cancelled"
         await asyncio.wait_for(observed.wait(), 5)
-        assert (await fleet.drain(5))["idle"] is True
+        assert (await fleet.drain_async(5))["idle"] is True
         assert fleet.get(job_id)["status"] == "cancelled"
 
 
@@ -115,12 +117,12 @@ async def test_close_cancels_running_jobs_and_register_subagent_adds_a_handler()
     with pytest.raises(IshError, match="subagent name must not be blank"):
         fleet.register_subagent("", lambda prompt: prompt)
     done = fleet.launch("sync", "x")["job"]["job_id"]
-    await fleet.drain(5)
+    await fleet.drain_async(5)
     assert fleet.get(done)["result"] == "sync:x"
     running = fleet.launch("slow", "p")["job"]["job_id"]
     await asyncio.sleep(0.05)
-    await fleet.close()
-    await fleet.close()  # idempotent
+    await fleet.close_async()
+    await fleet.close_async()  # idempotent
     await asyncio.wait_for(observed.wait(), 5)
     with pytest.raises(IshError, match="Invalid async fleet handle"):
         fleet.launch("slow", "again")
@@ -134,7 +136,7 @@ async def test_a_failing_callback_fails_its_job():
 
     async with AsyncDelegationFleet({"broken": broken}) as fleet:
         job_id = fleet.launch("broken", "p")["job"]["job_id"]
-        await fleet.drain(5)
+        await fleet.drain_async(5)
         job = fleet.get(job_id)
         assert job["status"] == "failed" and "boom" in job["error"]
 
@@ -159,8 +161,8 @@ async def test_fleet_tools_work_inside_an_agent_run():
                 ModelResponse(content="done", tool_calls=[]),
             ]
         )
-        result = await Agent(model=model, tools=fleet.get_tools()).run_async("go")
+        result = await Agent(request=AgentRequest(model_provider=host_model(model), tools=fleet.get_tools())).run_async("go")
         assert result.content == "done"
-        assert (await fleet.drain(5))["idle"] is True
+        assert (await fleet.drain_async(5))["idle"] is True
         (job,) = fleet.list()
         assert job["status"] == "completed" and job["result"] == "worked:task"

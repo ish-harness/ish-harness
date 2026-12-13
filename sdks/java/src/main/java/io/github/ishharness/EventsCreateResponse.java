@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param diagnosticCapacity Effective delivery-failure buffer size.
+ * @param grammar Topic grammar the bus uses.
+ * @param handle the handle member
+ * @param subscriptionBuffer Effective per-subscription buffer.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsCreateResponse(
     @JsonProperty("diagnostic_capacity") @JsonInclude(JsonInclude.Include.NON_NULL) Long diagnosticCapacity,
@@ -13,12 +20,20 @@ public record EventsCreateResponse(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("subscription_buffer") @JsonInclude(JsonInclude.Include.NON_NULL) Long subscriptionBuffer
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.diagnosticCapacity = diagnosticCapacity;
@@ -35,26 +50,57 @@ public record EventsCreateResponse(
     private String handle = "";
     private Long subscriptionBuffer;
 
+    private Builder() {}
+
+    /**
+     * Sets diagnosticCapacity.
+     *
+     * @param value Effective delivery-failure buffer size.
+     * @return this builder
+     */
     public Builder diagnosticCapacity(Long value) {
       this.diagnosticCapacity = value;
       return this;
     }
 
+    /**
+     * Sets grammar.
+     *
+     * @param value Topic grammar the bus uses.
+     * @return this builder
+     */
     public Builder grammar(EventsCreateResponseGrammar value) {
       this.grammar = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets subscriptionBuffer.
+     *
+     * @param value Effective per-subscription buffer.
+     * @return this builder
+     */
     public Builder subscriptionBuffer(Long value) {
       this.subscriptionBuffer = value;
       return this;
     }
 
+    /**
+     * Builds the EventsCreateResponse.
+     *
+     * @return the value
+     */
     public EventsCreateResponse build() {
       return new EventsCreateResponse(diagnosticCapacity, grammar, handle, subscriptionBuffer);
     }

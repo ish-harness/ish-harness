@@ -18,6 +18,7 @@ void ish_go_cancellation_token_free(IshLib *lib, IshCancellationToken * token);
 int32_t ish_go_callback_complete(IshLib *lib, uint64_t id, const char * result_json);
 int32_t ish_go_callback_fail(IshLib *lib, uint64_t id, const char * error_text);
 int32_t ish_go_callback_reject_async(IshLib *lib, uint64_t id);
+int32_t ish_go_callback_chunk(IshLib *lib, uint64_t id, const char * text);
 uint64_t ish_go_cancellation_token_create(IshLib *lib);
 int32_t ish_go_cancellation_token_cancel_id(IshLib *lib, uint64_t id);
 int32_t ish_go_cancellation_token_release(IshLib *lib, uint64_t id);
@@ -29,6 +30,7 @@ char *ish_go_transactional_side_effect_run_completion(IshLib *lib, const char *p
 char *ish_go_persistence_open_connector_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers);
 char *ish_go_async_jobs_open_fleet_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers);
 char *ish_go_http_server_open_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers);
+char *ish_go_host_callback_open_completion(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers);
 char *ish_go_call_with_completion_handlers(IshLib *lib, const char *payload, uintptr_t user, const IshCancellationToken *token, uint32_t callback_timeout_ms, uint32_t handlers);
 
 #endif

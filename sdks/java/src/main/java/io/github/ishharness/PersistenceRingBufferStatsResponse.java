@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param buffered the buffered member
+ * @param capacity the capacity member
+ * @param durableSeq the durable_seq member
+ * @param head the head member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceRingBufferStatsResponse(
     @JsonProperty("buffered") @JsonInclude(JsonInclude.Include.ALWAYS) Long buffered,
@@ -13,12 +20,20 @@ public record PersistenceRingBufferStatsResponse(
     @JsonProperty("durable_seq") @JsonInclude(JsonInclude.Include.ALWAYS) Long durableSeq,
     @JsonProperty("head") @JsonInclude(JsonInclude.Include.ALWAYS) Long head
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.buffered = buffered;
@@ -35,26 +50,57 @@ public record PersistenceRingBufferStatsResponse(
     private Long durableSeq;
     private Long head;
 
+    private Builder() {}
+
+    /**
+     * Sets buffered.
+     *
+     * @param value the buffered member
+     * @return this builder
+     */
     public Builder buffered(Long value) {
       this.buffered = value;
       return this;
     }
 
+    /**
+     * Sets capacity.
+     *
+     * @param value the capacity member
+     * @return this builder
+     */
     public Builder capacity(Long value) {
       this.capacity = value;
       return this;
     }
 
+    /**
+     * Sets durableSeq.
+     *
+     * @param value the durable_seq member
+     * @return this builder
+     */
     public Builder durableSeq(Long value) {
       this.durableSeq = value;
       return this;
     }
 
+    /**
+     * Sets head.
+     *
+     * @param value the head member
+     * @return this builder
+     */
     public Builder head(Long value) {
       this.head = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceRingBufferStatsResponse.
+     *
+     * @return the value
+     */
     public PersistenceRingBufferStatsResponse build() {
       return new PersistenceRingBufferStatsResponse(buffered, capacity, durableSeq, head);
     }

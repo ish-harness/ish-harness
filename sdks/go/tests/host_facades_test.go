@@ -45,11 +45,11 @@ func TestHostMcpServerToolCallIsCompletedByRust(t *testing.T) {
 	s := ish.NewMcpServer(open(t), "go-test", "1.0.0")
 	var seen map[string]any
 	if err := s.AddTool(map[string]any{"name": "add1", "description": "Add one", "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"v": map[string]any{"type": "integer"}}}},
-		func(_ context.Context, args map[string]any) (any, error) {
+		ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
 			seen = args
 			n, _ := args["v"].(json.Number).Int64()
 			return n + 1, nil
-		}); err != nil {
+		})); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.HandleRequest(context.Background(), rpc(1, "tools/call", map[string]any{"name": "add1", "arguments": map[string]any{"v": 4}}))
@@ -69,9 +69,9 @@ func TestHostMcpServerToolCallIsCompletedByRust(t *testing.T) {
 func TestHostMcpServerResourceBytesAreEncodedByRust(t *testing.T) {
 	s := ish.NewMcpServer(open(t), "go-test", "1.0.0")
 	if err := s.AddResource(map[string]any{"uri": "file://binary", "name": "binary", "mimeType": "application/octet-stream"},
-		func(context.Context, map[string]any) (any, error) {
-			return ish.BinaryContent([]byte{0, 127, 255, 10}, "application/octet-stream"), nil
-		}); err != nil {
+		ish.HostFunc(func(context.Context, map[string]any) (any, error) {
+			return ish.McpServerBinaryContent([]byte{0, 127, 255, 10}, "application/octet-stream"), nil
+		})); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.HandleRequest(context.Background(), rpc(2, "resources/read", map[string]any{"uri": "file://binary"}))
@@ -83,9 +83,9 @@ func TestHostMcpServerResourceBytesAreEncodedByRust(t *testing.T) {
 
 func TestHostMcpServerInvalidResourceOutputIsNormalizedByRust(t *testing.T) {
 	s := ish.NewMcpServer(open(t), "go-test", "1.0.0")
-	if err := s.AddResource(map[string]any{"uri": "file://invalid", "name": "invalid"}, func(context.Context, map[string]any) (any, error) {
+	if err := s.AddResource(map[string]any{"uri": "file://invalid", "name": "invalid"}, ish.HostFunc(func(context.Context, map[string]any) (any, error) {
 		return map[string]any{"contents": []any{map[string]any{"uri": "file://invalid", "text": 4}}}, nil
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.HandleRequest(context.Background(), rpc(3, "resources/read", map[string]any{"uri": "file://invalid"}))
@@ -100,7 +100,7 @@ func TestHostMcpServerFirstRegistrationWinsForDuplicateNames(t *testing.T) {
 	s := ish.NewMcpServer(open(t), "go-order", "1")
 	for _, answer := range []string{"first", "second"} {
 		answer := answer
-		if err := s.AddTool(map[string]any{"name": "same"}, func(context.Context, map[string]any) (any, error) { return answer, nil }); err != nil {
+		if err := s.AddTool(map[string]any{"name": "same"}, ish.HostFunc(func(context.Context, map[string]any) (any, error) { return answer, nil })); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -115,10 +115,10 @@ func TestHostMcpServerTemplatesPromptsCompletionAndInstructions(t *testing.T) {
 	s.SetInstructions("be brief")
 	var order []string
 	h := func(name string, out any) ish.HostHandler {
-		return func(_ context.Context, a map[string]any) (any, error) {
+		return ish.HostFunc(func(_ context.Context, a map[string]any) (any, error) {
 			order = append(order, name+"@"+asJSON(a))
 			return out, nil
-		}
+		})
 	}
 	if err := s.AddTemplate(map[string]any{"uriTemplate": "file:///t/{id}", "name": "t", "mimeType": "text/plain"}, h("template", "template body")); err != nil {
 		t.Fatal(err)
@@ -127,10 +127,10 @@ func TestHostMcpServerTemplatesPromptsCompletionAndInstructions(t *testing.T) {
 		h("prompt", []any{map[string]any{"role": "user", "content": map[string]any{"type": "text", "text": "hi"}}})); err != nil {
 		t.Fatal(err)
 	}
-	s.SetCompletion(func(_ context.Context, args map[string]any) (any, error) {
+	s.SetCompletion(ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
 		order = append(order, "completion@"+asJSON(args["reference"])+asJSON(args["argument"]))
 		return map[string]any{"completion": map[string]any{"values": []any{"alpha"}}}, nil
-	})
+	}))
 	init, err := s.HandleRequest(context.Background(), rpc(1, "initialize", map[string]any{}))
 	result := mcpResult(t, init, err)
 	if info, _ := result["serverInfo"].(map[string]any); info["name"] != "go-all" || info["version"] != "2.0.0" || result["instructions"] != "be brief" {
@@ -156,7 +156,7 @@ func TestHostMcpServerTemplatesPromptsCompletionAndInstructions(t *testing.T) {
 
 func TestHostMcpServerHandlerFailureAndMissingHandlerAreRustToolErrors(t *testing.T) {
 	s := ish.NewMcpServer(open(t), "go-test", "1")
-	if err := s.AddTool(map[string]any{"name": "boom"}, func(context.Context, map[string]any) (any, error) { return nil, errors.New("kaput") }); err != nil {
+	if err := s.AddTool(map[string]any{"name": "boom"}, ish.HostFunc(func(context.Context, map[string]any) (any, error) { return nil, errors.New("kaput") })); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.HandleRequest(context.Background(), rpc(1, "tools/call", map[string]any{"name": "boom", "arguments": map[string]any{}}))
@@ -185,16 +185,16 @@ func TestHostMcpServerNotificationParseErrorAndDescriptorChecks(t *testing.T) {
 		t.Fatalf("Rust did not answer a malformed line with a parse error: %v err=%v", r, err)
 	}
 	noop := func(context.Context, map[string]any) (any, error) { return nil, nil }
-	if s.AddTool(map[string]any{"description": "no name"}, noop) == nil || s.AddTool(map[string]any{"name": "x"}, nil) == nil ||
-		s.AddResource(map[string]any{"name": "no uri"}, func(context.Context, map[string]any) (any, error) { return nil, nil }) == nil || s.AddTemplate(map[string]any{"name": "no template"}, noop) == nil ||
-		s.AddPrompt(map[string]any{"description": "no name"}, noop) == nil {
+	if s.AddTool(map[string]any{"description": "no name"}, ish.HostFunc(noop)) == nil || s.AddTool(map[string]any{"name": "x"}, nil) == nil ||
+		s.AddResource(map[string]any{"name": "no uri"}, ish.HostFunc(func(context.Context, map[string]any) (any, error) { return nil, nil })) == nil || s.AddTemplate(map[string]any{"name": "no template"}, ish.HostFunc(noop)) == nil ||
+		s.AddPrompt(map[string]any{"description": "no name"}, ish.HostFunc(noop)) == nil {
 		t.Fatal("a descriptor without its key, or a nil handler, must be rejected")
 	}
 }
 
 func TestHostMcpServerServeStdioFramesLinesAndSkipsNotifications(t *testing.T) {
 	s := ish.NewMcpServer(open(t), "stdio", "1")
-	_ = s.AddTool(map[string]any{"name": "echo"}, func(_ context.Context, a map[string]any) (any, error) { return a, nil })
+	_ = s.AddTool(map[string]any{"name": "echo"}, ish.HostFunc(func(_ context.Context, a map[string]any) (any, error) { return a, nil }))
 	input := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
@@ -225,9 +225,9 @@ func TestHostA2ARouterSendRunsTheRecipientHandlerAfterRustRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = router.Close() })
-	if err := router.RegisterEndpoint("worker", func(_ context.Context, message map[string]any) (any, error) {
+	if err := router.RegisterEndpoint("worker", ish.HostFunc(func(_ context.Context, message map[string]any) (any, error) {
 		return map[string]any{"received": message["payload"]}, nil
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 	message, err := router.CreateMessage(ish.A2aMessageCreateRequest{Sender: ptr("caller"), Recipient: ptr("worker"), Action: ptr("query"), Payload: map[string]any{"task": "inspect"}, CorrelationId: ptr("corr-1")})
@@ -262,10 +262,10 @@ func TestHostA2ARouterHistoryFullHandlerFailureAndClear(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = router.Close() })
 	calls := 0
-	if err := router.RegisterEndpoint("worker", func(context.Context, map[string]any) (any, error) {
+	if err := router.RegisterEndpoint("worker", ish.HostFunc(func(context.Context, map[string]any) (any, error) {
 		calls++
 		return "ok", nil
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 	message, err := router.CreateMessage(ish.A2aMessageCreateRequest{Sender: ptr("c"), Recipient: ptr("worker"), Action: ptr("a"), Payload: "this message is too large for the byte limit"})
@@ -276,8 +276,8 @@ func TestHostA2ARouterHistoryFullHandlerFailureAndClear(t *testing.T) {
 	if err != nil || sent.Status != ish.A2aMessageSendResponseStatusHistoryFull || calls != 0 {
 		t.Fatalf("Rust must answer history_full without calling the host: %+v calls=%d err=%v", sent, calls, err)
 	}
-	if cleared, err := router.Clear(ish.A2aClearRequest{}); err != nil || !cleared.Cleared {
-		t.Fatalf("cleared=%+v err=%v", cleared, err)
+	if err := router.Clear(); err != nil {
+		t.Fatalf("clear: %v", err)
 	}
 	if h, err := router.History(ish.A2aHistoryRequest{}); err != nil || len(h.Messages) != 0 {
 		t.Fatalf("history after clear=%+v err=%v", h, err)
@@ -287,7 +287,7 @@ func TestHostA2ARouterHistoryFullHandlerFailureAndClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = failing.Close() })
-	_ = failing.RegisterEndpoint("bad", func(context.Context, map[string]any) (any, error) { return nil, errors.New("endpoint down") })
+	_ = failing.RegisterEndpoint("bad", ish.HostFunc(func(context.Context, map[string]any) (any, error) { return nil, errors.New("endpoint down") }))
 	message, _ = failing.CreateMessage(ish.A2aMessageCreateRequest{Sender: ptr("c"), Recipient: ptr("bad"), Action: ptr("a")})
 	if _, err := failing.Send(context.Background(), message); err == nil || !strings.Contains(err.Error(), "endpoint down") {
 		t.Fatalf("a failing endpoint fails the call with its error text: %v", err)
@@ -300,13 +300,14 @@ func TestHostA2ARouterHistoryFullHandlerFailureAndClear(t *testing.T) {
 // TestACPServerUsesRustForRPCPlanningAndSessionStatus / TestCoverageACPServerPromptTurnIsCompletedByRust
 func TestHostACPServerPromptTurnIsCompletedByRust(t *testing.T) {
 	var seenPrompt, seenSession string
-	server, err := ish.NewACPServer(open(t), func(_ context.Context, prompt, session string) (string, error) {
-		seenPrompt, seenSession = prompt, session
-		return "answer: " + prompt, nil
-	})
+	server, err := ish.NewACPServer(open(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	server.SetRunner(func(_ context.Context, prompt, session string) (string, error) {
+		seenPrompt, seenSession = prompt, session
+		return "answer: " + prompt, nil
+	})
 	t.Cleanup(func() { _ = server.Close() })
 	init, err := server.HandleRPC(context.Background(), `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	if err != nil || init["jsonrpc"] != "2.0" || seenPrompt != "" {
@@ -317,7 +318,7 @@ func TestHostACPServerPromptTurnIsCompletedByRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid := created["result"].(map[string]any)["sessionId"].(string)
-	status, err := server.SessionStatus(ish.AcpSessionStatusRequest{SessionId: &sid})
+	status, err := server.SessionStatus(sid)
 	if err != nil || status == nil || asJSON(status) == "" || !strings.Contains(asJSON(status), "ready") {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
@@ -332,10 +333,11 @@ func TestHostACPServerPromptTurnIsCompletedByRust(t *testing.T) {
 }
 
 func TestHostACPServerRunnerFailureAndInvalidRequest(t *testing.T) {
-	server, err := ish.NewACPServer(open(t), func(context.Context, string, string) (string, error) { return "", errors.New("agent down") })
+	server, err := ish.NewACPServer(open(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	server.SetRunner(func(context.Context, string, string) (string, error) { return "", errors.New("agent down") })
 	t.Cleanup(func() { _ = server.Close() })
 	created, _ := server.HandleRPC(context.Background(), `{"jsonrpc":"2.0","id":2,"method":"session/create","params":{}}`)
 	sid := created["result"].(map[string]any)["sessionId"].(string)
@@ -352,37 +354,34 @@ func TestHostACPServerRunnerFailureAndInvalidRequest(t *testing.T) {
 	if again, err := server.HandleRPC(context.Background(), prompt); err != nil || again["error"] == nil {
 		t.Fatalf("the server stops serving after a failed turn: %v %v", again, err)
 	}
-	if _, err := ish.NewACPServer(open(t), nil); err == nil {
-		t.Fatal("a nil runner must be rejected")
-	}
 }
 
 // The handler table is the registered_handlers list: Rust must never call a name the host did not register, even for
 // an operation that needs a handler, and an empty table is still sent.
 func TestHostOpsSendTheHandlerTableAsRegisteredHandlers(t *testing.T) {
 	c := open(t)
-	router, _, err := c.A2aCreateHandle(ish.A2aCreateRequest{})
+	router, _, err := handleOf(c)(c.A2aCreate(ish.A2aCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = router.Close() })
-	_, _ = router.EndpointRegister(ish.A2aEndpointRegisterRequest{Name: "worker"})
-	created, err := router.MessageCreate(ish.A2aMessageCreateRequest{Sender: ptr("c"), Recipient: ptr("worker"), Action: ptr("a")})
+	_, _ = router.c.A2aEndpointRegister(ish.A2aEndpointRegisterRequest{Handle: router.ID, Name: "worker"})
+	created, err := router.c.A2aMessageCreate(ish.A2aMessageCreateRequest{Handle: router.ID, Sender: ptr("c"), Recipient: ptr("worker"), Action: ptr("a")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	message := ptRecode[map[string]any](t, created.Message)
 	// Rust routes to the registered endpoint, but the host table does not list it: the call fails before the host runs.
-	if _, err := router.MessageSend(context.Background(), ish.A2aMessageSendRequest{Message: message}, nil); err == nil || !strings.Contains(err.Error(), "no callback registered for A2A endpoint 'worker'") {
+	if _, err := router.c.A2aMessageSend(context.Background(), ish.A2aMessageSendRequest{Handle: router.ID, Message: message}, ish.HostHandlers{}); err == nil || !strings.Contains(err.Error(), "no callback registered for A2A endpoint 'worker'") {
 		t.Fatalf("Rust must reject an unlisted handler: %v", err)
 	}
 	ran := false
-	sent, err := router.MessageSend(context.Background(), ish.A2aMessageSendRequest{Message: message}, ish.HostHandlers{"worker": func(context.Context, map[string]any) (any, error) { ran = true; return 1, nil }})
+	sent, err := router.c.A2aMessageSend(context.Background(), ish.A2aMessageSendRequest{Handle: router.ID, Message: message}, hostHandlers(t, map[string]ish.HostHandler{"worker": ish.HostFunc(func(context.Context, map[string]any) (any, error) { ran = true; return 1, nil })}))
 	if err != nil || !ran || sent.Status != ish.A2aMessageSendResponseStatusDispatched {
 		t.Fatalf("sent=%+v ran=%v err=%v", sent, ran, err)
 	}
 	// Without a handler table an MCP request that needs no handler still works.
-	out, err := c.McpServerHandle(context.Background(), ish.McpServerHandleRequest{Request: rpc(1, "initialize", map[string]any{})}, nil)
+	out, err := c.McpServerHandle(context.Background(), ish.McpServerHandleRequest{Request: rpc(1, "initialize", map[string]any{})}, ish.HostHandlers{})
 	if err != nil || out.Response == nil {
 		t.Fatalf("initialize needs no handler: %+v err=%v", out, err)
 	}
@@ -393,16 +392,16 @@ func TestHostMcpServerResourceReaderGetsTheURIAndServesBytesAsABlob(t *testing.T
 	s := ish.NewMcpServer(open(t), "go-test", "1.0.0")
 	var seenURI string
 	if err := s.AddResource(map[string]any{"uri": "file://raw", "name": "raw", "mimeType": "image/png"},
-		func(_ context.Context, args map[string]any) (any, error) {
+		ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
 			seenURI, _ = args["uri"].(string)
 			return []byte{0, 127, 255, 10}, nil
-		}); err != nil {
+		})); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AddTemplate(map[string]any{"uriTemplate": "file:///img/{id}", "name": "img", "mimeType": "image/gif"},
-		func(_ context.Context, args map[string]any) (any, error) {
+		ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
 			return []byte("GIF:" + fmt.Sprint(args["id"])), nil
-		}); err != nil {
+		})); err != nil {
 		t.Fatal(err)
 	}
 	response, err := s.HandleRequest(context.Background(), rpc(1, "resources/read", map[string]any{"uri": "file://raw"}))

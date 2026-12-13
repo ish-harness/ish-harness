@@ -36,7 +36,7 @@ class PortESandboxSecurityTest {
 
   @Test
   void webToolsAreDescribedByRustAndBlockNonHttpUrls() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode tools = call(ish, OpNames.WEB_TOOLS, Map.of()).path("tools");
       assertEquals(List.of("fetch_page"), names(tools));
       assertEquals("web.fetch_page", tools.get(0).path("operation").asText());
@@ -48,7 +48,7 @@ class PortESandboxSecurityTest {
   @Test
   void sandboxFileToolsAndProcessExecutionRunInRust() throws Exception {
     Path directory = Files.createTempDirectory("ish-native-sandbox-");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       JsonNode created = call(ish, OpNames.SANDBOX_CREATE, m("root_dir", directory.toString()));
       String sandbox = created.path("handle").asText();
       try {
@@ -99,8 +99,8 @@ class PortESandboxSecurityTest {
   @Test
   void sandboxToolDescriptorsAcceptTheSandboxHandleAsBasePayload() throws Exception {
     Path directory = Files.createTempDirectory("ish-native-sandbox-tools-");
-    try (var ish = IshClient.load();
-        var sandbox = new Sandbox(ish.ops(), SandboxCreateRequest.builder().rootDir(directory.toString()).build())) {
+    try (var ish = new IshClient();
+        var sandbox = new Sandbox(ish, SandboxCreateRequest.builder().rootDir(directory.toString()).build())) {
       JsonNode tools = call(ish, OpNames.SANDBOX_TOOLS, Map.of()).path("tools");
       var request = new IshClient.AgentRequest("mock", "Use sandbox tools", "write a file");
       for (JsonNode tool : tools) {
@@ -108,7 +108,7 @@ class PortESandboxSecurityTest {
         var base = descriptor.has("base_payload") && descriptor.get("base_payload").isObject()
             ? (com.fasterxml.jackson.databind.node.ObjectNode) descriptor.get("base_payload") : descriptor.putObject("base_payload");
         base.put("handle", sandbox.handle());
-        request.operationTool(descriptor);
+        request.addTools(IshClient.Tool.fromDescriptors(IshJson.MAPPER.createArrayNode().add(descriptor)));
       }
       assertEquals(sandbox.handle(), request.toJson().path("tools").get(0).path("base_payload").path("handle").asText());
       assertEquals(8, request.toJson().path("tools").size());
@@ -119,7 +119,7 @@ class PortESandboxSecurityTest {
 
   @Test
   void permissionsRulesAndDefaultModeAreEvaluatedByRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String permissions = call(ish, OpNames.PERMISSIONS_CREATE, m("rules",
           List.of(m("paths", List.of("/tmp/*"), "operations", List.of("read"), "mode", "allow")), "default_mode", "deny")).path("handle").asText();
       String defaults = call(ish, OpNames.PERMISSIONS_CREATE, Map.of()).path("handle").asText();
@@ -136,7 +136,7 @@ class PortESandboxSecurityTest {
 
   @Test
   void dataPlanePolicyAllowsByDefaultAndSanitizerMasksKnownSecrets() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String policy = call(ish, OpNames.DATA_POLICY_CREATE, Map.of()).path("handle").asText();
       String masker = call(ish, OpNames.SECURITY_MASKER_CREATE, m("known_secrets", List.of("known-secret-value"))).path("handle").asText();
       try {
@@ -155,7 +155,7 @@ class PortESandboxSecurityTest {
 
   @Test
   void secretCapabilityTokensResolveOnlyForTheAllowedPrincipalTargetAndPath() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String masker = call(ish, OpNames.SECURITY_MASKER_CREATE, m("known_secrets", List.of("known-secret-value"))).path("handle").asText();
       try {
         String token = call(ish, OpNames.SECURITY_MASKER_REGISTER_CAPABILITY, m("handle", masker, "secret", "capability-secret-1",
@@ -180,7 +180,7 @@ class PortESandboxSecurityTest {
 
   @Test
   void domainAllowListIsEnforcedByRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       assertTrue(call(ish, OpNames.SECURITY_CHECK_DOMAIN,
           m("url", "https://allowed.test/path", "allowed_domains", List.of("allowed.test"), "default_allow", false)).path("allowed").asBoolean());
     }
@@ -188,7 +188,7 @@ class PortESandboxSecurityTest {
 
   @Test
   void a2aRouterDispatchesToTheRegisteredHostEndpointAndRecordsHistory() throws Exception {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String router = call(ish, OpNames.A2A_CREATE, Map.of()).path("handle").asText();
       try {
         call(ish, OpNames.A2A_ENDPOINT_REGISTER, m("handle", router, "name", "worker"));
@@ -206,7 +206,7 @@ class PortESandboxSecurityTest {
 
   @Test
   void acpServerInitializesCreatesSessionsAndCompletesPromptTurns() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String acp = call(ish, OpNames.ACP_CREATE, Map.of()).path("handle").asText();
       try {
         assertTrue(call(ish, OpNames.ACP_HANDLE_RPC, m("handle", acp, "request", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}"))

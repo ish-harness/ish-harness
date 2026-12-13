@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
 // Ports of the MCP, A2A, ACP, remote-agent, subagent and ABI assertions in sdks/go/{ish,protocols_context,
@@ -26,7 +27,7 @@ import (
 // TestClientAndAbiSchema
 func TestPortClientAndAbiSchema(t *testing.T) {
 	c := open(t)
-	if ver := c.ABIVersion(); (ver >> 16) != 1 {
+	if ver := c.ABIVersion(); (ver >> 16) != native.ABIMajor {
 		t.Fatalf("unexpected ABI version 0x%08X", ver)
 	}
 	schema, err := c.AbiSchema(ish.AbiSchemaRequest{})
@@ -104,9 +105,9 @@ func TestPortMcpTransportPreservesNonPositiveTimeout(t *testing.T) {
 			t.Skip("stdio fixture needs sh")
 		}
 		for _, timeout := range []float64{0, -1} {
-			transport, _, err := c.McpTransportStartStdioHandle(ish.McpTransportStartStdioRequest{
+			transport, _, err := handleOf(c)(c.McpTransportStartStdio(ish.McpTransportStartStdioRequest{
 				Command: []string{shell, "-c", "read -r request && sleep 1"}, Timeout: ptr(timeout),
-			})
+			}))
 			if transport != nil {
 				_, _ = c.McpTransportClose(ish.McpTransportCloseRequest{Handle: transport.ID})
 			}
@@ -125,7 +126,7 @@ func TestPortMcpTransportPreservesNonPositiveTimeout(t *testing.T) {
 		}))
 		defer server.Close()
 		for _, timeout := range []float64{0, -1} {
-			transport, _, err := c.McpTransportStartHttpHandle(ish.McpTransportStartHttpRequest{Url: server.URL, Timeout: ptr(timeout)})
+			transport, _, err := handleOf(c)(c.McpTransportStartHttp(ish.McpTransportStartHttpRequest{Url: server.URL, Timeout: ptr(timeout)}))
 			if transport != nil {
 				_, _ = c.McpTransportClose(ish.McpTransportCloseRequest{Handle: transport.ID})
 			}
@@ -159,11 +160,11 @@ func TestPortMcpTransportNotifyAndClose(t *testing.T) {
 		_, _ = w.Write(out)
 	}))
 	defer srv.Close()
-	tr, _, err := c.McpTransportStartHttpHandle(ish.McpTransportStartHttpRequest{Url: srv.URL, Timeout: ptr(5.0)})
+	tr, _, err := handleOf(c)(c.McpTransportStartHttp(ish.McpTransportStartHttpRequest{Url: srv.URL, Timeout: ptr(5.0)}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := tr.Call(ish.McpTransportCallRequest{Action: "list_tools"})
+	listed, err := tr.c.McpTransportCall(ish.McpTransportCallRequest{Handle: tr.ID, Action: "list_tools"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,7 @@ func TestPortMcpTransportNotifyAndClose(t *testing.T) {
 	if len(tools) != 1 || first["name"] != "echo" {
 		t.Fatalf("tools=%#v", listed.Extra)
 	}
-	if sent, err := tr.Notify(ish.McpTransportNotifyRequest{Method: "notifications/ping", Params: map[string]any{"a": 1}}); err != nil || !sent.Sent {
+	if sent, err := tr.c.McpTransportNotify(ish.McpTransportNotifyRequest{Handle: tr.ID, Method: "notifications/ping", Params: map[string]any{"a": 1}}); err != nil || !sent.Sent {
 		t.Fatalf("notify=%+v err=%v", sent, err)
 	}
 	if closed, err := c.McpTransportClose(ish.McpTransportCloseRequest{Handle: tr.ID}); err != nil || !closed.Closed {
@@ -396,9 +397,9 @@ func TestPortMcpServerDispatchNamesOneCallbackForDuplicateTools(t *testing.T) {
 	}
 }
 
-func ptA2aRouter(t *testing.T, c *ish.Client) *ish.A2aHandle {
+func ptA2aRouter(t *testing.T, c *ish.Client) *rawHandle {
 	t.Helper()
-	router, _, err := c.A2aCreateHandle(ish.A2aCreateRequest{})
+	router, _, err := handleOf(c)(c.A2aCreate(ish.A2aCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,10 +411,10 @@ func ptA2aRouter(t *testing.T, c *ish.Client) *ish.A2aHandle {
 func TestPortA2ARouterUsesRustForMessageAndEndpointState(t *testing.T) {
 	c := open(t)
 	router := ptA2aRouter(t, c)
-	if _, err := router.EndpointRegister(ish.A2aEndpointRegisterRequest{Name: "worker"}); err != nil {
+	if _, err := router.c.A2aEndpointRegister(ish.A2aEndpointRegisterRequest{Handle: router.ID, Name: "worker"}); err != nil {
 		t.Fatal(err)
 	}
-	created, err := router.MessageCreate(ish.A2aMessageCreateRequest{
+	created, err := router.c.A2aMessageCreate(ish.A2aMessageCreateRequest{Handle: router.ID,
 		Sender: ptr("caller"), Recipient: ptr("worker"), Action: ptr("query"), Payload: map[string]any{"task": "inspect"}, CorrelationId: ptr("corr-1"),
 	})
 	if err != nil {
@@ -421,7 +422,7 @@ func TestPortA2ARouterUsesRustForMessageAndEndpointState(t *testing.T) {
 	}
 	message := ptRecode[map[string]any](t, created.Message)
 	// The old Send ran the host endpoint only when Rust answered "dispatched".
-	route, err := router.MessageRoute(ish.A2aMessageRouteRequest{Message: message})
+	route, err := router.c.A2aMessageRoute(ish.A2aMessageRouteRequest{Handle: router.ID, Message: message})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,11 +433,11 @@ func TestPortA2ARouterUsesRustForMessageAndEndpointState(t *testing.T) {
 	if result := endpoint(message); result["received"] == nil {
 		t.Fatalf("unexpected result: %#v", result)
 	}
-	history, err := router.History(ish.A2aHistoryRequest{})
+	history, err := router.c.A2aHistory(ish.A2aHistoryRequest{Handle: router.ID})
 	if err != nil || len(history.Messages) != 1 {
 		t.Fatalf("history=%+v err=%v", history, err)
 	}
-	removed, err := router.EndpointUnregister(ish.A2aEndpointUnregisterRequest{Name: "worker"})
+	removed, err := router.c.A2aEndpointUnregister(ish.A2aEndpointUnregisterRequest{Handle: router.ID, Name: "worker"})
 	if err != nil || removed.Removed == nil || !*removed.Removed {
 		t.Fatalf("removed=%+v err=%v", removed, err)
 	}
@@ -446,34 +447,34 @@ func TestPortA2ARouterUsesRustForMessageAndEndpointState(t *testing.T) {
 func TestPortA2ARouterClearDropsHistory(t *testing.T) {
 	c := open(t)
 	router := ptA2aRouter(t, c)
-	created, err := router.MessageCreate(ish.A2aMessageCreateRequest{
+	created, err := router.c.A2aMessageCreate(ish.A2aMessageCreateRequest{Handle: router.ID,
 		Sender: ptr("caller"), Recipient: ptr("nobody"), Action: ptr("ping"), Payload: map[string]any{"n": 1}, CorrelationId: ptr("corr-clear"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if appended, err := router.MessageAppend(ish.A2aMessageAppendRequest{Message: created.Message}); err != nil || !appended.Appended {
+	if appended, err := router.c.A2aMessageAppend(ish.A2aMessageAppendRequest{Handle: router.ID, Message: created.Message}); err != nil || !appended.Appended {
 		t.Fatalf("appended=%+v err=%v", appended, err)
 	}
-	history, err := router.History(ish.A2aHistoryRequest{})
+	history, err := router.c.A2aHistory(ish.A2aHistoryRequest{Handle: router.ID})
 	if err != nil || len(history.Messages) != 1 {
 		t.Fatalf("history before clear=%+v err=%v", history, err)
 	}
 	if stored, _ := history.Messages[0].(map[string]any); stored["correlation_id"] != "corr-clear" || stored["action"] != "ping" || stored["recipient"] != "nobody" {
 		t.Fatalf("history does not hold the appended message: %+v", history.Messages[0])
 	}
-	if cleared, err := router.Clear(ish.A2aClearRequest{}); err != nil || !cleared.Cleared {
+	if cleared, err := router.c.A2aClear(ish.A2aClearRequest{Handle: router.ID}); err != nil || !cleared.Cleared {
 		t.Fatalf("cleared=%+v err=%v", cleared, err)
 	}
-	history, err = router.History(ish.A2aHistoryRequest{})
+	history, err = router.c.A2aHistory(ish.A2aHistoryRequest{Handle: router.ID})
 	if err != nil || len(history.Messages) != 0 {
 		t.Fatalf("history after clear=%+v err=%v", history, err)
 	}
 }
 
-func ptAcpSession(t *testing.T, server *ish.AcpHandle, id int) string {
+func ptAcpSession(t *testing.T, server *rawHandle, id int) string {
 	t.Helper()
-	created, err := server.HandleRpc(ish.AcpHandleRpcRequest{Request: ptr(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"session/create","params":{}}`, id))})
+	created, err := server.c.AcpHandleRpc(ish.AcpHandleRpcRequest{Handle: server.ID, Request: ptr(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"session/create","params":{}}`, id))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,12 +493,12 @@ func ptAcpSession(t *testing.T, server *ish.AcpHandle, id int) string {
 // TestACPServerUsesRustForRPCPlanningAndSessionStatus
 func TestPortACPServerUsesRustForRPCPlanningAndSessionStatus(t *testing.T) {
 	c := open(t)
-	server, _, err := c.AcpCreateHandle(ish.AcpCreateRequest{})
+	server, _, err := handleOf(c)(c.AcpCreate(ish.AcpCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = server.Close() })
-	planned, err := server.HandleRpc(ish.AcpHandleRpcRequest{Request: ptr(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)})
+	planned, err := server.c.AcpHandleRpc(ish.AcpHandleRpcRequest{Handle: server.ID, Request: ptr(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +506,7 @@ func TestPortACPServerUsesRustForRPCPlanningAndSessionStatus(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", planned)
 	}
 	sid := ptAcpSession(t, server, 2)
-	status, err := server.SessionStatus(ish.AcpSessionStatusRequest{SessionId: &sid})
+	status, err := server.c.AcpSessionStatus(ish.AcpSessionStatusRequest{Handle: server.ID, SessionId: &sid})
 	if err != nil || status.Status == nil || *status.Status != "ready" {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
@@ -514,13 +515,13 @@ func TestPortACPServerUsesRustForRPCPlanningAndSessionStatus(t *testing.T) {
 // TestCoverageACPServerPromptTurnIsCompletedByRust
 func TestPortACPServerPromptTurnIsCompletedByRust(t *testing.T) {
 	c := open(t)
-	server, _, err := c.AcpCreateHandle(ish.AcpCreateRequest{})
+	server, _, err := handleOf(c)(c.AcpCreate(ish.AcpCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = server.Close() })
 	sid := ptAcpSession(t, server, 1)
-	planned, err := server.HandleRpc(ish.AcpHandleRpcRequest{
+	planned, err := server.c.AcpHandleRpc(ish.AcpHandleRpcRequest{Handle: server.ID,
 		Request: ptr(fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"session/prompt","params":{"sessionId":%q,"prompt":"hello"}}`, sid)),
 	})
 	if err != nil {

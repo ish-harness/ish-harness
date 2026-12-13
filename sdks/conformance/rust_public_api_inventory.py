@@ -120,7 +120,8 @@ def main() -> None:
             inner = normalize(item.get("inner", {}))
             kind = next(iter(inner), "unknown")
             span = item.get("span") or {}
-            filename = str(span.get("filename", ""))
+            # rustdoc writes Windows source paths with backslashes; ids and sources use POSIX paths.
+            filename = str(span.get("filename", "")).replace("\\", "/")
             line = (span.get("begin") or [None])[0]
             signature = inner.get(kind, {})
             stable_value = json.dumps(signature, sort_keys=True, separators=(",", ":"))

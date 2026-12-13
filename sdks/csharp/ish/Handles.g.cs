@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Ish.Harness;
 
 /// <summary>A Rust-owned a2a handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class A2aHandle(IshClient client, string id) : IDisposable
+internal sealed class A2aHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -48,7 +48,7 @@ public sealed class A2aHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned acp handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class AcpHandle(IshClient client, string id) : IDisposable
+internal sealed class AcpHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -75,7 +75,7 @@ public sealed class AcpHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned agents_md handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class AgentsMdHandle(IshClient client, string id) : IDisposable
+internal sealed class AgentsMdHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -99,7 +99,7 @@ public sealed class AgentsMdHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned agui.stream handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class AguiStreamHandle(IshClient client, string id) : IDisposable
+internal sealed class AguiStreamHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -123,7 +123,7 @@ public sealed class AguiStreamHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned approval.resume.session handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class ApprovalResumeSessionHandle(IshClient client, string id) : IDisposable
+internal sealed class ApprovalResumeSessionHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -153,7 +153,7 @@ public sealed class ApprovalResumeSessionHandle(IshClient client, string id) : I
 }
 
 /// <summary>A Rust-owned async_jobs handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class AsyncJobsHandle(IshClient client, string id) : IDisposable
+internal sealed class AsyncJobsHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -219,7 +219,7 @@ public sealed class AsyncJobsHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned bm25 handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class Bm25Handle(IshClient client, string id) : IDisposable
+internal sealed class Bm25Handle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -246,7 +246,7 @@ public sealed class Bm25Handle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned context handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class ContextHandle(IshClient client, string id) : IDisposable
+internal sealed class ContextHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -351,7 +351,7 @@ public sealed class ContextHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned control_plane handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class ControlPlaneHandle(IshClient client, string id) : IDisposable
+internal sealed class ControlPlaneHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -365,11 +365,11 @@ public sealed class ControlPlaneHandle(IshClient client, string id) : IDisposabl
     }
 
     /// <summary>Calls 'control_plane.stop' with this handle.</summary>
-    public ControlPlaneStopResponse Stop(ControlPlaneStopRequest? req = null) => client.ControlPlaneStop((req ?? new ControlPlaneStopRequest()) with { Handle = Id });
+    public ControlPlaneStopResult Stop(ControlPlaneStopRequest? req = null) => client.ControlPlaneStop((req ?? new ControlPlaneStopRequest()) with { Handle = Id });
 }
 
 /// <summary>A Rust-owned cycle_detector handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class CycleDetectorHandle(IshClient client, string id) : IDisposable
+internal sealed class CycleDetectorHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -396,7 +396,7 @@ public sealed class CycleDetectorHandle(IshClient client, string id) : IDisposab
 }
 
 /// <summary>A Rust-owned data.blob handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class DataBlobHandle(IshClient client, string id) : IDisposable
+internal sealed class DataBlobHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -444,7 +444,7 @@ public sealed class DataBlobHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned data.object handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class DataObjectHandle(IshClient client, string id) : IDisposable
+internal sealed class DataObjectHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -480,7 +480,7 @@ public sealed class DataObjectHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned data_policy handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class DataPolicyHandle(IshClient client, string id) : IDisposable
+internal sealed class DataPolicyHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -516,7 +516,7 @@ public sealed class DataPolicyHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned document_index handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class DocumentIndexHandle(IshClient client, string id) : IDisposable
+internal sealed class DocumentIndexHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -546,7 +546,7 @@ public sealed class DocumentIndexHandle(IshClient client, string id) : IDisposab
 }
 
 /// <summary>A Rust-owned events handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class EventsHandle(IshClient client, string id) : IDisposable
+internal sealed class EventsHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -600,7 +600,7 @@ public sealed class EventsHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned events.durable_mailbox handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class EventsDurableMailboxHandle(IshClient client, string id) : IDisposable
+internal sealed class EventsDurableMailboxHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -633,7 +633,7 @@ public sealed class EventsDurableMailboxHandle(IshClient client, string id) : ID
 }
 
 /// <summary>A Rust-owned events.mailbox handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class EventsMailboxHandle(IshClient client, string id) : IDisposable
+internal sealed class EventsMailboxHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -660,7 +660,7 @@ public sealed class EventsMailboxHandle(IshClient client, string id) : IDisposab
 }
 
 /// <summary>A Rust-owned guardrail handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class GuardrailHandle(IshClient client, string id) : IDisposable
+internal sealed class GuardrailHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -678,7 +678,7 @@ public sealed class GuardrailHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned mcp.transport handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class McpTransportHandle(IshClient client, string id) : IDisposable
+internal sealed class McpTransportHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -726,7 +726,7 @@ public sealed class McpTransportHandle(IshClient client, string id) : IDisposabl
 }
 
 /// <summary>A Rust-owned memory handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class MemoryHandle(IshClient client, string id) : IDisposable
+internal sealed class MemoryHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -762,7 +762,7 @@ public sealed class MemoryHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned metrics handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class MetricsHandle(IshClient client, string id) : IDisposable
+internal sealed class MetricsHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -792,7 +792,7 @@ public sealed class MetricsHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned otel.exporter handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class OtelExporterHandle(IshClient client, string id) : IDisposable
+internal sealed class OtelExporterHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -819,7 +819,7 @@ public sealed class OtelExporterHandle(IshClient client, string id) : IDisposabl
 }
 
 /// <summary>A Rust-owned permissions handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class PermissionsHandle(IshClient client, string id) : IDisposable
+internal sealed class PermissionsHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -852,7 +852,7 @@ public sealed class PermissionsHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned persistence handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class PersistenceHandle(IshClient client, string id) : IDisposable
+internal sealed class PersistenceHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -960,7 +960,7 @@ public sealed class PersistenceHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned plan handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class PlanHandle(IshClient client, string id) : IDisposable
+internal sealed class PlanHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -987,7 +987,7 @@ public sealed class PlanHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned sandbox handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class SandboxHandle(IshClient client, string id) : IDisposable
+internal sealed class SandboxHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -1019,7 +1019,7 @@ public sealed class SandboxHandle(IshClient client, string id) : IDisposable
     public SandboxLsResponse Ls(SandboxLsRequest? req = null) => client.SandboxLs((req ?? new SandboxLsRequest()) with { Handle = Id });
 
     /// <summary>Calls 'sandbox.process.execute' with this handle.</summary>
-    public SandboxProcessExecuteResponse ProcessExecute(SandboxProcessExecuteRequest req) => client.SandboxProcessExecute(req with { Handle = Id });
+    public ProcessExecution ProcessExecute(SandboxProcessExecuteRequest req) => client.SandboxProcessExecute(req with { Handle = Id });
 
     /// <summary>Calls 'sandbox.read_file' with this handle.</summary>
     public SandboxReadFileResponse ReadFile(SandboxReadFileRequest req) => client.SandboxReadFile(req with { Handle = Id });
@@ -1035,7 +1035,7 @@ public sealed class SandboxHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned scratchpad handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class ScratchpadHandle(IshClient client, string id) : IDisposable
+internal sealed class ScratchpadHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -1062,7 +1062,7 @@ public sealed class ScratchpadHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned security.masker handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class SecurityMaskerHandle(IshClient client, string id) : IDisposable
+internal sealed class SecurityMaskerHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -1110,7 +1110,7 @@ public sealed class SecurityMaskerHandle(IshClient client, string id) : IDisposa
 }
 
 /// <summary>A Rust-owned skills handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class SkillsHandle(IshClient client, string id) : IDisposable
+internal sealed class SkillsHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -1124,7 +1124,7 @@ public sealed class SkillsHandle(IshClient client, string id) : IDisposable
     }
 
     /// <summary>Calls 'skills.activate' with this handle.</summary>
-    public SkillsActivateResponse Activate(SkillsActivateRequest req) => client.SkillsActivate(req with { Handle = Id });
+    public SkillActivation Activate(SkillsActivateRequest req) => client.SkillsActivate(req with { Handle = Id });
 
     /// <summary>Calls 'skills.activate_stateless' with this handle.</summary>
     public SkillsActivateStatelessResponse ActivateStateless(SkillsActivateStatelessRequest req) => client.SkillsActivateStateless(req with { Handle = Id });
@@ -1133,7 +1133,7 @@ public sealed class SkillsHandle(IshClient client, string id) : IDisposable
     public SkillsActiveResponse Active(SkillsActiveRequest? req = null) => client.SkillsActive((req ?? new SkillsActiveRequest()) with { Handle = Id });
 
     /// <summary>Calls 'skills.add_search_path' with this handle.</summary>
-    public SkillsAddSearchPathResponse AddSearchPath(SkillsAddSearchPathRequest? req = null) => client.SkillsAddSearchPath((req ?? new SkillsAddSearchPathRequest()) with { Handle = Id });
+    public SkillLoadResult AddSearchPath(SkillsAddSearchPathRequest? req = null) => client.SkillsAddSearchPath((req ?? new SkillsAddSearchPathRequest()) with { Handle = Id });
 
     /// <summary>Calls 'skills.agent_tools' with this handle.</summary>
     public SkillsAgentToolsResponse AgentTools(SkillsAgentToolsRequest? req = null) => client.SkillsAgentTools((req ?? new SkillsAgentToolsRequest()) with { Handle = Id });
@@ -1164,7 +1164,7 @@ public sealed class SkillsHandle(IshClient client, string id) : IDisposable
 }
 
 /// <summary>A Rust-owned workflow.positions handle; Dispose releases it in Rust (operation 'handle.close').</summary>
-public sealed class WorkflowPositionsHandle(IshClient client, string id) : IDisposable
+internal sealed class WorkflowPositionsHandle(IshClient client, string id) : IDisposable
 {
     private int _disposed;
 
@@ -1184,104 +1184,104 @@ public sealed class WorkflowPositionsHandle(IshClient client, string id) : IDisp
 public sealed partial class IshClient
 {
     /// <summary>Calls 'a2a.create' and wraps the returned handle.</summary>
-    public A2aHandle A2aCreateHandle(A2aCreateRequest? req = null) => new(this, A2aCreate(req).Handle);
+    internal A2aHandle A2aCreateHandle(A2aCreateRequest? req = null) => new(this, A2aCreate(req).Handle);
 
     /// <summary>Calls 'acp.create' and wraps the returned handle.</summary>
-    public AcpHandle AcpCreateHandle(AcpCreateRequest? req = null) => new(this, AcpCreate(req).Handle);
+    internal AcpHandle AcpCreateHandle(AcpCreateRequest? req = null) => new(this, AcpCreate(req).Handle);
 
     /// <summary>Calls 'agents_md.create' and wraps the returned handle.</summary>
-    public AgentsMdHandle AgentsMdCreateHandle(AgentsMdCreateRequest? req = null) => new(this, AgentsMdCreate(req).Handle);
+    internal AgentsMdHandle AgentsMdCreateHandle(AgentsMdCreateRequest? req = null) => new(this, AgentsMdCreate(req).Handle);
 
     /// <summary>Calls 'agui.stream.create' and wraps the returned handle.</summary>
-    public AguiStreamHandle AguiStreamCreateHandle(AguiStreamCreateRequest? req = null) => new(this, AguiStreamCreate(req).Handle);
+    internal AguiStreamHandle AguiStreamCreateHandle(AguiStreamCreateRequest? req = null) => new(this, AguiStreamCreate(req).Handle);
 
     /// <summary>Calls 'approval.resume.session.begin' and wraps the returned handle.</summary>
-    public ApprovalResumeSessionHandle ApprovalResumeSessionBeginHandle(ApprovalResumeSessionBeginRequest req) => new(this, ApprovalResumeSessionBegin(req).Handle);
+    internal ApprovalResumeSessionHandle ApprovalResumeSessionBeginHandle(ApprovalResumeSessionBeginRequest req) => new(this, ApprovalResumeSessionBegin(req).Handle);
 
     /// <summary>Calls 'async_jobs.create' and wraps the returned handle.</summary>
-    public AsyncJobsHandle AsyncJobsCreateHandle(AsyncJobsCreateRequest? req = null) => new(this, AsyncJobsCreate(req).Handle);
+    internal AsyncJobsHandle AsyncJobsCreateHandle(AsyncJobsCreateRequest? req = null) => new(this, AsyncJobsCreate(req).Handle);
 
     /// <summary>Calls 'bm25.create' and wraps the returned handle.</summary>
-    public Bm25Handle Bm25CreateHandle(Bm25CreateRequest? req = null) => new(this, Bm25Create(req).Handle);
+    internal Bm25Handle Bm25CreateHandle(Bm25CreateRequest? req = null) => new(this, Bm25Create(req).Handle);
 
     /// <summary>Calls 'context.create' and wraps the returned handle.</summary>
-    public ContextHandle ContextCreateHandle(ContextCreateRequest? req = null) => new(this, ContextCreate(req).Handle);
+    internal ContextHandle ContextCreateHandle(ContextCreateRequest? req = null) => new(this, ContextCreate(req).Handle);
 
     /// <summary>Calls 'control_plane.start' and wraps the returned handle.</summary>
-    public ControlPlaneHandle ControlPlaneStartHandle(ControlPlaneStartRequest? req = null) => new(this, ControlPlaneStart(req).Handle);
+    internal ControlPlaneHandle ControlPlaneStartHandle(ControlPlaneStartRequest? req = null) => new(this, ControlPlaneStart(req).Handle);
 
     /// <summary>Calls 'control_plane.status' and wraps the returned handle.</summary>
-    public ControlPlaneHandle ControlPlaneStatusHandle(ControlPlaneStatusRequest req) => new(this, ControlPlaneStatus(req).Handle);
+    internal ControlPlaneHandle ControlPlaneStatusHandle(ControlPlaneStatusRequest req) => new(this, ControlPlaneStatus(req).Handle);
 
     /// <summary>Calls 'cycle_detector.create' and wraps the returned handle.</summary>
-    public CycleDetectorHandle CycleDetectorCreateHandle(CycleDetectorCreateRequest? req = null) => new(this, CycleDetectorCreate(req).Handle);
+    internal CycleDetectorHandle CycleDetectorCreateHandle(CycleDetectorCreateRequest? req = null) => new(this, CycleDetectorCreate(req).Handle);
 
     /// <summary>Calls 'data.blob.create' and wraps the returned handle.</summary>
-    public DataBlobHandle DataBlobCreateHandle(DataBlobCreateRequest? req = null) => new(this, DataBlobCreate(req).Handle ?? throw new IshException("data.blob.create returned no handle"));
+    internal DataBlobHandle DataBlobCreateHandle(DataBlobCreateRequest? req = null) => new(this, DataBlobCreate(req).Handle ?? throw new IshException("data.blob.create returned no handle"));
 
     /// <summary>Calls 'data.object.create' and wraps the returned handle.</summary>
-    public DataObjectHandle DataObjectCreateHandle(DataObjectCreateRequest? req = null) => new(this, DataObjectCreate(req).Handle);
+    internal DataObjectHandle DataObjectCreateHandle(DataObjectCreateRequest? req = null) => new(this, DataObjectCreate(req).Handle);
 
     /// <summary>Calls 'data_policy.create' and wraps the returned handle.</summary>
-    public DataPolicyHandle DataPolicyCreateHandle(DataPolicyCreateRequest? req = null) => new(this, DataPolicyCreate(req).Handle);
+    internal DataPolicyHandle DataPolicyCreateHandle(DataPolicyCreateRequest? req = null) => new(this, DataPolicyCreate(req).Handle);
 
     /// <summary>Calls 'document_index.create' and wraps the returned handle.</summary>
-    public DocumentIndexHandle DocumentIndexCreateHandle(DocumentIndexCreateRequest req) => new(this, DocumentIndexCreate(req).Handle);
+    internal DocumentIndexHandle DocumentIndexCreateHandle(DocumentIndexCreateRequest req) => new(this, DocumentIndexCreate(req).Handle);
 
     /// <summary>Calls 'events.create' and wraps the returned handle.</summary>
-    public EventsHandle EventsCreateHandle(EventsCreateRequest? req = null) => new(this, EventsCreate(req).Handle);
+    internal EventsHandle EventsCreateHandle(EventsCreateRequest? req = null) => new(this, EventsCreate(req).Handle);
 
     /// <summary>Calls 'events.durable_mailbox.open' and wraps the returned handle.</summary>
-    public EventsDurableMailboxHandle EventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest req) => new(this, EventsDurableMailboxOpen(req).Handle);
+    internal EventsDurableMailboxHandle EventsDurableMailboxOpenHandle(EventsDurableMailboxOpenRequest req) => new(this, EventsDurableMailboxOpen(req).Handle);
 
     /// <summary>Calls 'events.mailbox.create' and wraps the returned handle.</summary>
-    public EventsMailboxHandle EventsMailboxCreateHandle(EventsMailboxCreateRequest? req = null) => new(this, EventsMailboxCreate(req).Handle);
+    internal EventsMailboxHandle EventsMailboxCreateHandle(EventsMailboxCreateRequest? req = null) => new(this, EventsMailboxCreate(req).Handle);
 
     /// <summary>Calls 'guardrail.create' and wraps the returned handle.</summary>
-    public GuardrailHandle GuardrailCreateHandle(GuardrailCreateRequest? req = null) => new(this, GuardrailCreate(req).Handle);
+    internal GuardrailHandle GuardrailCreateHandle(GuardrailCreateRequest? req = null) => new(this, GuardrailCreate(req).Handle);
 
     /// <summary>Calls 'mcp.transport.start_http' and wraps the returned handle.</summary>
-    public McpTransportHandle McpTransportStartHttpHandle(McpTransportStartHttpRequest req) => new(this, McpTransportStartHttp(req).Handle);
+    internal McpTransportHandle McpTransportStartHttpHandle(McpTransportStartHttpRequest req) => new(this, McpTransportStartHttp(req).Handle);
 
     /// <summary>Calls 'mcp.transport.start_stdio' and wraps the returned handle.</summary>
-    public McpTransportHandle McpTransportStartStdioHandle(McpTransportStartStdioRequest req) => new(this, McpTransportStartStdio(req).Handle);
+    internal McpTransportHandle McpTransportStartStdioHandle(McpTransportStartStdioRequest req) => new(this, McpTransportStartStdio(req).Handle);
 
     /// <summary>Calls 'mcp.transport.start' and wraps the returned handle.</summary>
-    public McpTransportHandle McpTransportStartHandle(McpTransportStartRequest? req = null) => new(this, McpTransportStart(req).Handle);
+    internal McpTransportHandle McpTransportStartHandle(McpTransportStartRequest? req = null) => new(this, McpTransportStart(req).Handle);
 
     /// <summary>Calls 'memory.create' and wraps the returned handle.</summary>
-    public MemoryHandle MemoryCreateHandle(MemoryCreateRequest? req = null) => new(this, MemoryCreate(req).Handle);
+    internal MemoryHandle MemoryCreateHandle(MemoryCreateRequest? req = null) => new(this, MemoryCreate(req).Handle);
 
     /// <summary>Calls 'metrics.create' and wraps the returned handle.</summary>
-    public MetricsHandle MetricsCreateHandle(MetricsCreateRequest? req = null) => new(this, MetricsCreate(req).Handle);
+    internal MetricsHandle MetricsCreateHandle(MetricsCreateRequest? req = null) => new(this, MetricsCreate(req).Handle);
 
     /// <summary>Calls 'otel.exporter.create' and wraps the returned handle.</summary>
-    public OtelExporterHandle OtelExporterCreateHandle(OtelExporterCreateRequest? req = null) => new(this, OtelExporterCreate(req).Handle);
+    internal OtelExporterHandle OtelExporterCreateHandle(OtelExporterCreateRequest? req = null) => new(this, OtelExporterCreate(req).Handle);
 
     /// <summary>Calls 'permissions.create' and wraps the returned handle.</summary>
-    public PermissionsHandle PermissionsCreateHandle(PermissionsCreateRequest? req = null) => new(this, PermissionsCreate(req).Handle);
+    internal PermissionsHandle PermissionsCreateHandle(PermissionsCreateRequest? req = null) => new(this, PermissionsCreate(req).Handle);
 
     /// <summary>Calls 'persistence.create' and wraps the returned handle.</summary>
-    public PersistenceHandle PersistenceCreateHandle(PersistenceCreateRequest? req = null) => new(this, PersistenceCreate(req).Handle);
+    internal PersistenceHandle PersistenceCreateHandle(PersistenceCreateRequest? req = null) => new(this, PersistenceCreate(req).Handle);
 
     /// <summary>Calls 'persistence.resolve' and wraps the returned handle.</summary>
-    public PersistenceHandle PersistenceResolveHandle(PersistenceResolveRequest? req = null) => new(this, PersistenceResolve(req).Handle);
+    internal PersistenceHandle PersistenceResolveHandle(PersistenceResolveRequest? req = null) => new(this, PersistenceResolve(req).Handle);
 
     /// <summary>Calls 'plan.create' and wraps the returned handle.</summary>
-    public PlanHandle PlanCreateHandle(PlanCreateRequest? req = null) => new(this, PlanCreate(req).Handle);
+    internal PlanHandle PlanCreateHandle(PlanCreateRequest? req = null) => new(this, PlanCreate(req).Handle);
 
     /// <summary>Calls 'sandbox.create' and wraps the returned handle.</summary>
-    public SandboxHandle SandboxCreateHandle(SandboxCreateRequest? req = null) => new(this, SandboxCreate(req).Handle);
+    internal SandboxHandle SandboxCreateHandle(SandboxCreateRequest? req = null) => new(this, SandboxCreate(req).Handle);
 
     /// <summary>Calls 'scratchpad.create' and wraps the returned handle.</summary>
-    public ScratchpadHandle ScratchpadCreateHandle(ScratchpadCreateRequest? req = null) => new(this, ScratchpadCreate(req).Handle);
+    internal ScratchpadHandle ScratchpadCreateHandle(ScratchpadCreateRequest? req = null) => new(this, ScratchpadCreate(req).Handle);
 
     /// <summary>Calls 'security.masker.create' and wraps the returned handle.</summary>
-    public SecurityMaskerHandle SecurityMaskerCreateHandle(SecurityMaskerCreateRequest? req = null) => new(this, SecurityMaskerCreate(req).Handle);
+    internal SecurityMaskerHandle SecurityMaskerCreateHandle(SecurityMaskerCreateRequest? req = null) => new(this, SecurityMaskerCreate(req).Handle);
 
     /// <summary>Calls 'skills.create' and wraps the returned handle.</summary>
-    public SkillsHandle SkillsCreateHandle(SkillsCreateRequest? req = null) => new(this, SkillsCreate(req).Handle);
+    internal SkillsHandle SkillsCreateHandle(SkillsCreateRequest? req = null) => new(this, SkillsCreate(req).Handle);
 
     /// <summary>Calls 'workflow.positions.create' and wraps the returned handle.</summary>
-    public WorkflowPositionsHandle WorkflowPositionsCreateHandle(WorkflowPositionsCreateRequest? req = null) => new(this, WorkflowPositionsCreate(req).Handle ?? throw new IshException("workflow.positions.create returned no handle"));
+    internal WorkflowPositionsHandle WorkflowPositionsCreateHandle(WorkflowPositionsCreateRequest? req = null) => new(this, WorkflowPositionsCreate(req).Handle ?? throw new IshException("workflow.positions.create returned no handle"));
 }

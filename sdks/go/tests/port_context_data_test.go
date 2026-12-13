@@ -40,16 +40,16 @@ func ptRecode[T any](t *testing.T, v any) T {
 // TestContextDocumentBM25AndScratchpad (BM25 and scratchpad parts).
 func TestPortBM25AddSearchReturnsRustMetadata(t *testing.T) {
 	c := open(t)
-	bm, _, err := c.Bm25CreateHandle(ish.Bm25CreateRequest{K1: ptr(1.2), B: ptr(0.4)})
+	bm, _, err := handleOf(c)(c.Bm25Create(ish.Bm25CreateRequest{K1: ptr(1.2), B: ptr(0.4)}))
 	if err != nil {
 		t.Fatalf("bm25.create failed: %v", err)
 	}
 	defer bm.Close()
-	added, err := bm.Add(ish.Bm25AddRequest{Text: "Aster rollback guide", Metadata: map[string]any{"tag": "ops"}})
+	added, err := bm.c.Bm25Add(ish.Bm25AddRequest{Handle: bm.ID, Text: "Aster rollback guide", Metadata: map[string]any{"tag": "ops"}})
 	if err != nil || added.DocId != 0 {
 		t.Fatalf("bm25.add failed: %+v err=%v", added, err)
 	}
-	hits, err := bm.Search(ish.Bm25SearchRequest{Query: "rollback", TopK: ptr(int64(3))})
+	hits, err := bm.c.Bm25Search(ish.Bm25SearchRequest{Handle: bm.ID, Query: "rollback", TopK: ptr(int64(3))})
 	if err != nil || len(hits.Results) == 0 || hits.Results[0].DocId != 0 {
 		t.Fatalf("bm25.search failed: hits=%+v err=%v", hits, err)
 	}
@@ -60,15 +60,15 @@ func TestPortBM25AddSearchReturnsRustMetadata(t *testing.T) {
 
 func TestPortScratchpadSetGet(t *testing.T) {
 	c := open(t)
-	sp, _, err := c.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{NodeId: ptr("node-a")})
+	sp, _, err := handleOf(c)(c.ScratchpadCreate(ish.ScratchpadCreateRequest{NodeId: ptr("node-a")}))
 	if err != nil {
 		t.Fatalf("scratchpad.create failed: %v", err)
 	}
 	defer sp.Close()
-	if _, err := sp.Set(ish.ScratchpadSetRequest{Key: "phase", Value: 2, Timestamp: ptr(10.0)}); err != nil {
+	if _, err := sp.c.ScratchpadSet(ish.ScratchpadSetRequest{Handle: sp.ID, Key: "phase", Value: 2, Timestamp: ptr(10.0)}); err != nil {
 		t.Fatalf("scratchpad.set failed: %v", err)
 	}
-	got, err := sp.Get(ish.ScratchpadGetRequest{Key: "phase"})
+	got, err := sp.c.ScratchpadGet(ish.ScratchpadGetRequest{Handle: sp.ID, Key: "phase"})
 	if err != nil || !got.Exists || num(t, got.Value) != 2 {
 		t.Fatalf("scratchpad.get failed: %+v err=%v", got, err)
 	}
@@ -77,35 +77,35 @@ func TestPortScratchpadSetGet(t *testing.T) {
 // TestMutationScratchpadMergeAndSet
 func TestPortScratchpadMergeAndSet(t *testing.T) {
 	c := open(t)
-	sp, _, err := c.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{NodeId: ptr("node-m")})
+	sp, _, err := handleOf(c)(c.ScratchpadCreate(ish.ScratchpadCreateRequest{NodeId: ptr("node-m")}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sp.Close()
-	if _, err := sp.Set(ish.ScratchpadSetRequest{Key: "a", Value: "one", Timestamp: ptr(5.0)}); err != nil {
+	if _, err := sp.c.ScratchpadSet(ish.ScratchpadSetRequest{Handle: sp.ID, Key: "a", Value: "one", Timestamp: ptr(5.0)}); err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := c.ScratchpadCreateHandle(ish.ScratchpadCreateRequest{NodeId: ptr("node-n")})
+	other, _, err := handleOf(c)(c.ScratchpadCreate(ish.ScratchpadCreateRequest{NodeId: ptr("node-n")}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	if _, err := other.Set(ish.ScratchpadSetRequest{Key: "a", Value: "newer", Timestamp: ptr(9.0)}); err != nil {
+	if _, err := other.c.ScratchpadSet(ish.ScratchpadSetRequest{Handle: other.ID, Key: "a", Value: "newer", Timestamp: ptr(9.0)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.Set(ish.ScratchpadSetRequest{Key: "b", Value: "bee", Timestamp: ptr(1.0)}); err != nil {
+	if _, err := other.c.ScratchpadSet(ish.ScratchpadSetRequest{Handle: other.ID, Key: "b", Value: "bee", Timestamp: ptr(1.0)}); err != nil {
 		t.Fatal(err)
 	}
-	exported, err := other.Export(ish.ScratchpadExportRequest{})
+	exported, err := other.c.ScratchpadExport(ish.ScratchpadExportRequest{Handle: other.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The old wrapper passed the whole export response as `entries`; the response schema is open, so it is Extra.
-	merged, err := sp.Merge(ish.ScratchpadMergeRequest{Entries: exported.Extra})
+	merged, err := sp.c.ScratchpadMerge(ish.ScratchpadMergeRequest{Handle: sp.ID, Entries: exported.Extra})
 	if err != nil || merged.Merged != 2 {
 		t.Fatalf("merged=%+v err=%v", merged, err)
 	}
-	if v, err := sp.Get(ish.ScratchpadGetRequest{Key: "a"}); err != nil || v.Value != "newer" {
+	if v, err := sp.c.ScratchpadGet(ish.ScratchpadGetRequest{Handle: sp.ID, Key: "a"}); err != nil || v.Value != "newer" {
 		t.Fatalf("a=%+v err=%v", v, err)
 	}
 }
@@ -113,16 +113,16 @@ func TestPortScratchpadMergeAndSet(t *testing.T) {
 // TestObjectHostAndBlobTables (ObjectTable part)
 func TestPortObjectTableStoreGetString(t *testing.T) {
 	c := open(t)
-	ot, _, err := c.DataObjectCreateHandle(ish.DataObjectCreateRequest{})
+	ot, _, err := handleOf(c)(c.DataObjectCreate(ish.DataObjectCreateRequest{}))
 	if err != nil {
 		t.Fatalf("data.object.create failed: %v", err)
 	}
 	defer ot.Close()
-	stored, err := ot.Store(ish.DataObjectStoreRequest{Text: ptr("hello object")})
+	stored, err := ot.c.DataObjectStore(ish.DataObjectStoreRequest{Handle: ot.ID, Text: ptr("hello object")})
 	if err != nil {
 		t.Fatalf("data.object.store failed: %v", err)
 	}
-	if got, err := ot.GetStr(ish.DataObjectGetStrRequest{Reference: stored.Reference}); err != nil || got.Text == nil || *got.Text != "hello object" {
+	if got, err := ot.c.DataObjectGetStr(ish.DataObjectGetStrRequest{Handle: ot.ID, Reference: stored.Reference}); err != nil || got.Text == nil || *got.Text != "hello object" {
 		t.Fatalf("data.object.get_str failed: %+v err=%v", got, err)
 	}
 }
@@ -130,40 +130,40 @@ func TestPortObjectTableStoreGetString(t *testing.T) {
 // TestMutationObjectTableCountContainsDelete
 func TestPortObjectTableCountContainsDelete(t *testing.T) {
 	c := open(t)
-	tbl, _, err := c.DataObjectCreateHandle(ish.DataObjectCreateRequest{})
+	tbl, _, err := handleOf(c)(c.DataObjectCreate(ish.DataObjectCreateRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tbl.Close()
-	first, err := tbl.Store(ish.DataObjectStoreRequest{Text: ptr("first")})
+	first, err := tbl.c.DataObjectStore(ish.DataObjectStoreRequest{Handle: tbl.ID, Text: ptr("first")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tbl.Store(ish.DataObjectStoreRequest{Text: ptr("second")}); err != nil {
+	if _, err := tbl.c.DataObjectStore(ish.DataObjectStoreRequest{Handle: tbl.ID, Text: ptr("second")}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := tbl.Len(ish.DataObjectLenRequest{}); err != nil || n.Count != 2 {
+	if n, err := tbl.c.DataObjectLen(ish.DataObjectLenRequest{Handle: tbl.ID}); err != nil || n.Count != 2 {
 		t.Fatalf("count=%+v err=%v", n, err)
 	}
-	if ok, err := tbl.Contains(ish.DataObjectContainsRequest{Reference: first.Reference}); err != nil || !ok.Contains {
+	if ok, err := tbl.c.DataObjectContains(ish.DataObjectContainsRequest{Handle: tbl.ID, Reference: first.Reference}); err != nil || !ok.Contains {
 		t.Fatalf("contains=%+v err=%v", ok, err)
 	}
-	if ok, err := tbl.Contains(ish.DataObjectContainsRequest{Reference: "missing"}); err != nil || ok.Contains {
+	if ok, err := tbl.c.DataObjectContains(ish.DataObjectContainsRequest{Handle: tbl.ID, Reference: "missing"}); err != nil || ok.Contains {
 		t.Fatalf("contains missing=%+v err=%v", ok, err)
 	}
-	if ok, err := tbl.Delete(ish.DataObjectDeleteRequest{Reference: first.Reference}); err != nil || !ok.Deleted {
+	if ok, err := tbl.c.DataObjectDelete(ish.DataObjectDeleteRequest{Handle: tbl.ID, Reference: first.Reference}); err != nil || !ok.Deleted {
 		t.Fatalf("delete=%+v err=%v", ok, err)
 	}
-	if ok, err := tbl.Delete(ish.DataObjectDeleteRequest{Reference: first.Reference}); err != nil || ok.Deleted {
+	if ok, err := tbl.c.DataObjectDelete(ish.DataObjectDeleteRequest{Handle: tbl.ID, Reference: first.Reference}); err != nil || ok.Deleted {
 		t.Fatalf("second delete=%+v err=%v", ok, err)
 	}
-	if n, err := tbl.Len(ish.DataObjectLenRequest{}); err != nil || n.Count != 1 {
+	if n, err := tbl.c.DataObjectLen(ish.DataObjectLenRequest{Handle: tbl.ID}); err != nil || n.Count != 1 {
 		t.Fatalf("count after delete=%+v err=%v", n, err)
 	}
-	if _, err := tbl.Clear(ish.DataObjectClearRequest{}); err != nil {
+	if _, err := tbl.c.DataObjectClear(ish.DataObjectClearRequest{Handle: tbl.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := tbl.Len(ish.DataObjectLenRequest{}); err != nil || n.Count != 0 {
+	if n, err := tbl.c.DataObjectLen(ish.DataObjectLenRequest{Handle: tbl.ID}); err != nil || n.Count != 0 {
 		t.Fatalf("count after clear=%+v err=%v", n, err)
 	}
 }
@@ -171,16 +171,16 @@ func TestPortObjectTableCountContainsDelete(t *testing.T) {
 // TestObjectHostAndBlobTables (BlobTable part)
 func TestPortBlobTableStoreResolve(t *testing.T) {
 	c := open(t)
-	bt, _, err := c.DataBlobCreateHandle(ish.DataBlobCreateRequest{Directory: ptr(t.TempDir())})
+	bt, _, err := handleOf(c)(c.DataBlobCreate(ish.DataBlobCreateRequest{Directory: ptr(t.TempDir())}))
 	if err != nil {
 		t.Fatalf("data.blob.create failed: %v", err)
 	}
 	defer bt.Close()
-	stored, err := bt.Store(ish.DataBlobStoreRequest{Text: ptr("hello blob"), MimeType: ptr("text/plain"), Filename: ptr("hello.txt")})
+	stored, err := bt.c.DataBlobStore(ish.DataBlobStoreRequest{Handle: bt.ID, Text: ptr("hello blob"), MimeType: ptr("text/plain"), Filename: ptr("hello.txt")})
 	if err != nil {
 		t.Fatalf("data.blob.store failed: %v", err)
 	}
-	raw, err := bt.Get(ish.DataBlobGetRequest{Reference: stored.Reference})
+	raw, err := bt.c.DataBlobGet(ish.DataBlobGetRequest{Handle: bt.ID, Reference: stored.Reference})
 	if err != nil || ptBytes(raw.Bytes) != "hello blob" {
 		t.Fatalf("data.blob.get failed: raw=%+v err=%v", raw, err)
 	}
@@ -189,18 +189,18 @@ func TestPortBlobTableStoreResolve(t *testing.T) {
 // TestCoverageBlobTableDelete
 func TestPortBlobTableDelete(t *testing.T) {
 	c := open(t)
-	blobs, _, err := c.DataBlobCreateHandle(ish.DataBlobCreateRequest{Directory: ptr(t.TempDir())})
+	blobs, _, err := handleOf(c)(c.DataBlobCreate(ish.DataBlobCreateRequest{Directory: ptr(t.TempDir())}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer blobs.Close()
-	data, err := blobs.Store(ish.DataBlobStoreRequest{Text: ptr("payload"), MimeType: ptr("text/plain"), Filename: ptr("p.txt")})
+	data, err := blobs.c.DataBlobStore(ish.DataBlobStoreRequest{Handle: blobs.ID, Text: ptr("payload"), MimeType: ptr("text/plain"), Filename: ptr("p.txt")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	contains := func() bool {
 		t.Helper()
-		res, err := blobs.Contains(ish.DataBlobContainsRequest{Reference: data.Reference})
+		res, err := blobs.c.DataBlobContains(ish.DataBlobContainsRequest{Handle: blobs.ID, Reference: data.Reference})
 		if err != nil || res.Contains == nil {
 			t.Fatalf("contains=%+v err=%v", res, err)
 		}
@@ -209,14 +209,14 @@ func TestPortBlobTableDelete(t *testing.T) {
 	if !contains() {
 		t.Fatal("stored blob is not contained")
 	}
-	deleted, err := blobs.Delete(ish.DataBlobDeleteRequest{Reference: data.Reference})
+	deleted, err := blobs.c.DataBlobDelete(ish.DataBlobDeleteRequest{Handle: blobs.ID, Reference: data.Reference})
 	if err != nil || !deleted.Deleted {
 		t.Fatalf("deleted=%+v err=%v", deleted, err)
 	}
 	if contains() {
 		t.Fatal("blob still contained after delete")
 	}
-	if deleted, err := blobs.Delete(ish.DataBlobDeleteRequest{Reference: data.Reference}); err != nil || deleted.Deleted {
+	if deleted, err := blobs.c.DataBlobDelete(ish.DataBlobDeleteRequest{Handle: blobs.ID, Reference: data.Reference}); err != nil || deleted.Deleted {
 		t.Fatalf("second delete=%+v err=%v", deleted, err)
 	}
 }
@@ -225,15 +225,15 @@ func TestPortBlobTableDelete(t *testing.T) {
 // the MemoryStore part is TestFacadeAMemoryStoreClear).
 func TestPortBlobClearAndAgentsMdPitfall(t *testing.T) {
 	c := open(t)
-	blobs, _, err := c.DataBlobCreateHandle(ish.DataBlobCreateRequest{Directory: ptr(t.TempDir())})
+	blobs, _, err := handleOf(c)(c.DataBlobCreate(ish.DataBlobCreateRequest{Directory: ptr(t.TempDir())}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer blobs.Close()
-	if _, err := blobs.Store(ish.DataBlobStoreRequest{Text: ptr("blob"), MimeType: ptr("text/plain"), Filename: ptr("b.txt")}); err != nil {
+	if _, err := blobs.c.DataBlobStore(ish.DataBlobStoreRequest{Handle: blobs.ID, Text: ptr("blob"), MimeType: ptr("text/plain"), Filename: ptr("b.txt")}); err != nil {
 		t.Fatal(err)
 	}
-	if cleared, err := blobs.Clear(ish.DataBlobClearRequest{}); err != nil || cleared.Cleared == nil || !*cleared.Cleared {
+	if cleared, err := blobs.c.DataBlobClear(ish.DataBlobClearRequest{Handle: blobs.ID}); err != nil || cleared.Cleared == nil || !*cleared.Cleared {
 		t.Fatalf("cleared=%+v err=%v", cleared, err)
 	}
 
@@ -241,15 +241,15 @@ func TestPortBlobClearAndAgentsMdPitfall(t *testing.T) {
 	if err := os.WriteFile(md, []byte("# N\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	amd, _, err := c.AgentsMdCreateHandle(ish.AgentsMdCreateRequest{FilePath: ptr(md)})
+	amd, _, err := handleOf(c)(c.AgentsMdCreate(ish.AgentsMdCreateRequest{FilePath: ptr(md)}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer amd.Close()
-	if _, err := amd.AppendPitfall(ish.AgentsMdAppendPitfallRequest{Pitfall: ptr("never do X"), Context: ptr("when Y")}); err != nil {
+	if _, err := amd.c.AgentsMdAppendPitfall(ish.AgentsMdAppendPitfallRequest{Handle: amd.ID, Pitfall: ptr("never do X"), Context: ptr("when Y")}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := amd.Load(ish.AgentsMdLoadRequest{})
+	loaded, err := amd.c.AgentsMdLoad(ish.AgentsMdLoadRequest{Handle: amd.ID})
 	if err != nil || !strings.Contains(loaded.Content, "never do X") {
 		t.Fatalf("loaded=%+v err=%v", loaded, err)
 	}
@@ -262,15 +262,15 @@ func TestPortAgentsMdAppendLoad(t *testing.T) {
 	if err := os.WriteFile(mdPath, []byte("# Notes\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	amd, _, err := c.AgentsMdCreateHandle(ish.AgentsMdCreateRequest{FilePath: ptr(mdPath)})
+	amd, _, err := handleOf(c)(c.AgentsMdCreate(ish.AgentsMdCreateRequest{FilePath: ptr(mdPath)}))
 	if err != nil {
 		t.Fatalf("agents_md.create failed: %v", err)
 	}
 	defer amd.Close()
-	if _, err := amd.Append(ish.AgentsMdAppendRequest{Content: ptr("Always verify Go tests.")}); err != nil {
+	if _, err := amd.c.AgentsMdAppend(ish.AgentsMdAppendRequest{Handle: amd.ID, Content: ptr("Always verify Go tests.")}); err != nil {
 		t.Fatalf("agents_md.append failed: %v", err)
 	}
-	if loaded, err := amd.Load(ish.AgentsMdLoadRequest{}); err != nil || !strings.Contains(loaded.Content, "Always verify Go tests.") {
+	if loaded, err := amd.c.AgentsMdLoad(ish.AgentsMdLoadRequest{Handle: amd.ID}); err != nil || !strings.Contains(loaded.Content, "Always verify Go tests.") {
 		t.Fatalf("agents_md.load unexpected: %+v err=%v", loaded, err)
 	}
 }
@@ -279,16 +279,16 @@ func TestPortAgentsMdAppendLoad(t *testing.T) {
 // non-scalar action is sent through the request's open Extra properties, which reach Rust unchanged.
 func TestPortCycleDetectorForwardsNonScalarActionToRust(t *testing.T) {
 	c := open(t)
-	detector, _, err := c.CycleDetectorCreateHandle(ish.CycleDetectorCreateRequest{MaxRepeatedCalls: ptr(int64(2)), WindowSize: ptr(int64(4))})
+	detector, _, err := handleOf(c)(c.CycleDetectorCreate(ish.CycleDetectorCreateRequest{MaxRepeatedCalls: ptr(int64(2)), WindowSize: ptr(int64(4))}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer detector.Close()
 	payload := map[string]any{"q": "same"}
-	if _, err := detector.BeforeTool(ish.CycleDetectorBeforeToolRequest{ToolName: ptr("lookup"), Payload: payload}); err != nil {
+	if _, err := detector.c.CycleDetectorBeforeTool(ish.CycleDetectorBeforeToolRequest{Handle: &detector.ID, ToolName: ptr("lookup"), Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := detector.BeforeTool(ish.CycleDetectorBeforeToolRequest{
+	result, err := detector.c.CycleDetectorBeforeTool(ish.CycleDetectorBeforeToolRequest{Handle: &detector.ID,
 		ToolName: ptr("lookup"), Payload: payload, Extra: map[string]any{"action": []string{"warn", "raise"}},
 	})
 	if err != nil {
@@ -303,29 +303,29 @@ func TestPortCycleDetectorForwardsNonScalarActionToRust(t *testing.T) {
 // TestCoverageCycleDetectorRecordHistoryAndEvents
 func TestPortCycleDetectorRecordHistoryAndEvents(t *testing.T) {
 	c := open(t)
-	detector, _, err := c.CycleDetectorCreateHandle(ish.CycleDetectorCreateRequest{MaxRepeatedCalls: ptr(int64(2)), WindowSize: ptr(int64(4))})
+	detector, _, err := handleOf(c)(c.CycleDetectorCreate(ish.CycleDetectorCreateRequest{MaxRepeatedCalls: ptr(int64(2)), WindowSize: ptr(int64(4))}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer detector.Close()
-	first, err := detector.Record(ish.CycleDetectorRecordRequest{ToolName: "lookup", PayloadHash: ptr("hash-1")})
+	first, err := detector.c.CycleDetectorRecord(ish.CycleDetectorRecordRequest{Handle: detector.ID, ToolName: "lookup", PayloadHash: ptr("hash-1")})
 	if err != nil || first.Cycle || first.RepeatedCalls != 1 {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
-	second, err := detector.Record(ish.CycleDetectorRecordRequest{ToolName: "lookup", PayloadHash: ptr("hash-1")})
+	second, err := detector.c.CycleDetectorRecord(ish.CycleDetectorRecordRequest{Handle: detector.ID, ToolName: "lookup", PayloadHash: ptr("hash-1")})
 	if err != nil || !second.Cycle || second.RepeatedCalls != 2 {
 		t.Fatalf("second=%+v err=%v", second, err)
 	}
-	if history, err := detector.History(ish.CycleDetectorHistoryRequest{}); err != nil || len(history.Cycles) != 0 {
+	if history, err := detector.c.CycleDetectorHistory(ish.CycleDetectorHistoryRequest{Handle: detector.ID}); err != nil || len(history.Cycles) != 0 {
 		t.Fatalf("hash-only records are not payload cycles: %+v err=%v", history, err)
 	}
 	for i := 1; i <= 2; i++ {
-		event, err := detector.RecordEvent(ish.CycleDetectorRecordEventRequest{ToolName: "search", PayloadJson: ptr(`{"q":"same"}`)})
+		event, err := detector.c.CycleDetectorRecordEvent(ish.CycleDetectorRecordEventRequest{Handle: detector.ID, ToolName: "search", PayloadJson: ptr(`{"q":"same"}`)})
 		if err != nil || event.Cycle != (i == 2) || event.RepeatedCalls != int64(i) {
 			t.Fatalf("event %d=%+v err=%v", i, event, err)
 		}
 	}
-	history, err := detector.History(ish.CycleDetectorHistoryRequest{})
+	history, err := detector.c.CycleDetectorHistory(ish.CycleDetectorHistoryRequest{Handle: detector.ID})
 	if err != nil || len(history.Cycles) == 0 || history.Cycles[0].ToolName != "search" || history.Cycles[0].Count != 2 {
 		t.Fatalf("history=%+v err=%v", history, err)
 	}
@@ -390,7 +390,7 @@ func TestPortContextDeleteNonScalarRevisionReachesRustValidation(t *testing.T) {
 	if _, err := store.Set(ish.ContextSetRequest{Key: "entry", Value: "value"}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.Invoke(ish.OpContextDelete, map[string]any{"handle": store.Handle, "key": "entry", "expected_rev": []int{1, 2}})
+	_, err = c.Invoke("context.delete", map[string]any{"handle": store.Handle, "key": "entry", "expected_rev": []int{1, 2}})
 	if err == nil || !strings.Contains(err.Error(), "expected_rev must be a non-negative integer") {
 		t.Fatalf("multiple expected revisions should reach Rust scalar validation, got %v", err)
 	}

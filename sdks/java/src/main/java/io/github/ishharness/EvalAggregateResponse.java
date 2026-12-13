@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param accuracyPct the accuracy_pct member (optional)
+ * @param avgDurationMs the avg_duration_ms member (optional)
+ * @param failed the failed member (optional)
+ * @param passed the passed member (optional)
+ * @param total the total member (optional)
+ * @param totalCostUsd the total_cost_usd member (optional)
+ * @param totalTokens the total_tokens member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EvalAggregateResponse(
     @JsonProperty("accuracy_pct") @JsonInclude(JsonInclude.Include.NON_NULL) Double accuracyPct,
@@ -16,18 +26,20 @@ public record EvalAggregateResponse(
     @JsonProperty("total_cost_usd") @JsonInclude(JsonInclude.Include.NON_NULL) Double totalCostUsd,
     @JsonProperty("total_tokens") @JsonInclude(JsonInclude.Include.NON_NULL) Long totalTokens
 ) {
-  /** {@code avgDurationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration avgDuration() {
-    return avgDurationMs == null ? null : java.time.Duration.ofNanos((long) (avgDurationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.accuracyPct = accuracyPct;
@@ -50,41 +62,90 @@ public record EvalAggregateResponse(
     private Double totalCostUsd;
     private Long totalTokens;
 
+    private Builder() {}
+
+    /**
+     * Sets accuracyPct.
+     *
+     * @param value the accuracy_pct member (optional)
+     * @return this builder
+     */
     public Builder accuracyPct(Double value) {
       this.accuracyPct = value;
       return this;
     }
 
+    /**
+     * Sets avgDurationMs.
+     *
+     * @param value the avg_duration_ms member (optional)
+     * @return this builder
+     */
     public Builder avgDurationMs(Double value) {
       this.avgDurationMs = value;
       return this;
     }
 
+    /**
+     * Sets failed.
+     *
+     * @param value the failed member (optional)
+     * @return this builder
+     */
     public Builder failed(Long value) {
       this.failed = value;
       return this;
     }
 
+    /**
+     * Sets passed.
+     *
+     * @param value the passed member (optional)
+     * @return this builder
+     */
     public Builder passed(Long value) {
       this.passed = value;
       return this;
     }
 
+    /**
+     * Sets total.
+     *
+     * @param value the total member (optional)
+     * @return this builder
+     */
     public Builder total(Long value) {
       this.total = value;
       return this;
     }
 
+    /**
+     * Sets totalCostUsd.
+     *
+     * @param value the total_cost_usd member (optional)
+     * @return this builder
+     */
     public Builder totalCostUsd(Double value) {
       this.totalCostUsd = value;
       return this;
     }
 
+    /**
+     * Sets totalTokens.
+     *
+     * @param value the total_tokens member (optional)
+     * @return this builder
+     */
     public Builder totalTokens(Long value) {
       this.totalTokens = value;
       return this;
     }
 
+    /**
+     * Builds the EvalAggregateResponse.
+     *
+     * @return the value
+     */
     public EvalAggregateResponse build() {
       return new EvalAggregateResponse(accuracyPct, avgDurationMs, failed, passed, total, totalCostUsd, totalTokens);
     }

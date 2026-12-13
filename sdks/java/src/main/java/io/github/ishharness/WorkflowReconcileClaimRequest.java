@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param output the output member (optional)
+ * @param processStopped the process_stopped member
+ * @param resolution the resolution member
+ * @param safeToRetry the safe_to_retry member (optional)
+ * @param stepKey the step_key member
+ * @param stepName the step_name member
+ * @param workflowId the workflow_id member
+ */
 public record WorkflowReconcileClaimRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("output") @JsonInclude(JsonInclude.Include.NON_NULL) Object output,
@@ -16,12 +27,20 @@ public record WorkflowReconcileClaimRequest(
     @JsonProperty("step_name") @JsonInclude(JsonInclude.Include.ALWAYS) String stepName,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workflowId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -46,46 +65,101 @@ public record WorkflowReconcileClaimRequest(
     private String stepName = "";
     private String workflowId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member (optional)
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets processStopped.
+     *
+     * @param value the process_stopped member
+     * @return this builder
+     */
     public Builder processStopped(Boolean value) {
       this.processStopped = value;
       return this;
     }
 
+    /**
+     * Sets resolution.
+     *
+     * @param value the resolution member
+     * @return this builder
+     */
     public Builder resolution(WorkflowReconcileClaimRequestResolution value) {
       this.resolution = value;
       return this;
     }
 
+    /**
+     * Sets safeToRetry.
+     *
+     * @param value the safe_to_retry member (optional)
+     * @return this builder
+     */
     public Builder safeToRetry(Boolean value) {
       this.safeToRetry = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value the step_key member
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowReconcileClaimRequest.
+     *
+     * @return the value
+     */
     public WorkflowReconcileClaimRequest build() {
       return new WorkflowReconcileClaimRequest(handle, output, processStopped, resolution, safeToRetry, stepKey, stepName, workflowId);
     }

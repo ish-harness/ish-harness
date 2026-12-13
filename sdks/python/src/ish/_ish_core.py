@@ -20,8 +20,8 @@ from ._ops_gen import Op
 from . import errors as _errors  # noqa: F401  (registers the typed errors the kernel raises)
 from ._kernel import IshError  # noqa: F401
 
-ABI_MINOR = 118
-# libish_core is loaded on first use (ish/_native.py: ABI major 1 and minor >= ABI_MINOR), or explicitly by IshClient.
+ABI_MINOR = 0
+# libish_core is loaded on first use (ish/_native.py: ABI major ABI_MAJOR and minor >= ABI_MINOR), or explicitly by IshClient.
 
 
 def _drop(fields: dict, keep: Any = ()) -> dict:
@@ -56,13 +56,13 @@ class _Handle:
     _CLOSE = Op.HandleClose
     _handle: str | None = None
 
-    def __del__(self) -> None:
+    def close(self) -> None:  # releases the object now; collection does the same, later calls do nothing
         handle, self._handle = self._handle, None
         if handle:
-            try:
-                _kernel.call_json(self._CLOSE, {"handle": handle})
-            except Exception:  # interpreter shutdown, library gone
-                pass
+            _kernel.call_json(self._CLOSE, {"handle": handle})
+
+    def __del__(self) -> None:
+        _quietly(self.close)  # interpreter shutdown, library gone
 
 
 # ---- helpers of the generated public package (ish/**) ------------------------------------------------------------
@@ -103,6 +103,23 @@ def _quietly(fn: Any, *args: Any) -> None:
         fn(*args)
     except Exception:
         pass
+
+
+def _failure_of(call: Any) -> Any:
+    """The failure `call()` raises, or None (an agent stream's err(): the failure its result() raises)."""
+    try:
+        call()
+    except Exception as error:  # noqa: BLE001
+        return error
+    return None
+
+
+def _caused(error: Any, cause: BaseException) -> BaseException:
+    """`error` with `cause` as its cause, or `cause` when there is no error (an agent stream's fail())."""
+    if error is None:
+        return cause
+    error.__cause__ = cause
+    return error
 
 
 def _json_value(value: Any) -> Any:
@@ -252,22 +269,23 @@ def _adopt(cls: Any, handle: str) -> Any:
 # ---- shared host helpers (prim) ----------------------------------------------------------------------------------
 
 
-def _descriptor_tools(tool_cls: Any, descriptors: list, call: Any) -> list:
-    """Rust tool descriptors ({name, description, parameters, read_only?, mutates?, parallel_safe?}) as host tools
-    of `tool_cls`; a tool's callback answers `call(descriptor, arguments)` for the keyword arguments it is given."""
-    return [_descriptor_tool(tool_cls, descriptor, call) for descriptor in descriptors]
+def _operation_executor(execute: Any, name: Any, description: Any, descriptor: dict) -> Any:
+    """`execute`; for an operation tool without one, the callable that runs the tool's operation through Rust."""
+    if execute is not None or "operation" not in descriptor:
+        return execute
+    call = _operation_tool_call(_kernel.call)
 
-
-def _descriptor_tool(tool_cls: Any, descriptor: dict, call: Any) -> Any:
     async def invoke(**arguments: Any) -> Any:
         return await _awaited(call(descriptor, arguments))
 
-    invoke.__name__, invoke.__doc__ = descriptor["name"], descriptor.get("description")
-    tool = tool_cls(invoke, name=descriptor["name"], description=descriptor.get("description"),
-                    read_only=descriptor.get("read_only"), mutates=descriptor.get("mutates"),
-                    parallel_safe=descriptor.get("parallel_safe"))
-    tool.parameters_schema, tool.output_schema = descriptor.get("parameters"), descriptor.get("output_schema")
-    return tool
+    invoke.__name__, invoke.__doc__ = name, description
+    return invoke
+
+
+def _tools_from_descriptors(tool_cls: Any, descriptors: list, fields: tuple) -> list:
+    """Rust tool descriptors as `tool_cls` objects: the keys of `fields` are its options, any other key its `extra`."""
+    return [tool_cls(**{key: value for key, value in descriptor.items() if key in fields},
+                     extra={key: value for key, value in descriptor.items() if key not in fields}) for descriptor in descriptors]
 
 
 def _operation_tool_call(invoke: Any) -> Any:
@@ -464,6 +482,11 @@ def _async_fleet_open(options, handlers):
     return _unwrap('ish_ffi_async_jobs_open_fleet_completion', raw)
 
 
+def _host_callback_open(options, handlers):
+    raw = _kernel.retain('ish_ffi_host_callback_open_completion', _drop(options), handlers)
+    return _unwrap('ish_ffi_host_callback_open_completion', raw)
+
+
 def _http_server_open(options, handlers):
     raw = _kernel.retain('ish_ffi_http_server_open_completion', _drop(options), handlers, loop=_running_loop())
     return _unwrap('ish_ffi_http_server_open_completion', raw)
@@ -471,9 +494,9 @@ def _http_server_open(options, handlers):
 
 # glue:begin _model_config
 def _model_config(model):
-    """The Rust model configuration of an Agent model: a configuration mapping (agent.run `model`) as it is, a ModelCascade's providers, or None for a host model object (the host serves it)."""
-    if isinstance(model, dict):
-        return dict(model)
+    """The Rust model configuration of an Agent model: a model name or a configuration mapping (agent.run `model`) as it is (Rust resolves a name), a ModelCascade's providers, or None for a host model object (the host serves it)."""
+    if isinstance(model, (str, dict)):
+        return model if isinstance(model, str) else dict(model)
     return _probe(model, "_ish_rust_model_config", _object)
 # glue:end
 
@@ -1150,7 +1173,7 @@ class NativeRunner:
     def __init__(self, model, tools, max_turns=None, artifact_barrier=None, expected_artifacts=None, max_artifact_retries=None, config_json=None, secret_masker=None, policy=None, blob_table=None, object_table=None, policy_engine=None, persistence=None, speculative_draft_model=None, lifecycle_observer=None, context_store=None, model_timeout_override=None, plan_in_rust=None, host_subagent_callback=None, host_persistence=None, workflows=()):
         tools, workflows = list(tools), list(workflows)
         self._loop = _running_loop()  # async host callbacks run on the loop that built the runner
-        self._model, self._draft = model, speculative_draft_model
+        self._model, self._draft = _host_model(model, "model_provider"), _host_model(speculative_draft_model, "draft_model_provider")
         self._policy_engine, self._lifecycle = policy_engine, lifecycle_observer
         self._subagent_callback = host_subagent_callback
         self._host_persistence = host_persistence  # a host persistence object: Rust calls the hooks it implements
@@ -1160,7 +1183,7 @@ class NativeRunner:
         r = _call(Op.AgentHostRunnerPrepare, _drop({
             **_config_fields(config_json), "model_config": _model_config(model),
             "model_timeout_override": model_timeout_override,
-            "host_model_provider": bool(getattr(model, "__ish_host_model_provider__", False)),
+            "host_model_provider": _is_host_model(model),
             "host_model_options": _object(getattr(model, "options", None)), "max_turns": max_turns,
             "artifact_barrier": bool(artifact_barrier), "expected_artifacts": list(_or(expected_artifacts, ())),
             "max_artifact_retries": max_artifact_retries, "speculative_draft_model": speculative_draft_model is not None,
@@ -1174,7 +1197,7 @@ class NativeRunner:
         self._handles = list(handles.values())
         self._tools, self._staged = _tool_tables([*tools, *workflows], [*r["tool_names"], *flows["tool_names"]], stages)
 
-    def _handlers(self, tool_loop=None):
+    def _handlers(self, tool_loop=None, on_event=None):
         return _host_handlers({name: _tool_handler(tool, _or(tool_loop, self._loop)) for name, tool in self._tools.items()}, [
             ("__ish_tool_stage", _HANDLER_TOOL_STAGES, bool(self._staged), lambda: _StagedTools(self._staged, self._loop)),
             ("__ish_model", _HANDLER_MODEL, bool(self._host_model), lambda: _model_handler(self._model, self._loop)),
@@ -1183,14 +1206,15 @@ class NativeRunner:
             ("__ish_lifecycle", _HANDLER_LIFECYCLE, self._lifecycle is not None, lambda: _json_result_handler(self._lifecycle, self._loop)),
             ("__ish_host_subagent", 0, self._subagent_callback is not None, lambda: lambda _n, args: _tool_text(self._subagent_callback(invocation_json=args), self._loop)),
             ("__ish_host_persistence", 0, self._host_persistence is not None, lambda: _persistence_handler(self._host_persistence, self._loop)),
+            ("__ish_event", _HANDLER_EVENT, on_event is not None, lambda: _json_result_handler(on_event, self._loop)),
         ])
 
     def _payload(self, fields):
         return {**self._request, "registered_tools": [*self._tools, *self._staged], **_drop(fields)}
 
     # glue:begin NativeRunner._execute
-    def _execute(self, payload, cancellation_token=None):
-        handlers, mask = self._handlers()
+    def _execute(self, payload, cancellation_token=None, on_event=None):
+        handlers, mask = self._handlers(on_event=on_event)
         token = cancellation_token._token if cancellation_token is not None else _kernel.Token()
         try:
             raw = _kernel.run("ish_ffi_agent_run_completion_v2", payload, handlers, token=token, mask=mask)
@@ -1202,18 +1226,20 @@ class NativeRunner:
         return data
     # glue:end
 
-    def run_sync(self, fields, cancellation_token=None):
+    def run_sync(self, fields, cancellation_token=None, on_event=None):
+        """One agent.run; with `on_event` Rust hands it each stream event of the run, one at a time (a failing on_event ends the run with stream_handler_failed)."""
         _refuse_on_loop("NativeRunner.run_sync")
-        return self._execute(self._payload(fields), cancellation_token)
+        return self._execute(self._payload(fields), cancellation_token, on_event)
 
+    # glue:begin NativeRunner._stream
     def _stream(self, fields, cancellation_token=None):
-        """The run `run_sync` makes, over Rust's pull stream (lazy: it starts at the first pull; see _RunStream)."""
-        payload = self._payload(fields)
-        return _RunStream(lambda handle: self._execute({**payload, "stream_handle": handle}, cancellation_token))
-
-    def stream_sync(self, fields, on_event, cancellation_token=None):
-        _refuse_on_loop("NativeRunner.stream_sync")
-        return self._stream(fields, cancellation_token).run(on_event)
+        """Opens a Rust agent stream (agent.stream.open) and starts the run `run_sync` makes on it in a worker thread, in this context; Rust holds the run until the stream's first advance and records its outcome on the stream (agent.stream.result). Returns the owned stream handle."""
+        stream = _adopt(_Handle, _call(Op.AgentStreamOpen, {})["stream"])
+        payload = {**self._payload(fields), "stream_handle": stream._handle}
+        context = _contextvars.copy_context()
+        _threading.Thread(target=lambda: _quietly(context.run, lambda: self._execute(payload, cancellation_token)), daemon=True, name="ish-stream-run").start()
+        return stream
+    # glue:end
 
 
 
@@ -1346,8 +1372,8 @@ class NativeSqliteWalLogger(_Handle):
 
     # glue:begin NativeSqliteWalLogger.from_connector
     @staticmethod
-    def from_connector(connector, mode=None, capacity=None, policy=None):
-        if not callable(getattr(connector, 'query', None)) and not callable(getattr(connector, 'scan', None)):
+    def from_connector(connector, mode=None, capacity=None, policy=None, scan_mode=None, workflow_adapter=None):
+        if not any(callable(getattr(connector, n, None)) for n in ('query', 'query_async', 'scan', 'scan_async')):
             raise TypeError('StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)')
         self = NativeSqliteWalLogger.__new__(NativeSqliteWalLogger)
         self._connector_state = state = {'loop': None, 'thread': None}
@@ -1357,7 +1383,7 @@ class NativeSqliteWalLogger(_Handle):
             params = {'get': ('collection', 'key'), 'put': ('collection', 'key', 'record'), 'scan': ('collection',),
                       'put_if': ('collection', 'key', 'record', 'expected_revision'), 'delete': ('collection', 'key'),
                       'query': ('collection', 'filters', 'order_by', 'descending', 'limit')}[method]
-            result = getattr(connector, method)(*[request.get(p) for p in params])
+            result = getattr(connector, method + '_async', getattr(connector, method, None))(*[request.get(p) for p in params])
             if hasattr(result, '__await__'):
                 loop = state['loop']
                 if loop is None:
@@ -1371,7 +1397,7 @@ class NativeSqliteWalLogger(_Handle):
                         frame = frame.f_back
                     result = asyncio.run_coroutine_threadsafe(result, loop).result()
             return json.dumps(result)
-        options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'scan_mode': None if callable(getattr(connector, 'query', None)) else True})
+        options = _drop({'mode': mode, 'capacity': capacity, 'overflow_policy': policy, 'workflow_adapter': workflow_adapter, 'scan_mode': scan_mode if scan_mode is not None else (None if any(callable(getattr(connector, n, None)) for n in ('query', 'query_async')) else True)})
         raw = _kernel.retain('ish_ffi_persistence_open_connector_completion', options, {'__ish_storage': storage})
         self._handle = _kernel.unwrap(raw)['handle']
         self._db_path, self._closed = None, False
@@ -1705,7 +1731,7 @@ import inspect as _inspect
 import itertools as _itertools
 import threading as _threading
 
-_HANDLER_POLICY, _HANDLER_LIFECYCLE, _HANDLER_MODEL, _HANDLER_TOOL_STAGES, _HANDLER_DRAFT = 1, 2, 4, 8, 16
+_HANDLER_POLICY, _HANDLER_LIFECYCLE, _HANDLER_MODEL, _HANDLER_TOOL_STAGES, _HANDLER_DRAFT, _HANDLER_EVENT = 1, 2, 4, 8, 16, 32
 
 
 class NativeCancellationToken:
@@ -1867,49 +1893,6 @@ def _refuse_awaitable(value):
     return value
 
 
-# The results of the agent runs a push-form stream (stream_to, stream_sse_to, ...) drives, as Runner records them; the
-# stream's own run ends last.
-_stream_results = _contextvars.ContextVar("ish_stream_results", default=None)
-
-
-def _record_result(result):
-    """`result`, recorded for the push-form stream this run serves, if any."""
-    sink = _stream_results.get()
-    if sink is not None:
-        sink.append(result)
-    return result
-
-
-def _drain(events, on_event):
-    """The blocking push form of a pull stream: `on_event(item)` for each item of `events` (a failing consumer closes
-    the stream, which stops the run), then the result of the run that stream drove."""
-    sink = []
-    token = _stream_results.set(sink)
-    try:
-        for event in events:
-            on_event(event)
-    finally:
-        _stream_results.reset(token)
-        events.close()
-    return sink[-1]
-
-
-async def _drain_async(events, on_event):
-    """The asynchronous push form of an async pull stream: `on_event(item)` for each item, awaited when it returns an
-    awaitable; then the result of the run that stream drove."""
-    sink = []
-    token = _stream_results.set(sink)
-    try:
-        async for event in events:
-            answer = on_event(event)
-            if _inspect.isawaitable(answer):
-                await answer
-    finally:
-        _stream_results.reset(token)
-        await events.aclose()
-    return sink[-1]
-
-
 def _run_fields(run):
     """The agent.run fields a run form takes as keywords: its parameters but the prompt and the cancellation."""
     return [name for name in _inspect.signature(run).parameters if name not in ("self", "prompt", "cancellation")]
@@ -1950,34 +1933,36 @@ def _probe(owner, name, convert, default=None):
         return default
 
 
+def _host_model(model, field):
+    """`model` when it is a HostModelProvider; another host model object is refused (a model configuration is not one)."""
+    if model is not None and not _is_host_model(model) and _model_config(model) is None:
+        raise TypeError(f"{field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)")
+    return model
+
+
+def _is_host_model(model):
+    from .integrations.models import HostModelProvider
+
+    return isinstance(model, HostModelProvider)
+
+
 def _model_handler(model, loop=None):
+    """Serves Rust's model requests with a HostModelProvider; a streaming request (Rust's "stream": true) gets the
+    ModelChunks that send its partial output (ish_ffi_callback_chunk)."""
+    from .integrations.models import HostModelRequest, _model_chunks
+
     def generate(_name, args):
-        request = json.loads(args)
-        rid = _kernel.request_id()
-        kwargs = {"tools": request.get("tools", []), **({"on_chunk": lambda text: _kernel.chunk(rid, text)} if request.get("stream") else {})}
-        from .primitives.types import ChatMessage
-
-        messages = []
-        for item in request.get("messages", []):
-            try:
-                messages.append(ChatMessage(**item))
-            except Exception:
-                messages.append(item)
-        if getattr(model, "__ish_host_model_provider__", False):
-            from .integrations.models import HostModelRequest
-
-            response = _await_value(loop=loop, value=model.generate(HostModelRequest(messages=messages, tools=kwargs["tools"], output_schema=request.get("output_schema"), options=request.get("options") or {})))
-        elif hasattr(model, "_generate_sync"):
-            response = model._generate_sync(messages, **kwargs)
-        elif hasattr(model, "generate"):
-            response = _await_value(model.generate(messages, **kwargs), loop)
-        elif callable(model):
-            response = _await_value(model(messages), loop)
-        else:
-            raise TypeError("Model object is not callable and has no generate method")
-        return json.dumps(_model_response(response), default=lambda _value: None)
+        request = HostModelRequest(json.loads(args))  # the schema's DTO reads the messages as ChatMessage values
+        chunks = _model_chunks(_kernel.request_id()) if request.pop("stream", None) else None
+        request.options = request.options or {}
+        return json.dumps(_model_response(_await_value(model._serve(request, chunks), loop)), default=lambda _value: None)
 
     return generate
+
+
+def _model_chunk(rid, text):
+    """Passes one chunk of the answer to the streaming model request `rid` of Rust (ish_ffi_callback_chunk)."""
+    _kernel.chunk(rid, text)
 
 
 # ---- tools ------------------------------------------------------------------------------------------------------
@@ -2007,7 +1992,7 @@ def _tool_record(tool, staged):
     approval = getattr(tool, "is_approval_required", None)
     secret_inputs = _data(getattr(tool, "secret_inputs", None))
     return {"name": getattr(tool, "name", None), "description": getattr(tool, "description", None), "staged": staged,
-            "openai_tool": _probe(tool, "to_openai_tool", _object), "parameters_schema": _object(_attr(tool, "parameters_schema")),
+            "openai_tool": _probe(tool, "to_openai_tool", _object), "parameters_schema": _object(_attr(tool, "parameters")),
             "requires_approval": bool(approval() if callable(approval) else getattr(tool, "requires_approval", False)),
             "secret_inputs": None if secret_inputs is None else list(secret_inputs),
             "unfoldable": _data(_attr(tool, "unfoldable", "x_ish_unfoldable")),
@@ -2139,80 +2124,13 @@ def _host_hooks(host):
 
 
 def _persistence_handler(host, loop=None):
-    """`__ish_host_persistence` {hook, ...fields}: the host object's hook (sync or async), called with Rust's fields as
-    keywords (as every other SDK's hook takes them one by one); its result as JSON."""
+    """`__ish_host_persistence` {hook, ...fields}: the host object's hook (blocking or `async def`), called with the
+    `HostPersistenceRequest` Rust sent; its result as JSON."""
+    from ish.dto import HostPersistenceRequest
 
     def serve(_name, args):
         fields = json.loads(args)
-        hook = fields.pop("hook")
-        return json.dumps(_plain(_await_value(getattr(host, hook)(**fields), loop)))
+        return json.dumps(_plain(_await_value(getattr(host, fields["hook"])(HostPersistenceRequest(fields)), loop)))
 
     return serve
-
-
-# ---- streams (agent.stream.open / next / close) ------------------------------------------------------------------
-
-
-class _RunStream:
-    """One agent run over Rust's pull stream: `start(stream_handle)` (the blocking native run, in a worker thread from
-    the first pull; Rust starts the run at that pull) returns the run's data. `next()` is Rust's next events, verbatim,
-    or None once the run ended (`result` is then its data; its failure is raised). `close(failure)` stops early: Rust
-    cancels the run (with `failure`, a consumer error, the run ends with stream_handler_failed), the stream is drained
-    and the run awaited; a cancelled run is not raised, a consumer failure raises the run's StreamHandlerFailedError
-    with that error as its cause."""
-
-    def __init__(self, start):
-        self.handle, self.start, self.thread, self.outcome, self.result = _call(Op.AgentStreamOpen, {})["stream"], start, None, (None, None), None
-        self.context = _contextvars.copy_context()  # the run's host callbacks see the caller's context
-
-    def _run(self):
-        try:
-            self.outcome = (self.context.run(self.start, self.handle), None)
-        except BaseException as error:  # noqa: BLE001  (raised by the consumer's thread)
-            self.outcome = (None, error)
-
-    def next(self):
-        if self.thread is None:
-            self.thread = _threading.Thread(target=self._run, daemon=True, name="ish-stream-run")
-            self.thread.start()
-        page = _call(Op.AgentStreamNext, {"stream": self.handle})
-        if page["events"] or not page["done"]:
-            return page["events"]
-        self.result = self._end()
-        return None
-
-    def _end(self):
-        if self.thread is not None:
-            self.thread.join()
-        handle, self.handle = self.handle, None
-        _call(Op.HandleClose, {"handle": handle})
-        result, error = self.outcome
-        if error is not None:
-            raise error
-        return result
-
-    def close(self, failure=None):
-        if self.handle is None:  # the run already ended
-            return
-        _call(Op.AgentStreamClose, _drop({"stream": self.handle, "failure": failure and {"type": type(failure).__name__, "message": str(failure)}}))
-        while self.thread is not None and not _call(Op.AgentStreamNext, {"stream": self.handle})["done"]:
-            pass
-        try:
-            self._end()
-        except IshError as error:
-            if failure is not None:
-                raise error from failure
-            if error.code != "stream_cancelled":
-                raise
-
-    def run(self, on_event):
-        """The push form: `on_event(event)` for each event; a failing consumer closes the stream with its failure."""
-        while (events := self.next()) is not None:
-            for event in events:
-                try:
-                    on_event(event)
-                except Exception as failure:  # noqa: BLE001
-                    self.close(failure)
-                    raise
-        return self.result
 # glue:end

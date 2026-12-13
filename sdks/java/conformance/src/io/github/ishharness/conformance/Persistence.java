@@ -25,10 +25,10 @@ final class PersistenceStore implements AutoCloseable {
   record RingBufferStats(long head, long durableSequence, long buffered, long capacity) {}
 
   /** Adapts the runner's connector class to the generated connector interfaces; every method is a one-line forward. */
-  private static final class Forward implements IStorageConnector {
-    private final StorageConnector target;
+  private static final class Forward implements StorageConnector {
+    private final HostStorageConnector target;
 
-    Forward(StorageConnector target) {
+    Forward(HostStorageConnector target) {
       this.target = target;
     }
 
@@ -42,11 +42,11 @@ final class PersistenceStore implements AutoCloseable {
   final io.github.ishharness.PersistenceStore facade;
 
   PersistenceStore(IshClient client) {
-    facade = J.translate(() -> new io.github.ishharness.PersistenceStore(client.ops()));
+    facade = J.translate(() -> new io.github.ishharness.PersistenceStore(client));
   }
 
   PersistenceStore(IshClient client, String path, String mode, Number capacity, String overflowPolicy) {
-    facade = J.translate(() -> new io.github.ishharness.PersistenceStore(client.ops(),
+    facade = J.translate(() -> new io.github.ishharness.PersistenceStore(client,
         J.req(PersistenceCreateRequest.class, "path", path, "mode", mode, "capacity", capacity, "overflow_policy", overflowPolicy)));
   }
 
@@ -54,13 +54,13 @@ final class PersistenceStore implements AutoCloseable {
     this.facade = facade;
   }
 
-  static PersistenceStore fromConnector(IshClient client, StorageConnector connector, String mode, Number capacity, String overflowPolicy) {
-    return new PersistenceStore(J.translate(() -> client.ops().openStorageConnector(
+  static PersistenceStore fromConnector(IshClient client, HostStorageConnector connector, String mode, Number capacity, String overflowPolicy) {
+    return new PersistenceStore(J.translate(() -> client.openStorageConnector(
         J.req(PersistenceOpenConnectorRequest.class, "mode", mode, "capacity", capacity, "overflow_policy", overflowPolicy), new Forward(connector))));
   }
 
-  static PersistenceStore fromWorkflowAdapter(IshClient client, IWorkflowStepStore adapter) {
-    return new PersistenceStore(J.translate(() -> client.ops().openWorkflowStepStore(adapter)));
+  static PersistenceStore fromWorkflowAdapter(IshClient client, WorkflowStepStore adapter) {
+    return new PersistenceStore(J.translate(() -> client.openWorkflowStepStore(adapter)));
   }
 
   String handle() {
@@ -220,12 +220,12 @@ final class RunnerCheckpointStore implements AutoCloseable {
   }
 
   JsonNode get(String runId) {
-    JsonNode checkpoint = J.translate(() -> J.node(client.ops().runnerCheckpointGet(J.req(RunnerCheckpointGetRequest.class, "handle", store.handle(), "run_id", runId)))).path("checkpoint");
+    JsonNode checkpoint = J.translate(() -> J.node(client.runnerCheckpointGet(J.req(RunnerCheckpointGetRequest.class, "handle", store.handle(), "run_id", runId)))).path("checkpoint");
     return checkpoint.isMissingNode() || checkpoint.isNull() ? null : checkpoint;
   }
 
   JsonNode reconcile(String runId, long expectedRevision, long sequence, JsonNode state) {
-    return J.translate(() -> J.node(client.ops().runnerCheckpointReconcile(J.req(RunnerCheckpointReconcileRequest.class, "handle", store.handle(),
+    return J.translate(() -> J.node(client.runnerCheckpointReconcile(J.req(RunnerCheckpointReconcileRequest.class, "handle", store.handle(),
         "run_id", runId, "expected_revision", expectedRevision, "sequence", sequence, "state", state)))).path("checkpoint");
   }
 

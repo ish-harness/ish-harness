@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param allowed the allowed member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DataPolicyCheckResponse(
     @JsonProperty("allowed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean allowed
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.allowed = allowed;
@@ -26,11 +38,24 @@ public record DataPolicyCheckResponse(
   public static final class Builder {
     private Boolean allowed;
 
+    private Builder() {}
+
+    /**
+     * Sets allowed.
+     *
+     * @param value the allowed member
+     * @return this builder
+     */
     public Builder allowed(Boolean value) {
       this.allowed = value;
       return this;
     }
 
+    /**
+     * Builds the DataPolicyCheckResponse.
+     *
+     * @return the value
+     */
     public DataPolicyCheckResponse build() {
       return new DataPolicyCheckResponse(allowed);
     }

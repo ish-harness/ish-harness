@@ -10,23 +10,24 @@ import (
 	"strings"
 )
 
+// Typed reads the typed ISH error err is (or wraps): the name of its typed error, its code and its details. Package ish
+// sets it; Report adds code and details when ok.
+var Typed func(err error) (typeName, code string, details json.RawMessage, ok bool)
+
 // Report is the failure report of a failed host callback, the text Rust parses and classifies once: compact JSON
 // {"type", "message"} plus "code" and "details" when err is (or wraps) a typed ISH error.
 func Report(err error) string {
 	typeName := fmt.Sprintf("%T", err)
 	report := map[string]any{"type": typeName[strings.LastIndexAny(typeName, ".*")+1:], "message": err.Error()}
-	var typed interface {
-		FailureReport() (typeName, code string, details json.RawMessage)
-	}
-	if errors.As(err, &typed) {
-		var code string
-		var details json.RawMessage
-		report["type"], code, details = typed.FailureReport()
-		if code != "" {
-			report["code"] = code
-		}
-		if len(details) > 0 {
-			report["details"] = details
+	if Typed != nil {
+		if name, code, details, ok := Typed(err); ok {
+			report["type"] = name
+			if code != "" {
+				report["code"] = code
+			}
+			if len(details) > 0 {
+				report["details"] = details
+			}
 		}
 	}
 	text, _ := json.Marshal(report)
@@ -48,6 +49,9 @@ func (l *Lib) Settle(id uint64, out string, err error) {
 		l.CallbackComplete(id, out)
 	}
 }
+
+// ChunkKey is the context key of the partial-output sink (ish_ffi_callback_chunk) of the request a handler serves.
+type ChunkKey struct{}
 
 // CancelNoticeID is the request id an "__ish_cancel" notice names.
 func CancelNoticeID(args string) (uint64, bool) {

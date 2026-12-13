@@ -20,8 +20,8 @@ def test_conditions_and_workflow_alias():
 def test_durable_workflow_runs_callbacks_and_reuses_caller_owned_persistence():
     async def run_case():
         store = PersistenceStore(mode="Memory")
-        wf = DurableWorkflow.with_persistence_store(store, "python-durable-control-flow").entry("start")
-        wf.add_step("start", "echo").add_edge("start", "END")
+        wf = DurableWorkflow("python-durable-control-flow", persistence=store).entry("start")
+        wf.add_step("start", lambda state: step("echo", state)).add_edge("start", "END")
         calls = []
 
         async def step(name, state):
@@ -30,7 +30,7 @@ def test_durable_workflow_runs_callbacks_and_reuses_caller_owned_persistence():
 
         try:
             assert wf.validate() == {"valid": True, "node_count": 1, "max_steps": 50}
-            result = await wf.run_async({"value": 41}, step)
+            result = await wf.run_async({"value": 41})
             assert result["status"] == "completed"
             assert result["state"] == {"value": 42}
             assert calls == ["echo"]
@@ -46,11 +46,14 @@ def test_durable_workflow_runs_callbacks_and_reuses_caller_owned_persistence():
 def test_durable_workflow_map_fanout_reducers_and_bounded_loop():
     async def run_case():
         store = PersistenceStore(mode="Memory")
-        wf = DurableWorkflow.with_persistence_store(store, "python-durable-fanout").entry("start").max_steps(24)
-        wf.add_step("start", "noop")
-        wf.add_map_step("map", "map_item", "items", "mapped", max_concurrency=2)
-        wf.add_step("fork", "noop").add_step("branch_a", "branch_a").add_step("branch_b", "branch_b")
-        wf.add_join_step("join", "noop").add_step("draft", "draft").add_step("verify", "noop")
+        wf = DurableWorkflow("python-durable-fanout", persistence=store).entry("start").max_steps(24)
+        def by(name):
+            return lambda state: step(name, state)
+
+        wf.add_step("start", by("noop"))
+        wf.add_map_step("map", by("map_item"), "items", "mapped", max_concurrency=2)
+        wf.add_step("fork", by("noop")).add_step("branch_a", by("branch_a")).add_step("branch_b", by("branch_b"))
+        wf.add_join_step("join", by("noop")).add_step("draft", by("draft")).add_step("verify", by("noop"))
         wf.add_edge("start", "map").add_edge("map", "fork")
         wf.add_parallel("fork", "branch_a", "branch_b")
         wf.add_edge("branch_a", "join").add_edge("branch_b", "join").add_edge("join", "draft")
@@ -76,7 +79,7 @@ def test_durable_workflow_map_fanout_reducers_and_bounded_loop():
             if name == "draft": return {"score": state.get("score", 0) + 0.4}
             return {}
 
-        result = await wf.run_async({"items": ["first", "second", "third"], "score": 0}, step)
+        result = await wf.run_async({"items": ["first", "second", "third"], "score": 0})
         assert result["status"] == "completed"
         assert result["state"]["mapped"] == ["first", "second", "third"]
         assert result["state"]["ordered"] == ["a", "b"]
@@ -94,8 +97,11 @@ def test_per_step_async_callbacks_keep_caller_loop_and_accept_one_argument():
         lock = asyncio.Lock()
         active = 0
         maximum = 0
+        # Set once four items run at once: each item waits for it, so the check does not depend on
+        # how fast the host schedules the items (a fixed sleep let one finish early on Windows).
+        full = asyncio.Event()
         store = PersistenceStore(mode="Memory")
-        workflow = DurableWorkflow.with_persistence_store(store, "python-one-arg-async-steps").entry("start")
+        workflow = DurableWorkflow("python-one-arg-async-steps", persistence=store).entry("start")
 
         async def start(_payload):
             return {"items": list(range(8))}
@@ -105,8 +111,10 @@ def test_per_step_async_callbacks_keep_caller_loop_and_accept_one_argument():
             async with lock:
                 active += 1
                 maximum = max(maximum, active)
+                if active == 4:
+                    full.set()
             try:
-                await asyncio.sleep(0.002)
+                await asyncio.wait_for(full.wait(), 10)
                 return payload["item"] * 2
             finally:
                 async with lock:

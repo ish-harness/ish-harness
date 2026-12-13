@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned a2a handle; close releases it in Rust (operation 'handle.close'). */
-public final class A2aHandle implements AutoCloseable {
-  private final Ops client;
+final class A2aHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  A2aHandle(Ops client, String id) {
+  A2aHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }
@@ -83,12 +83,12 @@ public final class A2aHandle implements AutoCloseable {
   }
 
   /** Calls 'a2a.message.send' with this handle; handlers serves the host handlers Rust dispatches to. */
-  public A2aMessageSendResponse messageSend(A2aMessageSendRequest req, Map<String, HostHandler> handlers) {
+  public A2aMessageSendResponse messageSend(A2aMessageSendRequest req, HostHandlers handlers) {
     return client.a2aMessageSend(req.toBuilder().handle(id).build(), handlers);
   }
 
   /** messageSend with a cancellation: cancelling it cancels the call in Rust. */
-  public A2aMessageSendResponse messageSend(A2aMessageSendRequest req, Map<String, HostHandler> handlers, Cancellation cancellation) {
+  public A2aMessageSendResponse messageSend(A2aMessageSendRequest req, HostHandlers handlers, Cancellation cancellation) {
     return client.a2aMessageSend(req.toBuilder().handle(id).build(), handlers, cancellation);
   }
 

@@ -28,19 +28,19 @@ type Text = string | Promise<string>;
  * completion request it serves. */
 type Handler = (json: string, signal?: AbortSignal, callbackId?: string) => Text;
 /** Host handlers of one call; `policy` is the synchronous decision served on the blocked thread (runBridged). */
-export interface Handlers extends Partial<Record<"tool" | "lifecycle" | "model" | "draft" | "storage" | "policy_async", Handler | undefined>> {
+export interface Handlers extends Partial<Record<"tool" | "lifecycle" | "model" | "draft" | "storage" | "policy_async" | "on_event", Handler | undefined>> {
   event?: ((json: string) => void) | undefined; policy?: ((json: string) => Text) | undefined; handle?: string | undefined;
 }
 /** One call: its handlers, token id, connector handle, pending result and the abort controllers of its pending requests. */
 interface Session { h: Handlers; token?: bigint; handle?: string; done?: (raw: string) => void; requests?: Map<bigint, AbortController> }
 type Failure = { error?: string | undefined; code?: string | undefined; details?: unknown };
-/** One item of a pump: a request or notice (id, name, args) or a stream event. */
-type Item = { id?: number | bigint; name?: string; args?: string; event?: string };
+/** One item of a pump: a request or notice (id, name, args; `routed` when the routed session sent it) or a stream event. */
+type Item = { id?: number | bigint; name?: string; args?: string; event?: string; routed?: boolean };
 
 const RESERVED: Record<string, keyof Handlers> = {
-  __ish_policy_decision: "policy_async", __ish_lifecycle: "lifecycle", __ish_model: "model", __ish_storage: "storage", __ish_draft_model: "draft",
+  __ish_policy_decision: "policy_async", __ish_lifecycle: "lifecycle", __ish_model: "model", __ish_storage: "storage", __ish_draft_model: "draft", __ish_event: "on_event",
 };
-const MASK: [keyof Handlers, number][] = [["policy_async", 1], ["lifecycle", 2], ["model", 4], ["draft", 16]];
+const MASK: [keyof Handlers, number][] = [["policy_async", 1], ["lifecycle", 2], ["model", 4], ["draft", 16], ["on_event", 32]];
 const message = (error: unknown): string => String((error as Error)?.message ?? error);
 /** The exception of a token status of Rust (1 unknown or released id, 3 id 0; ish_ffi_spawn_completion: 2 unknown). */
 const tokenStatus = (status: number, gone = "released"): void => {
@@ -93,6 +93,9 @@ export class Kernel {
     this.n.ish_ffi_callback_complete!(id, text === undefined ? "null" : String(text));
   private fail = (id: number | bigint, error: unknown): unknown =>
     (keep(String(id), error), this.n.ish_ffi_callback_fail!(id, report(error)));
+
+  /** Partial output of the streaming request `id` (`ish_ffi_callback_chunk`). */
+  chunk = (id: string | number | bigint, text: string): void => void this.n.ish_ffi_callback_chunk!(BigInt(id), text);
 
   call(operation: string, payloadJson: string): string {
     return text(this.n.ish_ffi_call!(operation, payloadJson));
@@ -182,8 +185,10 @@ export class Kernel {
         } else if (item.name!.endsWith("_closed") && connector) {
           this.sessions.delete(connector[0]);
         } else if (BigInt(item.id!) !== 0n) {
-          const kind = RESERVED[item.name!] ?? "tool", handler = h[kind] as ((json: string) => Text) | undefined;
-          try { this.now(item.id!, handler ? handler(input(kind, item.name!, item.args!)) : missing(item.name!)); } catch (error) { this.fail(item.id!, error); }
+          // A routed session's own requests (a handler a Rust handle keeps) are served by that session's handler.
+          const kind = RESERVED[item.name!] ?? "tool", own = item.routed && kind === "tool" ? connector?.[1].h.tool : undefined;
+          const handler = (own ?? h[kind]) as Handler | undefined;
+          try { this.now(item.id!, handler ? handler(input(kind, item.name!, item.args!), undefined, String(item.id)) : missing(item.name!)); } catch (error) { this.fail(item.id!, error); }
         }
       }
     } finally {
@@ -205,7 +210,7 @@ export class Kernel {
   serves = (handle: string): boolean => [...this.sessions.values()].some((s) => s.handle === handle);
   /** An entry point whose handlers outlive the call (a connector, an async fleet), served on this thread's event loop
    * until Rust's `__ish_*_closed` notice; returns the response data as JSON. */
-  openRetained = (entry: Entry, payload: string, h: Handlers): string => this.retain(entry, payload, { h });
+  openRetained = (entry: Entry, payload: string, h: Handlers): string => this.retain(entry, payload, h.handle === undefined ? { h } : { h, handle: h.handle });
   private retain(entry: Entry, payload: string, s: Session): string {
     const [id, v] = this.begin(payload, s, 0);
     try { return stringify(envelope(text(this.n[nameOf(entry)]!(...entry.args.map((role) => v[role]))))); }

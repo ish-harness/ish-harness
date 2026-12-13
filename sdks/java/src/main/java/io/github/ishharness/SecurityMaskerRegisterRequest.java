@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param provenance the provenance member (optional)
+ * @param secret the secret member (optional)
+ */
 public record SecurityMaskerRegisterRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("provenance") @JsonInclude(JsonInclude.Include.NON_NULL) String provenance,
     @JsonProperty("secret") @JsonInclude(JsonInclude.Include.NON_NULL) String secret
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record SecurityMaskerRegisterRequest(
     private String provenance;
     private String secret;
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets provenance.
+     *
+     * @param value the provenance member (optional)
+     * @return this builder
+     */
     public Builder provenance(String value) {
       this.provenance = value;
       return this;
     }
 
+    /**
+     * Sets secret.
+     *
+     * @param value the secret member (optional)
+     * @return this builder
+     */
     public Builder secret(String value) {
       this.secret = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityMaskerRegisterRequest.
+     *
+     * @return the value
+     */
     public SecurityMaskerRegisterRequest build() {
       return new SecurityMaskerRegisterRequest(handle, provenance, secret);
     }

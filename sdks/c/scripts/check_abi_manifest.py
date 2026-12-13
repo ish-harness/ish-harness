@@ -52,6 +52,9 @@ RUST_SCHEMA_KEYWORDS = {
     "minItems",
     # Annotation: a string holding standard-alphabet base64 bytes (SDK generators derive byte overloads).
     "contentEncoding",
+    # Annotation: a value type's string shorthand (a bare string names only that member; SDK generators derive the
+    # string-taking forms and a from_<member> constructor).
+    "x-ish-string-shorthand",
 }
 
 

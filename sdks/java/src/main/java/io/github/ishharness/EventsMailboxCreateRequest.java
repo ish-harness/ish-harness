@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param maxMessageBytes the max_message_bytes member (optional)
+ * @param maxQueueBytes the max_queue_bytes member (optional)
+ * @param maxQueueMessages the max_queue_messages member (optional)
+ * @param maxTenantBacklogBytes the max_tenant_backlog_bytes member (optional)
+ * @param overflowPolicy the overflow_policy member (optional)
+ * @param tenantId Optional in-process quota aggregation key. Omission isolates this mailbox.
+ */
 public record EventsMailboxCreateRequest(
     @JsonProperty("max_message_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxMessageBytes,
     @JsonProperty("max_queue_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxQueueBytes,
@@ -14,12 +23,20 @@ public record EventsMailboxCreateRequest(
     @JsonProperty("overflow_policy") @JsonInclude(JsonInclude.Include.NON_NULL) EventsMailboxCreateRequestOverflowPolicy overflowPolicy,
     @JsonProperty("tenant_id") @JsonInclude(JsonInclude.Include.NON_NULL) String tenantId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxMessageBytes = maxMessageBytes;
@@ -40,36 +57,79 @@ public record EventsMailboxCreateRequest(
     private EventsMailboxCreateRequestOverflowPolicy overflowPolicy;
     private String tenantId;
 
+    private Builder() {}
+
+    /**
+     * Sets maxMessageBytes.
+     *
+     * @param value the max_message_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxMessageBytes(Long value) {
       this.maxMessageBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxQueueBytes.
+     *
+     * @param value the max_queue_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxQueueBytes(Long value) {
       this.maxQueueBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxQueueMessages.
+     *
+     * @param value the max_queue_messages member (optional)
+     * @return this builder
+     */
     public Builder maxQueueMessages(Long value) {
       this.maxQueueMessages = value;
       return this;
     }
 
+    /**
+     * Sets maxTenantBacklogBytes.
+     *
+     * @param value the max_tenant_backlog_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxTenantBacklogBytes(Long value) {
       this.maxTenantBacklogBytes = value;
       return this;
     }
 
+    /**
+     * Sets overflowPolicy.
+     *
+     * @param value the overflow_policy member (optional)
+     * @return this builder
+     */
     public Builder overflowPolicy(EventsMailboxCreateRequestOverflowPolicy value) {
       this.overflowPolicy = value;
       return this;
     }
 
+    /**
+     * Sets tenantId.
+     *
+     * @param value Optional in-process quota aggregation key. Omission isolates this mailbox.
+     * @return this builder
+     */
     public Builder tenantId(String value) {
       this.tenantId = value;
       return this;
     }
 
+    /**
+     * Builds the EventsMailboxCreateRequest.
+     *
+     * @return the value
+     */
     public EventsMailboxCreateRequest build() {
       return new EventsMailboxCreateRequest(maxMessageBytes, maxQueueBytes, maxQueueMessages, maxTenantBacklogBytes, overflowPolicy, tenantId);
     }

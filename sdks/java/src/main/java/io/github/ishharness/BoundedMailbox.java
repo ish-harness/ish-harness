@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust mailbox handle: the handle member of every request is filled by the facade and close releases it. */
 public final class BoundedMailbox implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'events.mailbox.create' and owns the returned handle. A null req is an empty request. */
-  public BoundedMailbox(Ops client, EventsMailboxCreateRequest req) {
+  public BoundedMailbox(IshClient client, EventsMailboxCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'events.mailbox.create' with an empty request and owns the returned handle. */
-  public BoundedMailbox(Ops client) {
+  public BoundedMailbox(IshClient client) {
     this(client, (EventsMailboxCreateRequest) null);
   }
 
-  private BoundedMailbox(Ops client, String handle) {
+  private BoundedMailbox(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static BoundedMailbox fromHandle(Ops client, String handle) {
+  public static BoundedMailbox fromHandle(IshClient client, String handle) {
     return new BoundedMailbox(client, handle);
   }
 
-  private static String open(Ops client, EventsMailboxCreateRequest source) {
+  private static String open(IshClient client, EventsMailboxCreateRequest source) {
     EventsMailboxCreateRequest request = source == null ? EventsMailboxCreateRequest.builder().build() : source;
     return client.eventsMailboxCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class BoundedMailbox implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

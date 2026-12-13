@@ -46,26 +46,6 @@
    "body": [
     "return _v"
    ]
-  },
-  {
-   "glue": "abi_invoke"
-  },
-  {
-   "def": "abi_schema",
-   "sig": "(operation: str | None=None) -> dict[str, Any]",
-   "body": [
-    "\"\"\"Return the full Rust ABI catalog or one operation's published schema.\"\"\"",
-    "payload = {} if operation is None else {\"operation\": operation}",
-    "return _invoke(Op.AbiSchema, payload)"
-   ]
-  },
-  {
-   "def": "abi_validate",
-   "sig": "(operation: str, payload: Any) -> dict[str, Any]",
-   "body": [
-    "\"\"\"Validate an operation request against its Rust-published schema.\"\"\"",
-    "return _invoke(Op.AbiValidate, {\"operation\": operation, \"payload\": payload})"
-   ]
   }
  ]
 }

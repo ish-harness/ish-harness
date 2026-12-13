@@ -71,7 +71,7 @@ func childOpen(t *testing.T) bool {
 	if arg == "-" {
 		arg = ""
 	}
-	c, err := ish.Open(arg)
+	c, err := ish.NewClient(arg)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -138,12 +138,12 @@ func TestBareLibraryNameResolvesThroughTheSystemSearchPath(t *testing.T) {
 // One library per process: a client naming another file than the loaded one fails.
 func TestOneLibraryPerProcess(t *testing.T) {
 	lib := nativeLibraryForTest(t)
-	first, err := ish.Open(lib)
+	first, err := ish.NewClient(lib)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	again, err := ish.Open("")
+	again, err := ish.NewClient("")
 	if err != nil {
 		t.Fatalf("a client without a path uses the loaded library: %v", err)
 	}
@@ -152,7 +152,7 @@ func TestOneLibraryPerProcess(t *testing.T) {
 	if err := os.WriteFile(other, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ish.Open(other); err == nil || !strings.Contains(err.Error(), "libish_core is already loaded from") {
+	if _, err := ish.NewClient(other); err == nil || !strings.Contains(err.Error(), "libish_core is already loaded from") {
 		t.Fatalf("a second library must be refused, got %v", err)
 	}
 }

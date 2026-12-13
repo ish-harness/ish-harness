@@ -5,21 +5,38 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param captureArtifact the capture_artifact member (optional)
+ * @param captureInputs the capture_inputs member (optional)
+ * @param captures Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.
+ * @param cases the cases member
+ * @param handle Optional persistence handle; provide together with run_id to store the generated artifact.
+ * @param runId Optional evaluation run ID; requires handle.
+ */
 public record EvalSuiteRequest(
     @JsonProperty("capture_artifact") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean captureArtifact,
     @JsonProperty("capture_inputs") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean captureInputs,
     @JsonProperty("captures") @JsonInclude(JsonInclude.Include.NON_NULL) List<EvalSuiteRequestCapturesItem> captures,
-    @JsonProperty("cases") @JsonInclude(JsonInclude.Include.ALWAYS) List<EvalSuiteRequestCasesItem> cases,
+    @JsonProperty("cases") @JsonInclude(JsonInclude.Include.ALWAYS) List<EvalArtifactCase> cases,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
     @JsonProperty("run_id") @JsonInclude(JsonInclude.Include.NON_NULL) String runId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.captureArtifact = captureArtifact;
@@ -36,40 +53,83 @@ public record EvalSuiteRequest(
     private Boolean captureArtifact;
     private Boolean captureInputs;
     private List<EvalSuiteRequestCapturesItem> captures;
-    private List<EvalSuiteRequestCasesItem> cases = List.of();
+    private List<EvalArtifactCase> cases = List.of();
     private String handle;
     private String runId;
 
+    private Builder() {}
+
+    /**
+     * Sets captureArtifact.
+     *
+     * @param value the capture_artifact member (optional)
+     * @return this builder
+     */
     public Builder captureArtifact(Boolean value) {
       this.captureArtifact = value;
       return this;
     }
 
+    /**
+     * Sets captureInputs.
+     *
+     * @param value the capture_inputs member (optional)
+     * @return this builder
+     */
     public Builder captureInputs(Boolean value) {
       this.captureInputs = value;
       return this;
     }
 
+    /**
+     * Sets captures.
+     *
+     * @param value Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.
+     * @return this builder
+     */
     public Builder captures(List<EvalSuiteRequestCapturesItem> value) {
       this.captures = value;
       return this;
     }
 
-    public Builder cases(List<EvalSuiteRequestCasesItem> value) {
+    /**
+     * Sets cases.
+     *
+     * @param value the cases member
+     * @return this builder
+     */
+    public Builder cases(List<EvalArtifactCase> value) {
       this.cases = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Optional persistence handle; provide together with run_id to store the generated artifact.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets runId.
+     *
+     * @param value Optional evaluation run ID; requires handle.
+     * @return this builder
+     */
     public Builder runId(String value) {
       this.runId = value;
       return this;
     }
 
+    /**
+     * Builds the EvalSuiteRequest.
+     *
+     * @return the value
+     */
     public EvalSuiteRequest build() {
       return new EvalSuiteRequest(captureArtifact, captureInputs, captures, cases, handle, runId);
     }

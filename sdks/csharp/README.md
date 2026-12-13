@@ -53,7 +53,7 @@ Tools carry host executors; subagents carry host handlers. Rust plans the reques
 - tools without a Rust operation (`registered_tools` is filled from the executors);
 - host subagents (the reserved `__ish_host_subagent` callback).
 
-`Workflows` takes agent-callable workflows as `AgentTool`s with executors: Rust plans them after `Tools` as model tools and reports their lifecycle events with `entity_type` `"workflow"`. `Agent.GetResumeClaim(snapshotId)` and `Agent.ReconcileResume(snapshotId, resolution, processStopped, safeToRetry)` read and reconcile a snapshot's resume claim in the agent's `PersistenceHandle` store.
+`Workflows` takes agent-callable workflows as `Tool`s with executors: Rust plans them after `Tools` as model tools and reports their lifecycle events with `entity_type` `"workflow"`. `Agent.GetResumeClaim(snapshotId)` and `Agent.ReconcileResume(snapshotId, resolution, processStopped, safeToRetry)` read and reconcile a snapshot's resume claim in the agent's `PersistenceHandle` store.
 
 A handler's delegation is forwarded automatically to nested runs on the same flow. `AgentDelegation.WithDelegation(delegation)` (dispose to restore) and `AgentDelegation.DelegationFromContext()` set and read it.
 
@@ -67,22 +67,17 @@ var request = new AgentRunRequest
 {
     Model = new ModelProviders(ish).OpenaiChat(new ModelConfigRequest { Model = "gpt-4o-mini" }),
     UserPrompt = "Look up the key.",
-    Tools = [new AgentTool
+    Tools = [new Tool
     {
         Name = "lookup",
         Description = "Look a key up.",
         Execute = (arguments, cancellationToken) => new { value = "42" },
     }],
-    Subagents = [new AgentSubagent
+    Subagents = [new HostSubagent("reviewer", "Reviews the evidence.", async (task, context, cancellationToken) =>
     {
-        Name = "reviewer",
-        Description = "Reviews the evidence.",
-        HostExecuteAsync = async (invocation, cancellationToken) =>
-        {
-            await Task.Delay(10, cancellationToken);
-            return $"reviewed: {invocation.GetProperty("prompt").GetString()}";
-        },
-    }],
+        await Task.Delay(10, cancellationToken);
+        return (object?)$"reviewed: {task}";
+    })],
 };
 using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var result = await ish.RunAsync(request, cancellation.Token);
@@ -95,10 +90,10 @@ await foreach (var item in ish.StreamAsync(request, cancellation.Token))
 Every host handler kind has a synchronous and an asynchronous form; set either (the asynchronous one serves when both are set):
 
 - tools and workflows: `Execute` / `ExecuteAsync`;
-- host subagents: `HostExecute` / `HostExecuteAsync`;
+- host subagents: a `HostSubagent` (or `Subagent`) is built from a synchronous or an asynchronous handler `(task, context, cancellationToken)`;
 - the lifecycle hook: `Lifecycle` / `LifecycleAsync`;
 - the host model provider: `ModelCallback` / `ModelCallbackAsync`, and the host draft model of speculative decoding: `DraftModelCallback` / `DraftModelCallbackAsync`;
-- policy decisions: a `DataPlanePolicy`, a `Func<JsonElement, object?>` or a `Func<JsonElement, CancellationToken, ValueTask<object?>>`;
+- policy decisions: a `Func<JsonElement, object?>` or a `Func<JsonElement, CancellationToken, ValueTask<object?>>`;
 - host persistence hooks: `EndTrace` / `EndTraceAsync` and so on.
 
 Rust sends each request through a completion entry point and the SDK serves it on the thread pool, so several requests of one run are served concurrently and may await one another.
@@ -106,8 +101,8 @@ Rust sends each request through a completion entry point and the SDK serves it o
 Every agent call has a blocking and an asynchronous form with the same overloads:
 
 - `Run`/`RunAsync`;
-- `Stream`/`StreamAsync` without a callback: a pull of the events (`IEnumerable<JsonElement>` / `IAsyncEnumerable<JsonElement>`);
-- `Stream`/`StreamAsync` with an `Action<JsonElement>`: each event to the callback, then the run's result;
+- `Stream`/`StreamAsync` without a callback: a pull of the events (`AgentStream` / `AsyncAgentStream`, over `StreamEvent`);
+- `Stream`/`StreamAsync` with an `Action<StreamEvent>`: each event to the callback, then the run's result;
 - `StreamSse`/`StreamSseAsync`: the same four forms over Server-Sent Events frames (`string`);
 - `RunWithPolicy`/`RunWithPolicyAsync` and `StreamWithPolicy`/`StreamWithPolicyAsync`, each with any of the three policy forms.
 
@@ -129,43 +124,42 @@ The pull forms are lazy pulls over Rust's stream: nothing runs before the first 
 
 ### MCP tools
 
-`transport.AgentTools()` on an `McpTransportHandle` returns the server's tools as agent tools: pass `AgentTool.FromDescriptors(transport.AgentTools().Tools)` in `Tools` and Rust calls the MCP server itself (no host callback).
+`transport.Tools()` on an `McpTransportHandle` returns the server's tools as agent tools: pass `Tool.FromDescriptors(transport.Tools().Tools)` in `Tools` and Rust calls the MCP server itself (no host callback).
 
 ## Host persistence
 
-Set `HostPersistence` to an `IHostPersistence` to keep traces and sessions in your own store. Rust decides when each hook runs, the trace and span ids, the order, and which failures fail the run; the hooks only store what they are given.
+Set `HostPersistence` to a `HostPersistence` to keep traces and sessions in your own store. Rust decides when each hook runs, the trace and span ids, the order, and which failures fail the run; the hooks only store what they are given.
 
-- The hooks are `StartTrace`, `GetSessionHistory`, `LogSpan`, `EndTrace` and `SaveSessionMessage`, each also as `...Async`. Each takes a `HostPersistenceCall` (the hook's fields); implement either form (the asynchronous default answers with the synchronous one, whose default does nothing).
-- The run declares the hooks the object's type implements (`HostPersistenceHooks.Implemented`); the others are never called, and Rust refuses an object that implements none.
-- `GetSessionHistoryAsync` returns the session's earlier messages (`[{ role, content, ... }]`) or null; they come before the request's `History`. The other results are ignored.
-- An exception from `get_session_history`, `log_span` or `save_session_message` fails the run; `start_trace` and `end_trace` failures are ignored. A stream stopped early ends the trace with `Status` `"cancelled"`.
+- The hooks are the `StartTrace`, `GetSessionHistory`, `LogSpan`, `EndTrace` and `SaveSessionMessage` properties, each also as `...Async` returning a `ValueTask` (it serves when both are set); each takes a `HostPersistenceRequest` (the hook's fields).
+- The run declares the hooks that are set; the others are never called, and Rust refuses an object with none.
+- `GetSessionHistory` returns the session's earlier messages (`[{ role, content, ... }]`) or null; they come before the request's `History`. The other results are ignored.
+- An exception from `get_session_history`, `log_span` or `save_session_message` fails the run; `start_trace` and `end_trace` failures are ignored. A hook whose task is still pending in a blocking run ends it with `async_handler_in_sync_call`, whichever hook it is. A stream stopped early ends the trace with `Status` `"cancelled"`.
 - Not combinable with `PersistenceHandle`. To open a Rust store instead, `ish.PersistenceResolve(new PersistenceResolveRequest { Path = path })` creates a SQLite store, or returns a given `Handle` unchanged.
 
 ```csharp
-sealed class TraceLog : IHostPersistence
+var traceLog = new HostPersistence
 {
-    public object? LogSpan(HostPersistenceCall call)
+    LogSpanAsync = request =>
     {
-        Console.WriteLine($"{call.TraceId} {call.SpanId} {call.EntityType} {call.EntityName}");
-        return null;
-    }
-
-    public ValueTask<object?> EndTraceAsync(HostPersistenceCall call)
+        Console.WriteLine($"{request.TraceId} {request.SpanId} {request.EntityType} {request.EntityName}");
+        return ValueTask.CompletedTask;
+    },
+    EndTraceAsync = request =>
     {
-        Console.WriteLine($"{call.TraceId} ended {call.Status ?? "completed"}");
-        return ValueTask.FromResult<object?>(null);
-    }
-}
+        Console.WriteLine($"{request.TraceId} ended {request.Status ?? "completed"}");
+        return ValueTask.CompletedTask;
+    },
+};
 
-var result = await ish.RunAsync(request with { SessionId = "s1", HostPersistence = new TraceLog() });
+var result = await ish.RunAsync(request with { SessionId = "s1", HostPersistence = traceLog });
 ```
 
 ## Data-plane policy
 
-`DataPlanePolicy` owns a Rust policy handle. Give it a decision engine (synchronous, or `DataPlanePolicy.WithAsyncPolicy`), then either:
+`DataPlanePolicy` owns a Rust policy handle. Give it a decision engine with `WithEngine` (synchronous or asynchronous): `CheckWithEngine`, `SanitizeWithEngine` and `UnmaskWithEngine` use it when given no handler. Then either:
 
-- run with `ish.RunWithPolicy(request, policy)` (also `RunWithPolicyAsync`, `StreamWithPolicy`, `StreamWithPolicyAsync`), or
-- call `policy.EvaluateHostCallback(request)` for one raw decision.
+- run with the policy as the request's `DataPolicyHandle` (`request with { DataPolicyHandle = policy.Handle }`): Rust asks the engine it keeps for each of the run's policy requests, unless the run is given a policy callback (`RunWithPolicy`), or
+- call `policy.CheckWithEngine(request)` for one decision.
 
 A decision is a `bool` or an object with `allowed`, `reason` and `sanitized_payload`.
 
@@ -196,9 +190,9 @@ Console.WriteLine($"{server.Url} running={server.Status().Running}");
 | Surface | What it is |
 |---|---|
 | Operations | Every operation in `Ops.All` has a typed method (`IshClient.<Operation>` and `<Operation>Async`). `IshClient.Invoke` takes an operation name and an untyped payload; `IshClient.CallWithHandlers(Async)` takes an operation name, a payload and a `HostHandlers` table for an operation that calls host handlers. Facade calls that take a host handler (`CheckWithEngine`, ...) and facade waits (`EventBus.Poll`) have `...Async` forms. |
-| Errors | Rust failures throw `IshException` (`Code`, `Details`, `ResponseJson`, `CallbackId`/`CallbackKind`/`CallbackName`), as the typed subclass of the envelope's code (`ApprovalRequiredException`, `BudgetExceededException`, ... one per type of `crates/ish-core/schemas/error-codes.json`, with typed detail properties). When a host callback caused the failure, `InnerException` is exactly the exception it threw. Throw a typed error from a callback (`new ApprovalRequiredException(message, details)`) and Rust uses its code and details. The message is always Rust's. |
+| Errors | Rust failures throw `IshException` (`Code`, `Details`, `CallbackId`/`CallbackKind`/`CallbackName`; `new IshException(message, code, details, cause)`), as the typed subclass of the envelope's code (`ApprovalRequiredException`, `BudgetExceededException`, ... one per type of `crates/ish-core/schemas/error-codes.json`, with typed detail properties; a detail named `message` is `DetailMessage`). When a host callback caused the failure, `InnerException` is exactly the exception it threw. Throw a typed error from a callback (`new ApprovalRequiredException(message, details, cause)`) and Rust uses its code and details. The message is always Rust's. |
 | Host classes | Generated from `facades.json` (`ContextStore`, `PersistenceStore`, `MemoryStore`, `SkillCatalog`, `Sandbox`, `DataPlanePolicy`, `BoundedMailbox`, ...); each owns a Rust handle and releases it on `Dispose`. `DurableWorkflow`, `RunnerCheckpointStore` and `ProgressiveContext` use a handle another facade owns (or create and own one); `ContextOffloader`, `PromptCache` and `RemoteAgent` hold none. |
-| Durable workflows | `DurableWorkflow` runs durable steps (`RunStep`, `RunHostStep(Async)`, `Approve`, `Reject`, `ReconcileClaim`, `Steps`, `ExecutionClaims`) and builds and runs a Rust graph (`Entry`, `AddStep`, `AddEdge`, ..., `Validate`, `Run`/`RunAsync` with a `CancellationToken` that stops the run in Rust). A run paused for approval returns `pending_approval`; with `RaiseOnPendingApproval = true` it throws `ApprovalRequiredException`. |
+| Durable workflows | `DurableWorkflow` runs durable steps (`RunStep`, `RunHostStep(Async)`, `Approve`, `Reject`, `ReconcileClaim`, `Steps`, `ExecutionClaims`) and builds and runs a Rust graph (`Entry`, `AddStep`, `AddEdge`, ..., `Validate`, `Run`/`RunAsync` with a `CancellationToken` that stops the run in Rust). A run paused for approval returns `pending_approval`; after `RaiseOnPendingApproval(true)` it throws `ApprovalRequiredException`. |
 | Protocol hosts | `McpServer` (`AddTool`, `AddResource`, `AddTemplate`, `AddPrompt`, `SetCompletion`, `HandleRequest(Async)`, `ServeStdio(Async)`; every handler is a `HostHandler` receiving the arguments object, `{"uri"}` for a resource or `{"reference", "argument", "context"}` for completion, and a `byte[]` resource result is binary content; `ServeStdio` runs Rust's `mcp.server.serve_stdio`), `A2ARouter` (`RegisterEndpoint`, `Send(Async)` and `Request(Async)` returning `A2aMessageSendResponse` `{Status, Result}`, `Route`), `ACPServer` (`HandleRPC(Async)`); `AsyncDelegationFleet` for delegated subagents (synchronous or asynchronous handlers). |
 | Workflows | `WorkflowGraphBuilder`, `Condition`, `IWorkflowStepStore` / `IAsyncWorkflowStepStore`, `IStorageConnector` / `IAsyncStorageConnector` (and `IStorageQuerier` / `IAsyncStorageQuerier`); steps (`AddStep`, `AddMapStep`, `AddJoinStep`) take a synchronous or an asynchronous handler; `WorkflowGraphRunHandlers`, `WorkflowSequenceRunHandlers` and `WorkflowCallbackStepRunHandler` serve steps, each with its request's own `CancellationToken`. |
 | HTTP server | `AgentHttpServer(client, HttpAgentAdapter, HttpServerOptions?)`: a handle over the Rust HTTP server (Rust owns the socket); `Start`, `Address`, `Stop`, `Settings`. Each adapter callback has a synchronous (`Run`, `Stream`, ...) and an asynchronous (`RunAsync`, `StreamAsync`, ...) form. |
@@ -218,7 +212,7 @@ One library is loaded per process: the first client decides, and a later path na
 
 ### ABI version check
 
-The `IshClient` constructor throws `NotSupportedException` when the library's ABI major differs or its minor is below 1.118 (the ABI this SDK was generated against).
+The `IshClient` constructor throws `NotSupportedException` when the library's ABI major differs or its minor is below 2.0 (the ABI this SDK was generated against).
 
 ## Building from source
 

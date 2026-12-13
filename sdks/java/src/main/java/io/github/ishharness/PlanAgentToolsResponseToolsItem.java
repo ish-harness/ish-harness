@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param basePayload the base_payload member
+ * @param description the description member (optional)
+ * @param mutates the mutates member (optional)
+ * @param name the name member
+ * @param operation the operation member
+ * @param parallelSafe the parallel_safe member (optional)
+ * @param parameters the parameters member
+ * @param readOnly the read_only member (optional)
+ * @param resultTextField the result_text_field member (optional)
+ * @param extra members the schema does not name
+ */
 public record PlanAgentToolsResponseToolsItem(
     @JsonProperty("base_payload") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> basePayload,
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
@@ -18,18 +31,30 @@ public record PlanAgentToolsResponseToolsItem(
     @JsonProperty("result_text_field") @JsonInclude(JsonInclude.Include.NON_NULL) String resultTextField,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.basePayload = basePayload;
@@ -58,56 +83,123 @@ public record PlanAgentToolsResponseToolsItem(
     private String resultTextField;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets basePayload.
+     *
+     * @param value the base_payload member
+     * @return this builder
+     */
     public Builder basePayload(Map<String, Object> value) {
       this.basePayload = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value the description member (optional)
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets mutates.
+     *
+     * @param value the mutates member (optional)
+     * @return this builder
+     */
     public Builder mutates(Boolean value) {
       this.mutates = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value the operation member
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets parallelSafe.
+     *
+     * @param value the parallel_safe member (optional)
+     * @return this builder
+     */
     public Builder parallelSafe(Boolean value) {
       this.parallelSafe = value;
       return this;
     }
 
+    /**
+     * Sets parameters.
+     *
+     * @param value the parameters member
+     * @return this builder
+     */
     public Builder parameters(Map<String, Object> value) {
       this.parameters = value;
       return this;
     }
 
+    /**
+     * Sets readOnly.
+     *
+     * @param value the read_only member (optional)
+     * @return this builder
+     */
     public Builder readOnly(Boolean value) {
       this.readOnly = value;
       return this;
     }
 
+    /**
+     * Sets resultTextField.
+     *
+     * @param value the result_text_field member (optional)
+     * @return this builder
+     */
     public Builder resultTextField(String value) {
       this.resultTextField = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the PlanAgentToolsResponseToolsItem.
+     *
+     * @return the value
+     */
     public PlanAgentToolsResponseToolsItem build() {
       return new PlanAgentToolsResponseToolsItem(basePayload, description, mutates, name, operation, parallelSafe, parameters, readOnly, resultTextField, extra);
     }

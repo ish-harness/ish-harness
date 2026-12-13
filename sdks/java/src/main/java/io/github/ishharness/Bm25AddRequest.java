@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param metadata the metadata member (optional)
+ * @param text the text member
+ */
 public record Bm25AddRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("metadata") @JsonInclude(JsonInclude.Include.NON_NULL) Object metadata,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record Bm25AddRequest(
     private Object metadata;
     private String text = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets metadata.
+     *
+     * @param value the metadata member (optional)
+     * @return this builder
+     */
     public Builder metadata(Object value) {
       this.metadata = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value the text member
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Builds the Bm25AddRequest.
+     *
+     * @return the value
+     */
     public Bm25AddRequest build() {
       return new Bm25AddRequest(handle, metadata, text);
     }

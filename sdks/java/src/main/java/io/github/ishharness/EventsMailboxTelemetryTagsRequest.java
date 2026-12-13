@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param messageClass Mailbox message class; unknown values use BestEffortTelemetry, matching BoundedMailbox.
+ * @param status Telemetry status; success, error, and gap are retained, while other values map to unknown.
+ */
 public record EventsMailboxTelemetryTagsRequest(
     @JsonProperty("message_class") @JsonInclude(JsonInclude.Include.ALWAYS) String messageClass,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) String status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.messageClass = messageClass;
@@ -28,16 +41,35 @@ public record EventsMailboxTelemetryTagsRequest(
     private String messageClass = "";
     private String status = "";
 
+    private Builder() {}
+
+    /**
+     * Sets messageClass.
+     *
+     * @param value Mailbox message class; unknown values use BestEffortTelemetry, matching BoundedMailbox.
+     * @return this builder
+     */
     public Builder messageClass(String value) {
       this.messageClass = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value Telemetry status; success, error, and gap are retained, while other values map to unknown.
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the EventsMailboxTelemetryTagsRequest.
+     *
+     * @return the value
+     */
     public EventsMailboxTelemetryTagsRequest build() {
       return new EventsMailboxTelemetryTagsRequest(messageClass, status);
     }

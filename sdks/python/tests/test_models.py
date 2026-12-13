@@ -1,8 +1,9 @@
-from mock_model import MockModel
+from ish import AgentRequest
+from mock_model import host_model, host_of, MockModel
 import pytest
+from types import SimpleNamespace
 from ish import Agent, ChatMessage, IshClient, ModelCascade, ModelConfig, ModelProviders, ModelResponse, ToolCall
 from ish.errors import InvalidArgumentError, IshError
-from ish.primitives.runner import _WrappedModel
 
 # A model is the agent.run `model` configuration every SDK takes (provider, model, base_url, api_key, ...): a mapping
 # in Python. Rust resolves an omitted provider, validates the configuration (model.provider.normalize) and runs it
@@ -10,19 +11,33 @@ from ish.primitives.runner import _WrappedModel
 
 
 def test_agent_runtime_defaults_are_left_to_rust():
-    agent = Agent()
+    agent = host_of(Agent())
     assert agent.max_turns is None
-    assert agent.model == {}
+    assert agent._model == {}
     assert "You are a helpful AI assistant." in agent._assemble_instructions()
 
 
 def test_agent_model_name_and_mapping_are_the_rust_configuration():
-    assert Agent(model="claude-3-5-sonnet").model == {"model": "claude-3-5-sonnet"}
+    assert host_of(Agent(request=AgentRequest(model="claude-3-5-sonnet")))._model == "claude-3-5-sonnet"  # Rust resolves a name
+    assert ModelConfig.from_name("claude-3-5-sonnet") == {"name": "claude-3-5-sonnet"}
     config = {"provider": "anthropic", "model": "claude-test", "timeout": 120}
-    agent = Agent(model=config, reasoning_effort="high")  # an agent.run field Rust applies, not part of the model
-    assert agent.model == config
+    agent = host_of(Agent(request=AgentRequest(model=config, reasoning_effort="high")))  # an agent.run field Rust applies, not part of the model
+    assert agent._model == config
     assert config == {"provider": "anthropic", "model": "claude-test", "timeout": 120}
 
+
+
+async def test_a_model_given_by_name_runs_as_the_configuration_rust_resolves():
+    for model in ("gpt-4o-mini", ModelConfig.from_name("gpt-4o-mini")):
+        agent = Agent(request=AgentRequest(model=model, model_provider=host_model(MockModel([{"content": "named"}]))))
+        assert (await agent.run_async("go")).content == "named"
+
+
+async def test_a_draft_model_given_by_name_runs_as_the_configuration_rust_resolves():
+    for draft in ("small", ModelConfig.from_name("small")):
+        agent = Agent(request=AgentRequest(model="gpt-4o-mini", speculative_draft_model=draft,
+                                           model_provider=host_model(MockModel([{"content": "named"}]))))
+        assert (await agent.run_async("go")).content == "named"
 
 
 def test_model_providers_build_a_typed_model_config_the_agent_takes():
@@ -30,26 +45,13 @@ def test_model_providers_build_a_typed_model_config_the_agent_takes():
     assert isinstance(config, ModelConfig)
     assert (config.provider, config.name, config.retry_attempts) == ("openai_chat", "gpt-4.1-mini", 2)
     assert ModelProviders().resolve(model="claude-3-5-haiku").provider == "anthropic"
-    Agent(model=config)
-
-def test_wrapped_model_forwards_provider_config_without_classifying_it():
-    class HostModel:
-        def _ish_rust_model_config(self):
-            return {"provider": "host-specific-provider", "model": "custom"}
-
-    assert _WrappedModel(HostModel(), None)._ish_rust_model_config() == {
-        "provider": "host-specific-provider",
-        "model": "custom",
-    }
-
+    Agent(request=AgentRequest(model=config))
 
 @pytest.mark.asyncio
 async def test_mock_model_behavior():
     """Verify MockModel deterministic queueing and chunk streaming."""
     chunks = []
-
-    def on_chunk(text: str):
-        chunks.append(text)
+    sink = SimpleNamespace(send=chunks.append)
 
     mock = MockModel(
         [
@@ -62,21 +64,19 @@ async def test_mock_model_behavior():
     )
 
     # First turn
-    r1 = await mock.generate(
-        [ChatMessage(role="user", content="hi")], on_chunk=on_chunk
-    )
+    r1 = await mock.generate_async([ChatMessage(role="user", content="hi")], None, sink)
     assert r1.content == "First response"
     assert chunks == ["First response"]
 
     # Second turn
-    r2 = await mock.generate([ChatMessage(role="user", content="next")])
+    r2 = await mock.generate_async([ChatMessage(role="user", content="next")])
     assert r2.content == "Second response"
     assert len(r2.tool_calls) == 1
     assert r2.tool_calls[0].name == "foo"
     assert r2.tool_calls[0].arguments == {"x": 1}
 
     # Queue exhausted
-    r3 = await mock.generate([ChatMessage(role="user", content="empty")])
+    r3 = await mock.generate_async([ChatMessage(role="user", content="empty")])
     assert r3.content == "Mock default response"
     assert len(mock.call_history) == 3
 

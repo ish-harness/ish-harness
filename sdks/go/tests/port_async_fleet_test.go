@@ -30,14 +30,14 @@ func TestPortAsyncDelegationFleetToolsRunThroughAgentRun(t *testing.T) {
 		t.Fatalf("expected six Rust-defined tools with schemas, got %#v", defs.Tools)
 	}
 	called := make(chan string, 1)
-	var tools []ish.AgentTool
+	var tools []ish.Tool
 	for _, d := range defs.Tools {
 		name, _ := d["name"].(string)
 		desc, _ := d["description"].(string)
 		params, _ := d["parameters"].(map[string]any)
-		tools = append(tools, ish.AgentTool{
-			Descriptor: ish.AgentRunRequestToolsItem{Name: name, Description: &desc, Parameters: params},
-			Execute: func(_ context.Context, args map[string]any) (any, error) {
+		tools = append(tools, ish.Tool{
+			Name: name, Description: &desc, Parameters: params,
+			Execute: ish.ToolFunc(func(_ context.Context, args map[string]any) (any, error) {
 				res, err := c.AsyncJobsToolAction(ish.AsyncJobsToolActionRequest{
 					Handle: handle, ToolName: ish.AsyncJobsToolActionRequestToolName(name), Arguments: args, Subagents: []string{"worker"}})
 				if err != nil {
@@ -48,21 +48,21 @@ func TestPortAsyncDelegationFleetToolsRunThroughAgentRun(t *testing.T) {
 					called <- prompt
 				}
 				return res.Text, nil
-			},
+			}),
 		})
 	}
 	var launchReply string
 	turn := 0
 	res, err := c.Run(context.Background(), ish.AgentRequest{
 		Tools: tools,
-		Model: func(_ context.Context, r map[string]any) (map[string]any, error) {
+		ModelProvider: mapModel(func(_ context.Context, r map[string]any) (map[string]any, error) {
 			turn++
 			if turn == 1 {
 				return modelReply("", toolCall("1", "launch_subagent", map[string]any{"subagent_name": "worker", "prompt": "inspect this"})), nil
 			}
 			launchReply = toolMessages(r)["launch_subagent"]
 			return modelReply("launched"), nil
-		},
+		}),
 	})
 	if err != nil || res.Content != "launched" {
 		t.Fatalf("res=%+v err=%v", res, err)

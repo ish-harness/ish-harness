@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param bytes Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
+ * @param filename the filename member (optional)
+ * @param handle the handle member
+ * @param mimeType the mime_type member (optional)
+ * @param text UTF-8 text stored when bytes is absent (default empty).
+ */
 public record DataBlobStoreRequest(
     @JsonProperty("bytes") @JsonInclude(JsonInclude.Include.NON_NULL) List<Long> bytes,
     @JsonProperty("filename") @JsonInclude(JsonInclude.Include.NON_NULL) String filename,
@@ -13,34 +21,20 @@ public record DataBlobStoreRequest(
     @JsonProperty("mime_type") @JsonInclude(JsonInclude.Include.NON_NULL) String mimeType,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.NON_NULL) String text
 ) {
-  private static byte[] toBytes(List<Long> values) {
-    byte[] out = new byte[values.size()];
-    for (int i = 0; i < out.length; i++) {
-      out[i] = (byte) values.get(i).longValue();
-    }
-    return out;
-  }
-
-  private static List<Long> toList(byte[] values) {
-    List<Long> out = new ArrayList<>(values.length);
-    for (byte b : values) {
-      out.add((long) (b & 0xFF));
-    }
-    return out;
-  }
-
-  /** {@code bytes} as bytes (a JSON number array on the wire). */
-  @JsonIgnore
-  public byte[] rawBytes() {
-    return bytes == null ? null : toBytes(bytes);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.bytes = bytes;
@@ -59,37 +53,68 @@ public record DataBlobStoreRequest(
     private String mimeType;
     private String text;
 
+    private Builder() {}
+
+    /**
+     * Sets bytes.
+     *
+     * @param value Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
+     * @return this builder
+     */
     public Builder bytes(List<Long> value) {
       this.bytes = value;
       return this;
     }
 
+    /**
+     * Sets filename.
+     *
+     * @param value the filename member (optional)
+     * @return this builder
+     */
     public Builder filename(String value) {
       this.filename = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets mimeType.
+     *
+     * @param value the mime_type member (optional)
+     * @return this builder
+     */
     public Builder mimeType(String value) {
       this.mimeType = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value UTF-8 text stored when bytes is absent (default empty).
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
-    /** Sets {@code bytes} from bytes. */
-    public Builder rawBytes(byte[] value) {
-      this.bytes = value == null ? null : toList(value);
-      return this;
-    }
-
+    /**
+     * Builds the DataBlobStoreRequest.
+     *
+     * @return the value
+     */
     public DataBlobStoreRequest build() {
       return new DataBlobStoreRequest(bytes, filename, handle, mimeType, text);
     }

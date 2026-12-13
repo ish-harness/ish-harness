@@ -5,25 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param defaultTtlSecs Non-positive or non-finite falls back to default
+ * @param knownSecrets the known_secrets member (optional)
+ * @param sessionId Random when absent
+ * @param tenantId the tenant_id member (optional)
+ */
 public record SecurityMaskerCreateRequest(
     @JsonProperty("default_ttl_secs") @JsonInclude(JsonInclude.Include.NON_NULL) Double defaultTtlSecs,
     @JsonProperty("known_secrets") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> knownSecrets,
     @JsonProperty("session_id") @JsonInclude(JsonInclude.Include.NON_NULL) String sessionId,
     @JsonProperty("tenant_id") @JsonInclude(JsonInclude.Include.NON_NULL) String tenantId
 ) {
-  /** {@code defaultTtlSecs} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration defaultTtlDuration() {
-    return defaultTtlSecs == null ? null : java.time.Duration.ofNanos((long) (defaultTtlSecs * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultTtlSecs = defaultTtlSecs;
@@ -40,32 +49,57 @@ public record SecurityMaskerCreateRequest(
     private String sessionId;
     private String tenantId;
 
+    private Builder() {}
+
+    /**
+     * Sets defaultTtlSecs.
+     *
+     * @param value Non-positive or non-finite falls back to default
+     * @return this builder
+     */
     public Builder defaultTtlSecs(Double value) {
       this.defaultTtlSecs = value;
       return this;
     }
 
+    /**
+     * Sets knownSecrets.
+     *
+     * @param value the known_secrets member (optional)
+     * @return this builder
+     */
     public Builder knownSecrets(List<String> value) {
       this.knownSecrets = value;
       return this;
     }
 
+    /**
+     * Sets sessionId.
+     *
+     * @param value Random when absent
+     * @return this builder
+     */
     public Builder sessionId(String value) {
       this.sessionId = value;
       return this;
     }
 
+    /**
+     * Sets tenantId.
+     *
+     * @param value the tenant_id member (optional)
+     * @return this builder
+     */
     public Builder tenantId(String value) {
       this.tenantId = value;
       return this;
     }
 
-    /** Sets {@code defaultTtlSecs} from a Duration. */
-    public Builder defaultTtlDuration(java.time.Duration value) {
-      this.defaultTtlSecs = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the SecurityMaskerCreateRequest.
+     *
+     * @return the value
+     */
     public SecurityMaskerCreateRequest build() {
       return new SecurityMaskerCreateRequest(defaultTtlSecs, knownSecrets, sessionId, tenantId);
     }

@@ -2,7 +2,6 @@ package io.github.ishharness;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import io.github.ishharness.ffi.NativeLocator;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -79,7 +78,7 @@ class NativeLocatorTest {
   @Test
   void explicitPathWinsAndIsReturnedAsGivenEvenWhenMissing() {
     assertEquals("/no/such/lib", NativeLocator.locate("  /no/such/lib "));
-    assertThrows(RuntimeException.class, () -> new IshClient(Path.of("/no/such/lib")), "a missing explicit file fails at load time");
+    assertThrows(RuntimeException.class, () -> new IshClient("/no/such/lib"), "a missing explicit file fails at load time");
   }
 
   @Test
@@ -88,7 +87,7 @@ class NativeLocatorTest {
     // ISH_NATIVE_LIBRARY must name an existing file; an explicit bare name goes to the system loader as given
     assertEquals("FAIL:ISH_NATIVE_LIBRARY=ish_core_missing is not a file", probe(dir, List.of(), null, null, "ish_core_missing"));
     assertEquals("OK:ish_core_missing", probe(dir, List.of(), null, "ish_core_missing", null));
-    IllegalStateException error = assertThrows(IllegalStateException.class, () -> new io.github.ishharness.ffi.NativeLib("ish_core_missing"));
+    IllegalStateException error = assertThrows(IllegalStateException.class, () -> new NativeLib("ish_core_missing"));
     assertTrue(error.getMessage().contains("'ish_core_missing'") && error.getCause() != null, error.getMessage());
     String missing = dir.resolve("missing.so").toString();
     assertEquals("FAIL:ISH_NATIVE_LIBRARY=" + missing + " is not a file", probe(dir, List.of(), null, null, missing));

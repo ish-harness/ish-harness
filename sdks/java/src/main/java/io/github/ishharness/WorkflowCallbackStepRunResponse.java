@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param error the error member (optional)
+ * @param output Callback output, or the replayed output; null when none.
+ * @param snapshotId the snapshot_id member (optional)
+ * @param status the status member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record WorkflowCallbackStepRunResponse(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.NON_NULL) String error,
@@ -13,12 +20,20 @@ public record WorkflowCallbackStepRunResponse(
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.NON_NULL) String snapshotId,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) String status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -35,26 +50,57 @@ public record WorkflowCallbackStepRunResponse(
     private String snapshotId;
     private String status = "";
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value Callback output, or the replayed output; null when none.
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member (optional)
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowCallbackStepRunResponse.
+     *
+     * @return the value
+     */
     public WorkflowCallbackStepRunResponse build() {
       return new WorkflowCallbackStepRunResponse(error, output, snapshotId, status);
     }

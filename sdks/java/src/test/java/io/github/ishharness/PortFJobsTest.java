@@ -33,8 +33,8 @@ class PortFJobsTest {
 
   @Test
   void unclaimedJobLifecycleIsOwnedByRust() {
-    try (IshClient ish = IshClient.load()) {
-      String h = ish.ops().asyncJobsCreate().handle();
+    try (IshClient ish = new IshClient()) {
+      String h = ish.asyncJobsCreate().handle();
       String id = launch(ish, h, "do the thing");
       assertFalse(id.isBlank());
       assertEquals(id, job(call(ish, "async_jobs.get", h, "job_id", id)).path("job_id").asText());
@@ -53,14 +53,14 @@ class PortFJobsTest {
           () -> call(ish, "async_jobs.reconcile", h, "job_id", third, "outcome", "completed", "detail", "done elsewhere"));
       assertTrue(notInterrupted.getMessage().contains("is not interrupted"), notInterrupted.getMessage());
       assertEquals(3, call(ish, "async_jobs.list", h).path("jobs").size());
-      ish.ops().handleClose(HandleCloseRequest.builder().handle(h).build());
+      ish.handleClose(HandleCloseRequest.builder().handle(h).build());
     }
   }
 
   @Test
   void claimedJobLifecycleRequiresMatchingClaimToken(@TempDir Path dir) {
-    try (IshClient ish = IshClient.load()) {
-      String h = ish.ops().asyncJobsCreate(
+    try (IshClient ish = new IshClient()) {
+      String h = ish.asyncJobsCreate(
           AsyncJobsCreateRequest.builder().dbPath(dir.resolve("jobs.sqlite").toString()).build()).handle();
       assertNull(job(call(ish, "async_jobs.claim", h, "worker_id", "worker-1")));
       String id = launch(ish, h, "claim me");
@@ -98,7 +98,7 @@ class PortFJobsTest {
       assertEquals("cancelled", job(call(ish, "async_jobs.cancel_claimed", h, "job_id", cancelId, "worker_id", "worker-4",
           "claim_token", cancelToken)).path("status").asText());
       assertEquals(3, call(ish, "async_jobs.list", h).path("jobs").size());
-      ish.ops().handleClose(HandleCloseRequest.builder().handle(h).build());
+      ish.handleClose(HandleCloseRequest.builder().handle(h).build());
     }
   }
 }

@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust data_policy handle: the handle member of every request is filled by the facade and close releases it. */
 public final class DataPlanePolicy implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'data_policy.create' and owns the returned handle. A null req is an empty request. */
-  public DataPlanePolicy(Ops client, DataPolicyCreateRequest req) {
+  public DataPlanePolicy(IshClient client, DataPolicyCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'data_policy.create' with an empty request and owns the returned handle. */
-  public DataPlanePolicy(Ops client) {
+  public DataPlanePolicy(IshClient client) {
     this(client, (DataPolicyCreateRequest) null);
   }
 
-  private DataPlanePolicy(Ops client, String handle) {
+  private DataPlanePolicy(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static DataPlanePolicy fromHandle(Ops client, String handle) {
+  public static DataPlanePolicy fromHandle(IshClient client, String handle) {
     return new DataPlanePolicy(client, handle);
   }
 
-  private static String open(Ops client, DataPolicyCreateRequest source) {
+  private static String open(IshClient client, DataPolicyCreateRequest source) {
     DataPolicyCreateRequest request = source == null ? DataPolicyCreateRequest.builder().build() : source;
     return client.dataPolicyCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 
@@ -51,6 +51,14 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
   @Override
   public void close() {
     if (closed.compareAndSet(false, true)) client.handleClose(HandleCloseRequest.builder().handle(handle).build());
+  }
+
+  /** Installs the host policy engine (answering a Boolean, a decision object, or a CompletionStage of either): Rust keeps it on this handle (ish_ffi_host_callback_open) and the *WithEngine methods ask it when given no handler. Returns this policy. */
+  public DataPlanePolicy withEngine(IshClient.PolicyEvaluator engine) {
+    Objects.requireNonNull(engine, "engine");
+    client.hostCallbackOpen(HostCallbackOpenRequest.builder().owner(handle).handler("policy_engine").build(),
+        Map.of("policy_engine", (name, args, cancellation) -> IshJson.text(IshClient.settle(engine.evaluate(IshJson.parse(args)), null))));
+    return this;
   }
 
   /** Calls Rust operation 'data_policy.check'. The handle member is set by the facade. Returns the response's 'allowed' field. */
@@ -81,7 +89,7 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'data_policy.normalize_callback_result'. */
-  public DataPolicyNormalizeCallbackResultResponse normalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest req) {
+  public PolicyDecision normalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest req) {
     return client.dataPolicyNormalizeCallbackResult(req);
   }
 
@@ -101,8 +109,8 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
 
   /** Calls Rust operation 'data_policy.engine.check' through ish_ffi_call_with_handlers. The handle member is set by the facade. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancelling the cancellation (null: none) cancels the call in Rust. */
   public DataPolicyEngineCheckResponse checkWithEngine(DataPolicyEngineCheckRequest req, HostHandler policyEngine, Cancellation cancellation) {
-    Map<String, HostHandler> handlers = new LinkedHashMap<>();
-    if (policyEngine != null) handlers.put("policy_engine", policyEngine);
+    HostHandlers handlers = new HostHandlers();
+    if (policyEngine != null) handlers.add("policy_engine", policyEngine);
     return client.dataPolicyEngineCheck((req == null ? DataPolicyEngineCheckRequest.builder().build() : req).toBuilder().handle(handle).build(), handlers, cancellation);
   }
 
@@ -124,8 +132,8 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
 
   /** Calls Rust operation 'data_policy.engine.sanitize' through ish_ffi_call_with_handlers. The handle member is set by the facade. Returns the response's 'sanitized' field. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancelling the cancellation (null: none) cancels the call in Rust. */
   public String sanitizeWithEngine(DataPolicyEngineSanitizeRequest req, HostHandler policyEngine, Cancellation cancellation) {
-    Map<String, HostHandler> handlers = new LinkedHashMap<>();
-    if (policyEngine != null) handlers.put("policy_engine", policyEngine);
+    HostHandlers handlers = new HostHandlers();
+    if (policyEngine != null) handlers.add("policy_engine", policyEngine);
     return client.dataPolicyEngineSanitize((req == null ? DataPolicyEngineSanitizeRequest.builder().build() : req).toBuilder().handle(handle).build(), handlers, cancellation).sanitized();
   }
 
@@ -147,8 +155,8 @@ public final class DataPlanePolicy implements AutoCloseable, RustHandle {
 
   /** Calls Rust operation 'data_policy.engine.unmask' through ish_ffi_call_with_handlers. The handle member is set by the facade. Returns the response's 'value' field: the value with secrets unmasked and sanitized; same JSON shape as the input. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancelling the cancellation (null: none) cancels the call in Rust. */
   public Object unmaskWithEngine(DataPolicyEngineUnmaskRequest req, HostHandler policyEngine, Cancellation cancellation) {
-    Map<String, HostHandler> handlers = new LinkedHashMap<>();
-    if (policyEngine != null) handlers.put("policy_engine", policyEngine);
+    HostHandlers handlers = new HostHandlers();
+    if (policyEngine != null) handlers.add("policy_engine", policyEngine);
     return client.dataPolicyEngineUnmask((req == null ? DataPolicyEngineUnmaskRequest.builder().build() : req).toBuilder().handle(handle).build(), handlers, cancellation).value();
   }
 

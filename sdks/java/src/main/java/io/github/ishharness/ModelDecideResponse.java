@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param answers the answers member
+ * @param durationMs the duration_ms member
+ * @param inputTokens the input_tokens member
+ * @param model the model member
+ * @param outputTokens the output_tokens member
+ * @param provider the provider member
+ * @param extra members the schema does not name
+ */
 public record ModelDecideResponse(
     @JsonProperty("answers") @JsonInclude(JsonInclude.Include.ALWAYS) List<ModelDecideResponseAnswersItem> answers,
     @JsonProperty("duration_ms") @JsonInclude(JsonInclude.Include.ALWAYS) Double durationMs,
@@ -15,24 +25,30 @@ public record ModelDecideResponse(
     @JsonProperty("provider") @JsonInclude(JsonInclude.Include.ALWAYS) String provider,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code durationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration duration() {
-    return java.time.Duration.ofNanos((long) (durationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.answers = answers;
@@ -55,41 +71,90 @@ public record ModelDecideResponse(
     private String provider = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets answers.
+     *
+     * @param value the answers member
+     * @return this builder
+     */
     public Builder answers(List<ModelDecideResponseAnswersItem> value) {
       this.answers = value;
       return this;
     }
 
+    /**
+     * Sets durationMs.
+     *
+     * @param value the duration_ms member
+     * @return this builder
+     */
     public Builder durationMs(Double value) {
       this.durationMs = value;
       return this;
     }
 
+    /**
+     * Sets inputTokens.
+     *
+     * @param value the input_tokens member
+     * @return this builder
+     */
     public Builder inputTokens(Long value) {
       this.inputTokens = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member
+     * @return this builder
+     */
     public Builder model(String value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets outputTokens.
+     *
+     * @param value the output_tokens member
+     * @return this builder
+     */
     public Builder outputTokens(Long value) {
       this.outputTokens = value;
       return this;
     }
 
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member
+     * @return this builder
+     */
     public Builder provider(String value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ModelDecideResponse.
+     *
+     * @return the value
+     */
     public ModelDecideResponse build() {
       return new ModelDecideResponse(answers, durationMs, inputTokens, model, outputTokens, provider, extra);
     }

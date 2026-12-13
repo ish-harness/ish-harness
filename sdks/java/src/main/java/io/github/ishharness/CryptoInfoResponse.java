@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param backend the backend member
+ * @param cpuFeatures the cpu_features member
+ * @param hashAlgorithm the hash_algorithm member
+ * @param payloadBytes the payload_bytes member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record CryptoInfoResponse(
     @JsonProperty("backend") @JsonInclude(JsonInclude.Include.ALWAYS) String backend,
@@ -13,12 +20,20 @@ public record CryptoInfoResponse(
     @JsonProperty("hash_algorithm") @JsonInclude(JsonInclude.Include.ALWAYS) String hashAlgorithm,
     @JsonProperty("payload_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long payloadBytes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.backend = backend;
@@ -35,26 +50,57 @@ public record CryptoInfoResponse(
     private String hashAlgorithm = "";
     private Long payloadBytes;
 
+    private Builder() {}
+
+    /**
+     * Sets backend.
+     *
+     * @param value the backend member
+     * @return this builder
+     */
     public Builder backend(String value) {
       this.backend = value;
       return this;
     }
 
+    /**
+     * Sets cpuFeatures.
+     *
+     * @param value the cpu_features member
+     * @return this builder
+     */
     public Builder cpuFeatures(List<String> value) {
       this.cpuFeatures = value;
       return this;
     }
 
+    /**
+     * Sets hashAlgorithm.
+     *
+     * @param value the hash_algorithm member
+     * @return this builder
+     */
     public Builder hashAlgorithm(String value) {
       this.hashAlgorithm = value;
       return this;
     }
 
+    /**
+     * Sets payloadBytes.
+     *
+     * @param value the payload_bytes member
+     * @return this builder
+     */
     public Builder payloadBytes(Long value) {
       this.payloadBytes = value;
       return this;
     }
 
+    /**
+     * Builds the CryptoInfoResponse.
+     *
+     * @return the value
+     */
     public CryptoInfoResponse build() {
       return new CryptoInfoResponse(backend, cpuFeatures, hashAlgorithm, payloadBytes);
     }

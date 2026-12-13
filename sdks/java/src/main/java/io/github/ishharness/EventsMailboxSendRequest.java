@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param messageClass the message_class member (optional)
+ * @param payload the payload member (optional)
+ * @param topic the topic member
+ */
 public record EventsMailboxSendRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
-    @JsonProperty("message_class") @JsonInclude(JsonInclude.Include.NON_NULL) EventsMailboxSendRequestMessageClass messageClass,
+    @JsonProperty("message_class") @JsonInclude(JsonInclude.Include.NON_NULL) MessageClass messageClass,
     @JsonProperty("payload") @JsonInclude(JsonInclude.Include.NON_NULL) Object payload,
     @JsonProperty("topic") @JsonInclude(JsonInclude.Include.ALWAYS) String topic
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -30,30 +45,61 @@ public record EventsMailboxSendRequest(
   /** Builder of {@link EventsMailboxSendRequest}. */
   public static final class Builder {
     private String handle = "";
-    private EventsMailboxSendRequestMessageClass messageClass;
+    private MessageClass messageClass;
     private Object payload;
     private String topic = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
-    public Builder messageClass(EventsMailboxSendRequestMessageClass value) {
+    /**
+     * Sets messageClass.
+     *
+     * @param value the message_class member (optional)
+     * @return this builder
+     */
+    public Builder messageClass(MessageClass value) {
       this.messageClass = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member (optional)
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets topic.
+     *
+     * @param value the topic member
+     * @return this builder
+     */
     public Builder topic(String value) {
       this.topic = value;
       return this;
     }
 
+    /**
+     * Builds the EventsMailboxSendRequest.
+     *
+     * @return the value
+     */
     public EventsMailboxSendRequest build() {
       return new EventsMailboxSendRequest(handle, messageClass, payload, topic);
     }

@@ -16,17 +16,17 @@ import (
 // A failing stream consumer stops the run: Rust ends it with stream_handler_failed and the consumer's error as Cause.
 func TestStreamHandlerFailureEndsTheRunWithStreamHandlerFailed(t *testing.T) {
 	c := open(t)
-	_, err := c.Stream(context.Background(), ish.AgentRequest{
-		Request: ish.AgentRunRequest{AgentName: ptr("go-stream-fail"), UserPrompt: ptr("hi")},
-		Model: func(context.Context, map[string]any) (map[string]any, error) {
+	_, err := c.StreamTo(context.Background(), ish.AgentRequest{
+		AgentName: ptr("go-stream-fail"), UserPrompt: ptr("hi"),
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) {
 			return map[string]any{"content": "done", "tool_calls": []any{}, "prompt_tokens": 1, "completion_tokens": 1}, nil
-		},
-	}, func(map[string]any) error { return errors.New("on_event exploded") })
+		}),
+	}, ish.EventFunc(func(ish.StreamEvent) error { return errors.New("on_event exploded") }))
 	var ishErr *ish.Error
 	if !errors.As(err, &ishErr) || ishErr.Code != "stream_handler_failed" {
 		t.Fatalf("want an *ish.Error with code stream_handler_failed, got %#v", err)
 	}
-	if !strings.Contains(ishErr.Message, "on_event exploded") || ishErr.Cause == nil {
+	if !strings.Contains(ishErr.Error(), "on_event exploded") || ishErr.Unwrap() == nil {
 		t.Fatalf("the error carries the handler's message and cause: %+v", ishErr)
 	}
 }
@@ -85,13 +85,13 @@ func TestMcpStdioSkipsBlankLinesAndKeepsServing(t *testing.T) {
 // A failed close leaves the fleet open: Close is retried instead of becoming a silent no-op.
 func TestFleetCloseIsRetryableAfterAFailure(t *testing.T) {
 	c := open(t)
-	fleet, err := ish.NewAsyncDelegationFleet(c, map[string]ish.AsyncSubagentHandler{
-		"worker": func(ctx context.Context, prompt string) (string, error) { return "ok", nil },
-	}, "")
+	fleet, err := ish.NewAsyncDelegationFleet(map[string]ish.AsyncSubagentHandler{
+		"worker": ish.SubagentFunc(func(ctx context.Context, prompt string) (string, error) { return "ok", nil }),
+	}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.CloseHandle(fleet.Handle); err != nil { // the native fleet is gone behind the wrapper's back
+	if _, err := c.HandleClose(ish.HandleCloseRequest{Handle: fleet.Handle}); err != nil { // the native fleet is gone behind the wrapper's back
 		t.Fatal(err)
 	}
 	for attempt := 0; attempt < 2; attempt++ {

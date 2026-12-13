@@ -39,7 +39,7 @@ class PortEServicesTest {
 
   @Test
   void skillCatalogRegistersSearchesAndFormatsPrompts() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String catalog = call(ish, OpNames.SKILLS_CREATE, Map.of()).path("handle").asText();
       try {
         register(ish, catalog, "incident-review", "Review an incident", "Check the timeline and evidence.");
@@ -65,7 +65,7 @@ class PortEServicesTest {
   void skillReferenceFilesDefaultToTheReferencesSubdirectory() throws Exception {
     Path root = Files.createTempDirectory("ish-skill-references-");
     Path file = Files.createDirectories(root.resolve("references")).resolve("details.md");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       Files.writeString(file, "Reference details");
       JsonNode defaulted = call(ish, OpNames.SKILLS_LIST_FILES, m("skill_dir", root.toString()));
       JsonNode explicit = call(ish, OpNames.SKILLS_LIST_FILES, m("skill_dir", root.toString(), "subdir", "references"));
@@ -80,7 +80,7 @@ class PortEServicesTest {
 
   @Test
   void skillActivationTransitionsApplyLruCapacityInRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String catalog = call(ish, OpNames.SKILLS_CREATE, Map.of()).path("handle").asText();
       try {
         register(ish, catalog, "incident-review", "Review an incident", "Check the timeline and evidence.");
@@ -121,7 +121,7 @@ class PortEServicesTest {
   void skillSearchPathLoadsSkillManifestFromDisk() throws Exception {
     Path root = Files.createTempDirectory("ish-skills-");
     Path manifest = Files.createDirectories(root.resolve("deployment")).resolve("SKILL.md");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String catalog = call(ish, OpNames.SKILLS_CREATE, Map.of()).path("handle").asText();
       try {
         Files.writeString(manifest, "---\nname: deployment\ndescription: Release safety checks\n---\nVerify the rollback plan.");
@@ -143,7 +143,7 @@ class PortEServicesTest {
 
   @Test
   void skillCatalogAttachedToAgentRequestExposesRustPlannedTools() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String catalog = call(ish, OpNames.SKILLS_CREATE, Map.of()).path("handle").asText();
       try {
         register(ish, catalog, "incident-review", "Review an incident", "Check the timeline and evidence.");
@@ -167,7 +167,7 @@ class PortEServicesTest {
 
   @Test
   void memoryStoreRecallsSearchesAndExposesAgentTools() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String memory = call(ish, OpNames.MEMORY_CREATE, Map.of()).path("handle").asText();
       try {
         call(ish, OpNames.MEMORY_STORE, m("handle", memory, "key", "crimson-router",
@@ -186,7 +186,7 @@ class PortEServicesTest {
         assertEquals("memory.store", tools.get(1).path("operation").asText());
         // The descriptors Rust returns are accepted by the generated request builder unchanged.
         var request = new IshClient.AgentRequest("mock", "Use memory tools", "Recall the router");
-        tools.forEach(request::operationTool);
+        request.addTools(IshClient.Tool.fromDescriptors(IshJson.MAPPER.valueToTree(tools)));
         assertEquals("memory.recall", request.toJson().path("tools").get(0).path("operation").asText());
         call(ish, OpNames.MEMORY_CLEAR, m("handle", memory));
         assertTrue(call(ish, OpNames.MEMORY_GET, m("handle", memory, "key", "crimson-router", "scope", "ops")).path("value").isNull());
@@ -198,7 +198,7 @@ class PortEServicesTest {
 
   @Test
   void asyncJobStoreLaunchesAndCompletesJobs() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String jobs = call(ish, OpNames.ASYNC_JOBS_CREATE, Map.of()).path("handle").asText();
       try {
         JsonNode job = call(ish, OpNames.ASYNC_JOBS_LAUNCH, m("handle", jobs, "subagent_name", "reviewer", "prompt", "Inspect the change")).path("job");
@@ -213,7 +213,7 @@ class PortEServicesTest {
 
   @Test
   void durableWorkflowStepsAreHashedAndRepeatedStepsGetDistinctKeys() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String persistence = call(ish, OpNames.PERSISTENCE_CREATE, Map.of()).path("handle").asText();
       try {
         Map<String, Object> input = Map.of("text", "shared workflow");
@@ -236,7 +236,7 @@ class PortEServicesTest {
 
   @Test
   void eventBusPublishesPollsAndUnsubscribes() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String events = call(ish, OpNames.EVENTS_CREATE, Map.of()).path("handle").asText();
       try {
         String subscription = call(ish, OpNames.EVENTS_SUBSCRIBE, m("handle", events, "pattern", "task.*")).path("subscription").asText();
@@ -252,7 +252,7 @@ class PortEServicesTest {
 
   @Test
   void mqttEventBusMatchesSingleLevelWildcardOnly() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String events = call(ish, OpNames.EVENTS_CREATE, m("grammar", "mqtt")).path("handle").asText();
       try {
         String subscription = call(ish, OpNames.EVENTS_SUBSCRIBE, m("handle", events, "pattern", "sensor.+")).path("subscription").asText();
@@ -270,7 +270,7 @@ class PortEServicesTest {
 
   @Test
   void boundedMailboxSendsPopsAndReportsStats() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String mailbox = call(ish, OpNames.EVENTS_MAILBOX_CREATE, Map.of()).path("handle").asText();
       try {
         assertEquals(1, call(ish, OpNames.EVENTS_MAILBOX_SEND,
@@ -287,7 +287,7 @@ class PortEServicesTest {
   void durableMailboxClaimAndAckRoundTrip() throws Exception {
     Path directory = Files.createTempDirectory("ish-durable-mailbox-");
     Path path = directory.resolve("mailbox.sqlite");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String mailbox = call(ish, OpNames.EVENTS_DURABLE_MAILBOX_OPEN, m("path", path.toString())).path("handle").asText();
       try {
         long sequence = call(ish, OpNames.EVENTS_DURABLE_MAILBOX_SEND,

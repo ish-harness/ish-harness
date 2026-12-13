@@ -1,96 +1,35 @@
 {
  "items": [
   {
-   "decl": "WasiResult",
-   "exported": true,
-   "text": [
-    "",
-    "",
-    "export interface WasiResult {",
-    "  exit_code: number;",
-    "  timed_out: boolean;",
-    "  output_truncated: boolean;",
-    "  stdout: Uint8Array;",
-    "  stderr: Uint8Array;",
-    "}"
-   ]
-  },
-  {
-   "decl": "ProcessExecution",
-   "exported": true,
-   "text": [
-    "",
-    "",
-    "export interface ProcessExecution {",
-    "  stdout: string;",
-    "  stderr: string;",
-    "  exit_code: number | null;",
-    "  timed_out: boolean;",
-    "  isolation_backend?: string;",
-    "}"
-   ]
-  },
-  {
-   "decl": "HttpRequestValidation",
-   "exported": true,
-   "text": [
-    "",
-    "",
-    "export interface HttpRequestValidation extends JsonObject {",
-    "  allowed: boolean;",
-    "  status: number;",
-    "  error?: string;",
-    "}"
-   ]
-  },
-  {
-   "decl": "HttpRoutePlan",
-   "exported": true,
-   "text": [
-    "",
-    "",
-    "export interface HttpRoutePlan extends JsonObject {",
-    "  action:",
-    "    | \"health\"",
-    "    | \"run\"",
-    "    | \"stream\"",
-    "    | \"events\"",
-    "    | \"approval_lookup\"",
-    "    | \"approval_resume\"",
-    "    | \"not_found\";",
-    "  prompt?: string;",
-    "  ndjson?: boolean;",
-    "  topic?: string;",
-    "  snapshot_id?: string;",
-    "  approved?: boolean;",
-    "  feedback?: JsonValue;",
-    "  path?: string;",
-    "}"
-   ]
-  },
-  {
    "decl": "HttpAgentAdapter",
    "exported": true,
    "text": [
     "",
     "",
     "/**",
-    " * The callbacks of AgentHttpServer, run on this thread's event loop. run is required (Rust refuses a server without it);",
-    " * Every callback may answer synchronously (a value, an Iterable) or asynchronously (a Promise, an AsyncIterable);",
-    " * an unset callback makes Rust answer the 501 not_configured response for its route (an unset events: an empty event",
+    " * The callbacks of AgentHttpServer, run on this thread's event loop. Each has a blocking form answering with a value",
+    " * (an Iterable for stream and events) and an async form answering with a Promise (an AsyncIterable): run / runAsync,",
+    " * ...; when both are set the blocking one serves. run (or runAsync) is required (Rust refuses a server without it); an",
+    " * unset callback makes Rust answer the 501 not_configured response for its route (an unset events: an empty event",
     " * stream). Every callback receives the request's AbortSignal: it aborts when the request ends, its client leaves, its",
     " * deadline passes or the server stops. stream and events return the request's events; Rust pulls them one at a time and",
     " * an error the iterator throws ends the stream with Rust's error frame. run and resume ask for a human approval by",
-    " * throwing ApprovalRequiredError; Rust then answers 202 and delivers the approval webhook.",
+    " * throwing ApprovalRequiredError; Rust then answers 202 and delivers the approval webhook. onApprovalRequired is a",
+    " * notification, called when run (or resume) asks for approval, before Rust answers 202.",
     " */",
     "export interface HttpAgentAdapter {",
-    "  run(prompt: string, signal: AbortSignal): JsonValue | Promise<JsonValue>;",
-    "  stream?(prompt: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>;",
-    "  events?(topic: string, signal: AbortSignal): Iterable<JsonValue> | AsyncIterable<JsonValue>;",
-    "  lookupApproval?(snapshotId: string, signal: AbortSignal): JsonValue | Promise<JsonValue>;",
-    "  resume?(snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal): JsonValue | Promise<JsonValue>;",
-    "  /** Optional notification, called when run (or resume) asks for approval, before Rust answers 202. */",
-    "  onApprovalRequired?(approval: ApprovalRequiredError, signal: AbortSignal): void | Promise<void>;",
+    "  run?: (prompt: string, signal: AbortSignal) => JsonValue;",
+    "  stream?: (prompt: string, signal: AbortSignal) => Iterable<JsonValue>;",
+    "  events?: (topic: string, signal: AbortSignal) => Iterable<JsonValue>;",
+    "  lookupApproval?: (snapshotId: string, signal: AbortSignal) => JsonValue;",
+    "  resume?: (snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal) => JsonValue;",
+    "  onApprovalRequired?: (approval: ApprovalRequiredError, signal: AbortSignal) => void;",
+    "  runAsync?: (prompt: string, signal: AbortSignal) => Promise<JsonValue>;",
+    "  streamAsync?: (prompt: string, signal: AbortSignal) => AsyncIterable<JsonValue>;",
+    "  eventsAsync?: (topic: string, signal: AbortSignal) => AsyncIterable<JsonValue>;",
+    "  lookupApprovalAsync?: (snapshotId: string, signal: AbortSignal) => Promise<JsonValue>;",
+    "  resumeAsync?: (snapshotId: string, approved: boolean, feedback: JsonValue | undefined, signal: AbortSignal) => Promise<JsonValue>;",
+    "  onApprovalRequiredAsync?: (approval: ApprovalRequiredError, signal: AbortSignal) => Promise<void>;",
     "}"
    ]
   },
@@ -193,68 +132,36 @@
      "text": [
       "",
       "  /** Stops accepting, cancels every running request, waits for open connections (Rust's default bound) and releases the",
-      "   * server, off this thread so the handlers can settle. Stopping again returns the same answer. */",
-      "  async stop(): Promise<ops.HttpServerStopResponse> {",
+      "   * server, blocking: handlers running on this thread's event loop cannot settle meanwhile (Rust's stop bound ends the",
+      "   * wait; stopAsync lets them). Stopping again returns the same answer. */",
+      "  stop(): ops.HttpServerStopResponse {",
+      "    try {",
+      "      return this.client.invoke<ops.HttpServerStopResponse>(Op.HttpServerStop, { handle: this.handle });",
+      "    } finally {",
+      "      this.release?.();",
+      "      this.release = undefined;",
+      "    }",
+      "  }",
+      "",
+      "  /** `stop`, off this thread so the handlers can settle. */",
+      "  async stopAsync(): Promise<ops.HttpServerStopResponse> {",
       "    try {",
       "      return parseEnvelope(await loadNativeAgentAddon().invokeJsonAsync(Op.HttpServerStop, encodeAbiJson({ handle: this.handle })));",
       "    } finally {",
       "      this.release?.();",
       "      this.release = undefined;",
       "    }",
+      "  }",
+      "",
+      "  /** Stops the server (see stop) and releases it. */",
+      "  close(): void {",
+      "    this.stop();",
       "  }"
      ]
     }
    ],
    "tail": [
     "",
-    "}"
-   ]
-  },
-  {
-   "decl": "ControlPlaneStartResult",
-   "exported": true,
-   "text": [
-    "",
-    "",
-    "export interface ControlPlaneStartResult {",
-    "  handle: string;",
-    "  host: string;",
-    "  port: number;",
-    "  address: string;",
-    "  url: string;",
-    "  database_path: string;",
-    "  workspace: string;",
-    "  /** The admin API key Rust generated when none was given and ISH_ADMIN_API_KEY was unset; absent otherwise. */",
-    "  admin_api_key?: string;",
-    "}"
-   ]
-  },
-  {
-   "decl": "ControlPlaneStatus",
-   "exported": true,
-   "text": [
-    "",
-    "",
-    "export interface ControlPlaneStatus {",
-    "  handle: string;",
-    "  host: string;",
-    "  port: number;",
-    "  address: string;",
-    "  url: string;",
-    "  running: boolean;",
-    "  uptime_seconds: number;",
-    "}"
-   ]
-  },
-  {
-   "decl": "ControlPlaneStopResult",
-   "exported": true,
-   "text": [
-    "",
-    "",
-    "export interface ControlPlaneStopResult {",
-    "  stopped: boolean;",
-    "  drained: boolean;",
     "}"
    ]
   }

@@ -5,31 +5,44 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param calls the calls member
+ * @param errors the errors member
+ * @param totalDurationMs the total_duration_ms member
+ * @param extra members the schema does not name
+ */
 public record MetricsSnapshotResponse(
     @JsonProperty("calls") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> calls,
     @JsonProperty("errors") @JsonInclude(JsonInclude.Include.ALWAYS) Long errors,
     @JsonProperty("total_duration_ms") @JsonInclude(JsonInclude.Include.ALWAYS) Double totalDurationMs,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code totalDurationMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration totalDuration() {
-    return java.time.Duration.ofNanos((long) (totalDurationMs * 1_000_000.0));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.calls = calls;
@@ -46,26 +59,57 @@ public record MetricsSnapshotResponse(
     private Double totalDurationMs;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets calls.
+     *
+     * @param value the calls member
+     * @return this builder
+     */
     public Builder calls(Map<String, Object> value) {
       this.calls = value;
       return this;
     }
 
+    /**
+     * Sets errors.
+     *
+     * @param value the errors member
+     * @return this builder
+     */
     public Builder errors(Long value) {
       this.errors = value;
       return this;
     }
 
+    /**
+     * Sets totalDurationMs.
+     *
+     * @param value the total_duration_ms member
+     * @return this builder
+     */
     public Builder totalDurationMs(Double value) {
       this.totalDurationMs = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the MetricsSnapshotResponse.
+     *
+     * @return the value
+     */
     public MetricsSnapshotResponse build() {
       return new MetricsSnapshotResponse(calls, errors, totalDurationMs, extra);
     }

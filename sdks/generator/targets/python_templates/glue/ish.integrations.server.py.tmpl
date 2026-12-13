@@ -1,12 +1,12 @@
 #@ AgentHttpServer.__init__
-def __init__(self, client: IshClient, adapter: HttpAgentAdapter, options: Optional[HttpServerOptions] = None):
-    """Opens a Rust agent HTTP server serving `adapter`. `options` are Rust's (every unset field takes Rust's default:
-    host 127.0.0.1, port 8000, ...); the handlers Rust may call are the adapter's set callbacks. Handlers run as tasks on
+def __init__(self, client: IshClient, agent: HttpAgentAdapter, options: HttpServerOptions | None = None):
+    """Opens a Rust agent HTTP server serving `agent`. `options` are Rust's (every unset field takes Rust's default:
+    host 127.0.0.1, port 8000, ...); the handlers Rust may call are the agent's set callbacks. Handlers run as tasks on
     the event loop that created the server. Nothing listens until start()."""
     if client is None:
         raise ValueError("client must not be None")
     self._client, self._producers = client, {}
-    handlers = self._handlers(adapter)
+    handlers = self._handlers(agent)
     names = ("@@SERVER_RUN@@", "@@SERVER_STREAM@@", "@@SERVER_EVENTS@@", "@@SERVER_LOOKUP@@", "@@SERVER_RESUME@@",
              "@@SERVER_NOTIFY@@")
     request = {"handlers": [name for name in names if name in handlers], "options": dict(options or {})}
@@ -14,12 +14,15 @@ def __init__(self, client: IshClient, adapter: HttpAgentAdapter, options: Option
     self.handle = self.settings["handle"]
 
 #@ AgentHttpServer._handlers
-def _handlers(self, adapter: HttpAgentAdapter) -> dict[str, Any]:
+def _handlers(self, agent: HttpAgentAdapter) -> dict[str, Any]:
     """The kernel handlers by Rust's handler name for the adapter's set callbacks. Each returns a coroutine the kernel
     runs as a task on the server's loop; Rust abandoning the request (its deadline, the hard handler timeout, a client
     that left) cancels that task, and Rust alone times run, lookup and resume; a stream or events producer is pulled one
     item per stream_next and closed on stream_close."""
     producers = self._producers
+    # Each callback in the form set (the blocking one when both are).
+    adapter = HttpAgentAdapter(*(getattr(agent, name) if getattr(agent, name) is not None else getattr(agent, name + "_async")
+                                 for name in ("run", "stream", "events", "lookup_approval", "resume", "on_approval_required")))
 
     def serve(work):
         # The kernel reports a raised error to Rust with its code and details: an ApprovalRequiredError is a 202.

@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param function the function member
+ * @param type the type member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ToolOpenaiToolResponseTool(
     @JsonProperty("function") @JsonInclude(JsonInclude.Include.ALWAYS) ToolOpenaiToolResponseToolFunction function,
     @JsonProperty("type") @JsonInclude(JsonInclude.Include.ALWAYS) Object type
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.function = function;
@@ -29,16 +42,35 @@ public record ToolOpenaiToolResponseTool(
     private ToolOpenaiToolResponseToolFunction function;
     private Object type;
 
+    private Builder() {}
+
+    /**
+     * Sets function.
+     *
+     * @param value the function member
+     * @return this builder
+     */
     public Builder function(ToolOpenaiToolResponseToolFunction value) {
       this.function = value;
       return this;
     }
 
+    /**
+     * Sets type.
+     *
+     * @param value the type member
+     * @return this builder
+     */
     public Builder type(Object value) {
       this.type = value;
       return this;
     }
 
+    /**
+     * Builds the ToolOpenaiToolResponseTool.
+     *
+     * @return the value
+     */
     public ToolOpenaiToolResponseTool build() {
       return new ToolOpenaiToolResponseTool(function, type);
     }

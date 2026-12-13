@@ -6,12 +6,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /** A Rust-owned data_policy handle; close releases it in Rust (operation 'handle.close'). */
-public final class DataPolicyHandle implements AutoCloseable {
-  private final Ops client;
+final class DataPolicyHandle implements AutoCloseable {
+  private final IshClient client;
   private final String id;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  DataPolicyHandle(Ops client, String id) {
+  DataPolicyHandle(IshClient client, String id) {
     this.client = client;
     this.id = id;
   }
@@ -48,32 +48,32 @@ public final class DataPolicyHandle implements AutoCloseable {
   }
 
   /** Calls 'data_policy.engine.check' with this handle; handlers serves the host handlers Rust dispatches to. */
-  public DataPolicyEngineCheckResponse engineCheck(DataPolicyEngineCheckRequest req, Map<String, HostHandler> handlers) {
+  public DataPolicyEngineCheckResponse engineCheck(DataPolicyEngineCheckRequest req, HostHandlers handlers) {
     return client.dataPolicyEngineCheck(req.toBuilder().handle(id).build(), handlers);
   }
 
   /** engineCheck with a cancellation: cancelling it cancels the call in Rust. */
-  public DataPolicyEngineCheckResponse engineCheck(DataPolicyEngineCheckRequest req, Map<String, HostHandler> handlers, Cancellation cancellation) {
+  public DataPolicyEngineCheckResponse engineCheck(DataPolicyEngineCheckRequest req, HostHandlers handlers, Cancellation cancellation) {
     return client.dataPolicyEngineCheck(req.toBuilder().handle(id).build(), handlers, cancellation);
   }
 
   /** Calls 'data_policy.engine.sanitize' with this handle; handlers serves the host handlers Rust dispatches to. */
-  public DataPolicyEngineSanitizeResponse engineSanitize(DataPolicyEngineSanitizeRequest req, Map<String, HostHandler> handlers) {
+  public DataPolicyEngineSanitizeResponse engineSanitize(DataPolicyEngineSanitizeRequest req, HostHandlers handlers) {
     return client.dataPolicyEngineSanitize(req.toBuilder().handle(id).build(), handlers);
   }
 
   /** engineSanitize with a cancellation: cancelling it cancels the call in Rust. */
-  public DataPolicyEngineSanitizeResponse engineSanitize(DataPolicyEngineSanitizeRequest req, Map<String, HostHandler> handlers, Cancellation cancellation) {
+  public DataPolicyEngineSanitizeResponse engineSanitize(DataPolicyEngineSanitizeRequest req, HostHandlers handlers, Cancellation cancellation) {
     return client.dataPolicyEngineSanitize(req.toBuilder().handle(id).build(), handlers, cancellation);
   }
 
   /** Calls 'data_policy.engine.unmask' with this handle; handlers serves the host handlers Rust dispatches to. */
-  public DataPolicyEngineUnmaskResponse engineUnmask(DataPolicyEngineUnmaskRequest req, Map<String, HostHandler> handlers) {
+  public DataPolicyEngineUnmaskResponse engineUnmask(DataPolicyEngineUnmaskRequest req, HostHandlers handlers) {
     return client.dataPolicyEngineUnmask(req.toBuilder().handle(id).build(), handlers);
   }
 
   /** engineUnmask with a cancellation: cancelling it cancels the call in Rust. */
-  public DataPolicyEngineUnmaskResponse engineUnmask(DataPolicyEngineUnmaskRequest req, Map<String, HostHandler> handlers, Cancellation cancellation) {
+  public DataPolicyEngineUnmaskResponse engineUnmask(DataPolicyEngineUnmaskRequest req, HostHandlers handlers, Cancellation cancellation) {
     return client.dataPolicyEngineUnmask(req.toBuilder().handle(id).build(), handlers, cancellation);
   }
 

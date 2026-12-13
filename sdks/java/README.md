@@ -20,8 +20,8 @@ Call any Rust operation through its typed method. This needs no model provider:
 import io.github.ishharness.CryptoSha256Request;
 import io.github.ishharness.IshClient;
 
-try (IshClient ish = IshClient.load()) {
-    var digest = ish.ops().cryptoSha256(CryptoSha256Request.builder().text("hello").build());
+try (IshClient ish = new IshClient()) {
+    var digest = ish.cryptoSha256(CryptoSha256Request.builder().text("hello").build());
     System.out.println(digest.sha256());
 }
 ```
@@ -32,7 +32,7 @@ Run an agent. This needs a configured model provider:
 import io.github.ishharness.Agent;
 import io.github.ishharness.IshClient;
 
-try (IshClient ish = IshClient.load();
+try (IshClient ish = new IshClient();
      IshClient.AgentRequest request = new IshClient.AgentRequest("Say hello in one sentence.")
          .model("gpt-4o-mini");
      Agent agent = new Agent(ish, request)) {
@@ -51,17 +51,15 @@ The only hand-written code is a small kernel (`Kernel.java`, package-private, an
 | Piece | What it is |
 |---|---|
 | `Ops` | One typed method per Rust operation (request and response records generated from the JSON Schemas), `invoke(name, payload)` for any operation by name, handle-creating helpers, the completion entry points (each takes its handlers as a map from request name to `Callbacks.Handler`). |
-| `IshClient` | `Ops` plus the agent-run adapter: `AgentRequest`, `AgentTool`, `AgentSubagent`, `AgentToolOptions`, `AgentOperationTool`, `CancellationToken`, run / stream and their `...Async` forms, run with a policy. |
+| `IshClient` | `Ops` plus the agent-run adapter: `AgentRequest`, `Tool`, `SubagentDefinition`, `HostSubagent`, `Subagent`, `CancellationToken`, run / stream and their `...Async` forms, run with a policy. |
 | `Agent` | A reusable client plus request: `run()`, `run(prompt)`, `stream()` (pull iterator), `stream(onEvent)`. |
 | `ModelCascade` | Ordered provider fallback; Rust normalises the provider list. |
-| `DataPlanePolicyEngine` | A Rust data-plane policy handle bound to an optional host engine that answers Rust's policy decision requests. |
-| `TransactionalSideEffect` | Generated facade: `execute(req, execute, statusLookup)` runs one tool call through Rust's side-effect state machine (`ish_ffi_transactional_side_effect_run_completion`). |
-| `WorkflowStepCancellationToken` | Cooperative cancellation of a durable host workflow step (`IshClient.runWorkflowStepAsync`, `DurableWorkflow.runHostStep`) or graph run (`DurableWorkflow.run`). |
+| `TransactionalSideEffect` | Generated facade: `execute(req, execute, statusLookup)` (and `executeAsync`) runs one tool call through Rust's side-effect state machine (`ish_ffi_transactional_side_effect_run_completion`). |
 | `DurableWorkflow` | A persistence handle (owned or borrowed from a `PersistenceStore`) plus a workflow id: durable steps (`runStep`, `runHostStep`), approvals, claims, and a graph builder whose `run` executes the graph in Rust; `raiseOnPendingApproval(true)` sends Rust's `raise_on_pending_approval`: Rust then fails a paused run with `ApprovalRequiredException` (code `approval_required`, details with `stepName()` and `state()`); unset leaves Rust's default (return the pending outcome). |
 | Facades and handles | `ContextStore`, `MemoryStore`, `PersistenceStore`, `Sandbox`, `PermissionsManager`, `SkillCatalog`, `BoundedMailbox`, ... one class per host facade spec; each owns a Rust handle and `close()` releases it. `RunnerCheckpointStore` and `ProgressiveContext` use a persistence or context handle they own or borrow; `ContextOffloader`, `PromptCache` and `RemoteAgent` hold no handle. |
 | Host classes | `McpServer`, `A2ARouter` and `ACPServer` over `ish_ffi_call_with_completion_handlers`: you register `HostHandler`s; Rust parses, routes and encodes. See [Protocol hosts](#protocol-hosts). |
 | `Callbacks` | `Handler`, the completion request handler shape (request name, arguments JSON and the request's own `Cancellation` in, JSON text out), `JsonHandler`, the JSON-in, JSON-out shape, and `Callbacks.json`, which adapts a `JsonHandler` to a `Handler`. |
-| `IshException` | A failure reported by Rust (`code()`, `details()`, `callbackId()`, `callbackKind()`, `callbackName()`). Each code of Rust's error catalogue (`crates/ish-core/schemas/error-codes.json`) throws its typed subclass, for example `ApprovalRequiredException`, `BudgetExceededException`, `HostCallbackFailedException`, with typed accessors for its details; an unknown code (or none) is a plain `IshException`. The message is Rust's error text verbatim. Each subclass has a host-facing `(message, details)` constructor for a callback to throw (Rust reads its code and details). When a host callback caused the failure, `getCause()` is exactly the exception your callback threw. |
+| `IshException` | A failure reported by Rust (`code()`, `details()`, `callbackId()`, `callbackKind()`, `callbackName()`; `new IshException(message, code, details, cause)`). Each code of Rust's error catalogue (`crates/ish-core/schemas/error-codes.json`) throws its typed subclass, for example `ApprovalRequiredException`, `BudgetExceededException`, `HostCallbackFailedException`, with typed accessors for its details (a detail named `message` is `detailMessage()`); an unknown code (or none) is a plain `IshException`. The message is Rust's error text verbatim. Each subclass has a host-facing `(message, details, cause)` constructor for a callback to throw (Rust reads its code and details). When a host callback caused the failure, `getCause()` is exactly the exception your callback threw. |
 
 ## Agent runs
 
@@ -74,14 +72,14 @@ import java.util.List;
 ObjectMapper json = new ObjectMapper();
 JsonNode schema = json.readTree("{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}");
 
-try (IshClient ish = IshClient.load()) {
+try (IshClient ish = new IshClient()) {
     var request = new IshClient.AgentRequest("Weather in Paris?")
         .model("gpt-4o-mini")
-        .addTool(IshClient.AgentTool.of("weather", "Look up the weather", schema,
-                (IshClient.ToolHandler) arguments -> "Sunny in " + arguments.path("city").asText())
-            .options(new IshClient.AgentToolOptions().readOnly(true).parallelSafe(true)))
-        .addSubagents(List.of(new IshClient.AgentSubagent("reviewer", "Review the answer")
-            .hostExecute((arguments, token) -> "reviewed: " + arguments.path("prompt").asText())));
+        .addTool(new IshClient.Tool("weather").description("Look up the weather").parameters(schema)
+            .execute((IshClient.ToolHandler) arguments -> "Sunny in " + arguments.path("city").asText())
+            .readOnly(true).parallelSafe(true))
+        .addSubagent(new IshClient.HostSubagent("reviewer", "Review the answer",
+            (IshClient.HostSubagentHandler) (task, context, token) -> "reviewed: " + task));
     JsonNode result = ish.run(request);
     var later = ish.runAsync(request);   // CompletableFuture<JsonNode>
 }
@@ -89,27 +87,27 @@ try (IshClient ish = IshClient.load()) {
 
 ### Tools and subagents
 
-- Tool executors may be synchronous (`ToolHandler`), cancellable (`CancellableToolHandler`) or awaitable (`AsyncToolHandler`, `CancellableAsyncToolHandler`). An `IshClient.AgentTool` is a tool as a value: `AgentTool.of(name, description, parameters, handler)`, `AgentTool.ofAsync(...)` for a `CompletionStage` handler, `.options(AgentToolOptions)`.
-- Registration is the same six methods on `AgentRequest` and on `Agent`: `addTool(AgentTool)` / `addTools(Collection)`, `addWorkflow(AgentTool)` / `addWorkflows(Collection)`, `addSubagent(AgentSubagent)` / `addSubagents(Collection)`. A subagent is run by Rust, or by the host with `hostExecute` / `hostExecuteAsync`.
+- Tool executors may be synchronous (`ToolHandler`), cancellable (`CancellableToolHandler`) or awaitable (`AsyncToolHandler`, `CancellableAsyncToolHandler`). An `IshClient.Tool` is a tool as a value: `new Tool(name)` with a fluent setter per Rust tool descriptor field, `.execute(handler)` and `.executeAsync(...)` for a `CompletionStage` handler.
+- Registration is the same six methods on `AgentRequest` and on `Agent`: `addTool(Tool)` / `addTools(Collection)`, `addWorkflow(Tool)` / `addWorkflows(Collection)`, `addSubagent(SubagentDefinition | HostSubagent | Subagent)` / `addSubagents(Collection)`. A `SubagentDefinition` is run by Rust; a `HostSubagent` (or a `Subagent`, around a host function or an `Agent`) is served by the host with a `HostSubagentHandler` or an `AsyncHostSubagentHandler`.
 - `IshClient` (taking a request) and `Agent` (taking an optional prompt) expose the same call set, each with an optional `CancellationToken`: `run` / `runAsync`; `stream()` (a blocking pull `AgentStream`), `streamAsync()` (an `AsyncAgentStream` whose `next()` is a `CompletableFuture<Optional<JsonNode>>`), `stream(onEvent)`, `streamAsync(onEvent)`; the same four for SSE frames (`streamSse()` → `SseStream`, `streamSseAsync()` → `AsyncSseStream`, `streamSse(onFrame)`, `streamSseAsync(onFrame)`); and `runWithPolicy`, `runWithPolicyAsync`, `streamWithPolicy`, `streamWithPolicyAsync`.
 - A blocking call serves its host callbacks synchronously: a callback that returns a `CompletionStage` not yet complete (an async tool, workflow, host subagent, model or draft model provider, lifecycle hook, persistence hook or policy) ends the call with Rust's `AsyncHandlerInSyncCallException` (code `async_handler_in_sync_call`), the same rule in every SDK. The `...Async` forms await such stages.
 - Tool errors (`AgentRequest.toolErrors("raise")`: `tool_errors`, the same setting in every SDK): by default (`"report"`, Rust's default) a failed host tool becomes the tool result the model sees, and the run continues; an unfolded call counts the child as a failed call. With `"raise"`, the first failed host tool ends the run and you get the error your tool raised, as for any failed callback (`IshException` with your exception as its cause). In both modes Rust still ends the run for a fatal failure, such as a policy or approval error.
-- Host subagents (`hostExecute`) are served over Rust's reserved `__ish_host_subagent` callback. The delegation Rust passes is forwarded to nested runs on the same thread (`IshClient.withDelegation(delegation)` in try-with-resources and `IshClient.delegationFromContext()` set and read it); Rust refuses a nested run that closes a cycle (`IshException.code()` `subagent_cycle`) or exceeds `maxDepth` (`subagent_depth_exceeded`).
-- `ish.ops().mcpTransportStartStdioHandle(...).agentTools()` returns an MCP server's tools as Rust-run descriptors; pass each to `operationTool(JsonNode)` and Rust calls the MCP tool itself.
+- Host subagents (`HostSubagent`) are served over Rust's reserved `__ish_host_subagent` callback. The delegation Rust passes is forwarded to nested runs on the same thread (`AgentDelegation.withDelegation(delegation)` in try-with-resources and `AgentDelegation.delegationFromContext()` set and read it); Rust refuses a nested run that closes a cycle (`IshException.code()` `subagent_cycle`) or exceeds `maxDepth` (`subagent_depth_exceeded`).
+- `new McpClient(ish, request).agentTools()` returns an MCP server's tools as Rust-run descriptors; pass `Tool.fromDescriptors(...)` of them to `addTools` and Rust calls the MCP tool itself.
 
 ### Host model and persistence
 
-- `modelProvider(HostModelProvider)` serves the model from the host; `modelProvider(CancellableHostModelProvider)` also receives the request's own `CancellationToken`. When the run is cancelled, or Rust abandons the request, Rust stops waiting for it, the token reports it and the callback's thread is interrupted; cancelling that token cancels the run.
-- `draftModelProvider(...)` / `draftModelProviderAsync(...)` serve the speculative-decoding draft model from the host (`speculative_draft_model: {"host": true}`).
-- `hostPersistence(IshClient.HostPersistence)` (or `hostPersistenceAsync(IshClient.AsyncHostPersistence)`, whose hooks return a `CompletionStage`) attaches a persistence object (the `start_trace`, `get_session_history`, `log_span`, `end_trace`, `save_session_message` hooks as `startTrace`, `getSessionHistory`, `logSpan`, `endTrace`, `saveSessionMessage`). Every method defaults to doing nothing; the run declares the hooks the object's class overrides, and Rust refuses an object that overrides none. Rust decides when each hook runs, the span ids, which failures are fatal, and ends the trace with status `cancelled` when a stream is cancelled. It cannot be combined with `persistenceHandle`.
-- `ish.ops().persistenceResolve(...)` returns an existing persistence handle as is, or creates a SQLite store from a path (or none).
+- `modelProvider(HostModelProvider)` serves the model from the host: `new HostModelProvider(handler[, options])` takes a `HostModelHandler` or `AsyncHostModelHandler` (Rust's `HostModelRequest` and the request's own `CancellationToken` in, a `ModelResponse` out), and `HostModelProvider.of(ModelProvider)` / `ofAsync(AsyncModelProvider)` serve a message-based model, which receives the `ModelChunks` of a streaming request (each `send` is a token event of the run). When the run is cancelled, or Rust abandons the request, Rust stops waiting for it, the token reports it and the callback's thread is interrupted; cancelling that token cancels the run.
+- `draftModelProvider(HostModelProvider)` serves the speculative-decoding draft model from the host (`speculative_draft_model: {"host": true}`).
+- `hostPersistence(IshClient.HostPersistence)` attaches a persistence object: a record of the `start_trace`, `get_session_history`, `log_span`, `end_trace` and `save_session_message` hooks as `startTrace`, `getSessionHistory`, `logSpan`, `endTrace` and `saveSessionMessage`, each taking the `HostPersistenceRequest` Rust sent. A hook is a blocking `PersistenceHook` (`SessionHistoryHook` for `getSessionHistory`), or an asynchronous one wrapped with `PersistenceHook.async(...)` (`SessionHistoryHook.async(...)`); `null` is a hook that is not implemented: the run declares only the hooks that are set, and Rust refuses an object with none. Rust decides when each hook runs, the span ids, which failures are fatal, and ends the trace with status `cancelled` when a stream is cancelled. It cannot be combined with `persistenceHandle`.
+- `ish.persistenceResolve(...)` returns an existing persistence handle as is, or creates a SQLite store from a path (or none).
 
 ### Policy and cancellation
 
-- The policy forms take an `IshClient.PolicyEvaluator` or a `DataPlanePolicyEngine`. A `PolicyEvaluator` is one functional interface: it returns a `Boolean`, a decision object (`{allowed, reason, sanitized_payload}`) or a `CompletionStage` of either, so a bare lambda compiles for every form. A failing callback fails the run.
+- The policy forms take an `IshClient.PolicyEvaluator`; a `DataPlanePolicy` whose host engine was installed with `withEngine` is the request's `dataPolicyHandle` instead (Rust asks the engine it keeps for each policy request of a run given no policy callback). A `PolicyEvaluator` is one functional interface: it returns a `Boolean`, a decision object (`{allowed, reason, sanitized_payload}`) or a `CompletionStage` of either, so a bare lambda compiles for every form. A failing callback fails the run.
 - `CancellationToken` (from `ish.newCancellationToken()`) cancels Rust and nested runs from any thread. Every run goes through Rust's completion entry point: a cancel reaches the running host callbacks (their own token fires and their thread is interrupted), and a cancelled run throws `CancelledException` (code `stream_cancelled`), also when the token was cancelled before the call. Interrupting a thread blocked in `run` cancels the run the same way. Cancelling a `runAsync` / `streamAsync` future cancels the run in Rust and returns once Rust stopped; the future then completes with `CancelledException`.
 - `ops.eventsPoll(request, cancellation)` (and `EventBus.poll(request, cancellation)`) passes a native token as `cancellation_token`: a `wait_ms` wait ends with `stream_cancelled` when the `Cancellation` fires. `pollAsync` is the asynchronous form.
-- Every call that serves host handlers has an asynchronous form: the handler-table calls on `Ops` (`callWithHandlersAsync`, `workflowGraphRunAsync`, `a2aMessageSendAsync`, ...), `DataPlanePolicy.checkWithEngineAsync` and the other `*WithEngineAsync`, `DurableWorkflow.runAsync`. A `Callbacks.JsonHandler` (durable steps, step bodies) may return a `CompletionStage`; `IAsyncStorageConnector` and `IAsyncWorkflowStepStore` are the asynchronous storage interfaces, opened with the same `openStorageConnector` / `openWorkflowStepStore`; `HttpAgentAdapter` callbacks may answer with a `CompletionStage`.
+- Every call that serves host handlers has an asynchronous form: the handler-table calls on `Ops` (`callWithHandlersAsync`, `workflowGraphRunAsync`, `a2aMessageSendAsync`, ...), `DataPlanePolicy.checkWithEngineAsync` and the other `*WithEngineAsync`, `DurableWorkflow.runAsync`. A `Callbacks.JsonHandler` (durable steps, step bodies) may return a `CompletionStage`; `AsyncStorageConnector` and `AsyncWorkflowStepStore` are the asynchronous storage interfaces, opened with the same `openStorageConnector` / `openWorkflowStepStore`; `HttpAgentAdapter` callbacks may answer with a `CompletionStage`.
 
 ### Streaming
 
@@ -124,12 +122,13 @@ try (IshClient ish = IshClient.load()) {
 
 ## Typed operations
 
-The typed operations are on `ish.ops()`; every operation in the manifest has a method there:
+Every operation in the manifest is a method of `IshClient`, in a blocking and an asynchronous (`...Async`) form, taking the
+operation's request record:
 
 ```java
-try (IshClient ish = IshClient.load()) {
-    var created = ish.ops().contextCreateHandle();
-    created.close();
+try (IshClient ish = new IshClient()) {
+    var created = ish.contextCreate(ContextCreateRequest.builder().build());
+    ish.handleClose(HandleCloseRequest.builder().handle(created.handle()).build());
 }
 ```
 
@@ -150,8 +149,8 @@ The typed `Ops.mcpServerHandle` / `a2aMessageSend` / `acpServeRpc` take the hand
 - A library built without the `server` feature throws `IshException` with `code()` `feature_disabled`.
 
 ```java
-try (IshClient ish = IshClient.load();
-     ControlPlaneServer server = new ControlPlaneServer(ish.ops(), ControlPlaneStartRequest.builder().port(0L).build())) {
+try (IshClient ish = new IshClient();
+     ControlPlaneServer server = new ControlPlaneServer(ish, ControlPlaneStartRequest.builder().port(0L).build())) {
     System.out.println(server.url() + " running=" + server.status().running());
 }
 ```
@@ -160,9 +159,9 @@ try (IshClient ish = IshClient.load();
 
 ### Library lookup
 
-`IshClient.load()` finds the library in this order:
+`new IshClient()` finds the library in this order:
 
-1. a path passed explicitly (`new IshClient(Path)` or `new Ops(String)`);
+1. a path passed explicitly (`new IshClient(Path)` or `new IshClient(String)`);
 2. the `ISH_NATIVE_LIBRARY` environment variable, which must name an existing file;
 3. the `native/<os-arch>/` resource bundled in the jar, extracted once per process to a private temporary directory;
 4. the bare library name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
@@ -172,7 +171,7 @@ naming another file fails.
 
 ### ABI version check
 
-Loading throws `UnsupportedOperationException` when the library's ABI major differs or its minor is below 1.118 (the ABI this SDK was generated against).
+Loading throws `UnsupportedOperationException` when the library's ABI major differs or its minor is below 2.0 (the ABI this SDK was generated against).
 
 ## Building from source
 

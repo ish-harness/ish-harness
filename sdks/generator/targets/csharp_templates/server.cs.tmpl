@@ -121,6 +121,9 @@ public sealed class AgentHttpServer : IDisposable
     /// releases the server. Stopping again returns the same answer.</summary>
     public HttpServerStopResponse Stop() => client.HttpServerStop(new HttpServerStopRequest { Handle = Handle });
 
+    /// <summary>Stop on the thread pool.</summary>
+    public Task<HttpServerStopResponse> StopAsync(CancellationToken cancellationToken = default) => Task.Run(Stop, cancellationToken);
+
     /// <summary>Stops the server; a failure, or a client that was disposed first, is swallowed (call Stop to observe it).</summary>
     public void Dispose()
     {

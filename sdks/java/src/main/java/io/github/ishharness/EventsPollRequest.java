@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param cancellationToken A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code stream_cancelled.
+ * @param handle Optional event bus handle; when set the subscription must belong to it.
+ * @param limit clamped to 1..1000
+ * @param subscription the subscription member
+ * @param waitMs block up to this long (capped at 60000) for an event
+ */
 public record EventsPollRequest(
     @JsonProperty("cancellation_token") @JsonInclude(JsonInclude.Include.NON_NULL) Long cancellationToken,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
@@ -13,18 +21,20 @@ public record EventsPollRequest(
     @JsonProperty("subscription") @JsonInclude(JsonInclude.Include.ALWAYS) String subscription,
     @JsonProperty("wait_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Long waitMs
 ) {
-  /** {@code waitMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration waitDuration() {
-    return waitMs == null ? null : java.time.Duration.ofMillis(waitMs);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.cancellationToken = cancellationToken;
@@ -43,37 +53,68 @@ public record EventsPollRequest(
     private String subscription = "";
     private Long waitMs;
 
+    private Builder() {}
+
+    /**
+     * Sets cancellationToken.
+     *
+     * @param value A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code stream_cancelled.
+     * @return this builder
+     */
     public Builder cancellationToken(Long value) {
       this.cancellationToken = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Optional event bus handle; when set the subscription must belong to it.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets limit.
+     *
+     * @param value clamped to 1..1000
+     * @return this builder
+     */
     public Builder limit(Long value) {
       this.limit = value;
       return this;
     }
 
+    /**
+     * Sets subscription.
+     *
+     * @param value the subscription member
+     * @return this builder
+     */
     public Builder subscription(String value) {
       this.subscription = value;
       return this;
     }
 
+    /**
+     * Sets waitMs.
+     *
+     * @param value block up to this long (capped at 60000) for an event
+     * @return this builder
+     */
     public Builder waitMs(Long value) {
       this.waitMs = value;
       return this;
     }
 
-    /** Sets {@code waitMs} from a Duration. */
-    public Builder waitDuration(java.time.Duration value) {
-      this.waitMs = value == null ? null : value.toMillis();
-      return this;
-    }
-
+    /**
+     * Builds the EventsPollRequest.
+     *
+     * @return the value
+     */
     public EventsPollRequest build() {
       return new EventsPollRequest(cancellationToken, handle, limit, subscription, waitMs);
     }

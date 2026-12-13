@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param baseInstructions the base_instructions member (optional)
+ * @param contextBlock the context_block member (optional)
+ * @param contextProjections the context_projections member (optional)
+ * @param subagents the subagents member (optional)
+ */
 public record PromptAssembleRequest(
     @JsonProperty("base_instructions") @JsonInclude(JsonInclude.Include.NON_NULL) String baseInstructions,
     @JsonProperty("context_block") @JsonInclude(JsonInclude.Include.NON_NULL) String contextBlock,
     @JsonProperty("context_projections") @JsonInclude(JsonInclude.Include.NON_NULL) List<PromptAssembleRequestContextProjectionsItem> contextProjections,
     @JsonProperty("subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<PromptAssembleRequestSubagentsItem> subagents
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.baseInstructions = baseInstructions;
@@ -34,38 +49,57 @@ public record PromptAssembleRequest(
     private List<PromptAssembleRequestContextProjectionsItem> contextProjections;
     private List<PromptAssembleRequestSubagentsItem> subagents;
 
+    private Builder() {}
+
+    /**
+     * Sets baseInstructions.
+     *
+     * @param value the base_instructions member (optional)
+     * @return this builder
+     */
     public Builder baseInstructions(String value) {
       this.baseInstructions = value;
       return this;
     }
 
+    /**
+     * Sets contextBlock.
+     *
+     * @param value the context_block member (optional)
+     * @return this builder
+     */
     public Builder contextBlock(String value) {
       this.contextBlock = value;
       return this;
     }
 
+    /**
+     * Sets contextProjections.
+     *
+     * @param value the context_projections member (optional)
+     * @return this builder
+     */
     public Builder contextProjections(List<PromptAssembleRequestContextProjectionsItem> value) {
       this.contextProjections = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value the subagents member (optional)
+     * @return this builder
+     */
     public Builder subagents(List<PromptAssembleRequestSubagentsItem> value) {
       this.subagents = value;
       return this;
     }
 
-    /** Sets {@code contextProjections} from a string map. */
-    public Builder contextProjectionsMap(Map<String, String> value) {
-      if (value == null) {
-        this.contextProjections = null;
-        return this;
-      }
-      List<PromptAssembleRequestContextProjectionsItem> items = new ArrayList<>(value.size());
-      value.forEach((k, v) -> items.add(new PromptAssembleRequestContextProjectionsItem(k, v)));
-      this.contextProjections = items;
-      return this;
-    }
-
+    /**
+     * Builds the PromptAssembleRequest.
+     *
+     * @return the value
+     */
     public PromptAssembleRequest build() {
       return new PromptAssembleRequest(baseInstructions, contextBlock, contextProjections, subagents);
     }

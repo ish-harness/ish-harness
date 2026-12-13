@@ -6,23 +6,42 @@ using System.Text.Json;
 namespace Ish.Harness;
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class AGUIEvent(IshClient client, AguiEventValidateRequestEventType eventType, object? data = null, double? timestamp = null)
+public sealed partial class AGUIEvent
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public AGUIEvent(IshClient client, AguiEventValidateRequestEventType eventType, object? data = null, double? timestamp = null)
+    {
+        this.client = client;
+        EventType = eventType;
+        Data = data;
+        Timestamp = timestamp;
+    }
+
     /// <summary>The 'event_type' member every request gets unless it sets its own.</summary>
-    public AguiEventValidateRequestEventType EventType { get; } = eventType;
+    public AguiEventValidateRequestEventType EventType { get; }
 
     /// <summary>The 'data' member every request gets unless it sets its own.</summary>
-    public object? Data { get; } = data;
+    public object? Data { get; }
 
     /// <summary>The 'timestamp' member every request gets unless it sets its own.</summary>
-    public double? Timestamp { get; } = timestamp;
+    public double? Timestamp { get; }
 
 
     /// <summary>Calls Rust operation 'agui.event.validate'.</summary>
-    public AguiEventValidateResponse Validate() => client.AguiEventValidate(new AguiEventValidateRequest { Data = Data, EventType = EventType, Timestamp = Timestamp });
+    public AguiEventValidateResponse Validate(AguiEventValidateRequest req)
+    {
+        var r = req;
+        return client.AguiEventValidate(r with { EventType = EqualityComparer<AguiEventValidateRequestEventType>.Default.Equals(r.EventType, default) ? EventType : r.EventType, Data = r.Data ?? Data, Timestamp = r.Timestamp ?? Timestamp });
+    }
 
     /// <summary>Calls Rust operation 'agui.event.sse'. Returns the response's 'sse' field.</summary>
-    public string? ToSse() => client.AguiEventSse(new AguiEventSseRequest { Data = Data, EventType = (AguiEventSseRequestEventType)EventType, Timestamp = Timestamp }).Sse;
+    public string? ToSse(AguiEventSseRequest req)
+    {
+        var r = req;
+        return client.AguiEventSse(r with { EventType = EqualityComparer<AguiEventSseRequestEventType>.Default.Equals(r.EventType, default) ? (AguiEventSseRequestEventType)EventType : r.EventType, Data = r.Data ?? Data, Timestamp = r.Timestamp ?? Timestamp }).Sse;
+    }
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust agui_stream handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
@@ -32,7 +51,7 @@ public sealed partial class AGUIStream : IDisposable
     private int _disposed;
 
     /// <summary>Calls Rust operation 'agui.stream.create' and owns the returned handle.</summary>
-    public AGUIStream(IshClient client, AguiStreamCreateRequest? req = null) : this(client, client.AguiStreamCreate((req ?? new AguiStreamCreateRequest())).Handle)
+    public AGUIStream(IshClient client) : this(client, client.AguiStreamCreate(new AguiStreamCreateRequest()).Handle)
     {
     }
 
@@ -436,8 +455,16 @@ public sealed partial class BoundedMailbox : IDisposable
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class CodeEvaluator(IshClient client)
+public sealed partial class CodeEvaluator
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public CodeEvaluator(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'sandbox.eval_expression'. Returns the response's 'output' field.</summary>
     public string EvalCode(SandboxEvalExpressionRequest req) => client.SandboxEvalExpression(req).Output;
@@ -447,16 +474,32 @@ public sealed partial class CodeEvaluator(IshClient client)
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ContextCompactor(IshClient client)
+public sealed partial class ContextCompactor
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public ContextCompactor(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'context.compact_messages'.</summary>
     public JsonElement Compact(ContextCompactMessagesRequest? req = null) => client.ContextCompactMessages((req ?? new ContextCompactMessagesRequest()));
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ContextOffloader(IshClient client)
+public sealed partial class ContextOffloader
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public ContextOffloader(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'context.offload_output'. Returns the response's 'offloaded' field.</summary>
     public string? Offload(ContextOffloadOutputRequest req) => client.ContextOffloadOutput(req).Offloaded;
@@ -506,7 +549,7 @@ public sealed partial class ContextStore : IDisposable
     public long Set(ContextSetRequest req) => client.ContextSet(req with { Handle = Handle }).Revision;
 
     /// <summary>Calls Rust operation 'context.get'. The handle member of req is set by the facade. Returns the response's 'entry' field.</summary>
-    public ContextGetResponseEntry? Get(ContextGetRequest req) => client.ContextGet(req with { Handle = Handle }).Entry;
+    public ContextEntry? Get(ContextGetRequest req) => client.ContextGet(req with { Handle = Handle }).Entry;
 
     /// <summary>Calls Rust operation 'context.has'. The handle member of req is set by the facade. Returns the response's 'exists' field.</summary>
     public bool Has(ContextHasRequest req) => client.ContextHas(req with { Handle = Handle }).Exists;
@@ -604,7 +647,7 @@ public sealed partial class ControlPlaneServer : IDisposable
     {
     }
 
-    private ControlPlaneServer(IshClient client, ControlPlaneStartResponse created) : this(client, created.Handle)
+    private ControlPlaneServer(IshClient client, ControlPlaneStartResult created) : this(client, created.Handle)
     {
         Url = created.Url;
         Address = created.Address;
@@ -658,10 +701,10 @@ public sealed partial class ControlPlaneServer : IDisposable
     }
 
     /// <summary>Calls Rust operation 'control_plane.status'.</summary>
-    public ControlPlaneStatusResponse Status() => client.ControlPlaneStatus(new ControlPlaneStatusRequest { Handle = Handle });
+    public ControlPlaneStatus Status() => client.ControlPlaneStatus(new ControlPlaneStatusRequest { Handle = Handle });
 
     /// <summary>Calls Rust operation 'control_plane.stop'. The handle member of req is set by the facade.</summary>
-    public ControlPlaneStopResponse Stop(ControlPlaneStopRequest? req = null) => client.ControlPlaneStop((req ?? new ControlPlaneStopRequest()) with { Handle = Handle });
+    public ControlPlaneStopResult Stop(ControlPlaneStopRequest? req = null) => client.ControlPlaneStop((req ?? new ControlPlaneStopRequest()) with { Handle = Handle });
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust cycle_detector handle: the handle member of every request is filled by the facade and Dispose releases it.</summary>
@@ -751,7 +794,7 @@ public sealed partial class DataPlanePolicy : IDisposable
     public object? SanitizeNested(DataPolicySanitizeNestedRequest? req = null) => client.DataPolicySanitizeNested((req ?? new DataPolicySanitizeNestedRequest()) with { Handle = Handle }).Sanitized;
 
     /// <summary>Calls Rust operation 'data_policy.normalize_callback_result'.</summary>
-    public DataPolicyNormalizeCallbackResultResponse NormalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest req) => client.DataPolicyNormalizeCallbackResult(req);
+    public PolicyDecision NormalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest req) => client.DataPolicyNormalizeCallbackResult(req);
 
     /// <summary>Calls Rust operation 'data_policy.payload_length'. Returns the response's 'payload_length' field.</summary>
     public long PayloadLength(DataPolicyPayloadLengthRequest? req = null) => client.DataPolicyPayloadLength((req ?? new DataPolicyPayloadLengthRequest())).PayloadLength;
@@ -763,7 +806,7 @@ public sealed partial class DataPlanePolicy : IDisposable
     public DataPolicyEngineCheckResponse CheckWithEngine(DataPolicyEngineCheckRequest? req = null, HostHandler? policyEngine = null, CancellationToken cancellationToken = default)
     {
         var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers["policy_engine"] = policyEngine;
+        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
         return client.DataPolicyEngineCheck((req ?? new DataPolicyEngineCheckRequest()) with { Handle = Handle }, handlers, cancellationToken);
     }
 
@@ -775,11 +818,17 @@ public sealed partial class DataPlanePolicy : IDisposable
         return await client.DataPolicyEngineCheckAsync((req ?? new DataPolicyEngineCheckRequest()) with { Handle = Handle }, handlers, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>CheckWithEngine with asynchronous handlers: a handler task still pending ends this blocking call with async_handler_in_sync_call (see HostHandlers.Bridge).</summary>
+    public DataPolicyEngineCheckResponse CheckWithEngine(DataPolicyEngineCheckRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> policyEngine, CancellationToken cancellationToken = default) => CheckWithEngine(req, HostHandlers.Bridge(policyEngine), cancellationToken);
+
+    /// <summary>CheckWithEngineAsync with blocking handlers.</summary>
+    public Task<DataPolicyEngineCheckResponse> CheckWithEngineAsync(DataPolicyEngineCheckRequest req, HostHandler policyEngine, CancellationToken cancellationToken = default) => CheckWithEngineAsync(req, (args, token) => ValueTask.FromResult(policyEngine(args, token)), cancellationToken);
+
     /// <summary>Calls Rust operation 'data_policy.engine.sanitize' through ish_ffi_call_with_handlers. The handle member of req is set by the facade. Returns the response's 'sanitized' field. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancellationToken reaches Rust's cancellation.</summary>
     public string SanitizeWithEngine(DataPolicyEngineSanitizeRequest? req = null, HostHandler? policyEngine = null, CancellationToken cancellationToken = default)
     {
         var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers["policy_engine"] = policyEngine;
+        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
         return client.DataPolicyEngineSanitize((req ?? new DataPolicyEngineSanitizeRequest()) with { Handle = Handle }, handlers, cancellationToken).Sanitized;
     }
 
@@ -791,11 +840,17 @@ public sealed partial class DataPlanePolicy : IDisposable
         return (await client.DataPolicyEngineSanitizeAsync((req ?? new DataPolicyEngineSanitizeRequest()) with { Handle = Handle }, handlers, cancellationToken).ConfigureAwait(false)).Sanitized;
     }
 
+    /// <summary>SanitizeWithEngine with asynchronous handlers: a handler task still pending ends this blocking call with async_handler_in_sync_call (see HostHandlers.Bridge).</summary>
+    public string SanitizeWithEngine(DataPolicyEngineSanitizeRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> policyEngine, CancellationToken cancellationToken = default) => SanitizeWithEngine(req, HostHandlers.Bridge(policyEngine), cancellationToken);
+
+    /// <summary>SanitizeWithEngineAsync with blocking handlers.</summary>
+    public Task<string> SanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest req, HostHandler policyEngine, CancellationToken cancellationToken = default) => SanitizeWithEngineAsync(req, (args, token) => ValueTask.FromResult(policyEngine(args, token)), cancellationToken);
+
     /// <summary>Calls Rust operation 'data_policy.engine.unmask' through ish_ffi_call_with_handlers. The handle member of req is set by the facade. Returns the response's 'value' field: the value with secrets unmasked and sanitized; same JSON shape as the input. policyEngine (null: not registered, Rust decides) serves the host handler of the same name; cancellationToken reaches Rust's cancellation.</summary>
     public object? UnmaskWithEngine(DataPolicyEngineUnmaskRequest req, HostHandler? policyEngine = null, CancellationToken cancellationToken = default)
     {
         var handlers = new HostHandlers();
-        if (policyEngine is not null) handlers["policy_engine"] = policyEngine;
+        if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
         return client.DataPolicyEngineUnmask(req with { Handle = Handle }, handlers, cancellationToken).Value;
     }
 
@@ -806,6 +861,12 @@ public sealed partial class DataPlanePolicy : IDisposable
         if (policyEngine is not null) handlers.Add("policy_engine", policyEngine);
         return (await client.DataPolicyEngineUnmaskAsync(req with { Handle = Handle }, handlers, cancellationToken).ConfigureAwait(false)).Value;
     }
+
+    /// <summary>UnmaskWithEngine with asynchronous handlers: a handler task still pending ends this blocking call with async_handler_in_sync_call (see HostHandlers.Bridge).</summary>
+    public object? UnmaskWithEngine(DataPolicyEngineUnmaskRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> policyEngine, CancellationToken cancellationToken = default) => UnmaskWithEngine(req, HostHandlers.Bridge(policyEngine), cancellationToken);
+
+    /// <summary>UnmaskWithEngineAsync with blocking handlers.</summary>
+    public Task<object?> UnmaskWithEngineAsync(DataPolicyEngineUnmaskRequest req, HostHandler policyEngine, CancellationToken cancellationToken = default) => UnmaskWithEngineAsync(req, (args, token) => ValueTask.FromResult(policyEngine(args, token)), cancellationToken);
 }
 
 /// <summary>Request members set once on a DecisionsClient; a request that leaves one unset gets it from here.</summary>
@@ -818,8 +879,18 @@ public sealed record DecisionsClientDefaults
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class DecisionsClient(IshClient client, DecisionsClientDefaults? defaults = null)
+public sealed partial class DecisionsClient
 {
+    private readonly IshClient client;
+    private readonly DecisionsClientDefaults? defaults;
+
+    /// <summary>The facade over the client; defaults are request fields it fills in when a request leaves them unset.</summary>
+    public DecisionsClient(IshClient client, DecisionsClientDefaults? defaults = null)
+    {
+        this.client = client;
+        this.defaults = defaults;
+    }
+
 
     /// <summary>Calls Rust operation 'model.decide'.</summary>
     public ModelDecideResponse Decide(ModelDecideRequest req) => client.ModelDecide(req with { Provider = req.Provider ?? defaults?.Provider, Model = req.Model ?? defaults?.Model, BaseUrl = req.BaseUrl ?? defaults?.BaseUrl, ApiKey = req.ApiKey ?? defaults?.ApiKey });
@@ -1003,11 +1074,19 @@ public sealed partial class DurableWorkflow : IDisposable
         return client.WorkflowReconcileClaim(r with { Handle = Handle, WorkflowId = string.IsNullOrEmpty(r.WorkflowId) ? WorkflowId : r.WorkflowId });
     }
 
-    /// <summary>Calls Rust operation 'persistence.workflow.steps'. Returns the response's 'steps' field.</summary>
-    public IReadOnlyList<PersistenceWorkflowStepsResponseStepsItem> Steps() => client.PersistenceWorkflowSteps(new PersistenceWorkflowStepsRequest { Handle = Handle, WorkflowId = WorkflowId }).Steps;
+    /// <summary>Calls Rust operation 'persistence.workflow.steps'. The handle member of req is set by the facade. Returns the response's 'steps' field.</summary>
+    public IReadOnlyList<PersistenceWorkflowStepsResponseStepsItem> Steps(PersistenceWorkflowStepsRequest? req = null)
+    {
+        var r = req ?? new PersistenceWorkflowStepsRequest();
+        return client.PersistenceWorkflowSteps(r with { Handle = Handle, WorkflowId = r.WorkflowId ?? WorkflowId }).Steps;
+    }
 
-    /// <summary>Calls Rust operation 'persistence.workflow.steps'. Returns the response's 'execution_claims' field.</summary>
-    public IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem> ExecutionClaims() => client.PersistenceWorkflowSteps(new PersistenceWorkflowStepsRequest { Handle = Handle, WorkflowId = WorkflowId }).ExecutionClaims;
+    /// <summary>Calls Rust operation 'persistence.workflow.steps'. The handle member of req is set by the facade. Returns the response's 'execution_claims' field.</summary>
+    public IReadOnlyList<PersistenceWorkflowStepsResponseExecutionClaimsItem> ExecutionClaims(PersistenceWorkflowStepsRequest? req = null)
+    {
+        var r = req ?? new PersistenceWorkflowStepsRequest();
+        return client.PersistenceWorkflowSteps(r with { Handle = Handle, WorkflowId = r.WorkflowId ?? WorkflowId }).ExecutionClaims;
+    }
 
     /// <summary>Runs ish_ffi_workflow_callback_step_run with req (the handle and constructor members filled in); execute serves the step.</summary>
     public WorkflowCallbackStepRunResponse RunHostStep(WorkflowCallbackStepRunRequest req, Func<JsonElement, object?> execute) => client.WorkflowCallbackStepRunHandler(req with { Handle = Handle, WorkflowId = string.IsNullOrEmpty(req.WorkflowId) ? WorkflowId : req.WorkflowId }, execute);
@@ -1020,14 +1099,21 @@ public sealed partial class DurableWorkflow : IDisposable
     public async Task<WorkflowCallbackStepRunResponse> RunHostStepAsync(WorkflowCallbackStepRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, CancellationToken cancellationToken = default) =>
         (await client.WorkflowCallbackStepRunHandlerAsync(req with { Handle = Handle, WorkflowId = string.IsNullOrEmpty(req.WorkflowId) ? WorkflowId : req.WorkflowId }, execute, cancellationToken).ConfigureAwait(false));
 
+    /// <summary>RunHostStepAsync with a synchronous execute, on the thread pool; cancellationToken cancels the run in Rust.</summary>
+    public Task<WorkflowCallbackStepRunResponse> RunHostStepAsync(WorkflowCallbackStepRunRequest req, Func<JsonElement, object?> execute, CancellationToken cancellationToken = default) =>
+        RunHostStepAsync(req, (input, _) => ValueTask.FromResult(execute(input)), cancellationToken);
+
     private readonly WorkflowGraphBuilder _graph = new();
     private readonly Dictionary<string, AsyncStepHandler> _steps = new(StringComparer.Ordinal);
 
-    private string Register(string id, AsyncStepHandler handler)
+    private DurableWorkflow Node(string id, GraphNodeKind kind, AsyncStepHandler handler, WorkflowStepOptions? options, Func<GraphNode, GraphNode> fields)
     {
         ArgumentNullException.ThrowIfNull(handler);
         lock (_steps) _steps[id] = handler;
-        return id;
+        var node = new GraphNode { Id = id, Kind = kind, Handler = id, MaxVisits = options?.MaxVisits,
+            RequiresApproval = options?.RequiresApproval, Compensate = options?.Compensate, OutputKey = options?.OutputKey };
+        _graph.AddNode(fields(node));
+        return this;
     }
 
     private static AsyncStepHandler Inline(Func<JsonElement, object?> handler) =>
@@ -1036,59 +1122,42 @@ public sealed partial class DurableWorkflow : IDisposable
     private static AsyncStepHandler Inline(Func<JsonElement, CancellationToken, ValueTask<object?>> handler) =>
         handler is null ? null! : (_, input, token) => handler(input, token);
 
-    private static Func<GraphNode, GraphNode> Join(Func<GraphNode, GraphNode>? configure) => node => configure is null ? node with { Join = true } : configure(node with { Join = true });
-
     /// <summary>The graph assembled so far.</summary>
     public WorkflowGraph Graph => _graph.Build();
 
     /// <summary>Sets the entry node.</summary>
     public DurableWorkflow Entry(string stepId) { _graph.Entry(stepId); return this; }
 
-    /// <summary>Appends a step node served by the handler registered (or passed to Run) under handler.</summary>
-    public DurableWorkflow AddStep(string id, string handler, Func<GraphNode, GraphNode>? configure = null) { _graph.AddStep(id, handler, configure); return this; }
+    /// <summary>Appends a step node served by a callback, registered under the node id.</summary>
+    public DurableWorkflow AddStep(string id, Func<JsonElement, object?> handler, WorkflowStepOptions? options = null) => Node(id, GraphNodeKind.Step, Inline(handler), options, node => node);
 
-    /// <summary>Appends a step node served by an inline callback, registered under the node id.</summary>
-    public DurableWorkflow AddStep(string id, Func<JsonElement, object?> handler, Func<GraphNode, GraphNode>? configure = null) => AddStep(id, Register(id, Inline(handler)), configure);
+    /// <summary>Appends a join step node (Join = true) served by a callback.</summary>
+    public DurableWorkflow AddJoinStep(string id, Func<JsonElement, object?> handler, WorkflowStepOptions? options = null) =>
+        Node(id, GraphNodeKind.Step, Inline(handler), options, node => node with { Join = true });
 
-    /// <summary>Appends a step node served by an asynchronous inline callback, registered under the node id.</summary>
-    public DurableWorkflow AddStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, Func<GraphNode, GraphNode>? configure = null) => AddStep(id, Register(id, Inline(handler)), configure);
+    /// <summary>Appends a map_fan_out node served by a callback over the items at itemsPath, collecting results under outputKey.</summary>
+    public DurableWorkflow AddMapStep(string id, Func<JsonElement, object?> handler, string itemsPath, string outputKey, long? maxConcurrency = null, WorkflowStepOptions? options = null) =>
+        Node(id, GraphNodeKind.MapFanOut, Inline(handler), options, node => node with { ItemsPath = itemsPath, OutputKey = options?.OutputKey ?? outputKey, MaxConcurrency = maxConcurrency });
 
-    /// <summary>Appends a join step node (Join = true).</summary>
-    public DurableWorkflow AddJoinStep(string id, string handler, Func<GraphNode, GraphNode>? configure = null) => AddStep(id, handler, Join(configure));
+    /// <summary>Appends a step node served by an asynchronous callback, registered under the node id.</summary>
+    public DurableWorkflow AddStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, WorkflowStepOptions? options = null) => Node(id, GraphNodeKind.Step, Inline(handler), options, node => node);
 
-    /// <summary>Appends a join step node served by an inline callback.</summary>
-    public DurableWorkflow AddJoinStep(string id, Func<JsonElement, object?> handler, Func<GraphNode, GraphNode>? configure = null) => AddStep(id, handler, Join(configure));
+    /// <summary>Appends a join step node (Join = true) served by an asynchronous callback.</summary>
+    public DurableWorkflow AddJoinStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, WorkflowStepOptions? options = null) =>
+        Node(id, GraphNodeKind.Step, Inline(handler), options, node => node with { Join = true });
 
-    /// <summary>Appends a join step node served by an asynchronous inline callback.</summary>
-    public DurableWorkflow AddJoinStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, Func<GraphNode, GraphNode>? configure = null) => AddStep(id, handler, Join(configure));
-
-    /// <summary>Appends a map_fan_out node over the items at itemsPath, collecting results under outputKey.</summary>
-    public DurableWorkflow AddMapStep(string id, string handler, string itemsPath, string outputKey, long? maxConcurrency = null, Func<GraphNode, GraphNode>? configure = null)
-    {
-        _graph.AddMapFanOut(id, handler, node =>
-        {
-            node = node with { ItemsPath = itemsPath, OutputKey = outputKey, MaxConcurrency = maxConcurrency ?? node.MaxConcurrency };
-            return configure is null ? node : configure(node);
-        });
-        return this;
-    }
-
-    /// <summary>AddMapStep with an inline callback, registered under the node id.</summary>
-    public DurableWorkflow AddMapStep(string id, Func<JsonElement, object?> handler, string itemsPath, string outputKey, long? maxConcurrency = null, Func<GraphNode, GraphNode>? configure = null) =>
-        AddMapStep(id, Register(id, Inline(handler)), itemsPath, outputKey, maxConcurrency, configure);
-
-    /// <summary>AddMapStep with an asynchronous inline callback, registered under the node id.</summary>
-    public DurableWorkflow AddMapStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, string itemsPath, string outputKey, long? maxConcurrency = null, Func<GraphNode, GraphNode>? configure = null) =>
-        AddMapStep(id, Register(id, Inline(handler)), itemsPath, outputKey, maxConcurrency, configure);
+    /// <summary>Appends a map_fan_out node served by an asynchronous callback over the items at itemsPath, collecting results under outputKey.</summary>
+    public DurableWorkflow AddMapStep(string id, Func<JsonElement, CancellationToken, ValueTask<object?>> handler, string itemsPath, string outputKey, long? maxConcurrency = null, WorkflowStepOptions? options = null) =>
+        Node(id, GraphNodeKind.MapFanOut, Inline(handler), options, node => node with { ItemsPath = itemsPath, OutputKey = options?.OutputKey ?? outputKey, MaxConcurrency = maxConcurrency });
 
     /// <summary>Adds an edge.</summary>
     public DurableWorkflow AddEdge(string from, string to) { _graph.AddEdge(from, to); return this; }
 
     /// <summary>Adds parallel edges from one node.</summary>
-    public DurableWorkflow AddParallelEdges(string from, params string[] targets) { _graph.AddParallelEdge(from, targets); return this; }
+    public DurableWorkflow AddParallel(string from, params string[] targets) { _graph.AddParallelEdge(from, targets); return this; }
 
     /// <summary>Sets the conditional edges of a node: Rust evaluates the branches in order and falls back to defaultTo.</summary>
-    public DurableWorkflow AddConditionalEdges(string from, IReadOnlyList<ConditionalBranch> branches, string defaultTo)
+    public DurableWorkflow AddConditional(string from, IReadOnlyList<ConditionalBranch> branches, string defaultTo)
     { _graph.SetConditionalEdge(from, new ConditionalEdges { Branches = branches, Default = defaultTo }); return this; }
 
     /// <summary>Sets the reducer of a state field.</summary>
@@ -1104,29 +1173,38 @@ public sealed partial class DurableWorkflow : IDisposable
     public WorkflowGraphValidateResponse Validate() => client.WorkflowGraphValidate(new WorkflowGraphValidateRequest { Graph = _graph.Build() });
 
     /// <summary>Sent as the run's raise_on_pending_approval (null: Rust's default). When true, a run Rust pauses for approval fails with code approval_required (ApprovalRequiredException, Rust's text and details) instead of returning status 'pending_approval'.</summary>
-    public bool? RaiseOnPendingApproval { get; set; }
+    public DurableWorkflow RaiseOnPendingApproval(bool? enabled) { _raiseOnPendingApproval = enabled; return this; }
 
-    private WorkflowGraphRunResponse RunGraph(object? initialState, AsyncStepHandler? fallback, CancellationToken cancellationToken)
+    private bool? _raiseOnPendingApproval;
+
+    private WorkflowGraphRunResponse RunGraph(object? initialState, CancellationToken cancellationToken)
     {
         Dictionary<string, AsyncStepHandler> steps;
         lock (_steps) steps = new(_steps, StringComparer.Ordinal);
-        var response = client.WorkflowGraphRunHandlers(new WorkflowGraphRunRequest { Graph = _graph.Build(), InitialState = initialState, Handle = Handle, WorkflowId = WorkflowId, RaiseOnPendingApproval = RaiseOnPendingApproval },
-            steps, fallback, cancellationToken);
+        var response = client.WorkflowGraphRunHandlers(new WorkflowGraphRunRequest { Graph = _graph.Build(), InitialState = initialState, Handle = Handle, WorkflowId = WorkflowId, RaiseOnPendingApproval = _raiseOnPendingApproval },
+            steps, null, cancellationToken);
         return response;
     }
 
-    /// <summary>Runs the graph: steps go to the inline callbacks, then to fallback. cancellationToken cancels the run in Rust before its next step.</summary>
-    public WorkflowGraphRunResponse Run(object? initialState, StepHandler? fallback = null, CancellationToken cancellationToken = default) =>
-        RunGraph(initialState, fallback is null ? null : (name, input, _) => ValueTask.FromResult(fallback(name, input)), cancellationToken);
+    /// <summary>Runs the graph: each node's callback serves it. cancellationToken cancels the run in Rust before its next step.</summary>
+    public WorkflowGraphRunResponse Run(object? initialState, CancellationToken cancellationToken = default) => RunGraph(initialState, cancellationToken);
 
-    /// <summary>Run with an asynchronous fallback, on the thread pool; cancellationToken reaches every step and cancels the run in Rust.</summary>
-    public Task<WorkflowGraphRunResponse> RunAsync(object? initialState, AsyncStepHandler? fallback = null, CancellationToken cancellationToken = default) =>
-        Task.Run(() => RunGraph(initialState, fallback, cancellationToken), CancellationToken.None);
+    /// <summary>Run on the thread pool; cancellationToken reaches every step and cancels the run in Rust.</summary>
+    public Task<WorkflowGraphRunResponse> RunAsync(object? initialState, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RunGraph(initialState, cancellationToken), CancellationToken.None);
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class EvaluationClient(IshClient client)
+public sealed partial class EvaluationClient
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public EvaluationClient(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'eval.parse_jsonl'. Returns the response's 'cases' field.</summary>
     public IReadOnlyList<EvalParseJsonlResponseCasesItem> ParseJsonl(EvalParseJsonlRequest req) => client.EvalParseJsonl(req).Cases;
@@ -1318,8 +1396,16 @@ public sealed partial class GuardrailChecker : IDisposable
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class HttpServerPolicy(IshClient client)
+public sealed partial class HttpServerPolicy
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public HttpServerPolicy(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'server.validate_bind'.</summary>
     public ServerValidateBindResponse ValidateBind(ServerValidateBindRequest? req = null) => client.ServerValidateBind((req ?? new ServerValidateBindRequest()));
@@ -1328,7 +1414,7 @@ public sealed partial class HttpServerPolicy(IshClient client)
     public ServerValidateRequestResponse ValidateRequest(ServerValidateRequestRequest? req = null) => client.ServerValidateRequest((req ?? new ServerValidateRequestRequest()));
 
     /// <summary>Calls Rust operation 'server.route'.</summary>
-    public ServerRouteResponse PlanRoute(ServerRouteRequest req) => client.ServerRoute(req);
+    public HttpRoutePlan PlanRoute(ServerRouteRequest req) => client.ServerRoute(req);
 
     /// <summary>Calls Rust operation 'server.response_plan'.</summary>
     public ServerResponsePlanResponse ResponsePlan(ServerResponsePlanRequest? req = null) => client.ServerResponsePlan((req ?? new ServerResponsePlanRequest()));
@@ -1522,7 +1608,7 @@ public sealed partial class MetricsInterceptor : IDisposable
     private int _disposed;
 
     /// <summary>Calls Rust operation 'metrics.create' and owns the returned handle.</summary>
-    public MetricsInterceptor(IshClient client, MetricsCreateRequest? req = null) : this(client, client.MetricsCreate((req ?? new MetricsCreateRequest())).Handle)
+    public MetricsInterceptor(IshClient client) : this(client, client.MetricsCreate(new MetricsCreateRequest()).Handle)
     {
     }
 
@@ -1576,8 +1662,16 @@ public sealed partial class MetricsInterceptor : IDisposable
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ModelProviders(IshClient client)
+public sealed partial class ModelProviders
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public ModelProviders(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'model.config'. Returns the response's 'config' field.</summary>
     public ModelConfig Anthropic(ModelConfigRequest? req = null) => client.ModelConfig((req ?? new ModelConfigRequest()) with { Provider = ModelConfigRequestProvider.Anthropic }).Config;
@@ -1942,7 +2036,7 @@ public sealed partial class Plan : IDisposable
     private int _disposed;
 
     /// <summary>Calls Rust operation 'plan.create' and owns the returned handle.</summary>
-    public Plan(IshClient client, PlanCreateRequest? req = null) : this(client, client.PlanCreate((req ?? new PlanCreateRequest())).Handle)
+    public Plan(IshClient client) : this(client, client.PlanCreate(new PlanCreateRequest()).Handle)
     {
     }
 
@@ -1987,7 +2081,7 @@ public sealed partial class ProgressiveContext : IDisposable
     private readonly bool _owned;
     private int _disposed;
 
-    /// <summary>Uses the handle context owns; Dispose leaves it open.</summary>
+    /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>
     public ProgressiveContext(ContextStore context, string? defaultKey = null)
         : this((context ?? throw new ArgumentNullException(nameof(context))).Client, context.Handle, false, defaultKey)
     {
@@ -2032,16 +2126,32 @@ public sealed partial class ProgressiveContext : IDisposable
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class PromptAssembler(IshClient client)
+public sealed partial class PromptAssembler
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public PromptAssembler(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'prompt.assemble'. Returns the response's 'prompt' field.</summary>
     public string Assemble(PromptAssembleRequest? req = null) => client.PromptAssemble((req ?? new PromptAssembleRequest())).Prompt;
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class PromptCache(IshClient client)
+public sealed partial class PromptCache
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public PromptCache(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'model.cacheable_text'. Returns the response's 'block' field.</summary>
     public ModelCacheableTextResponseBlock MarkCacheableText(ModelCacheableTextRequest req) => client.ModelCacheableText(req).Block;
@@ -2051,16 +2161,27 @@ public sealed partial class PromptCache(IshClient client)
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class RemoteAgent(IshClient client, string url, string? apiKey = null, double? timeout = null)
+public sealed partial class RemoteAgent
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public RemoteAgent(IshClient client, string url, string? apiKey = null, double? timeout = null)
+    {
+        this.client = client;
+        Url = url;
+        ApiKey = apiKey;
+        Timeout = timeout;
+    }
+
     /// <summary>The 'url' member every request gets unless it sets its own.</summary>
-    public string Url { get; } = url;
+    public string Url { get; }
 
     /// <summary>The 'api_key' member every request gets unless it sets its own.</summary>
-    public string? ApiKey { get; } = apiKey;
+    public string? ApiKey { get; }
 
     /// <summary>The 'timeout' member every request gets unless it sets its own.</summary>
-    public double? Timeout { get; } = timeout;
+    public double? Timeout { get; }
 
 
     /// <summary>Calls Rust operation 'remote_agent.run'. Returns the response's 'result' field.</summary>
@@ -2196,7 +2317,7 @@ public sealed partial class Sandbox : IDisposable
     public SandboxProcessFormatResponse FormatProcessOutput(SandboxProcessFormatRequest? req = null) => client.SandboxProcessFormat((req ?? new SandboxProcessFormatRequest()));
 
     /// <summary>Calls Rust operation 'sandbox.process.execute'. The handle member of req is set by the facade.</summary>
-    public SandboxProcessExecuteResponse ExecuteProcess(SandboxProcessExecuteRequest req) => client.SandboxProcessExecute(req with { Handle = Handle });
+    public ProcessExecution ExecuteProcess(SandboxProcessExecuteRequest req) => client.SandboxProcessExecute(req with { Handle = Handle });
 
     /// <summary>Calls Rust operation 'sandbox.assess'.</summary>
     public SandboxAssessResponse AssessProfile(SandboxAssessRequest req) => client.SandboxAssess(req);
@@ -2340,8 +2461,16 @@ public sealed partial class SecretMasker : IDisposable
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class SecurityClient(IshClient client)
+public sealed partial class SecurityClient
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public SecurityClient(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'security.sanitize'. Returns the response's 'sanitized' field.</summary>
     public string Sanitize(SecuritySanitizeRequest? req = null) => client.SecuritySanitize((req ?? new SecuritySanitizeRequest())).Sanitized;
@@ -2360,7 +2489,7 @@ public sealed partial class SkillCatalog : IDisposable
     private int _disposed;
 
     /// <summary>Calls Rust operation 'skills.create' and owns the returned handle.</summary>
-    public SkillCatalog(IshClient client, SkillsCreateRequest? req = null) : this(client, client.SkillsCreate((req ?? new SkillsCreateRequest())).Handle)
+    public SkillCatalog(IshClient client) : this(client, client.SkillsCreate(new SkillsCreateRequest()).Handle)
     {
     }
 
@@ -2389,7 +2518,7 @@ public sealed partial class SkillCatalog : IDisposable
     public void Register(SkillsRegisterRequest? req = null) => client.SkillsRegister((req ?? new SkillsRegisterRequest()) with { Handle = Handle });
 
     /// <summary>Calls Rust operation 'skills.add_search_path'. The handle member of req is set by the facade.</summary>
-    public SkillsAddSearchPathResponse AddSearchPath(SkillsAddSearchPathRequest? req = null) => client.SkillsAddSearchPath((req ?? new SkillsAddSearchPathRequest()) with { Handle = Handle });
+    public SkillLoadResult AddSearchPath(SkillsAddSearchPathRequest? req = null) => client.SkillsAddSearchPath((req ?? new SkillsAddSearchPathRequest()) with { Handle = Handle });
 
     /// <summary>Calls Rust operation 'skills.remove'. The handle member of req is set by the facade. Returns the response's 'removed' field: false when no such skill.</summary>
     public bool Remove(SkillsRemoveRequest? req = null) => client.SkillsRemove((req ?? new SkillsRemoveRequest()) with { Handle = Handle }).Removed;
@@ -2413,7 +2542,7 @@ public sealed partial class SkillCatalog : IDisposable
     public SkillsActivationFormatResponse FormatActivation(SkillsActivationFormatRequest? req = null) => client.SkillsActivationFormat((req ?? new SkillsActivationFormatRequest()));
 
     /// <summary>Calls Rust operation 'skills.activate'. The handle member of req is set by the facade.</summary>
-    public SkillsActivateResponse Activate(SkillsActivateRequest req) => client.SkillsActivate(req with { Handle = Handle });
+    public SkillActivation Activate(SkillsActivateRequest req) => client.SkillsActivate(req with { Handle = Handle });
 
     /// <summary>Calls Rust operation 'skills.active'. Returns the response's 'active_skills' field.</summary>
     public IReadOnlyList<string> ActiveSkills() => client.SkillsActive(new SkillsActiveRequest { Handle = Handle }).ActiveSkills;
@@ -2444,8 +2573,16 @@ public sealed partial class SkillCatalog : IDisposable
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class SubagentSupport(IshClient client)
+public sealed partial class SubagentSupport
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public SubagentSupport(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'subagent.task.schema'.</summary>
     public SubagentTaskSchemaResponse TaskSchema(SubagentTaskSchemaRequest? req = null) => client.SubagentTaskSchema((req ?? new SubagentTaskSchemaRequest()));
@@ -2461,8 +2598,16 @@ public sealed partial class SubagentSupport(IshClient client)
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class ToolDefinitions(IshClient client)
+public sealed partial class ToolDefinitions
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public ToolDefinitions(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'tool.openai_tool'. Returns the response's 'tool' field.</summary>
     public ToolOpenaiToolResponseTool ToOpenaiTool(ToolOpenaiToolRequest req) => client.ToolOpenaiTool(req).Tool;
@@ -2475,7 +2620,7 @@ public sealed partial class TransactionalSideEffect : IDisposable
     private readonly bool _owned;
     private int _disposed;
 
-    /// <summary>Uses the handle persistence owns; Dispose leaves it open.</summary>
+    /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>
     public TransactionalSideEffect(PersistenceStore persistence)
         : this((persistence ?? throw new ArgumentNullException(nameof(persistence))).Client, persistence.Handle, false)
     {
@@ -2509,11 +2654,12 @@ public sealed partial class TransactionalSideEffect : IDisposable
     {
         ArgumentNullException.ThrowIfNull(execute);
         var handlers = new Dictionary<string, AsyncStepHandler>();
-        var registered = new List<string> { req.ToolName };
+        var listed = req.RegisteredHandlers is not null;
+        var registered = listed ? new List<string>(req.RegisteredHandlers!) : new List<string> { req.ToolName };
         if (statusLookup is not null)
         {
             handlers["__ish_status_lookup"] = (_, input, token) => statusLookup(input, token);
-            registered.Add("__ish_status_lookup");
+            if (!listed) registered.Add("__ish_status_lookup");
         }
         var payload = IshJson.Bytes((req with { Handle = Handle }) with { RegisteredHandlers = registered.ToArray() });
         return IshClient.Decode<JsonElement>(client.Complete(IshClient.Steps(handlers, (_, input, token) => execute(input, token)), cancellationToken,
@@ -2523,11 +2669,23 @@ public sealed partial class TransactionalSideEffect : IDisposable
     /// <summary>Execute with asynchronous callbacks, on the thread pool.</summary>
     public Task<JsonElement> ExecuteAsync(TransactionalSideEffectRunRequest req, Func<JsonElement, CancellationToken, ValueTask<object?>> execute, Func<JsonElement, CancellationToken, ValueTask<object?>>? statusLookup = null, CancellationToken cancellationToken = default) =>
         Task.Run(() => Execute(req, execute, statusLookup, cancellationToken), CancellationToken.None);
+
+    /// <summary>ExecuteAsync with synchronous callbacks, on the thread pool; cancellationToken cancels the run in Rust.</summary>
+    public Task<JsonElement> ExecuteAsync(TransactionalSideEffectRunRequest req, Func<JsonElement, object?> execute, Func<JsonElement, object?>? statusLookup = null, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(req, (input, _) => ValueTask.FromResult(execute(input)), statusLookup is null ? null : new Func<JsonElement, CancellationToken, ValueTask<object?>>((input, _) => ValueTask.FromResult(statusLookup(input))), cancellationToken);
 }
 
 /// <summary>Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It holds no Rust handle.</summary>
-public sealed partial class WebTools(IshClient client)
+public sealed partial class WebTools
 {
+    private readonly IshClient client;
+
+    /// <summary>The facade over the client.</summary>
+    public WebTools(IshClient client)
+    {
+        this.client = client;
+    }
+
 
     /// <summary>Calls Rust operation 'web.fetch_page'. Returns the response's 'output' field.</summary>
     public string FetchPage(WebFetchPageRequest req) => client.WebFetchPage(req).Output;

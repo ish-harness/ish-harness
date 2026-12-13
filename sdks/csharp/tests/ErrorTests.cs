@@ -36,7 +36,7 @@ public static class ErrorTests
             var typeName = entry.Value.GetProperty("type").GetString() + "Exception";
             var type = typeof(IshException).Assembly.GetType($"Ish.Harness.{typeName}") ?? throw new CheckFailed($"no type {typeName} for {entry.Name}");
             Check.That(type.IsSubclassOf(typeof(IshException)), $"{typeName} derives from IshException");
-            var declared = (IReadOnlyList<string>)type.GetField("Codes")!.GetValue(null)!;
+            var declared = (IReadOnlyList<string>)type.GetField("Codes", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
             Check.That(declared.Contains(entry.Name), $"{typeName}.Codes lists {entry.Name}");
             var error = FromEnvelope($$$"""{"ok":false,"error":"boom {{{entry.Name}}}","code":"{{{entry.Name}}}","details":{"callback_kind":"tool","callback_name":"t"}}""");
             Check.Equal(type, error.GetType(), $"type of code {entry.Name}");
@@ -70,10 +70,10 @@ public static class ErrorTests
     public static void ApprovalRequiredFromAnAgentRunCarriesAllSixFields()
     {
         using var client = new IshClient();
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             AgentName = "cs-approval", SystemPrompt = "x", UserPrompt = "deploy it",
-            Tools = [new AgentTool { Name = "deploy", Description = "Deploys", RequiresApproval = true, ExecuteAsync = (_, _) => ValueTask.FromResult<object?>("deployed") }],
+            Tools = [new Tool { Name = "deploy", Description = "Deploys", RequiresApproval = true, ExecuteAsync = (_, _) => ValueTask.FromResult<object?>("deployed") }],
         };
         var error = Check.Throws<ApprovalRequiredException>(() => PortSupport.RunMockModel(client, request,
             step => step == 0 ? PortSupport.MockToolCall("deploy", new { target = "prod" }) : PortSupport.MockFinal("never")), "approval");
@@ -100,7 +100,7 @@ public static class ErrorTests
     public static void BudgetExceededFromAnAgentRunIsTyped()
     {
         using var client = new IshClient();
-        var request = new AgentRunRequest { AgentName = "cs-budget", SystemPrompt = "x", UserPrompt = "go", MaxTotalTokens = 1, OnBudgetExceeded = "raise" };
+        var request = new AgentRequest { AgentName = "cs-budget", SystemPrompt = "x", UserPrompt = "go", MaxTotalTokens = 1, OnBudgetExceeded = "raise" };
         var error = Check.Throws<BudgetExceededException>(() => PortSupport.RunMockModel(client, request, _ => PortSupport.MockFinal("done")), "budget");
         Check.Equal("budget_exceeded", error.Code, "code");
         Check.That(error.Reason?.Contains("Token budget", StringComparison.Ordinal) == true, $"reason: {error.Reason}");
@@ -112,7 +112,7 @@ public static class ErrorTests
     public static void DefaultTraceIdIsTrPlus32Hex()
     {
         using var client = new IshClient();
-        var (result, _) = PortSupport.RunMockModel(client, new AgentRunRequest { AgentName = "cs-trace", SystemPrompt = "x", UserPrompt = "hi" },
+        var (result, _) = PortSupport.RunMockModel(client, new AgentRequest { AgentName = "cs-trace", SystemPrompt = "x", UserPrompt = "hi" },
             _ => PortSupport.MockFinal("done"));
         var traceId = result.GetProperty("trace_id").GetString() ?? "";
         Check.That(Regex.IsMatch(traceId, "^tr_[0-9a-f]{32}$"), $"trace id: {traceId}");
@@ -177,10 +177,10 @@ public static class ErrorTests
     public static void ARecoveredToolFailureIsNotAttached()
     {
         using var client = new IshClient();
-        var request = new AgentRunRequest
+        var request = new AgentRequest
         {
             AgentName = "cs-recovered", SystemPrompt = "x", UserPrompt = "go", MaxTotalTokens = 3, OnBudgetExceeded = "raise",
-            Tools = [new AgentTool { Name = "flaky", Description = "Fails", ExecuteAsync = (_, _) => throw new HostFailed("tool exploded") }],
+            Tools = [new Tool { Name = "flaky", Description = "Fails", ExecuteAsync = (_, _) => throw new HostFailed("tool exploded") }],
         };
         // The tool failure is shown to the model (recovered); the run then fails on its budget, which no callback caused.
         var error = Check.Throws<BudgetExceededException>(() => PortSupport.RunMockModel(client, request,

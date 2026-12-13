@@ -36,10 +36,10 @@ func plain(v any) any {
 
 // enginePolicy is a host policy engine that records each request and answers with answer.
 func enginePolicy(seen *[]any, answer func(args map[string]any) any) gen.HostHandler {
-	return func(_ context.Context, args map[string]any) (any, error) {
+	return gen.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
 		*seen = append(*seen, plain(args))
 		return answer(args), nil
-	}
+	})
 }
 
 func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, error) {
@@ -235,7 +235,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 			return nil, err
 		}
 		defer policy.Close()
-		masker, _, err := c.SecurityMaskerCreateHandle(gen.SecurityMaskerCreateRequest{})
+		masker, err := gen.NewSecretMasker(c, gen.SecurityMaskerCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -267,18 +267,18 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		var denialMessage any
 		var ishErr *gen.Error
 		if errors.As(denial, &ishErr) {
-			denialMessage = ishErr.Message
+			denialMessage = ishErr.Error()
 		}
 		registered, err := masker.Register(gen.SecurityMaskerRegisterRequest{Secret: ref("hunter2-secret")})
 		if err != nil {
 			return nil, err
 		}
-		reference := registered.Reference
-		unmasked, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.ID, Value: map[string]any{"a": reference, "b": []any{reference}}}, nil)
+		reference := registered
+		unmasked, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.Handle, Value: map[string]any{"a": reference, "b": []any{reference}}}, nil)
 		if err != nil {
 			return nil, err
 		}
-		unmaskedEngine, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.ID, Value: map[string]any{"a": reference}},
+		unmaskedEngine, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.Handle, Value: map[string]any{"a": reference}},
 			enginePolicy(&seenUnmask, func(map[string]any) any { return map[string]any{"allowed": true, "sanitized_payload": "[engine]"} }))
 		if err != nil {
 			return nil, err

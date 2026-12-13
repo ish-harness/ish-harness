@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param basePayload Fixed handle and tool_name merged over the model's arguments.
+ * @param description the description member
+ * @param name the name member
+ * @param operation Always async_fleet.tool_action: agent.run runs the tool in Rust.
+ * @param parameters the parameters member
+ * @param resultTextField the result_text_field member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncFleetToolDefinitionsResponseToolsItem(
     @JsonProperty("base_payload") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> basePayload,
@@ -15,12 +24,20 @@ public record AsyncFleetToolDefinitionsResponseToolsItem(
     @JsonProperty("parameters") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> parameters,
     @JsonProperty("result_text_field") @JsonInclude(JsonInclude.Include.ALWAYS) String resultTextField
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.basePayload = basePayload;
@@ -41,36 +58,79 @@ public record AsyncFleetToolDefinitionsResponseToolsItem(
     private Map<String, Object> parameters = Map.of();
     private String resultTextField = "";
 
+    private Builder() {}
+
+    /**
+     * Sets basePayload.
+     *
+     * @param value Fixed handle and tool_name merged over the model's arguments.
+     * @return this builder
+     */
     public Builder basePayload(Map<String, Object> value) {
       this.basePayload = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value the description member
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value Always async_fleet.tool_action: agent.run runs the tool in Rust.
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets parameters.
+     *
+     * @param value the parameters member
+     * @return this builder
+     */
     public Builder parameters(Map<String, Object> value) {
       this.parameters = value;
       return this;
     }
 
+    /**
+     * Sets resultTextField.
+     *
+     * @param value the result_text_field member
+     * @return this builder
+     */
     public Builder resultTextField(String value) {
       this.resultTextField = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetToolDefinitionsResponseToolsItem.
+     *
+     * @return the value
+     */
     public AsyncFleetToolDefinitionsResponseToolsItem build() {
       return new AsyncFleetToolDefinitionsResponseToolsItem(basePayload, description, name, operation, parameters, resultTextField);
     }

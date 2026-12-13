@@ -193,7 +193,7 @@ public sealed class RunnerCheckpointStore : IDisposable
 }
 
 /// <summary>Adapter over the generated ContextStore facade (and the typed context file/tool operations).</summary>
-public sealed class ContextStore : IDisposable, IAgentContext
+public sealed class ContextStore : IDisposable
 {
     private readonly IshClient _client;
     internal readonly Gen.ContextStore F;
@@ -258,8 +258,8 @@ public sealed class ContextStore : IDisposable, IAgentContext
 
     public string ListFormatted() => F.ListFormatted();
 
-    public IReadOnlyList<AgentTool> AgentTools(string? agentName = null, string? defaultKey = null) =>
-        AgentTool.FromDescriptors(_client.G.ContextAgentTools(new ContextAgentToolsRequest
+    public IReadOnlyList<Tool> AgentTools(string? agentName = null, string? defaultKey = null) =>
+        Tool.FromDescriptors(_client.G.ContextAgentTools(new ContextAgentToolsRequest
         {
             Handle = Handle, AgentName = agentName, DefaultKey = defaultKey, StorageDir = StorageDirectory,
         }).Tools);
@@ -331,8 +331,8 @@ public sealed class MemoryStore : IDisposable
     public string RecallFormatted(string query, string? scope = null) => F.RecallFormatted(new MemoryRecallRequest { Query = query, Scope = scope });
     public string GetSystemPromptBlock() => F.GetSystemPromptBlock();
 
-    public IReadOnlyList<AgentTool> AgentTools() =>
-        AgentTool.FromDescriptors(_client.G.MemoryAgentTools(new MemoryAgentToolsRequest { Handle = F.Handle }).Tools);
+    public IReadOnlyList<Tool> AgentTools() =>
+        Tool.FromDescriptors(_client.G.MemoryAgentTools(new MemoryAgentToolsRequest { Handle = F.Handle }).Tools);
 
     public void Clear() => F.Clear();
     public void Dispose() => F.Dispose();
@@ -377,14 +377,14 @@ public sealed class SkillCatalog : IDisposable
         try { format = J.En<SkillsPromptRequestCatalogFormat>(catalogFormat); }
         catch (JsonException)
         {
-            return _client.Call(Ops.SkillsPrompt, new { handle = F.Handle, max_items = maxItems, catalog_format = catalogFormat })
+            return _client.Call("skills.prompt", new { handle = F.Handle, max_items = maxItems, catalog_format = catalogFormat })
                 .GetProperty("prompt").GetString()!;
         }
         return F.GetCatalogPrompt(new SkillsPromptRequest { MaxItems = maxItems, CatalogFormat = format });
     }
 
-    public IReadOnlyList<AgentTool> AgentTools(int? maxActive = null) =>
-        AgentTool.FromDescriptors(_client.G.SkillsAgentTools(new SkillsAgentToolsRequest { Handle = F.Handle, MaxActive = maxActive }).Tools);
+    public IReadOnlyList<Tool> AgentTools(int? maxActive = null) =>
+        Tool.FromDescriptors(_client.G.SkillsAgentTools(new SkillsAgentToolsRequest { Handle = F.Handle, MaxActive = maxActive }).Tools);
 
     public SkillActivation ActivateCurrent(string name, int? maxActive = null)
     {
@@ -412,18 +412,18 @@ public sealed class SkillCatalog : IDisposable
 /// <summary>Adapter over the generated DataObjectHandle.</summary>
 public sealed class ObjectTable : IDisposable
 {
-    private readonly DataObjectHandle _h;
-    public ObjectTable(IshClient client) => _h = client.G.DataObjectCreateHandle();
+    private readonly RawHandle _h;
+    public ObjectTable(IshClient client) => _h = RawHandle.Open(client.G, "DataObjectCreate");
     public string GetHandle() => _h.Id;
-    public int Count => (int)_h.Len().Count;
-    public string Store(string text) => _h.Store(new DataObjectStoreRequest { Text = text }).Reference;
-    public string Store(byte[] bytes) => _h.Store(new DataObjectStoreRequest { Bytes = bytes.Select(value => (long)value).ToArray() }).Reference;
+    public int Count => (int)_h.Call("Len").Count;
+    public string Store(string text) => _h.Call("Store", new DataObjectStoreRequest { Text = text }).Reference;
+    public string Store(byte[] bytes) => _h.Call("Store", new DataObjectStoreRequest { Bytes = bytes.Select(value => (long)value).ToArray() }).Reference;
     public byte[]? Get(string reference) =>
-        _h.Get(new DataObjectGetRequest { Reference = reference }).Bytes?.Select(value => (byte)value).ToArray();
-    public string? GetString(string reference) => _h.GetStr(new DataObjectGetStrRequest { Reference = reference }).Text;
-    public bool Contains(string reference) => _h.Contains(new DataObjectContainsRequest { Reference = reference }).Contains;
-    public void Clear() => _h.Clear();
-    public bool Delete(string reference) => _h.Delete(new DataObjectDeleteRequest { Reference = reference }).Deleted;
+        ((DataObjectGetResponse)_h.Call("Get", new DataObjectGetRequest { Reference = reference })).Bytes?.Select(value => (byte)value).ToArray();
+    public string? GetString(string reference) => _h.Call("GetStr", new DataObjectGetStrRequest { Reference = reference }).Text;
+    public bool Contains(string reference) => _h.Call("Contains", new DataObjectContainsRequest { Reference = reference }).Contains;
+    public void Clear() => _h.Call("Clear");
+    public bool Delete(string reference) => _h.Call("Delete", new DataObjectDeleteRequest { Reference = reference }).Deleted;
     public void Dispose() => _h.Dispose();
 }
 
@@ -432,46 +432,46 @@ public sealed record BlobData(string Reference, JsonElement Metadata);
 /// <summary>Adapter over the generated DataBlobHandle.</summary>
 public sealed class BlobTable : IDisposable
 {
-    private readonly DataBlobHandle _h;
+    private readonly RawHandle _h;
     public BlobTable(IshClient client, string? directory = null, long? cacheCapacityBytes = null) =>
-        _h = client.G.DataBlobCreateHandle(new DataBlobCreateRequest { Directory = directory, CacheCapacityBytes = cacheCapacityBytes });
+        _h = RawHandle.Open(client.G, "DataBlobCreate", new DataBlobCreateRequest { Directory = directory, CacheCapacityBytes = cacheCapacityBytes });
     public string GetHandle() => _h.Id;
 
     public BlobData Store(string text, string? mimeType = null, string? filename = null) =>
-        Stored(_h.Store(new DataBlobStoreRequest { Text = text, MimeType = mimeType, Filename = filename }));
+        Stored((DataBlobStoreResponse)_h.Call("Store", new DataBlobStoreRequest { Text = text, MimeType = mimeType, Filename = filename }));
 
     public BlobData Store(byte[] bytes, string? mimeType = null, string? filename = null) =>
-        Stored(_h.Store(new DataBlobStoreRequest { Bytes = bytes.Select(value => (long)value).ToArray(), MimeType = mimeType, Filename = filename }));
+        Stored((DataBlobStoreResponse)_h.Call("Store", new DataBlobStoreRequest { Bytes = bytes.Select(value => (long)value).ToArray(), MimeType = mimeType, Filename = filename }));
 
     private static BlobData Stored(DataBlobStoreResponse result) => new(result.Reference, J.El(result.Metadata));
 
-    public byte[] Get(string reference) => _h.Get(new DataBlobGetRequest { Reference = reference }).Bytes.Select(value => (byte)value).ToArray();
-    public JsonElement Metadata(string reference) => J.El(_h.Metadata(new DataBlobMetadataRequest { Reference = reference }).Metadata);
-    public bool Contains(string reference) => _h.Contains(new DataBlobContainsRequest { Reference = reference }).Contains ?? false;
-    public string GetPath(string reference) => _h.Path(new DataBlobPathRequest { Reference = reference }).Path!;
+    public byte[] Get(string reference) => ((DataBlobGetResponse)_h.Call("Get", new DataBlobGetRequest { Reference = reference })).Bytes.Select(value => (byte)value).ToArray();
+    public JsonElement Metadata(string reference) => J.El((object)_h.Call("Metadata", new DataBlobMetadataRequest { Reference = reference }).Metadata);
+    public bool Contains(string reference) => _h.Call("Contains", new DataBlobContainsRequest { Reference = reference }).Contains ?? false;
+    public string GetPath(string reference) => _h.Call("Path", new DataBlobPathRequest { Reference = reference }).Path!;
 
     public (long CachedBytes, long CacheCapacityBytes) CacheStats()
     {
-        var result = _h.CacheStats();
-        return (result.CachedBytes!.Value, result.CacheCapacityBytes!.Value);
+        var result = _h.Call("CacheStats");
+        return ((long)result.CachedBytes, (long)result.CacheCapacityBytes);
     }
 
-    public void Clear() => _h.Clear();
+    public void Clear() => _h.Call("Clear");
     public void Dispose() => _h.Dispose();
 }
 
 /// <summary>Adapter over the generated ScratchpadHandle.</summary>
 public sealed class LwwScratchpad : IDisposable
 {
-    private readonly ScratchpadHandle _h;
+    private readonly RawHandle _h;
     public LwwScratchpad(IshClient client, string? nodeId = null) =>
-        _h = client.G.ScratchpadCreateHandle(new ScratchpadCreateRequest { NodeId = nodeId });
+        _h = RawHandle.Open(client.G, "ScratchpadCreate", new ScratchpadCreateRequest { NodeId = nodeId });
     public void Set(string key, object? value, double? timestamp = null) =>
-        _h.Set(new ScratchpadSetRequest { Key = key, Value = J.Value(value), Timestamp = timestamp });
+        _h.Call("Set", new ScratchpadSetRequest { Key = key, Value = J.Value(value), Timestamp = timestamp });
     public JsonElement? Get(string key) =>
-        _h.Get(new ScratchpadGetRequest { Key = key }).Value is JsonElement { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } value ? value : null;
-    public JsonElement Export() => J.El(_h.Export());
-    public int Merge(object entries) => (int)_h.Merge(new ScratchpadMergeRequest { Entries = J.Dict(entries) }).Merged;
+        _h.Call("Get", new ScratchpadGetRequest { Key = key }).Value is JsonElement { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } value ? value : null;
+    public JsonElement Export() => J.El((object)_h.Call("Export"));
+    public int Merge(object entries) => (int)_h.Call("Merge", new ScratchpadMergeRequest { Entries = J.Dict(entries) }).Merged;
     public void Dispose() => _h.Dispose();
 }
 
@@ -479,33 +479,33 @@ public sealed class LwwScratchpad : IDisposable
 public sealed class Plan : IDisposable
 {
     public sealed record PlanStep(string Id, string Title, string Status, string? Notes);
-    private readonly PlanHandle _h;
-    public Plan(IshClient client) => _h = client.G.PlanCreateHandle();
+    private readonly RawHandle _h;
+    public Plan(IshClient client) => _h = RawHandle.Open(client.G, "PlanCreate");
 
     public string Update(IEnumerable<JsonElement> steps) =>
-        _h.Update(new PlanUpdateRequest
+        _h.Call("Update", new PlanUpdateRequest
         {
             Steps = steps.Select(step => step.Deserialize<PlanUpdateRequestStepsItem>(IshJson.Options)!).ToArray(),
         }).Markdown;
 
     public IReadOnlyList<PlanStep> Steps() =>
-        _h.Steps().Steps.Select(step => new PlanStep(step.Id, step.Title, J.Str(step.Status), step.Notes)).ToArray();
+        ((PlanStepsResponse)_h.Call("Steps")).Steps.Select(step => new PlanStep(step.Id, step.Title, J.Str(step.Status), step.Notes)).ToArray();
 
-    public string ToMarkdown() => _h.Markdown().Markdown;
-    public IReadOnlyList<AgentTool> AgentTools() => AgentTool.FromDescriptors(_h.AgentTools().Tools);
+    public string ToMarkdown() => _h.Call("Markdown").Markdown;
+    public IReadOnlyList<Tool> AgentTools() => Tool.FromDescriptors(_h.Call("AgentTools").Tools);
     public void Dispose() => _h.Dispose();
 }
 
 /// <summary>Adapter over the generated AgentsMdHandle.</summary>
 public sealed class AgentsMdMemory : IDisposable
 {
-    private readonly AgentsMdHandle _h;
+    private readonly RawHandle _h;
     public AgentsMdMemory(IshClient client, string? path = null) =>
-        _h = client.G.AgentsMdCreateHandle(new AgentsMdCreateRequest { Path = path });
-    public string Load() => _h.Load().Content;
-    public void Append(string content) => _h.Append(new AgentsMdAppendRequest { Content = content });
+        _h = RawHandle.Open(client.G, "AgentsMdCreate", new AgentsMdCreateRequest { Path = path });
+    public string Load() => _h.Call("Load").Content;
+    public void Append(string content) => _h.Call("Append", new AgentsMdAppendRequest { Content = content });
     public void AppendPitfall(string pitfall, string? context = null) =>
-        _h.AppendPitfall(new AgentsMdAppendPitfallRequest { Pitfall = pitfall, Context = context });
+        _h.Call("AppendPitfall", new AgentsMdAppendPitfallRequest { Pitfall = pitfall, Context = context });
     public void Dispose() => _h.Dispose();
 }
 
@@ -514,15 +514,15 @@ public sealed record Bm25Hit(int DocumentId, double Score, JsonElement? Metadata
 /// <summary>Adapter over the generated Bm25Handle.</summary>
 public sealed class BM25Index : IDisposable
 {
-    private readonly Bm25Handle _h;
+    private readonly RawHandle _h;
     public BM25Index(IshClient client, double? k1 = null, double? b = null) =>
-        _h = client.G.Bm25CreateHandle(new Bm25CreateRequest { K1 = k1, B = b });
-    public int DocumentCount => (int)_h.NumDocs().NumDocs;
-    public IReadOnlyList<string> Tokenize(string text) => _h.Tokenize(new Bm25TokenizeRequest { Text = text }).Tokens;
+        _h = RawHandle.Open(client.G, "Bm25Create", new Bm25CreateRequest { K1 = k1, B = b });
+    public int DocumentCount => (int)_h.Call("NumDocs").NumDocs;
+    public IReadOnlyList<string> Tokenize(string text) => _h.Call("Tokenize", new Bm25TokenizeRequest { Text = text }).Tokens;
     public int AddDocument(string text, object? metadata = null) =>
-        (int)_h.Add(new Bm25AddRequest { Text = text, Metadata = metadata is null ? null : J.Value(metadata) }).DocId;
+        (int)_h.Call("Add", new Bm25AddRequest { Text = text, Metadata = metadata is null ? null : J.Value(metadata) }).DocId;
     public IReadOnlyList<Bm25Hit> Search(string query, int? topK = null) =>
-        _h.Search(new Bm25SearchRequest { Query = query, TopK = topK }).Results.Select(hit => new Bm25Hit((int)hit.DocId, hit.Score,
+        ((Bm25SearchResponse)_h.Call("Search", new Bm25SearchRequest { Query = query, TopK = topK })).Results.Select(hit => new Bm25Hit((int)hit.DocId, hit.Score,
             hit.Metadata is JsonElement { ValueKind: not JsonValueKind.Null } metadata ? metadata : null)).ToArray();
     public void Dispose() => _h.Dispose();
 }

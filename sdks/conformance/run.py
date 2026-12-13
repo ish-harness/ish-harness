@@ -45,6 +45,29 @@ class FastThreadingHTTPServer(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
+def _resolve_tool(args):
+    """Windows installs npm, npx and mvn as .cmd files, which CreateProcess finds only by full path."""
+    if isinstance(args, (list, tuple)) and args:
+        return [shutil.which(str(args[0])) or args[0], *args[1:]]
+    return args
+
+
+def _tool_run(args, *rest, **kwargs):
+    return subprocess.run(_resolve_tool(args), *rest, **kwargs)
+
+
+def _tool_Popen(args, *rest, **kwargs):
+    return subprocess.Popen(_resolve_tool(args), *rest, **kwargs)
+
+
+def _tool_check_output(args, *rest, **kwargs):
+    return subprocess.check_output(_resolve_tool(args), *rest, **kwargs)
+
+
+def _tool_check_call(args, *rest, **kwargs):
+    return subprocess.check_call(_resolve_tool(args), *rest, **kwargs)
+
+
 
 def normalize_otel_spans(value):
     """Remove clock noise and stabilize Rust's map-backed attribute ordering."""
@@ -409,7 +432,7 @@ class MockHandler(BaseHTTPRequestHandler):
         elif case["kind"] == "literal_argument_sanitization" and call == 1:
             message = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": "conformance-literal-sanitization", "type": "function",
-                "function": {"name": "echo", "arguments": '{"value":"password=hunter2"}'},
+                "function": {"name": "echo", "arguments": '{"value":"ticket=ISH-7731"}'},
             }]}
         elif case["kind"] == "data_policy_handle_attachment" and call == 1:
             message = {"role": "assistant", "content": None, "tool_calls": [{
@@ -704,7 +727,7 @@ def command_for(sdk):
         ]
         latest_input = max((path.stat().st_mtime for path in rust_inputs if path.is_file()), default=0.0)
         if not binary.exists() or binary.stat().st_mtime < latest_input:
-            subprocess.run(
+            _tool_run(
                 [
                     "cargo",
                     "build",
@@ -737,7 +760,10 @@ def command_for(sdk):
         entries = [str(ROOT / "sdks" / "java" / "conformance" / "target" / "classes"),
                    str(ROOT / "sdks" / "java" / "target" / "classes"),
                    classpath.read_text(encoding="utf-8").strip()]
-        return ["java", "--enable-native-access=ALL-UNNAMED", "-cp", os.pathsep.join(entries),
+        # The runner prints UTF-8 JSON; Java otherwise encodes redirected stdout with the
+        # platform code page (cp1252 on Windows), which turns non-ASCII text into "?".
+        return ["java", "--enable-native-access=ALL-UNNAMED", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+                "-cp", os.pathsep.join(entries),
                 "io.github.ishharness.conformance.ConformanceRunner"]
     if sdk == "go":
         exe_name = "ish_go_conformance_runner.exe" if os.name == "nt" else "ish_go_conformance_runner"
@@ -752,7 +778,7 @@ def command_for(sdk):
             )
             if not go_bin:
                 raise RuntimeError("Unable to locate the Go compiler; ensure `go` is on PATH.")
-            subprocess.run(
+            _tool_run(
                 [go_bin, "build", "-o", str(binary), "./cmd/conformance"],
                 cwd=go_dir,
                 check=True,
@@ -764,7 +790,7 @@ def command_for(sdk):
 def prepare_managed_runners(sdks):
     """Compile managed-language conformance runners once before the case loop."""
     if "csharp" in sdks:
-        subprocess.run(
+        _tool_run(
             ["dotnet", "build", "-c", "Release", "-v", "q", "--nologo",
              str(ROOT / "sdks" / "csharp" / "conformance" / "Conformance.csproj")],
             cwd=ROOT,
@@ -785,7 +811,7 @@ def prepare_managed_runners(sdks):
                 os.environ["JAVA_HOME"] = str(java_home)
                 os.environ["PATH"] = str(java_home / "bin") + os.pathsep + os.environ.get("PATH", "")
         classpath = Path(tempfile.gettempdir()) / "ish-conformance-java-classpath.txt"
-        subprocess.run(
+        _tool_run(
             ["mvn", "-q", "-f", str(ROOT / "sdks" / "java" / "pom.xml"),
              "compile", "dependency:build-classpath",
              f"-Dmdep.outputFile={classpath}", "-Dmdep.includeScope=runtime"],
@@ -799,7 +825,7 @@ def prepare_managed_runners(sdks):
         sources = sorted(str(p) for p in (ROOT / "sdks" / "java" / "conformance" / "src").rglob("*.java"))
         runner_classpath = os.pathsep.join([str(ROOT / "sdks" / "java" / "target" / "classes"),
                                             classpath.read_text(encoding="utf-8").strip()])
-        subprocess.run(["javac", "-proc:none", "-d", str(runner_out), "-cp", runner_classpath, *sources],
+        _tool_run(["javac", "-proc:none", "-d", str(runner_out), "-cp", runner_classpath, *sources],
                        cwd=ROOT, check=True)
         PREBUILT_COMMANDS["java"] = command_for("java")
 
@@ -867,7 +893,7 @@ def run_one(sdk, case):
     if artifact_path is not None:
         artifact_path.write_text("conformance artifact\n")
     try:
-        completed = subprocess.run(command_for(sdk), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        completed = _tool_run(command_for(sdk), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
         if trace_file.exists():
             TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_file.read_text(encoding="utf-8", errors="replace"))
             trace_file.unlink()
@@ -1695,7 +1721,7 @@ def ensure_native_artifacts_current(sdks):
             stale.append(f"{SDK_LIB} (ISH_NATIVE_LIBRARY) is older than the Rust sources")
         else:
             print(f"native library {SDK_LIB.name} is older than the Rust sources; rebuilding", flush=True)
-            subprocess.run(["cargo", "build", "--release", "-p", "ish-core"], cwd=ROOT, check=True)
+            _tool_run(["cargo", "build", "--release", "-p", "ish-core"], cwd=ROOT, check=True)
     # Every SDK reaches Rust through the same shared C library (SDK_LIB), checked above.
     if stale:
         raise SystemExit("stale native artifacts would make these results meaningless:\n  - "
@@ -1718,18 +1744,18 @@ def main():
     selected = {"rust", "python", "typescript", "csharp", "java", "go"} if args.sdk == "all" else {args.sdk}
     ensure_native_artifacts_current(selected)
     if args.require_surface_complete:
-        completed = subprocess.run([sys.executable, str(HERE / "public_api_inventory.py")],
+        completed = _tool_run([sys.executable, str(HERE / "public_api_inventory.py")],
                                    cwd=ROOT, text=True, capture_output=True)
         if completed.returncode:
             raise SystemExit(f"public API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
         rustdoc_env = os.environ.copy()
         rustdoc_env["RUSTC_BOOTSTRAP"] = "1"
         rustdoc_env["RUSTDOCFLAGS"] = "-Z unstable-options --output-format json"
-        completed = subprocess.run(["cargo", "doc", "--workspace", "--no-deps"], cwd=ROOT,
+        completed = _tool_run(["cargo", "doc", "--workspace", "--no-deps"], cwd=ROOT,
                                    env=rustdoc_env, text=True, capture_output=True)
         if completed.returncode:
             raise SystemExit(f"Rust public API extraction failed:\n{completed.stdout}\n{completed.stderr}")
-        completed = subprocess.run([sys.executable, str(HERE / "rust_public_api_inventory.py")],
+        completed = _tool_run([sys.executable, str(HERE / "rust_public_api_inventory.py")],
                                    cwd=ROOT, text=True, capture_output=True)
         if completed.returncode:
             raise SystemExit(f"Rust API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
@@ -1739,7 +1765,7 @@ def main():
             "check_wrapper_only.py",
             "check_portable_abi_parity.py",
         ):
-            completed = subprocess.run([sys.executable, str(HERE / gate)], cwd=ROOT,
+            completed = _tool_run([sys.executable, str(HERE / gate)], cwd=ROOT,
                                        text=True, capture_output=True)
             if completed.returncode:
                 raise SystemExit(f"{gate} failed before conformance execution:\n{completed.stdout}\n{completed.stderr}")

@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LOCK_DIR = Path(__file__).resolve().parent / "api"
 SOURCES = {
-    "go": [ROOT / "sdks/go/ish", ROOT / "sdks/go/kernel"],
+    "go": [ROOT / "sdks/go/ish"],
     "csharp": [ROOT / "sdks/csharp/ish", ROOT / "sdks/csharp/kernel"],
     "java": [ROOT / "sdks/java/src/main/java/io/github/ishharness"],
     "python": [ROOT / "sdks/python/src/ish"],
@@ -45,19 +45,54 @@ TS_DECLARATIONS = r"""
 import ts from "./node_modules/typescript/lib/typescript.js";
 const config = ts.getParsedCommandLineOfConfigFile("tsconfig.json", {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
 const options = { ...config.options, declaration: true, emitDeclarationOnly: true, noEmit: false };
-let dts = null;
+const emitted = new Map();
 const program = ts.createProgram(config.fileNames, options);
-program.emit(undefined, (name, text) => { if (name.endsWith("/index.d.ts")) dts = text; }, undefined, true);
-if (dts === null) throw new Error("index.d.ts was not emitted");
-const source = ts.createSourceFile("index.d.ts", dts, ts.ScriptTarget.Latest, true);
+program.emit(undefined, (name, text) => { if (name.endsWith(".d.ts")) emitted.set(name, text); }, undefined, true);
+const index = [...emitted.keys()].find((name) => name.endsWith("/index.d.ts"));
+if (index === undefined) throw new Error("index.d.ts was not emitted");
 const hidden = (node) => node.modifiers?.some((m) => m.kind === ts.SyntaxKind.PrivateKeyword) || (node.name && ts.isPrivateIdentifier(node.name));
 const rows = [];
-for (const statement of source.statements) {
+const enumObject = (source, statement) => {
+  if (!ts.isVariableStatement(statement) || statement.declarationList.declarations.length !== 1) return false;
+  const declaration = statement.declarationList.declarations[0];
+  if (!declaration.type || !ts.isTypeLiteralNode(declaration.type) || !ts.isIdentifier(declaration.name)) return false;
+  return source.statements.some((other) => ts.isTypeAliasDeclaration(other) && other.name.text === declaration.name.text);
+};
+// `export * from "./module.js"` re-exports that module's declarations: they are index declarations too.
+const statements = (file) => {
+  const source = ts.createSourceFile(file, emitted.get(file), ts.ScriptTarget.Latest, true);
+  return source.statements.flatMap((statement) => {
+    if (ts.isExportDeclaration(statement) && !statement.exportClause && statement.moduleSpecifier && !statement.isTypeOnly) {
+      const target = file.slice(0, file.lastIndexOf("/") + 1) + statement.moduleSpecifier.text.replace(/^\.\//, "").replace(/\.js$/, ".d.ts");
+      if (emitted.has(target)) return statements(target);
+    }
+    // `export { A, type B } from "./module.js"` re-exports the named declarations of that module.
+    if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause) && statement.moduleSpecifier) {
+      const target = file.slice(0, file.lastIndexOf("/") + 1) + statement.moduleSpecifier.text.replace(/^\.\//, "").replace(/\.js$/, ".d.ts");
+      const names = new Set(statement.exportClause.elements.filter((e) => !e.propertyName).map((e) => e.name.text));
+      if (emitted.has(target)) return statements(target).filter(([, s]) => s.name && names.has(s.name.text));
+    }
+    return [[source, statement]];
+  });
+};
+for (const [source, statement] of statements(index)) {
   if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
   if (ts.isClassDeclaration(statement) || ts.isInterfaceDeclaration(statement)) {
     const text = statement.getText(source);
-    rows.push([null, text.slice(0, text.indexOf("{")).trim()]);
+    rows.push([null, text.slice(0, statement.members.pos - statement.getStart(source) - 1).trim()]);  // the header, up to the body's brace
     for (const member of statement.members) if (!hidden(member)) rows.push([statement.name.text, member.getText(source)]);
+  } else if (ts.isModuleDeclaration(statement) && statement.body && ts.isModuleBlock(statement.body)) {
+    // `export namespace T { function f(...) }` merged with the type T: its functions are static members of T.
+    for (const inner of statement.body.statements) {
+      if (!ts.isFunctionDeclaration(inner) || !inner.name) continue;
+      const text = inner.getText(source);
+      rows.push([statement.name.text, "static " + text.slice(text.indexOf(inner.name.text)).replace(/;$/, "")]);
+    }
+  } else if (enumObject(source, statement)) {
+    // `export const E = {...} as const` beside `export type E = ...` (a string enum, spelled as the Op table): its
+    // values are members of the type E.
+    const declaration = statement.declarationList.declarations[0];
+    for (const member of declaration.type.members) rows.push([declaration.name.text, member.getText(source)]);
   } else {
     rows.push([null, statement.getText(source)]);
   }
@@ -121,7 +156,7 @@ def python_api(path: Path) -> list[str]:
             for target in targets:
                 for name in ast.walk(target):
                     if isinstance(name, ast.Name) and public(name.id) and name.id != "__all__":
-                        alias = f" = {ast.unparse(value)}" if isinstance(value, (ast.Name, ast.Attribute)) else ""
+                        alias = f" = {ast.unparse(value)}" if isinstance(value, (ast.Name, ast.Attribute, ast.Subscript)) else ""
                         out.append(f"{mod}: name {name.id}{alias}")
             if any(isinstance(x, ast.Name) and x.id == "__all__" for x in targets) and isinstance(value, (ast.List, ast.Tuple)):
                 out.extend(f"{mod}: __all__ {ast.literal_eval(e)}" for e in value.elts)
@@ -150,7 +185,7 @@ def go_api(path: Path) -> list[str]:
                 block, current_type = None, None
                 continue
             owner = f"{pkg}.{current_type}." if current_type else f"{pkg}."
-            m = re.match(r"^\t(\*?)([A-Z][\w.]*)\s*(`[^`]*`)?\s*(//.*)?$", line)
+            m = re.match(r"^\t(\*?)([A-Z][\w.]*(?:\[[^\]]*\])?)\s*(`[^`]*`)?\s*(//.*)?$", line)
             if m and block in ("field", "method"):
                 # An embedded field (or an embedded interface): the type name alone, no field name.
                 out.append(squash(f"embedded {owner}{m.group(1)}{m.group(2)} {m.group(3) or ''}"))
@@ -163,6 +198,8 @@ def go_api(path: Path) -> list[str]:
                 out.append(squash(f"{block} {owner}{m.group(1)}{body} {tag.group(0) if tag else ''}"))
             continue
         m = re.match(r"^func (\([^)]*\) )?([A-Z]\w*)(.*)\{?\s*$", line)
+        if m and m.group(1) and re.match(r"^\(\w+ \*?\[?[a-z]", m.group(1)):
+            continue  # a method of an unexported type is not public API (it is reachable only through an exported interface)
         if m:
             recv = re.sub(r"\(\w+ ", "(", m.group(1) or "")
             out.append(squash(f"func {pkg}.{recv}{m.group(2)}{m.group(3).rstrip('{').rstrip()}"))
@@ -218,37 +255,52 @@ def brace_api(path: Path, lang: str) -> list[str]:
     text = re.sub(r"//[^\n]*", "", text)
     out: list[str] = []
     ns = path.stem
-    pending = ""
+    pending, pending_where = "", ns
     stack: list[tuple[str, str, bool, bool]] = []  # (kind, name, public, constants still open)
     declared = None  # a type declaration waiting for its opening brace
+
+    def track_braces(raw: str) -> None:
+        nonlocal declared
+        for char in raw:
+            if char == "{":
+                stack.append(declared if declared else ("other", "", False, False))
+                declared = None
+            elif char == "}" and stack:
+                stack.pop()
+
     for raw in text.splitlines():
         line = raw.strip()
         if pending:
             pending += " " + line
             if pending.count("(") <= pending.count(")"):
-                out.extend(expand_record(normalise(pending, lang, ns)) if lang == "java" else [normalise(pending, lang, ns)])
+                out.extend(expand_record(normalise(pending, lang, pending_where)) if lang == "java" else [normalise(pending, lang, pending_where)])
                 pending = ""
+            track_braces(raw)
             continue
         top = stack[-1] if stack else None
+        owner = ".".join(frame[1] for frame in stack if frame[0] != "other")
+        where = (owner or ns) if lang == "java" else (f"{ns}/{owner}" if owner else ns)
         if top and top[0] == "interface" and top[2] and line and not line.startswith(("{", "}", "[", "@", "public", "protected", "private", "internal")):
-            member = re.sub(r"^(default|static)\s+", "", line)
+            member = re.sub(r"^default\s+", "", line)  # a static member stays static: it is a factory, not a call of the interface
             member = re.sub(r"@\w+(\([^)]*\))?\s*", "", member)
             member = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", member) if lang == "csharp" else member
             member = re.split(r"\s*(=>|\{(?!\s*get|\s*init|\s*set))", member)[0].rstrip(";").strip()
             if member and not member.startswith(("{", "}")):
-                out.append(squash(f"{ns}: interface-member {top[1]}: {member}"))
+                out.append(squash(f"{where}: interface-member {member}"))
         elif top and top[0] == "enum" and top[2] and top[3]:
             constant = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", line) if lang == "csharp" else line
             m = re.match(r"^([A-Za-z_]\w*)\b", constant)
             if m and not constant.startswith(("{", "}", "[", "@")):
-                out.append(squash(f"{ns}: enum-member {top[1]}.{m.group(1)}"))
+                out.append(squash(f"{where}: enum-member {m.group(1)}"))
                 if lang == "java" and constant.rstrip().endswith(";"):
                     stack[-1] = (top[0], top[1], top[2], False)
-        if re.match(r"^(@\S+\s+)*(public|protected)\b", line):
+        # a public member of a type that is not itself public (a package-private or internal class) is not public API
+        hidden = any(not frame[2] for frame in stack if frame[0] != "other")
+        if re.match(r"^(@\S+\s+)*(public|protected)\b", line) and not hidden:
             if line.count("(") > line.count(")"):
-                pending = line
+                pending, pending_where = line, where
             else:
-                out.extend(expand_record(normalise(line, lang, ns)) if lang == "java" else [normalise(line, lang, ns)])
+                out.extend(expand_record(normalise(line, lang, where)) if lang == "java" else [normalise(line, lang, where)])
         m = TYPE_DECL.match(re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", line) if lang == "csharp" else line)
         if m:
             public = m.group(1) in ("public", "protected") or bool(top and top[0] == "interface" and top[2])
@@ -257,12 +309,7 @@ def brace_api(path: Path, lang: str) -> list[str]:
             declared = (m.group(2), m.group(3), public, m.group(2) == "enum")
             if "{" not in line and line.rstrip().endswith(";"):
                 declared = None  # `public record X;` has no body
-        for char in raw:
-            if char == "{":
-                stack.append(declared if declared else ("other", "", False, False))
-                declared = None
-            elif char == "}" and stack:
-                stack.pop()
+        track_braces(raw)
     return out
 
 
@@ -271,7 +318,8 @@ def normalise(decl: str, lang: str, file_stem: str) -> str:
     decl = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", decl) if lang == "csharp" else decl  # C# attributes
     decl = re.sub(r"\basync\s+", "", decl) if lang == "csharp" else decl            # `async` is an implementation detail
     decl = re.split(r"\s*(=>|\{(?!\s*get|\s*init|\s*set))", decl)[0]               # drop bodies, keep { get; init; }
-    decl = re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", "", decl)                       # default values
+    # a default value is not API, but having one is: the parameter is optional
+    decl = re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", " = default", decl) if lang == "csharp" else re.sub(r"\s*=\s*[^,;(){}]+(?=[,)])", "", decl)
     if re.search(r"\b(const|static final|static readonly)\b", decl) and "(" not in decl.split("=")[0]:
         decl = decl.split("=")[0]                                            # a constant's value is not its API
     decl = decl.rstrip(";").strip()

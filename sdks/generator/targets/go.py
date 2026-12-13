@@ -6,7 +6,7 @@ Outputs (never edited by hand):
                           typed host-callback adapters                          (from the specs)
   sdks/go/NEEDS_SCHEMA.txt
 
-Hand-written code lives only in sdks/go/kernel/.
+Hand-written code lives only in sdks/go/internal/kernel/ (internal: not part of the public API).
 """
 
 from __future__ import annotations
@@ -15,8 +15,9 @@ import json
 import re
 from pathlib import Path
 
-from targets import go_host, native_library  # noqa: E402
-from spec import (RUST_INTERNAL, BANNER, facade_field_note, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT, camel, conveniences, fn_short,
+from targets import callbacks, go_host, module_items, native_library, runner, sandboxes  # noqa: E402
+import surface_spec  # noqa: E402
+from spec import (surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT, camel, fn_short,
                   pascal, singular)
 
 NAME = "go"
@@ -33,12 +34,13 @@ MODULE = "github.com/ish-harness/ish-harness/sdks/go"
 # them as a *Lib method expression. render() checks each name is in ish.h.
 GO_PLAIN = ["ish_ffi_abi_version", "ish_ffi_call", "ish_ffi_cancellation_token_new", "ish_ffi_cancellation_token_cancel",
             "ish_ffi_cancellation_token_free", "ish_ffi_callback_complete", "ish_ffi_callback_fail",
-            "ish_ffi_callback_reject_async",
+            "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk",
             "ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release"]
 GO_COMPLETIONS = ["ish_ffi_agent_run_completion_v2", "ish_ffi_workflow_graph_run_completion",
                   "ish_ffi_workflow_sequence_run_completion", "ish_ffi_workflow_callback_step_run_completion",
                   "ish_ffi_transactional_side_effect_run_completion", "ish_ffi_persistence_open_connector_completion",
                   "ish_ffi_async_jobs_open_fleet_completion", "ish_ffi_http_server_open_completion",
+                  "ish_ffi_host_callback_open_completion",
                   "ish_ffi_call_with_completion_handlers"]
 # The argument each completion parameter (by its ish.h name) receives from the uniform wrapper.
 COMPLETION_ROLES = {"notify": "(ish_completion_callback)goIshCompletion", "user_data": "(void *)user", "token": "token",
@@ -196,8 +198,8 @@ class Types:
         self.def_types = {}  # (definition name, canonical definition) -> (go type, category)
         self.unions = {}  # go type -> (definition name, definition): oneOf definitions, emitted by hostcb
         self.struct_defs = {}  # go struct name -> its object schema
-        self.direction = "request"  # of the operation payload root being generated (setters are emitted for requests only)
-        self.conv = []  # convenience methods (bytes, durations, key/value maps) for convenience_gen.go
+        self.direction = "request"  # of the operation payload root being generated (a request refuses unknown members)
+        self.canonical = canonical_struct_names()
 
     def unique(self, name):
         base, n = name, 2
@@ -208,11 +210,9 @@ class Types:
         return name
 
     def raw_alias(self, name, why):
-        """Type for a payload that is not a JSON object (array, scalar or any value): keep the raw JSON."""
-        name = self.unique(name)
-        self.uses_raw_json = True
-        self.out.append(f"// {name} holds the raw JSON result: {why}.\ntype {name} = json.RawMessage\n")
-        return name
+        """Type for a payload that is not a JSON object (array, scalar or any value): the raw JSON, with no named type
+        (no SDK names a non-object response; C# returns JsonElement, Java JsonNode, Python and TypeScript the JSON value)."""
+        return "json.RawMessage"
 
     def ref_type(self, reference):
         """Go type of a local `#/$defs/<name>` reference. The same definition (by name and content) maps to one Go type
@@ -257,6 +257,8 @@ class Types:
         """Return (go type, category) category in scalar|struct|slice|map|any."""
         if schema is True or schema == {} or schema is None:
             return "any", "any"
+        if "x-ish-type" in schema:  # an already generated type (value_types.json)
+            return schema["x-ish-type"], "struct"
         if "$ref" in schema:
             return self.ref_type(schema["$ref"])
         t = schema.get("type")
@@ -295,6 +297,12 @@ class Types:
 
     def enum(self, name, values):
         name = self.unique(name)
+        derived = name
+        name = canonical_enum_names().get(derived, derived)
+        if name != derived:
+            if name in self.names:
+                raise SystemExit(f"canonical surface enum {name} (of {derived}) collides with another generated type")
+            self.names.add(name)
         L = [f"type {name} string", "", "const ("]
         seen = set()
         rows = []
@@ -314,6 +322,12 @@ class Types:
     def struct(self, name, schema, force_open=None, reserved=False):
         if not reserved:
             name = self.unique(name)
+        derived = name  # nested type names derive from the schema-derived name, the struct itself takes its canonical surface name
+        name = self.canonical.get(derived, derived)
+        if name != derived:
+            if name in self.names:
+                raise SystemExit(f"canonical surface type {name} (of {derived}) collides with another generated type")
+            self.names.add(name)
         self.struct_defs[name] = schema
         props = schema.get("properties", {})
         required = set(schema.get("required", []))
@@ -327,7 +341,7 @@ class Types:
             while gname in used:
                 gname += "_"
             used.add(gname)
-            gt, cat = self.go_type(ps, name + pascal(pname))
+            gt, cat = self.go_type(ps, derived + pascal(pname))
             t = ps.get("type") if isinstance(ps, dict) else None
             nullable = isinstance(t, list) and "null" in t
             is_req = pname in required
@@ -347,6 +361,11 @@ class Types:
             for f in fields:
                 L.append(f"\t{f[0].ljust(w1)} {f[1].ljust(w2)} {f[2]}")
         L += ["}", ""]
+        shorthand = schema.get("x-ish-string-shorthand")
+        if shorthand:  # a bare string is the value naming only that member (Rust resolves the rest)
+            member, arg = self.fields[name][shorthand][0], camel(shorthand)
+            L += [f"// {name}From{pascal(shorthand)} is the value naming only its {shorthand} (the schema's string shorthand): Rust resolves the rest.",
+                  f"func {name}From{pascal(shorthand)}({arg} string) *{name} {{", f"\treturn &{name}{{{member}: &{arg}}}", "}", ""]
         if open_:
             L += [f"var {camel(name)}Keys = []string{{{', '.join(json.dumps(k) for k in keys)}}}", "",
                   f"func (v {name}) MarshalJSON() ([]byte, error) {{", f"\ttype plain {name}", "\treturn marshalWithExtra(plain(v), v.Extra)", "}", "",
@@ -356,72 +375,7 @@ class Types:
         else:
             L += [f"func (v *{name}) UnmarshalJSON(data []byte) error {{", f"\ttype plain {name}", f"\treturn {'decodeStrict' if self.strict(reserved) else 'decodeJSON'}(data, (*plain)(v))", "}", ""]
         self.out.append("\n".join(L))
-        self.conveniences(name, schema)
         return name
-
-    def add(self, setter, getter=None):
-        if self.direction == "request":
-            self.conv.append(setter)
-        if getter is not None:
-            self.conv.append(getter)
-
-    def conveniences(self, name, schema):
-        """Host-type accessors for fields whose schema says they carry bytes, a duration or a key/value list."""
-        fields = self.fields[name]
-        taken = {g for g, _ in fields.values()} | {"Extra"}
-        for item in conveniences(schema):
-            gname, gt = fields[item["prop"]]
-            ptr = gt.startswith("*")
-            base = gt.lstrip("*")
-            stem = pascal(item["stem"])
-            kind = item["kind"]
-            if kind == "bytes_b64":
-                setter, getter = f"Set{stem}Bytes", f"{stem}Bytes"
-                if {setter, getter} & taken:
-                    continue
-                assign = f"v.{gname} = &s" if ptr else f"v.{gname} = s"
-                get = (f"\tif v.{gname} == nil {{\n\t\treturn nil, nil\n\t}}\n\treturn base64.StdEncoding.DecodeString(*v.{gname})" if ptr
-                       else f"\treturn base64.StdEncoding.DecodeString(v.{gname})")
-                self.add(f"// {setter} sets {gname} to the standard base64 encoding of b.\nfunc (v *{name}) {setter}(b []byte) {{\n"
-                              f"\ts := base64.StdEncoding.EncodeToString(b)\n\t{assign}\n}}\n",
-                              f"// {getter} decodes {gname}; an unset field decodes to nil.\nfunc (v {name}) {getter}() ([]byte, error) {{\n{get}\n}}\n")
-            elif kind == "bytes_array":
-                setter, getter = f"Set{stem}Bytes", f"{stem}Bytes"
-                if {setter, getter} & taken:
-                    continue
-                self.add(f"// {setter} sets {gname} (a JSON array of byte values) from b.\nfunc (v *{name}) {setter}(b []byte) {{\n"
-                              f"\tout := make({gt}, len(b))\n\tfor i, x := range b {{\n\t\tout[i] = {gt[2:]}(x)\n\t}}\n\tv.{gname} = out\n}}\n",
-                              f"// {getter} returns {gname} as bytes.\nfunc (v {name}) {getter}() []byte {{\n"
-                              f"\tout := make([]byte, len(v.{gname}))\n\tfor i, x := range v.{gname} {{\n\t\tout[i] = byte(x)\n\t}}\n\treturn out\n}}\n")
-            elif kind == "kv_map":
-                setter = f"Set{stem}Map"
-                if setter in taken or not gt.startswith("[]"):
-                    continue
-                elem = gt[2:]
-                self.add(f"// {setter} sets {gname} from a map, in sorted key order.\nfunc (v *{name}) {setter}(m map[string]string) {{\n"
-                              f"\tkeys := make([]string, 0, len(m))\n\tfor k := range m {{\n\t\tkeys = append(keys, k)\n\t}}\n\tsort.Strings(keys)\n"
-                              f"\titems := make({gt}, 0, len(m))\n\tfor _, k := range keys {{\n\t\titems = append(items, {elem}{{Key: k, Value: m[k]}})\n\t}}\n"
-                              f"\tv.{gname} = items\n}}\n")
-            elif kind == "duration":
-                unit, number = item["unit"], item["number"]
-                dstem = stem if stem.endswith("Duration") else stem + "Duration"
-                setter, getter = f"Set{dstem}", dstem
-                if {setter, getter} & taken:
-                    continue
-                if unit == "ms":
-                    to = f"float64(d) / float64(time.Millisecond)" if number else "d.Milliseconds()"
-                    frm = f"time.Duration(x * float64(time.Millisecond))" if number else "time.Duration(x) * time.Millisecond"
-                else:
-                    to = "d.Seconds()" if number else "int64((d + time.Second - 1) / time.Second)"
-                    frm = f"time.Duration(x * float64(time.Second))" if number else "time.Duration(x) * time.Second"
-                unit_doc = "milliseconds" if unit == "ms" else "seconds" + ("" if number else " (rounded up)")
-                assign = "v.%s = &x" % gname if ptr else "v.%s = x" % gname
-                get = (f"\tif v.{gname} == nil {{\n\t\treturn 0\n\t}}\n\tx := *v.{gname}\n" if ptr else f"\tx := v.{gname}\n")
-                self.add(f"// {setter} sets {gname} (in {unit_doc}) from d.\nfunc (v *{name}) {setter}(d time.Duration) {{\n\tx := {base}({to})\n\t{assign}\n}}\n",
-                              f"// {getter} returns {gname} as a time.Duration; an unset field is 0.\nfunc (v {name}) {getter}() time.Duration {{\n{get}\treturn {frm}\n}}\n")
-            else:
-                raise SystemExit(f"unhandled convenience kind {kind}")
-
 
 RUNTIME_GO = """\
 // Code generated by sdks/generator/generate.py; DO NOT EDIT.
@@ -613,8 +567,13 @@ def gen_ops(ops, schemas, doc_abi, host_ops=()):
                 continue
             methods.append(
                 f"// {pn} calls Rust operation {op!r}.\n"
-                f"func (c *Client) {pn}(req {rq}) (*{rs}, error) {{\n\tvar out {rs}\n"
-                f"\tif err := c.call(Op{pn}, req, &out); err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &out, nil\n}}\n")
+                f"func (c *Client) {pn}(request {rq}) (*{rs}, error) {{\n\tvar out {rs}\n"
+                f"\tif err := c.call(Op{pn}, request, &out); err != nil {{\n\t\treturn nil, err\n\t}}\n\treturn &out, nil\n}}\n")
+            if "cancellation_token" in sch["request_schema"].get("properties", {}):
+                continue  # its Async form carries ctx as the token (agent.go.tmpl)
+            methods.append(
+                f"// {pn}Async is the asynchronous form of {pn}: it returns at once with the future of its result.\n"
+                f"func (c *Client) {pn}Async(request {rq}) *Future[*{rs}] {{\n\treturn Go(func() (*{rs}, error) {{\n\t\treturn c.{pn}(request)\n\t}})\n}}\n")
         else:
             needs.append(op)
             methods.append(
@@ -622,60 +581,6 @@ def gen_ops(ops, schemas, doc_abi, host_ops=()):
                 f"// the payload and result are untyped.\n"
                 f"func (c *Client) {pn}(payload map[string]any) (json.RawMessage, error) {{\n\treturn c.Invoke(Op{pn}, payload)\n}}\n")
     return T, methods, consts, needs, typed
-
-
-def gen_handles(ops, schemas, typed, T, host_ops=()):
-    creators = {}  # prefix -> [op]
-    for op, sch in schemas.items():
-        if "handle" in sch["response_schema"].get("properties", {}) and op not in RUST_INTERNAL:
-            creators.setdefault(op.rsplit(".", 1)[0], []).append(op)
-    L = []
-    prefixes = sorted(creators, key=lambda p: (-len(p), p))
-    used_types = {}
-    for prefix in sorted(creators):
-        tname = pascal(prefix) + "Handle"
-        used_types[prefix] = tname
-        L += [f"// {tname} is a Rust-owned {prefix} handle; Close releases it in Rust.", f"type {tname} struct {{", "\tc  *Client", "\tID string", "}", "",
-              f"// Close releases the handle in Rust (operation {HANDLE_CLOSE_OP!r}).", f"func (h *{tname}) Close() error {{", "\treturn h.c.CloseHandle(h.ID)", "}", ""]
-    for prefix, cops in sorted(creators.items()):
-        tname = used_types[prefix]
-        for op in cops:
-            rq, rs = typed[op]
-            hf = "Handle"
-            rprop = schemas[op]["response_schema"]["properties"]["handle"]
-            optional = "handle" not in schemas[op]["response_schema"].get("required", [])
-            deref = "*out.Handle" if optional else "out.Handle"
-            L += [f"// {pascal(op)}Handle calls {op!r} and wraps the returned handle.",
-                  f"func (c *Client) {pascal(op)}Handle(req {rq}) (*{tname}, *{rs}, error) {{",
-                  f"\tout, err := c.{pascal(op)}(req)", "\tif err != nil {", "\t\treturn nil, nil, err", "\t}"]
-            if optional:
-                L += ["\tif out.Handle == nil {", f'\t\treturn nil, out, &Error{{Message: "{op} returned no handle"}}', "\t}"]
-            L += [f"\treturn &{tname}{{c: c, ID: {deref}}}, out, nil", "}", ""]
-    # taker methods
-    taken = {}
-    for op, sch in sorted(schemas.items()):
-        props = sch["request_schema"].get("properties", {})
-        if "handle" not in props:
-            continue
-        owner = next((p for p in prefixes if op.startswith(p + ".")), None)
-        if owner is None or op in creators.get(owner, []) or op in RUST_INTERNAL:
-            continue
-        rq, rs = typed[op]
-        required = "handle" in sch["request_schema"].get("required", [])
-        if props["handle"].get("type") != "string":
-            continue
-        meth = pascal(op[len(owner) + 1:])
-        if meth in ("Close", "ID"):
-            meth += "Op"
-        assign = "req.Handle = h.ID" if required else "id := h.ID\n\treq.Handle = &id"
-        if op in host_ops:
-            L += go_host.host_taker(op, meth, used_types[owner], rq, rs, assign)
-            taken[op] = owner
-            continue
-        L += [f"// {meth} calls {op!r} with this handle.", f"func (h *{used_types[owner]}) {meth}(req {rq}) (*{rs}, error) {{",
-              f"\t{assign}", f"\treturn h.c.{pascal(op)}(req)", "}", ""]
-        taken[op] = owner
-    return "\n".join(L), used_types, taken
 
 
 def absent_when_null(schema, fields):
@@ -749,60 +654,56 @@ def gen_facade_graph(cls, f, hc, T, fill):
     L = [f"// RaiseOnPendingApproval sets the run request's raise_on_pending_approval: Rust then fails a run paused for approval",
          f"// with code approval_required (*ApprovalRequiredError). Unset, Rust's default applies.",
          f"func (s {W}) RaiseOnPendingApproval(enabled bool) {W} {{", "\ts.raiseOnPendingApproval = &enabled", "\treturn s", "}", "",
-         "// stepHandler registers an inline handler under the node id and returns the handler name for the node: a string is",
-         "// a handler name served by Run's fallback, a function is the node's own callback.",
-         f"func (s {W}) stepHandler(id string, handler any) string {{", "\tvar step StepHandler", "\tswitch h := handler.(type) {",
-         "\tcase string:", "\t\treturn h", "\tcase StepHandler:", "\t\tstep = h",
-         "\tcase func(context.Context, string, any) (any, error):", "\t\tstep = h",
-         "\tcase AsyncStepHandler:", "\t\tstep = h.Step()",
-         "\tcase AsyncExecutor:", "\t\tstep = func(ctx context.Context, _ string, input any) (any, error) { return h(ctx, input), nil }",
-         "\tcase func(context.Context, any) (any, error):", "\t\tstep = func(ctx context.Context, _ string, input any) (any, error) { return h(ctx, input) }",
-         "\tcase func(map[string]any) (any, error):", "\t\tstep = func(_ context.Context, _ string, input any) (any, error) {",
-         "\t\t\targs, _ := input.(map[string]any)", "\t\t\treturn h(args)", "\t\t}", "\t}",
-         "\tif step == nil {", '\t\treturn ""', "\t}", "\ts.steps[id] = step", "\treturn id", "}", "",
+         "// node registers the node's callback under the node id and appends the node.",
+         f"func (s {W}) node(id string, kind GraphNodeKind, step StepHandler, options *WorkflowStepOptions, set func(*GraphNode)) {W} {{",
+         "\tif absent(step) {", '\t\tpanic(requiredHandler("ish: a workflow step needs a handler"))', "\t}",
+         "\ts.steps[id] = step", "\tn := GraphNode{Id: id, Kind: &kind, Handler: id}",
+         "\tif options != nil {", "\t\tn.MaxVisits, n.RequiresApproval, n.Compensate, n.OutputKey = options.MaxVisits, options.RequiresApproval, options.Compensate, options.OutputKey", "\t}",
+         "\tif set != nil {", "\t\tset(&n)", "\t}", "\ts.graph.AddNode(n)", "\treturn s", "}", "",
+         "// stepOf serves an executor as the step handler of a node: the node id is already the handler name.",
+         "func stepOf(handler ExecutorHandler) StepHandler {",
+         "\tif absent(handler) {", "\t\treturn nil", "\t}",
+         "\treturn AsyncStepFunc(func(ctx context.Context, _ string, input any) *Future[any] { return handler.HandleExecutor(ctx, input) })", "}", "",
+         "func joinNode(n *GraphNode) { join := true; n.Join = &join }", "",
+         "func mapNode(itemsPath, outputKey string, maxConcurrency int64) func(*GraphNode) {",
+         "\treturn func(n *GraphNode) {", "\t\tn.ItemsPath = &itemsPath", "\t\tif maxConcurrency > 0 {", "\t\t\tn.MaxConcurrency = &maxConcurrency", "\t\t}", "\t\tif n.OutputKey == nil {", "\t\t\tn.OutputKey = &outputKey", "\t\t}", "\t}", "}", "",
          "// Entry sets the entry node.", f"func (s {W}) Entry(stepID string) {W} {{", "\ts.graph.Entry(stepID)", "\treturn s", "}", "",
-         "// AddStep appends a step node. handler is a handler name (served by Run's fallback) or a step callback: a StepHandler,",
-         "// func(context.Context, any) (any, error), func(map[string]any) (any, error), or an asynchronous AsyncStepHandler or",
-         "// AsyncExecutor (any of them may return a *Future: see settle), registered under the node id.",
-         f"func (s {W}) AddStep(id string, handler any) {W} {{", "\treturn s.AddStepWithOptions(id, handler)", "}", "",
-         "// AddStepWithOptions appends a step node with node options (NodeWithRequiresApproval, NodeWithCompensate, ...).",
-         f"func (s {W}) AddStepWithOptions(id string, handler any, opts ...GraphNodeOption) {W} {{",
-         "\ts.graph.AddStep(id, s.stepHandler(id, handler), opts...)", "\treturn s", "}", "",
+         "// AddStep appends a step node served by handler, registered under the node id; options may be nil.",
+         f"func (s {W}) AddStep(id string, handler ExecutorHandler, options *WorkflowStepOptions) {W} {{",
+         "\treturn s.node(id, GraphNodeKindStep, stepOf(handler), options, nil)", "}", "",
          "// AddJoinStep appends a join step node: Rust runs it once every incoming parallel branch has finished.",
-         f"func (s {W}) AddJoinStep(id string, handler any, opts ...GraphNodeOption) {W} {{",
-         "\treturn s.AddStepWithOptions(id, handler, append([]GraphNodeOption{NodeWithJoin(true)}, opts...)...)", "}", "",
-         "// AddMapStep appends a map_fan_out node over the list at itemsPath, collecting results under outputKey.",
-         f"func (s {W}) AddMapStep(id string, handler any, itemsPath, outputKey string, maxConcurrency int, opts ...GraphNodeOption) {W} {{",
-         "\tbase := []GraphNodeOption{NodeWithItemsPath(itemsPath), NodeWithOutputKey(outputKey), NodeWithMaxConcurrency(int64(maxConcurrency))}",
-         "\ts.graph.AddMapFanOut(id, s.stepHandler(id, handler), append(base, opts...)...)", "\treturn s", "}", "",
+         f"func (s {W}) AddJoinStep(id string, handler ExecutorHandler, options *WorkflowStepOptions) {W} {{",
+         "\treturn s.node(id, GraphNodeKindStep, stepOf(handler), options, joinNode)", "}", "",
+         "// AddMapStep appends a map_fan_out node over the list at itemsPath, collecting results under outputKey; maxConcurrency 0 leaves Rust's default.",
+         f"func (s {W}) AddMapStep(id string, handler ExecutorHandler, itemsPath, outputKey string, maxConcurrency int64, options *WorkflowStepOptions) {W} {{",
+         "\treturn s.node(id, GraphNodeKindMapFanOut, stepOf(handler), options, mapNode(itemsPath, outputKey, maxConcurrency))", "}", "",
          "// AddEdge adds an edge from -> to.", f"func (s {W}) AddEdge(from, to string) {W} {{", "\ts.graph.AddEdge(from, to)", "\treturn s", "}", "",
-         "// AddParallelEdges adds parallel edges from -> targets.", f"func (s {W}) AddParallelEdges(from string, targets ...string) {W} {{",
+         "// AddParallel adds parallel edges from -> targets.", f"func (s {W}) AddParallel(from string, targets ...string) {W} {{",
          "\ts.graph.AddParallelEdge(from, targets...)", "\treturn s", "}", "",
-         "// AddConditionalEdges routes from the first branch whose condition holds (evaluated by Rust), else defaultTo.",
-         f"func (s {W}) AddConditionalEdges(from string, branches []ConditionalBranch, defaultTo string) {W} {{",
+         "// AddConditional routes from the first branch whose condition holds (evaluated by Rust), else defaultTo.",
+         f"func (s {W}) AddConditional(from string, branches []ConditionalBranch, defaultTo string) {W} {{",
          "\ts.graph.SetConditionalEdge(from, ConditionalEdges{Branches: branches, Default: defaultTo})", "\treturn s", "}", "",
          "// SetReducer sets how Rust merges a state field written by several steps.",
          f"func (s {W}) SetReducer(field string, reducer StateReducer) {W} {{", "\ts.graph.SetReducer(field, reducer)", "\treturn s", "}", "",
-         "// MaxSteps caps the number of steps Rust runs.", f"func (s {W}) MaxSteps(max int) {W} {{", "\ts.graph.MaxSteps(int64(max))", "\treturn s", "}", "",
+         "// MaxSteps caps the number of steps Rust runs.", f"func (s {W}) MaxSteps(value int64) {W} {{", "\ts.graph.MaxSteps(value)", "\treturn s", "}", "",
          "// CompensateOnFailure asks Rust to run the compensation handlers of completed steps when the run fails.",
          f"func (s {W}) CompensateOnFailure(enabled bool) {W} {{", "\ts.graph.CompensateOnFailure(enabled)", "\treturn s", "}", "",
          "// Graph returns the assembled graph definition.", f"func (s {W}) Graph() WorkflowGraph {{ return s.graph.Build() }}", "",
          f"// Validate calls Rust operation {vop!r} on the assembled graph.",
          f"func (s {W}) Validate() (*{pascal(vop)}Response, error) {{",
          f"\treturn s.c.{pascal(vop)}({vrq}{{Graph: s.graph.Build()}})", "}", "",
-         f"// Run executes the graph through {g['run']} with the facade's handle: inline step callbacks serve their nodes and",
-         "// fallback (may be nil) serves handler names; without a fallback Rust fails before running a step nobody serves.",
+         f"// Run executes the graph through {g['run']} with the facade's handle: each node's callback serves it.",
          "// Parallel and map steps may run concurrently, so callbacks must be safe for concurrent use. ctx reaches Rust's",
          "// cancellation token: once it is cancelled Rust starts no further step and fails the run. A run paused for approval",
          "// returns its response (status pending_approval) unless RaiseOnPendingApproval is on; then Rust fails it with code",
          "// approval_required (*ApprovalRequiredError) and Run returns only the error.",
-         f"func (s {W}) Run(ctx context.Context, {go_ident(camel(state))} {rf[state][1]}, fallback StepHandler) (*{rs}, error) {{",
+         f"func (s {W}) Run(ctx context.Context, {go_ident(camel(state))} {rf[state][1]}) (*{rs}, error) {{",
          f"\treq := {rq}{{{graph_field}: s.graph.Build(), {rf[state][0]}: {go_ident(camel(state))}}}"]
     if "handle" in rf:
         L.append(f"\treq.{rf['handle'][0]} = s.Handle")
     fill(L, "req", rf)
     L += [f"\treq.{rf['raise_on_pending_approval'][0]} = s.raiseOnPendingApproval",
-          "\tout, err := s.c.WorkflowGraphRunHandlers(ctx, req, s.steps, fallback)", "\tif err != nil {", "\t\treturn nil, err", "\t}",
+          "\tout, err := s.c.WorkflowGraphRunHandlers(ctx, req, s.steps, nil)", "\tif err != nil {", "\t\treturn nil, err", "\t}",
           "\treturn out, nil", "}", ""]
     return L
 
@@ -839,7 +740,6 @@ def gen_facades(spec, schemas, typed, T, hc):
     for cls, f in sorted(spec["facades"].items()):
         kind = f["handle_kind"]
         k = kinds.get(kind) if kind else None
-        engine = ["\tengine PolicyDecisionFunc"] if cls == "DataPlanePolicy" else []  # host engine, see agent_gen.go
         defaults = f.get("request_defaults", [])
         if defaults:
             # Request fields the host supplies once; a method fills them into a request that leaves them unset.
@@ -871,7 +771,7 @@ def gen_facades(spec, schemas, typed, T, hc):
         props_out = f.get("constructor_response_properties", {})
         rows = [("c", "*Client")] + ([("Handle", "string")] if hk else []) + ([("owned", "bool"), ("closed", "bool")] if uk else []) \
             + ([("defaults", f"{cls}Defaults")] if defaults else []) \
-            + ([("engine", "PolicyDecisionFunc")] if engine else []) + [(n, t) for _, n, t in cfields] \
+            + [(n, t) for _, n, t in cfields] \
             + ([("graph", "*WorkflowGraphBuilder"), ("steps", "map[string]StepHandler"), ("raiseOnPendingApproval", "*bool")] if graph else [])
         rw = max(len(n) for n, _ in rows)
         L += [f"type {cls} struct {{"] + [f"\t{n.ljust(rw)} {t}" for n, t in rows]
@@ -898,7 +798,7 @@ def gen_facades(spec, schemas, typed, T, hc):
             L += [f"\tout, err := c.{pascal(op)}(req)", "\tif err != nil {", "\t\treturn nil, err", "\t}"]
             hptr = sf["handle"][1].startswith("*")
             if hptr:
-                L += ["\tif out.Handle == nil {", f'\t\treturn nil, &Error{{Message: "{op} returned no handle"}}', "\t}"]
+                L += ["\tif out.Handle == nil {", f'\t\treturn nil, &Error{{message: "{op} returned no handle"}}', "\t}"]
             if props_out:
                 L += [f"\tfacade := &{cls}{{c: c, Handle: {'*' if hptr else ''}out.Handle{cinit}{ginit}}}"]
                 for prop, field in props_out.items():
@@ -922,17 +822,22 @@ def gen_facades(spec, schemas, typed, T, hc):
                 op = uk["creator"]
                 rq, rs = typed[op]
                 hptr = T.fields[rs]["handle"][1].startswith("*")
-                L += [f"// New{cls} calls Rust operation {op!r} for a new {ukind} handle the facade owns: Close releases it.",
-                      f"func New{cls}(c *Client{cparams}, req {rq}) (*{cls}, error) {{",
+                pname = camel(ukind)
+                L += [f"// New{cls} calls Rust operation {op!r} for a new {ukind} handle the facade owns (Close releases it), or, when {pname} is not nil,",
+                      f"// borrows that {oc}'s handle instead (Close leaves it open; c and req are not used).",
+                      f"func New{cls}(c *Client{cparams}, req {rq}, {pname} *{oc}) (*{cls}, error) {{",
+                      f"\tif {pname} != nil {{", f"\t\treturn &{cls}{{c: {pname}.c, Handle: {pname}.Handle{cinit}{ginit}}}, nil", "\t}",
+                      "\tif c == nil {", f'\t\treturn nil, &Error{{message: "New{cls}: nil Client"}}', "\t}",
                       f"\tout, err := c.{pascal(op)}(req)", "\tif err != nil {", "\t\treturn nil, err", "\t}"]
                 if hptr:
-                    L += ["\tif out.Handle == nil {", f'\t\treturn nil, &Error{{Message: "{op} returned no handle"}}', "\t}"]
+                    L += ["\tif out.Handle == nil {", f'\t\treturn nil, &Error{{message: "{op} returned no handle"}}', "\t}"]
                 L += [f"\treturn &{cls}{{c: c, Handle: {'*' if hptr else ''}out.Handle, owned: true{cinit}{ginit}}}, nil", "}", ""]
-            bname = f"New{cls}With{oc}" if uses["create"] else f"New{cls}"
-            L += [f"// {bname} borrows the {oc}'s handle; Close leaves it open (the {oc} owns it).",
-                  f"func {bname}(owner *{oc}{cparams}) (*{cls}, error) {{", "\tif owner == nil {",
-                  f'\t\treturn nil, &Error{{Message: "{bname}: nil {oc}"}}', "\t}",
-                  f"\treturn &{cls}{{c: owner.c, Handle: owner.Handle{cinit}{ginit}}}, nil", "}", "",
+            else:
+                L += [f"// New{cls} borrows the {oc}'s handle; Close leaves it open (the {oc} owns it).",
+                      f"func New{cls}({camel(ukind)} *{oc}{cparams}) (*{cls}, error) {{", f"\tif {camel(ukind)} == nil {{",
+                      f'\t\treturn nil, &Error{{message: "New{cls}: nil {oc}"}}', "\t}",
+                      f"\treturn &{cls}{{c: {camel(ukind)}.c, Handle: {camel(ukind)}.Handle{cinit}{ginit}}}, nil", "}", ""]
+            L += [
                   f"// {cls}FromHandle wraps a Rust {ukind} handle the host already holds; Close releases it.",
                   f"func {cls}FromHandle(c *Client, handle string{cparams}) *{cls} {{",
                   f"\treturn &{cls}{{c: c, Handle: handle, owned: true{cinit}{ginit}}}", "}", ""]
@@ -943,11 +848,15 @@ def gen_facades(spec, schemas, typed, T, hc):
                   "\tif !s.owned || s.closed {", "\t\treturn nil", "\t}", "\ts.closed = true",
                   f"\t_, err := s.c.{pascal(cop)}({crq}{{{cg}: s.Handle}})", "\treturn err", "}", ""]
         else:
-            L += [f"// New{cls} returns the facade; it holds no Rust handle.", f"func New{cls}(c *Client{cparams}) *{cls} {{",
-                  f"\treturn &{cls}{{c: c{cinit}{ginit}}}", "}", ""]
             if defaults:
-                L += [f"// New{cls}WithDefaults returns the facade with request fields it fills in when a request leaves them unset.",
-                      f"func New{cls}WithDefaults(c *Client, defaults {cls}Defaults) *{cls} {{", f"\treturn &{cls}{{c: c, defaults: defaults}}", "}", ""]
+                L += [f"// New{cls} returns the facade; it holds no Rust handle. Defaults, when given, are request fields it fills in",
+                      "// when a request leaves them unset.",
+                      f"func New{cls}(c *Client{cparams}, defaults ...{cls}Defaults) *{cls} {{",
+                      f"\tf := &{cls}{{c: c{cinit}{ginit}}}", "\tif len(defaults) > 0 {", "\t\tf.defaults = defaults[0]", "\t}",
+                      "\treturn f", "}", ""]
+            else:
+                L += [f"// New{cls} returns the facade; it holds no Rust handle.", f"func New{cls}(c *Client{cparams}) *{cls} {{",
+                      f"\treturn &{cls}{{c: c{cinit}{ginit}}}", "}", ""]
         for m in f["methods"]:
             op = m["op"]
             if op in RUST_INTERNAL:  # Rust-internal operations get no public method, facades included
@@ -960,6 +869,8 @@ def gen_facades(spec, schemas, typed, T, hc):
             hf = hk["request_field"] if hk and hk["request_field"] in rf and (uk or op.startswith(k["owned_prefix"])) else None
             ctor = {p for p, _, _ in cfields}
             free = [p for p in rf if p != hf and p not in fixed and p not in ctor]
+            if not free and not defaults:  # only constructor members remain: the call may override them, as every SDK's does
+                free = [p for p in rf if p in ctor]
             res = m["result"]
             if res is None:
                 ret, retsig = "error", "error"
@@ -995,9 +906,13 @@ def gen_facades(spec, schemas, typed, T, hc):
                     L += [f"\tif req.{rf[d][0]} == nil {{", f"\t\treq.{rf[d][0]} = s.defaults.{rf[d][0]}", "\t}"]
             call = f"s.c.{pascal(op)}(req)"
             if handlers:
-                L.append("\thandlers := HostHandlers{}")
+                fail = ("\t\treturn " if res is None else "\t\treturn nil, " if res == "*" else f"\t\tvar zero {ret}\n\t\treturn zero, ")
                 for h in handlers:
-                    L += [f"\tif {camel(h)} != nil {{", f"\t\thandlers[{h!r}] = {camel(h)}".replace("'", '"'), "\t}"]
+                    L += [f"\tif wrappedNil({camel(h)}) {{", f"{fail}nilHandler({camel(h)!r})".replace("'", '"'), "\t}"]
+                L.append("\thandlers := HostHandlers{}")
+                fail = ["\t\t\treturn err"] if res is None else ["\t\t\treturn nil, err"] if res == "*" else [f"\t\t\tvar zero {ret}", "\t\t\treturn zero, err"]
+                for h in handlers:
+                    L += [f"\tif {camel(h)} != nil {{", f"\t\tif err := handlers.Add({h!r}, {camel(h)}); err != nil {{".replace("'", '"'), *fail, "\t\t}", "\t}"]
                 L += [f"\tvar out {rs}", f"\tif err := s.c.callHostOp(ctx, {op!r}, req, handlers, &out); err != nil {{".replace("'", '"')]
                 if res is None:
                     L += ["\t\treturn err", "\t}", "\treturn nil", "}", ""]
@@ -1029,13 +944,13 @@ def gen_facades(spec, schemas, typed, T, hc):
             name = pascal(cm["name"])
             L += [f"// {name} runs {cm['entry']} with the facade's handle; execute serves the step. ctx reaches Rust's cancellation",
                   "// token and is passed to execute. When execute's error fails the step, the returned *Error carries it as Cause.",
-                  f"func (s *{cls}) {name}(ctx context.Context, req {e['req']}, execute func(ctx context.Context, input any) (any, error)) (*{e['resp']}, error) {{"]
+                  f"func (s *{cls}) {name}(ctx context.Context, req {e['req']}, execute ExecutorHandler) (*{e['resp']}, error) {{"]
             reserved = cm.get("reserved", [])
             if reserved:
                 # facades.json `reserved`: one optional host function per reserved name (nil: not registered, Rust decides);
                 # the registered field names the dispatch field's value and the reserved names served
                 d = e["dispatch"]
-                params = "".join(f", {go_ident(camel(r.removeprefix('__ish_')))} func(ctx context.Context, input any) (any, error)" for r in reserved)
+                params = "".join(f", {go_ident(camel(r.removeprefix('__ish_')))} ExecutorHandler" for r in reserved)
                 L[-1] = L[-1].replace(") (*", params + ") (*", 1)
                 L[-3] = L[-3].replace("execute serves the step.", "execute serves the callback and each reserved-name function (nil: not registered) the reserved callback of that name.")
             if hk and hk["request_field"] in erf:
@@ -1043,19 +958,52 @@ def gen_facades(spec, schemas, typed, T, hc):
             fill(L, "req", erf)
             if reserved:
                 reg = erf[d["registered_field"]][0]
-                L += ["\tif execute == nil {", '\t\treturn nil, &Error{Message: "execute callback is required"}', "\t}",
+                L += ["\tif absent(execute) {", '\t\treturn nil, requiredHandler("execute callback is required")', "\t}",
+                      *[line for r in reserved for line in (f"\tif wrappedNil({go_ident(camel(r.removeprefix('__ish_')))}) {{",
+                        f"\t\treturn nil, nilHandler({json.dumps(go_ident(camel(r.removeprefix('__ish_'))))})", "\t}")],
                       "\tif err := ctx.Err(); err != nil {", "\t\treturn nil, err", "\t}",
-                      "\thandlers := map[string]StepHandler{}", f"\treq.{reg} = []string{{req.{erf[d['by']][0]}}}"]
+                      "\thandlers := map[string]StepHandler{}", f"\tlisted := req.{reg} != nil", "\tif !listed {",
+                      f"\t\treq.{reg} = []string{{req.{erf[d['by']][0]}}}", "\t}"]
                 for r in reserved:
                     fn = go_ident(camel(r.removeprefix("__ish_")))
                     L += [f"\tif {fn} != nil {{",
-                          f"\t\thandlers[{json.dumps(r)}] = func(ctx context.Context, _ string, input any) (any, error) {{ return {fn}(ctx, input) }}",
-                          f"\t\treq.{reg} = append(req.{reg}, {json.dumps(r)})", "\t}"]
-                L += [f"\treturn s.c.{e['base']}(ctx, req, stepHandlers(handlers, func(ctx context.Context, _ string, input any) (any, error) {{ return execute(ctx, input) }}))", "}", ""]
+                          f"\t\thandlers[{json.dumps(r)}] = stepOf({fn})",
+                          f"\t\tif !listed {{", f"\t\t\treq.{reg} = append(req.{reg}, {json.dumps(r)})", "\t\t}", "\t}"]
+                L += [f"\treturn s.c.{raw_name(e['base'])}(ctx, req, stepHandlers(handlers, stepOf(execute)))", "}", ""]
                 continue
             L += [f"\treturn s.c.{e['base']}Handler(ctx, req, execute)", "}", ""]
         if graph:
             L += gen_facade_graph(cls, f, hc, T, fill)
+    return "\n".join(L)
+
+
+def gen_functions(spec, typed, T):
+    """`ish/functions_gen.go`: the stateless module functions of surface/functions.json, one package function per Rust
+    operation, without a client: they run on the process-wide native library (one client opened on first use)."""
+    L = [BANNER, "", "package ish", "", 'import "sync"', "",
+         "// processClient is the client of the process-wide native library the module functions call (opened on first use).",
+         'var processClient = sync.OnceValues(func() (*Client, error) { return NewClient("") })', ""]
+    for fn in surface_functions():
+        op, res = fn["op"], fn["result"]
+        if op is None:  # the generic entry point
+            L += [f"// {pascal(fn['name'])} calls any Rust operation by name on the process-wide native library and returns its data.",
+                  f"func {pascal(fn['name'])}(operation string, payload any) (json.RawMessage, error) {{", "\tc, err := processClient()", "\tif err != nil {",
+                  "\t\treturn nil, err", "\t}", "\treturn c.Invoke(operation, payload)", "}", ""]
+            continue
+        rq, rs = typed[op]
+        name = pascal(fn["name"])
+        note = facade_field_note(spec.schemas[op]["response_schema"], res)
+        L += [f"// {name} calls Rust operation {op!r} on the process-wide native library.{note}"]
+        if res == "*":
+            L += [f"func {name}(request {rq}) (*{rs}, error) {{", "	c, err := processClient()", "	if err != nil {", "		return nil, err", "	}",
+                  f"	return c.{pascal(op)}(request)", "}", ""]
+        else:
+            gname, gt = T.fields[rs][res]
+            L += [f"func {name}(request {rq}) ({gt}, error) {{", f"	var zero {gt}", "	c, err := processClient()", "	if err != nil {", "		return zero, err", "	}",
+                  f"	out, err := c.{pascal(op)}(request)", "	if err != nil {", "		return zero, err", "	}", f"	return out.{gname}, nil", "}", ""]
+    for c in surface_constants():
+        L += [f"// {pascal(c['name'])} is a module constant (sdks/generator/surface/functions.json).",
+              f"const {pascal(c['name'])} = {json.dumps(c['value']) if c['type'] == 'string' else str(c['value']).lower()}", ""]
     return "\n".join(L)
 
 
@@ -1068,17 +1016,17 @@ import (
 	"context"
 	"encoding/json"
 
-	"{module}/kernel"
+	"{module}/internal/kernel"
 	"{module}/native"
 )
 
 // Handler serves one request of a completion entry point: ctx is the request's own context, cancelled when Rust
 // abandons the request (its "__ish_cancel" notice), when the call's ctx is cancelled or when the call ends; name and args
 // are Rust's. It returns the result text (JSON for named handlers) or the request's failure.
-type Handler = kernel.Handler
+type Handler = func(ctx context.Context, name, args string) (string, error)
 
-// Handlers maps a request name to its Handler; "*" serves every other name.
-type Handlers = kernel.Handlers
+// kernelHandlers maps a request name to its Handler; "*" serves every other name.
+type kernelHandlers = kernel.Handlers
 
 func decodeArg(s string) (map[string]any, error) {{
 	if s == "" {{
@@ -1110,7 +1058,7 @@ func jsonHandler(fn func(context.Context, map[string]any) (any, error)) Handler 
 }}
 
 // runEntry runs a completion entry point with handlers (bits: its handler bits) and returns the envelope's data.
-func (c *Client) runEntry(ctx context.Context, entry kernel.Entry, req any, handlers Handlers, bits uint32) (json.RawMessage, error) {{
+func (c *Client) runEntry(ctx context.Context, entry kernel.Entry, req any, handlers kernelHandlers, bits uint32) (json.RawMessage, error) {{
 	payload, err := encodeJSON(req)
 	if err != nil {{
 		return nil, err
@@ -1139,12 +1087,12 @@ func awaitIn(h Handler) Handler {{
 
 // retainEntry runs a completion entry point whose handlers outlive the call: they stay registered until Rust's closed
 // notice. A rejected call keeps nothing.
-func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers Handlers) (*T, error) {{
+func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers kernelHandlers) (*T, error) {{
 	payload, err := encodeJSON(req)
 	if err != nil {{
 		return nil, err
 	}}
-	awaited := Handlers{{}}
+	awaited := kernelHandlers{{}}
 	for name, h := range handlers {{
 		awaited[name] = awaitIn(h)
 	}}
@@ -1168,6 +1116,11 @@ func retainEntry[T any](c *Client, entry kernel.Entry, req any, handlers Handler
 COMPLETION_OF = {"ish_ffi_call_with_handlers": "ish_ffi_call_with_completion_handlers"}
 
 
+def raw_name(gname):
+    """The unexported method of a completion entry that takes raw kernelHandlers (step dispatchers call it)."""
+    return gname[0].lower() + gname[1:] + "Raw"
+
+
 def gen_entries_go(hc):
     L = [ENTRIES_HEAD.format(banner=BANNER, module=MODULE)]
     for name in sorted(set(hc.entries) | {"ish_ffi_workflow_sequence_run"}):
@@ -1177,19 +1130,43 @@ def gen_entries_go(hc):
         gname, entry = pascal(fn_short(name)), f"(*native.Lib).{pascal(fn_short(comp))}"
         info = hc.entries.get(name)
         if info and info["until"]:
-            L += [f"// {gname} calls {comp}; handlers serve Rust's requests until the handle it returns is closed. The request",
-                  "// and the result are typed from crates/ish-core/schemas/host-callbacks.json.",
-                  f"func (c *Client) {gname}(req {info['req']}, handlers Handlers) (*{info['resp']}, error) {{",
+            unexported = camel(fn_short(name))
+            L += [f"// {unexported} calls {comp}; handlers serve Rust's requests until the handle it returns is closed.",
+                  f"func (c *Client) {unexported}(req {info['req']}, handlers kernelHandlers) (*{info['resp']}, error) {{",
                   f"\treturn retainEntry[{info['resp']}](c, {entry}, req, handlers)", "}", ""]
+        elif info and name == "ish_ffi_call_with_handlers":
+            L += [f"// callWithHandlersRaw calls {comp} with raw Handlers.",
+                  f"func (c *Client) callWithHandlersRaw(ctx context.Context, req {info['req']}, handlers kernelHandlers) (*{info['resp']}, error) {{",
+                  f"\treturn decodeData[{info['resp']}](c.runEntry(ctx, {entry}, req, handlers, 0))", "}", "",
+                  f"// CallWithHandlers calls {comp}; handlers serve Rust's requests and cancelling ctx cancels the call.",
+                  f"func (c *Client) CallWithHandlers(ctx context.Context, operation string, payload any, handlers HostHandlers) (json.RawMessage, error) {{",
+                  "\tif err := handlers.check(); err != nil {", "\t\treturn nil, err", "\t}",
+                  "\tbody, err := encodeJSON(payload)",
+                  "\tif err != nil {", "\t\treturn nil, err", "\t}",
+                  "\tvar obj map[string]any",
+                  "\tif err := decodeJSON(body, &obj); err != nil {", "\t\treturn nil, err", "\t}",
+                  "\tif obj == nil {", "\t\tobj = map[string]any{}", "\t}",
+                  '\tobj["registered_handlers"] = handlers.Names()',
+                  f"\tresp, err := c.callWithHandlersRaw(ctx, {info['req']}{{Operation: CallWithHandlersRequestOperation(operation), Payload: obj}}, handlers.table())",
+                  "\tif err != nil {", "\t\treturn nil, err", "\t}",
+                  "\treturn encodeJSON(resp)", "}", ""]
         elif info:
-            L += [f"// {gname} calls {comp}; handlers serve Rust's requests and cancelling ctx cancels the call. The request and",
+            L += [f"// {gname} calls {comp}; handlers serve Rust's requests by handler name and cancelling ctx cancels the call. The request and",
                   "// the result are typed from crates/ish-core/schemas/host-callbacks.json.",
-                  f"func (c *Client) {gname}(ctx context.Context, req {info['req']}, handlers Handlers) (*{info['resp']}, error) {{",
+                  f"func (c *Client) {gname}(ctx context.Context, req {info['req']}, handlers HostHandlers) (*{info['resp']}, error) {{",
+                  "\tif err := handlers.check(); err != nil {", "\t\treturn nil, err", "\t}",
+                  f"\treturn c.{raw_name(gname)}(ctx, req, handlers.table())", "}", "",
+                  f"// {raw_name(gname)} is {gname} with the raw kernelHandlers of a step dispatcher.",
+                  f"func (c *Client) {raw_name(gname)}(ctx context.Context, req {info['req']}, handlers kernelHandlers) (*{info['resp']}, error) {{",
                   f"\treturn decodeData[{info['resp']}](c.runEntry(ctx, {entry}, req, handlers, 0))", "}", ""]
         else:
-            L += [f"// {gname} calls {comp}; handlers serve Rust's requests and cancelling ctx cancels the call. The request is",
+            L += [f"// {gname} calls {comp}; handlers serve Rust's requests by handler name and cancelling ctx cancels the call. The request is",
                   "// JSON-encoded; the result is the envelope's data.",
-                  f"func (c *Client) {gname}(ctx context.Context, request any, handlers Handlers) (json.RawMessage, error) {{",
+                  f"func (c *Client) {gname}(ctx context.Context, request any, handlers HostHandlers) (json.RawMessage, error) {{",
+                  "\tif err := handlers.check(); err != nil {", "\t\treturn nil, err", "\t}",
+                  f"\treturn c.{raw_name(gname)}(ctx, request, handlers.table())", "}", "",
+                  f"// {raw_name(gname)} is {gname} with the raw kernelHandlers of a step dispatcher.",
+                  f"func (c *Client) {raw_name(gname)}(ctx context.Context, request any, handlers kernelHandlers) (json.RawMessage, error) {{",
                   f"\treturn c.runEntry(ctx, {entry}, request, handlers, 0)", "}", ""]
     return "\n".join(L)
 
@@ -1205,34 +1182,33 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"{module}/kernel"
+	"{module}/internal/kernel"
 )
 
 // Error is a failure reported by the Rust core or by a host callback.
 // Its fields mirror the error envelope: {{"ok":false,"error":...,"code":...,"details":...}}.
 type Error struct {{
 {error_fields}
-	// ResponseJSON is the raw envelope, when there was one.
-	ResponseJSON string
-	// Cause is the error of the host callback that failed the call (named by details.callback_id), or of the failed
+	// cause is the error of the host callback that failed the call (named by details.callback_id), or of the failed
 	// stream handler (code stream_handler_failed); nil otherwise.
-	Cause error
+	cause error
 }}
 
-func (e *Error) Error() string {{ return e.Message }}
+// Error returns Rust's message verbatim.
+func (e *Error) Error() string {{ return e.message }}
 
-// Unwrap returns the host-callback failure, if any. errors.Is and errors.As also match the typed errors of the code
-// (ErrBudgetExceeded, *BudgetExceededError, ...) through Is and As in errors_gen.go.
-func (e *Error) Unwrap() error {{ return e.Cause }}
+// Unwrap returns the cause: the host-callback failure, if any. errors.Is and errors.As also match the typed errors of
+// the code (ErrBudgetExceeded, *BudgetExceededError, ...) through Is and As in errors_gen.go.
+func (e *Error) Unwrap() error {{ return e.cause }}
 
 // Client is a loaded ISH core.
 type Client struct{{ k *kernel.Client }}
 
-// Open returns a client of the process's native library, which is loaded and ABI-checked on first use (see
+// NewClient returns a client of the process's native library, which is loaded and ABI-checked on first use (see
 // native.Load). Library lookup, the same in every ISH SDK: the explicit path (loaded as given); else
 // ISH_NATIVE_LIBRARY, which must name an existing file; else the platform file name for the system loader. One library
 // is loaded per process: a later path naming another file fails. A load failure carries the loader's reason.
-func Open(libraryPath string) (*Client, error) {{
+func NewClient(libraryPath string) (*Client, error) {{
 	k, err := kernel.Open(libraryPath)
 	if err != nil {{
 		return nil, err
@@ -1247,7 +1223,7 @@ func (c *Client) Close() error {{ return c.k.Close() }}
 func (c *Client) ABIVersion() uint32 {{ return c.k.ABIVersion() }}
 
 // Invoke calls any operation by name and returns the envelope's data. Prefer the typed methods.
-func (c *Client) Invoke(op string, payload any) (json.RawMessage, error) {{
+func (c *Client) Invoke(operation string, payload any) (json.RawMessage, error) {{
 	body, err := encodeJSON(payload)
 	if err != nil {{
 		return nil, err
@@ -1255,11 +1231,18 @@ func (c *Client) Invoke(op string, payload any) (json.RawMessage, error) {{
 	if bytes.Equal(body, []byte("null")) {{
 		body = []byte("{{}}")
 	}}
-	raw, err := c.k.Call(op, body)
+	raw, err := c.k.Call(operation, body)
 	if err != nil {{
 		return nil, err
 	}}
 	return c.finish(string(raw), nil, nil)
+}}
+
+// InvokeAsync is the asynchronous form of Invoke: it runs on its own goroutine and returns a *Future.
+func (c *Client) InvokeAsync(operation string, payload any) *Future[json.RawMessage] {{
+	return Go(func() (json.RawMessage, error) {{
+		return c.Invoke(operation, payload)
+	}})
 }}
 
 func (c *Client) call(op string, req any, out any) error {{
@@ -1275,13 +1258,13 @@ func decodeEnvelope(raw []byte) (json.RawMessage, error) {{
 {envelope_decl}
 	}}
 	if err := json.Unmarshal(raw, &env); err != nil {{
-		return nil, &Error{{Message: fmt.Sprintf("invalid envelope: %v", err), ResponseJSON: string(raw), Cause: err}}
+		return nil, &Error{{message: fmt.Sprintf("invalid envelope: %v", err), cause: err}}
 	}}
 	if !env.OK {{
-		return nil, &Error{{{envelope_assign}ResponseJSON: string(raw)}}
+		return nil, &Error{{{envelope_assign}}}
 	}}
 	if env.Data == nil {{
-		return nil, &Error{{Message: "successful envelope without data", ResponseJSON: string(raw)}}
+		return nil, &Error{{message: "successful envelope without data"}}
 	}}
 	return env.Data, nil
 }}
@@ -1299,7 +1282,7 @@ func (c *Client) finish(raw string, failures *kernel.Failures, err error) (json.
 			CallbackID *uint64 `json:"callback_id"`
 		}}
 		if json.Unmarshal(ishErr.Details, &named) == nil && named.CallbackID != nil {{
-			ishErr.Cause = kernel.Cause(failures, *named.CallbackID)
+			ishErr.cause = kernel.Cause(failures, *named.CallbackID)
 		}}
 	}}
 	return data, err
@@ -1383,7 +1366,8 @@ def gen_unions(T):
               f"type {gname} struct{{ v map[string]any }}", "",
               f"func (c {gname}) MarshalJSON() ([]byte, error) {{", "\tif c.v == nil {",
               f'\t\treturn nil, errors.New("{gname} is empty; build it with a {gname} constructor")', "\t}", "\treturn encodeJSON(c.v)", "}", "",
-              f"func (c *{gname}) UnmarshalJSON(data []byte) error {{ return decodeJSON(data, &c.v) }}", ""]
+              f"func (c *{gname}) UnmarshalJSON(data []byte) error {{ return decodeJSON(data, &c.v) }}", "",
+              f"// Value returns the JSON value of the {gname}.", f"func (c {gname}) Value() map[string]any {{ return c.v }}", ""]
         for branch in definition["oneOf"]:
             ref = branch["$ref"].removeprefix("#/$defs/")
             variant = defs[ref]
@@ -1437,13 +1421,11 @@ def gen_graph_builder(T, entry):
          f"func New{builder}() *{builder} {{ return &{builder}{{}} }}", "",
          f"// Build returns the assembled graph (maps and slices are shared with the builder).",
          f"func (b *{builder}) Build() {gtype} {{ return b.g }}", ""]
-    node_ref = None
     for prop, ps in graph["properties"].items():
         gfield, gt = T.fields[gtype][prop]
         t = ps.get("type")
         if t == "array" and "$ref" in ps.get("items", {}):
             item = singular(prop)
-            node_ref = node_ref or (ps["items"]["$ref"] if prop == "nodes" else None)
             itype = T.ref_type(ps["items"]["$ref"])[0]
             L += [f"// Add{pascal(item)} appends to {prop}.", f"func (b *{builder}) Add{pascal(item)}({go_ident(item)} {itype}) *{builder} {{",
                   f"\tb.g.{gfield} = append(b.g.{gfield}, {go_ident(item)})", "\treturn b", "}", ""]
@@ -1461,32 +1443,24 @@ def gen_graph_builder(T, entry):
             L += [f"// {pascal(prop)} sets {prop}.", f"func (b *{builder}) {pascal(prop)}(value {gt[1:]}) *{builder} {{", f"\tb.g.{gfield} = &value", "\treturn b", "}", ""]
         else:
             L += [f"// {pascal(prop)} sets {prop}.", f"func (b *{builder}) {pascal(prop)}(value {gt}) *{builder} {{", f"\tb.g.{gfield} = value", "\treturn b", "}", ""]
-    if node_ref:
-        node_name = node_ref.removeprefix("#/$defs/")
-        node = T.defs[node_name]
-        ntype = T.ref_type(node_ref)[0]
-        props, required = node["properties"], node.get("required", [])
-        kind_prop = next(p for p, ps in props.items() if isinstance(ps.get("enum"), list))
-        kind_field, kind_gt = T.fields[ntype][kind_prop]
-        kind_type = kind_gt.removeprefix("*")
-        opt = ntype + "Option"
-        L += [f"// {opt} sets an optional member of a {ntype}.", f"type {opt} func(*{ntype})", ""]
-        for p, ps in props.items():
-            if p in required or p == kind_prop:
-                continue
-            field, ft = T.fields[ntype][p]
-            if not ft.startswith("*"):
-                raise SystemExit(f"{ntype}.{p}: node options expect optional scalar members")
-            L += [f"// NodeWith{pascal(p)} sets {p}.", f"func NodeWith{pascal(p)}(value {ft[1:]}) {opt} {{", f"\treturn func(n *{ntype}) {{ n.{field} = &value }}", "}", ""]
-        req_params = [p for p in required if p != kind_prop]
-        sig = ", ".join(go_ident(p) for p in req_params) + " string"
-        for value in props[kind_prop]["enum"]:
-            const = T.enum_consts[kind_type][value]
-            L += [f"// New{ntype}{pascal(value)} builds a {value} node.", f"func New{ntype}{pascal(value)}({sig}, opts ...{opt}) {ntype} {{",
-                  f"\tn := {ntype}{{{', '.join(f'{T.fields[ntype][p][0]}: {go_ident(p)}' for p in req_params)}, {kind_field}: ref({const})}}",
-                  "\tfor _, o := range opts {", "\t\to(&n)", "\t}", "\treturn n", "}", "",
-                  f"// Add{pascal(value)} appends a {value} node.", f"func (b *{builder}) Add{pascal(value)}({sig}, opts ...{opt}) *{builder} {{",
-                  f"\treturn b.AddNode(New{ntype}{pascal(value)}({', '.join(go_ident(p) for p in req_params)}, opts...))", "}", ""]
+    node_ref = graph["properties"]["nodes"]["items"]["$ref"]
+    node = T.defs[node_ref.removeprefix("#/$defs/")]
+    ntype = T.ref_type(node_ref)[0]
+    props, required = node["properties"], node.get("required", [])
+    kind_prop = next(p for p, ps in props.items() if isinstance(ps.get("enum"), list))
+    kind_field, kind_gt = T.fields[ntype][kind_prop]
+    req_params = [p for p in required if p != kind_prop]
+    for value in props[kind_prop]["enum"]:
+        const = T.enum_consts[kind_gt.removeprefix("*")][value]
+        L += [f"// Add{pascal(value)} appends a {value} node (AddNode sets its optional members).",
+              f"func (b *{builder}) Add{pascal(value)}({', '.join(go_ident(p) for p in req_params)} string) *{builder} {{",
+              f"\tkind := {const}",
+              f"\treturn b.AddNode({ntype}{{{', '.join(f'{T.fields[ntype][p][0]}: {go_ident(p)}' for p in req_params)}, {kind_field}: &kind}})", "}", ""]
+    L += ["// WorkflowStepOptions are the options of a workflow step node (Rust's WorkflowStepOptions); a nil option is not sent.",
+          "type WorkflowStepOptions struct {", "\t// MaxVisits caps how often Rust visits the node.", "\tMaxVisits *int64 `json:\"max_visits,omitempty\"`",
+          "\t// RequiresApproval makes the step wait for approval.", "\tRequiresApproval *bool `json:\"requires_approval,omitempty\"`",
+          "\t// Compensate names the node whose handler compensates this step.", "\tCompensate *string `json:\"compensate,omitempty\"`",
+          "\t// OutputKey is the state key that receives the step result.", "\tOutputKey *string `json:\"output_key,omitempty\"`", "}", ""]
     return L
 
 
@@ -1498,17 +1472,20 @@ def gen_host_entries(T, hc):
     d = graph["dispatch"]
     field = pascal(d["registered_field"])
     missing = d["missing_handler_error"].replace("<name>", "%s")
-    L += ["// StepHandler serves workflow steps. name is the handler name Rust asked for; input is the step input JSON.",
-          "type StepHandler func(ctx context.Context, name string, input any) (any, error)", "",
+    L += [
           "// stepHandlers serves every step request: a handler is chosen by name, falling back to fallback, and runs with the",
           "// step request's own context.",
-          "func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) Handlers {",
-          "\treturn Handlers{\"*\": func(ctx context.Context, name, argumentsJSON string) (string, error) {", "\t\thandler := handlers[name]", "\t\tif handler == nil {", "\t\t\thandler = fallback", "\t\t}",
+          "func stepHandlers(handlers map[string]StepHandler, fallback StepHandler) kernelHandlers {",
+          "\treturn kernelHandlers{\"*\": func(ctx context.Context, name, argumentsJSON string) (string, error) {", "\t\thandler := handlers[name]", "\t\tif handler == nil {", "\t\t\thandler = fallback", "\t\t}",
           "\t\tif handler == nil {", f'\t\t\treturn "", fmt.Errorf("{missing}", name)', "\t\t}",
           "\t\tvar input any", "\t\tif argumentsJSON != \"\" {", "\t\t\tif err := decodeJSON([]byte(argumentsJSON), &input); err != nil {", "\t\t\t\treturn \"\", err", "\t\t\t}", "\t\t}",
-          "\t\tout, err := settled(ctx)(handler(ctx, name, input))", "\t\tif err != nil {", "\t\t\treturn \"\", err", "\t\t}",
+          "\t\tout, err := settle(ctx, handler.HandleStep(ctx, name, input), nil)", "\t\tif err != nil {", "\t\t\treturn \"\", err", "\t\t}",
           "\t\tencoded, err := encodeJSON(out)", "\t\tif err != nil {", '\t\t\treturn "", fmt.Errorf("workflow result is not JSON serializable: %w", err)', "\t\t}",
           "\t\treturn string(encoded), nil", "\t}}", "}", "",
+          "// checkSteps rejects a step handler or fallback that is a nil func held in StepHandler: it is no handler.",
+          "func checkSteps(handlers map[string]StepHandler, fallback StepHandler) error {",
+          "\tfor name, handler := range handlers {", "\t\tif absent(handler) {", '\t\t\treturn nilHandler("the step handler " + name)', "\t\t}", "\t}",
+          "\tif wrappedNil(fallback) {", '\t\treturn nilHandler("fallback")', "\t}", "\treturn nil", "}", "",
           f"// WorkflowGraphRunHandlers runs a graph and serves its steps from handlers (by handler name) and fallback. Without a",
           f"// fallback the handler names are sent as {d['registered_field']!r} unless req already sets them, so Rust fails before running",
           f"// a step nobody can serve. Steps of fan-out nodes run concurrently; handlers must be safe for concurrent use. ctx",
@@ -1516,14 +1493,20 @@ def gen_host_entries(T, hc):
           f"// runs with its step request's own context. When a handler's error fails the run, the returned *Error carries it as",
           f"// Cause (errors.Is / errors.As).",
           f"func (c *Client) WorkflowGraphRunHandlers(ctx context.Context, req {graph['req']}, handlers map[string]StepHandler, fallback StepHandler) (*{graph['resp']}, error) {{",
+          "\tif err := checkSteps(handlers, fallback); err != nil {", "\t\treturn nil, err", "\t}",
           f"\tif fallback == nil && req.{field} == nil {{", f"\t\treq.{field} = make([]string, 0, len(handlers))", "\t\tfor name := range handlers {",
           f"\t\t\treq.{field} = append(req.{field}, name)", "\t\t}", "\t}",
-          f"\treturn c.{graph['base']}(ctx, req, stepHandlers(handlers, fallback))", "}", "",
+          f"\treturn c.{raw_name(graph['base'])}(ctx, req, stepHandlers(handlers, fallback))", "}", "",
+          "// WorkflowSequenceRunHandlers runs a workflow sequence and serves its steps from handlers (by handler name) and fallback; each handler",
+          "// runs with its step request's own context, and ctx reaches Rust's cancellation token.",
+          "func (c *Client) WorkflowSequenceRunHandlers(ctx context.Context, request any, handlers map[string]StepHandler, fallback StepHandler) (json.RawMessage, error) {",
+          "\tif err := checkSteps(handlers, fallback); err != nil {", "\t\treturn nil, err", "\t}",
+          f"\treturn c.{raw_name('WorkflowSequenceRun')}(ctx, request, stepHandlers(handlers, fallback))", "}", "",
           f"// WorkflowCallbackStepRunHandler runs one durable callback step; execute receives the step input. When execute's error",
           f"// fails the step, the returned *Error carries it as Cause (errors.Is / errors.As).",
-          f"func (c *Client) WorkflowCallbackStepRunHandler(ctx context.Context, req {step['req']}, execute func(ctx context.Context, input any) (any, error)) (*{step['resp']}, error) {{",
-          "\tif execute == nil {", '\t\treturn nil, &Error{Message: "execute callback is required"}', "\t}",
-          f"\treturn c.{step['base']}(ctx, req, stepHandlers(nil, func(ctx context.Context, _ string, input any) (any, error) {{ return execute(ctx, input) }}))", "}", ""]
+          f"func (c *Client) WorkflowCallbackStepRunHandler(ctx context.Context, req {step['req']}, execute ExecutorHandler) (*{step['resp']}, error) {{",
+          "\tif absent(execute) {", '\t\treturn nil, requiredHandler("execute callback is required")', "\t}",
+          f"\treturn c.{raw_name(step['base'])}(ctx, req, stepHandlers(nil, stepOf(execute)))", "}", ""]
     return L
 
 
@@ -1568,14 +1551,14 @@ def storage_types(T, spec):
           "type WorkflowStepStore interface {"]
     for method, row in adapter.items():
         res = {"record_or_nil": "(map[string]any, error)", "bool": "(bool, error)", "ack": "error"}[row["result"]]
-        L.append(f"\t{row['method']}(arguments map[string]any) {res}")
+        L.append(f"\t{row['method']}(request map[string]any) {res}")
     L += ["}", ""]
     L += async_storage_types(T, storage, branch, methods, optional, adapter)
 
     # handler
     H = ["// storageHandlers serve Rust's storage requests (\"__ish_storage\") with a connector or a workflow step store.",
-         "func storageHandlers(connector StorageConnector, steps WorkflowStepStore) Handlers {",
-         "\treturn Handlers{\"__ish_storage\": jsonHandler(func(_ context.Context, request map[string]any) (any, error) {",
+         "func storageHandlers(connector StorageConnector, steps WorkflowStepStore) kernelHandlers {",
+         "\treturn kernelHandlers{\"__ish_storage\": jsonHandler(func(_ context.Context, request map[string]any) (any, error) {",
          "\t\tswitch storageString(request, \"op\") {"]
     extract = {"string": "storageString(request, %s)", "map[string]any": "storageRecord(request, %s)", "*uint64": "storageUint(request, %s)",
                "*string": "storageOptString(request, %s)", "bool": "storageBool(request, %s)"}
@@ -1648,7 +1631,7 @@ def async_storage_types(T, storage, branch, methods, optional, adapter):
               f"type Async{iface} interface {{", f"\t{method}Async({params}) *Future[{ASYNC_RESULTS[row['result']]}]", "}", ""]
     L += ["// AsyncWorkflowStepStore is the asynchronous form of WorkflowStepStore.", "type AsyncWorkflowStepStore interface {"]
     for _, row in adapter.items():
-        L.append(f"\t{row['method']}Async(arguments map[string]any) *Future[{ASYNC_RESULTS[row['result']]}]")
+        L.append(f"\t{row['method']}Async(request map[string]any) *Future[{ASYNC_RESULTS[row['result']]}]")
     L += ["}", "", "// awaitConnector serves an AsyncStorageConnector as a StorageConnector, awaiting each future.",
           "type awaitConnector struct{ a AsyncStorageConnector }", ""]
     for op, row, _, _, method in methods:
@@ -1663,7 +1646,7 @@ def async_storage_types(T, storage, branch, methods, optional, adapter):
           "type awaitSteps struct{ a AsyncWorkflowStepStore }", ""]
     for _, row in adapter.items():
         r = {"record_or_nil": "(map[string]any, error)", "bool": "(bool, error)", "ack": "error"}[row["result"]]
-        L += [f"func (s awaitSteps) {row['method']}(arguments map[string]any) {r} {{"] + adapt(row["result"], f"s.a.{row['method']}Async(arguments)") + ["}", ""]
+        L += [f"func (s awaitSteps) {row['method']}(request map[string]any) {r} {{"] + adapt(row["result"], f"s.a.{row['method']}Async(request)") + ["}", ""]
     return L
 
 
@@ -1715,28 +1698,28 @@ def gen_connector_open(T, hc, spec):
          f"// applies filters, ordering and limits to what Scan returns. A connector that also implements {' / '.join(queriers)} gets",
          f"// the filters, ordering and limit pushed down. Closing the returned store releases the connector.",
          f"func (c *Client) OpenStorageConnector(ctx context.Context, req {req}, connector StorageConnector) (*PersistenceStore, error) {{",
-         "\tif connector == nil {", '\t\treturn nil, &Error{Message: "StorageConnector is required"}', "\t}"]
+         "\tif connector == nil {", '\t\treturn nil, &Error{message: "StorageConnector is required"}', "\t}"]
     L += [f"\t_, is{q} := connector.({q})" for q in queriers]
     L += [f"\treq.ScanMode = ref((req.ScanMode != nil && *req.ScanMode) || {cond})",
-         f"\tout, err := c.{base}(req, storageHandlers(connector, nil))",
+         f"\tout, err := c.{camel(base)}(req, storageHandlers(connector, nil))",
          "\tif err != nil {", "\t\treturn nil, err", "\t}",
          "\treturn &PersistenceStore{c: c, Handle: out.Handle}, nil", "}", "",
          f"// OpenWorkflowStepStore registers a WorkflowStepStore as a handle for ish_ffi_workflow_callback_step_run.",
          f"func (c *Client) OpenWorkflowStepStore(ctx context.Context, steps WorkflowStepStore) (*PersistenceStore, error) {{",
-         "\tif steps == nil {", '\t\treturn nil, &Error{Message: "WorkflowStepStore is required"}', "\t}",
-         f"\tout, err := c.{base}({req}{{WorkflowAdapter: ref(true)}}, storageHandlers(nil, steps))",
+         "\tif steps == nil {", '\t\treturn nil, &Error{message: "WorkflowStepStore is required"}', "\t}",
+         f"\tout, err := c.{camel(base)}({req}{{WorkflowAdapter: ref(true)}}, storageHandlers(nil, steps))",
          "\tif err != nil {", "\t\treturn nil, err", "\t}",
          "\treturn &PersistenceStore{c: c, Handle: out.Handle}, nil", "}", "",
          "// OpenStorageConnectorAsync opens an AsyncStorageConnector, as OpenStorageConnector (Rust awaits each future: the",
          "// connector serves no blocking call).",
          f"func (c *Client) OpenStorageConnectorAsync(ctx context.Context, req {req}, connector AsyncStorageConnector) (*PersistenceStore, error) {{",
-         "\tif connector == nil {", '\t\treturn nil, &Error{Message: "AsyncStorageConnector is required"}', "\t}",
+         "\tif connector == nil {", '\t\treturn nil, &Error{message: "AsyncStorageConnector is required"}', "\t}",
          "\tvar sync StorageConnector = awaitConnector{connector}"]
     L += [f"\tif _, ok := connector.(Async{q}); ok {{" for q in queriers][:1] + ["\t\tsync = awaitQuerier{awaitConnector{connector}}", "\t}"]
     L += ["\treturn c.OpenStorageConnector(ctx, req, sync)", "}", "",
          "// OpenWorkflowStepStoreAsync registers an AsyncWorkflowStepStore, as OpenWorkflowStepStore.",
          "func (c *Client) OpenWorkflowStepStoreAsync(ctx context.Context, steps AsyncWorkflowStepStore) (*PersistenceStore, error) {",
-         "\tif steps == nil {", '\t\treturn nil, &Error{Message: "AsyncWorkflowStepStore is required"}', "\t}",
+         "\tif steps == nil {", '\t\treturn nil, &Error{message: "AsyncWorkflowStepStore is required"}', "\t}",
          "\treturn c.OpenWorkflowStepStore(ctx, awaitSteps{steps})", "}", ""]
     return L
 
@@ -1772,6 +1755,8 @@ def host_persistence(T, host_spec):
     if set(hooks) != set(GO_PERSISTENCE_HOOKS):
         raise SystemExit(f"host persistence hooks {hooks} differ from agent.go.tmpl's {GO_PERSISTENCE_HOOKS}")
     T.root_struct("HostPersistenceRequest", schema, "response")
+    for vname, vschema in surface_value_types().items():
+        T.root_struct(vname, vschema, "response")
     return name, hooks
 
 
@@ -1800,70 +1785,89 @@ def go_json_type(schema) -> str:
 
 
 def gen_errors_go(spec) -> str:
-    """One sentinel and one typed error per catalogue type. The error every call returns stays *Error; its Is and As
-    methods map the envelope code to the sentinel and fill a typed view of the details."""
-    types = spec.error_types
-    callback = spec.error_codes["callback_details"]
-    L = [BANNER, "", "package ish", "", "import (", '\t"encoding/json"', '\t"errors"', ")", "",
-         "// The sentinels of the typed errors of crates/ish-core/schemas/error-codes.json: errors.Is(err, ErrBudgetExceeded) is",
+    """One sentinel and one typed error per canonical SurfaceSpec error type. The error every call returns stays *Error;
+    its Is and As methods map the envelope code to the sentinel and fill a typed view of the details."""
+    surface = spec.surface
+    callback = surface.callback_details
+    L = [BANNER, "", "package ish", "", "import (", '\t"encoding/json"', '\t"errors"', "", f'\t"{MODULE}/native"', ")", "",
+         "// The sentinels of the typed errors of sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json: errors.Is(err, ErrBudgetExceeded) is",
          "// true for an *Error whose code has the BudgetExceeded type.", "var ("]
-    for name, info in types.items():
+    for rec in surface.error_records:
+        name = rec.stem
         words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).lower()
-        L += [f"\t// Err{name} is the sentinel of the {', '.join(info['codes'])} code{'s' if len(info['codes']) > 1 else ''}.",
+        L += [f"\t// Err{name} is the sentinel of the {', '.join(rec.codes)} code{'s' if len(rec.codes) > 1 else ''}.",
               f'\tErr{name} = errors.New("ish: {words}")']
     L += [")", "", "// errorTypes maps each error code to the sentinel of its type.", "var errorTypes = map[string]error{"]
-    w = max(len(c) for c in spec.error_codes["codes"]) + 3
-    L += [f"\t{(chr(34) + c + chr(34) + ":").ljust(w)} Err{e['type']}," for c, e in spec.error_codes["codes"].items()]
+    code_pairs = [(c, rec.stem) for rec in surface.error_records for c in rec.codes]
+    w = max(len(c) for c, _ in code_pairs) + 3
+    L += [f"\t{(chr(34) + c + chr(34) + ':').ljust(w)} Err{stem}," for c, stem in code_pairs]
     L += ["}", "", "// errorTypeNames maps each error code to the name of its typed error.", "var errorTypeNames = map[string]string{"]
-    L += [f"\t{(chr(34) + c + chr(34) + ":").ljust(w)} \"{e['type']}Error\"," for c, e in spec.error_codes["codes"].items()]
+    L += [f"\t{(chr(34) + c + chr(34) + ':').ljust(w)} \"{stem}Error\"," for c, stem in code_pairs]
     L += ["}", "",
-          "// FailureReport is what a host callback that returns this error reports to Rust (native.Report): the name of its",
-          "// typed error (Error for no catalogued code), its code and its details.",
-          "func (e *Error) FailureReport() (typeName, code string, details json.RawMessage) {",
-          "\tif name, ok := errorTypeNames[e.Code]; ok {", "\t\ttypeName = name", "\t} else {", '\t\ttypeName = "Error"', "\t}",
-          "\treturn typeName, e.Code, e.Details", "}", "",
-          "// newError is the *Error of a host-built typed error.",
-          "func newError(message, code string, details map[string]any) *Error {",
-          "\te := &Error{Message: message, Code: code}", "\tif details != nil {", "\t\te.Details, _ = encodeJSON(details)", "\t}",
+          "func init() { native.Typed = typedReport }", "",
+          "// typedReport is what a host callback that returns a typed ISH error reports to Rust (native.Report): the name of",
+          "// its typed error (Error for no catalogued code), its code and its details.",
+          "func typedReport(err error) (string, string, json.RawMessage, bool) {",
+          "\tvar typed interface {", "\t\tfailureReport() (string, string, json.RawMessage)", "\t}",
+          "\tif !errors.As(err, &typed) {", '\t\treturn "", "", nil, false', "\t}",
+          "\tname, code, details := typed.failureReport()", "\treturn name, code, details, true", "}", "",
+          "func (e *Error) failureReport() (string, string, json.RawMessage) {",
+          "\tif name, ok := errorTypeNames[e.Code]; ok {", "\t\treturn name, e.Code, e.Details", "\t}",
+          '\treturn "Error", e.Code, e.Details', "}", "",
+          "// NewError creates the error a host raises: message, code, details (serialized to JSON) and the error that caused it.",
+          "func NewError(message, code string, details map[string]any, cause error) *Error {",
+          "\te := &Error{message: message, Code: code, cause: cause}", "\tif details != nil {", "\t\te.Details, _ = encodeJSON(details)", "\t}",
           "\treturn e", "}", "",
-          "// Is reports whether target is the sentinel of the type of the error's code (ErrBudgetExceeded for budget_exceeded).",
+          "func (e *Error) detail(name string) json.RawMessage {", "\tvar members map[string]json.RawMessage",
+          "\tif json.Unmarshal(e.Details, &members) != nil {", "\t\treturn nil", "\t}", "\treturn members[name]", "}", ""]
+    for name, schema in callback.items():
+        gt = "uint64" if name == "callback_id" else go_json_type(schema)
+        doc = schema.get("description") or f"details.{name}"
+        L += [f"// {go_error_field(name)}: {doc} (zero when absent).",
+              f"func (e *Error) {go_error_field(name)}() {gt} {{", f"\tvar value {gt}",
+              f'\t_ = json.Unmarshal(e.detail("{name}"), &value)', "\treturn value", "}", ""]
+    L += ["// Is reports whether target is the sentinel of the type of the error's code (ErrBudgetExceeded for budget_exceeded).",
           "func (e *Error) Is(target error) bool { return target != nil && errorTypes[e.Code] == target }", "",
           "// As fills a **<Type>Error target (for example **BudgetExceededError) with the typed view of the error when its code",
           "// has that type.", "func (e *Error) As(target any) bool {", "\tswitch t := target.(type) {"]
-    for name in types:
-        L += [f"\tcase **{name}Error:", f"\t\treturn errorAs(e, Err{name}, t, &{name}Error{{Err: e}})"]
+    for rec in surface.error_records:
+        name = rec.stem
+        L += [f"\tcase **{name}Error:", f"\t\treturn errorAs(e, Err{name}, t, &{name}Error{{err: e}})"]
     L += ["\t}", "\treturn false", "}", "",
           "func errorAs[T any](e *Error, sentinel error, target **T, view *T) bool {", "\tif errorTypes[e.Code] != sentinel {", "\t\treturn false", "\t}",
           "\tif len(e.Details) > 0 {", "\t\t_ = decodeJSON(e.Details, view) // a member of an unexpected type stays zero", "\t}",
-          "\t*target = view", "\treturn true", "}", "",
-          "// errorText is the text of a typed error: its *Error's message, or the sentinel's text for a view without one.",
-          "func errorText(e *Error, sentinel error) string {", "\tif e == nil {", "\t\treturn sentinel.Error()", "\t}", "\treturn e.Message", "}", "",
-          "func unwrapError(e *Error) error {", "\tif e == nil {", "\t\treturn nil", "\t}", "\treturn e", "}", ""]
-    for name, info in types.items():
-        members = list(info["details"].items()) + [(k, v) for k, v in callback.items() if k not in info["details"]]
-        # callback_id is the kernel's uint64 failure id
-        fields = [("Err", "*Error", "-")] + [(go_error_field(k), "uint64" if k == "callback_id" else go_json_type(v), k) for k, v in members]
+          "\t*target = view", "\treturn true", "}", ""]
+    for rec in surface.error_records:
+        name = rec.stem
+        members = list(rec.details.items()) + [(k, v) for k, v in callback.items() if k not in rec.details]
+        # callback_id is the kernel's uint64 failure id; a detail named like a member of the error is Detail<Name>
+        fields = [("Detail" + go_error_field(k) if k in ("message", "code", "details", "cause") else go_error_field(k),
+                   "uint64" if k == "callback_id" else go_json_type(v), k) for k, v in members]
+        fields.append(("err", "*Error", "-"))
         fw = max(len(f) for f, _, _ in fields)
         tw = max(len(t) for _, t, _ in fields)
-        codes = ", ".join(info["codes"])
+        codes = ", ".join(rec.codes)
+        code = rec.codes[0]
         L += [f"// {name}Error is the typed view of an *Error with code {codes}: errors.As(err, &target) fills it",
-              "// from the envelope's details; Err is the *Error it was read from, and Unwrap reaches its Cause."]
+              "// from the envelope's details; Unwrap returns the *Error it was read from."]
         L += [f"type {name}Error struct {{"]
         L += [f'\t{f.ljust(fw)} {t.ljust(tw)} `json:"{j}"`' for f, t, j in fields]
-        code = info["codes"][0]
         L += ["}", "",
-              f"// New{name}Error is the host-facing constructor: a host callback that returns it fails with code {code}, message",
-              "// and details (Rust classifies the failure). Set .Err.Cause to carry an underlying error.",
-              f"func New{name}Error(message string, details map[string]any) *{name}Error {{",
-              f"\tview := &{name}Error{{Err: newError(message, \"{code}\", details)}}",
-              "\tif len(view.Err.Details) > 0 {", "\t\t_ = decodeJSON(view.Err.Details, view)", "\t}", "\treturn view", "}", "",
-              f"func (e *{name}Error) Error() string {{", f"\treturn errorText(e.Err, Err{name})", "}", "",
-              "// FailureReport reports the view's *Error, or, for a view built by hand, its fields as the details.",
-              f"func (e *{name}Error) FailureReport() (string, string, json.RawMessage) {{",
-              "\tif e.Err != nil {", "\t\treturn e.Err.FailureReport()", "\t}", "\tdetails, _ := encodeJSON(e)",
-              f"\treturn \"{name}Error\", \"{code}\", details", "}", "",
+              f"// New{name}Error creates the error a host raises: a host callback that returns it fails with code {code}, message,",
+              "// details and cause (Rust classifies the failure).",
+              f"func New{name}Error(message string, details map[string]any, cause error) *{name}Error {{",
+              f"\tview := &{name}Error{{err: NewError(message, \"{code}\", details, cause)}}",
+              "\tif len(view.err.Details) > 0 {", "\t\t_ = decodeJSON(view.err.Details, view)", "\t}", "\treturn view", "}", "",
+              f"// Code is the error's code ({code} for a view built by hand).",
+              f"func (e *{name}Error) Code() string {{", "\tif e.err == nil {", f'\t\treturn "{code}"', "\t}", "\treturn e.err.Code", "}", "",
+              "// Details is the error's details (the view's fields for a view built by hand).",
+              f"func (e *{name}Error) Details() json.RawMessage {{", "\tif e.err == nil {", "\t\tdetails, _ := encodeJSON(e)", "\t\treturn details", "\t}",
+              "\treturn e.err.Details", "}", "",
+              f"func (e *{name}Error) Error() string {{", "\tif e.err == nil {", f"\t\treturn Err{name}.Error()", "\t}", "\treturn e.err.Error()", "}", "",
+              f"func (e *{name}Error) failureReport() (string, string, json.RawMessage) {{",
+              f"\treturn \"{name}Error\", e.Code(), e.Details()", "}", "",
               "// Unwrap returns the *Error the view was read from (nil for a view built by hand).",
-              f"func (e *{name}Error) Unwrap() error {{", "\treturn unwrapError(e.Err)", "}", "",
+              f"func (e *{name}Error) Unwrap() error {{", "\tif e.err == nil {", "\t\treturn nil", "\t}", "\treturn e.err", "}", "",
               f"// Is reports whether target is Err{name}.",
               f"func (e *{name}Error) Is(target error) bool {{", f"\treturn target == Err{name}", "}", ""]
     return "\n".join(L)
@@ -1875,14 +1879,11 @@ def gen_errors_go(spec) -> str:
 ASYNC_CALLS = {
     "Client": ["CallWithHandlers", "TransactionalSideEffectRun", "WorkflowCallbackStepRun", "WorkflowGraphRun",
                "WorkflowSequenceRun", "AcpServeRpc", "A2aMessageSend", "DataPolicyEngineCheck", "DataPolicyEngineSanitize",
-               "DataPolicyEngineUnmask", "McpServerHandle", "McpServerServeStdio", "WorkflowGraphRunHandlers",
+               "DataPolicyEngineUnmask", "McpServerHandle", "McpServerServeStdio", "WorkflowGraphRunHandlers", "WorkflowSequenceRunHandlers",
                "WorkflowCallbackStepRunHandler"],
     "DataPlanePolicy": ["CheckWithEngine", "SanitizeWithEngine", "UnmaskWithEngine"],
     "DurableWorkflow": ["RunHostStep", "Run"],
     "TransactionalSideEffect": ["Execute"],
-    "A2aHandle": ["MessageSend"],
-    "AcpHandle": ["ServeRpc"],
-    "DataPolicyHandle": ["EngineCheck", "EngineSanitize", "EngineUnmask"],
     "McpServer": ["HandleRequest", "ServeStdio"],
     "A2ARouter": ["Send", "Request"],
     "ACPServer": ["HandleRPC"],
@@ -1946,47 +1947,47 @@ def render(spec):
     files["native/native.go"] = gen_native_go(plain, ops_doc["abi_version"]["major"], ops_doc["abi_version"]["minor"]).rstrip("\n") + "\n"
 
     T, methods, consts, needs, typed = gen_ops(ops, schemas, ops_doc, spec.host_ops)
-    handles_src, handle_types, taken = gen_handles(ops, schemas, typed, T, spec.host_ops)
     host_spec = spec.host
     hc = host_entry_types(T, host_spec)
 
     files["ish/runtime_gen.go"] = RUNTIME_GO
     files["ish/errors_gen.go"] = gen_errors_go(spec)
     ew = max(len(n) for _, n, _ in ENVELOPE_ERROR_FIELDS)
-    error_fields = "\n".join(f"\t{n.ljust(ew)} {t}" for _, n, t in ENVELOPE_ERROR_FIELDS)
+    go_name = {"Message": "message"}  # Rust's message is read through Error()
+    error_fields = "\n".join(f"\t{go_name.get(n, n).ljust(ew)} {t}" for _, n, t in ENVELOPE_ERROR_FIELDS)
     dw = max(ew, len("Data"))
     tw = max(max(len(t) for _, _, t in ENVELOPE_ERROR_FIELDS), len("json.RawMessage"))
     envelope_decl = "\n".join(
         [f'\t\t{"OK".ljust(dw)} {"bool".ljust(tw)} `json:"ok"`', f'\t\t{"Data".ljust(dw)} {"json.RawMessage".ljust(tw)} `json:"data"`']
         + [f'\t\t{n.ljust(dw)} {t.ljust(tw)} `json:"{j}"`' for j, n, t in ENVELOPE_ERROR_FIELDS])
-    envelope_assign = ", ".join(f"{n}: env.{n}" for _, n, _ in ENVELOPE_ERROR_FIELDS) + ", "
+    envelope_assign = ", ".join(f"{go_name.get(n, n)}: env.{n}" for _, n, _ in ENVELOPE_ERROR_FIELDS)
     files["ish/client_gen.go"] = CLIENT_GO.format(
         banner=BANNER, module=MODULE, error_fields=error_fields, envelope_decl=envelope_decl, envelope_assign=envelope_assign,
         close_op=HANDLE_CLOSE_OP, close_pn=pascal(HANDLE_CLOSE_OP))
     width = max(len(n) for n, _ in consts)
     cl = [BANNER, "", "package ish", "", "// Operation names exposed by the Rust core ABI.", "const ("]
     cl += [f'\t{n.ljust(width)} = "{o}"' for n, o in consts]
-    cl += [")", "", "// AllOperations lists every Rust ABI operation.", "var AllOperations = []string{"]
+    cl += [")", "", "// allOperations lists every Rust ABI operation.", "var allOperations = []string{"]
     cl += [f"\t{n}," for n, _ in consts]
-    cl += ["}", "", "// NeedsSchema lists operations whose request/response Rust has not yet specified; their methods are untyped.",
-           "var NeedsSchema = []string{}" if not needs else "var NeedsSchema = []string{"]
+    cl += ["}", "", "// needsSchema lists operations whose request/response Rust has not yet specified; their methods are untyped.",
+           "var needsSchema = []string{}" if not needs else "var needsSchema = []string{"]
     cl += [f"\t{'Op' + pascal(o)}," for o in needs]
     cl += ([] if not needs else ["}"]) + [""]
     files["ish/ops_const_gen.go"] = "\n".join(cl)
     # encoding/json is only needed by the untyped (NEEDS SCHEMA) methods; Go rejects an unused import.
     json_import = ['import (', '\t"context"', '\t"encoding/json"', ')', ""] if needs else ['import "context"', ""]
     files["ish/ops_gen.go"] = "\n".join([BANNER, "", "package ish", ""] + json_import + methods)
-    reg = [BANNER, "", "package ish", "", "// RequestTypes maps each schema-covered operation to a constructor for its request struct.",
+    reg = [BANNER, "", "package ish", "", "// RequestTypes maps each operation an SDK exposes (not the rust_internal ones) to a constructor for its request struct.",
            "var RequestTypes = map[string]func() any{"]
-    kw = max(len(op) for op in typed) + 3
-    reg += [f'\t{(chr(34) + op + chr(34) + ":").ljust(kw)} func() any {{ return &{rq}{{}} }},' for op, (rq, _) in sorted(typed.items())]
-    reg += ["}", "", "// ResponseTypes maps each schema-covered operation to a constructor for its response struct.",
+    kw = max(len(op) for op in typed if op not in RUST_INTERNAL) + 3
+    reg += [f'\t{(chr(34) + op + chr(34) + ":").ljust(kw)} func() any {{ return &{rq}{{}} }},' for op, (rq, _) in sorted(typed.items()) if op not in RUST_INTERNAL]
+    reg += ["}", "", "// ResponseTypes maps each operation an SDK exposes (not the rust_internal ones) to a constructor for its response struct.",
             "var ResponseTypes = map[string]func() any{"]
-    reg += [f'\t{(chr(34) + op + chr(34) + ":").ljust(kw)} func() any {{ return &{rs}{{}} }},' for op, (_, rs) in sorted(typed.items())]
+    reg += [f'\t{(chr(34) + op + chr(34) + ":").ljust(kw)} func() any {{ return &{rs}{{}} }},' for op, (_, rs) in sorted(typed.items()) if op not in RUST_INTERNAL]
     reg += ["}", ""]
     files["ish/registry_gen.go"] = "\n".join(reg)
-    files["ish/handles_gen.go"] ="\n".join([BANNER, "", "package ish", "", 'import "context"', ""]) + "\n" + handles_src
     files["ish/facades_gen.go"] = gen_facades(spec.facades, schemas, typed, T, hc).rstrip("\n") + "\n"
+    files["ish/functions_gen.go"] = gen_functions(spec, typed, T).rstrip("\n") + "\n"
     files["ish/callbacks_gen.go"] = gen_entries_go(hc).rstrip("\n") + "\n"
     files["ish/workflow_gen.go"] = gen_workflow_file(T, hc, host_spec)
     files["ish/host_gen.go"] = go_host.render(spec, T, typed).rstrip("\n") + "\n"
@@ -1997,8 +1998,23 @@ def render(spec):
     tdir = Path(__file__).resolve().parent / "go_templates"
     abi = ops_doc["abi_version"]
     persistence_name, _ = host_persistence(T, host_spec)
-    files["ish/agent_gen.go"] = (tdir / "agent.go.tmpl").read_text().replace("@@BANNER@@", BANNER).replace(
-        "@@HOST_SUBAGENT@@", host_subagent_name(host_spec)).replace("@@HOST_PERSISTENCE@@", persistence_name)
+    agent_skip = {"tools", "workflows", "subagents", "host_persistence"}
+    agent_wire_fields = [(gf, gt) for prop, (gf, gt) in sorted(T.fields["AgentRunRequest"].items()) if prop not in agent_skip]
+    agent_wire_fields.append(("Extra", "map[string]any"))
+    field_lines = "\n".join(f"\t{gf} {gt}" for gf, gt in agent_wire_fields)
+    key_width = max(len(gf) for gf, _ in agent_wire_fields) + 1
+    wire_lines = "\n".join(f"\t\t{(gf + ':').ljust(key_width)} r.{gf}," for gf, _ in agent_wire_fields)
+    files["ish/agent_gen.go"] = (tdir / "agent.go.tmpl").read_text().replace("@@BANNER@@", BANNER).replace("@@HANDLER_TYPES@@", gen_handler_types()).replace("@@MODEL_TYPES@@", callbacks.go_model_types()).replace("@@DELEGATION_SCOPE@@", callbacks.go_delegation_scope()).replace(
+        "@@HOST_SUBAGENT@@", host_subagent_name(host_spec)).replace("@@HOST_PERSISTENCE@@", persistence_name).replace(
+        "@@AGENT_REQUEST_FIELDS@@", field_lines).replace("@@AGENT_REQUEST_WIRE@@", wire_lines)
+    files["ish/agent_gen.go"] = align_struct_fields(files["ish/agent_gen.go"], "AgentRequest")
+    files["ish/sandboxes_gen.go"] = sandboxes.go(spec, BANNER)
+    files["ish/module_items_gen.go"] = module_items.go(spec, BANNER)
+    files["ish/runner_gen.go"] = runner.go(spec, T, BANNER)
+    for struct in ("AgentResult", "RunnerOptions", "RunnerRunRequest", "Runner"):
+        files["ish/runner_gen.go"] = align_struct_fields(files["ish/runner_gen.go"], struct)
+    files["ish/subagents_gen.go"] = (tdir / "subagents.go.tmpl").read_text().replace("@@BANNER@@", BANNER)
+    files["ish/streams_gen.go"] = (tdir / "streams.go.tmpl").read_text().replace("@@BANNER@@", BANNER)
     files["ish/fleet_gen.go"] = (tdir / "fleet.go.tmpl").read_text().replace("@@BANNER@@", BANNER)
     srv = spec.server
     server = (tdir / "server.go.tmpl").read_text().replace("@@BANNER@@", BANNER).replace(
@@ -2014,8 +2030,81 @@ def render(spec):
     # last: emitting the facades, entry points and workflow file may add types
     raw_import = ['import "encoding/json"', ""] if T.uses_raw_json else []
     files["ish/types_gen.go"] = "\n".join([BANNER, "", "package ish", ""] + raw_import + T.out)
-    files["ish/convenience_gen.go"] = "\n".join(
-        [BANNER, "", "package ish", "", "import (", '\t"encoding/base64"', '\t"sort"', '\t"time"', ")", "",
-         "var (", "\t_ = base64.StdEncoding", "\t_ = sort.Strings", "\t_ = time.Second", ")", ""] + T.conv)
     add_async_forms(files)
-    return files
+    # Operation names are the client's own: unexported (callers use the typed methods, or Invoke with the name).
+    names = {n for n, _ in consts}
+    unexport = lambda text: re.sub(r"\bOp([A-Z]\w*)\b", lambda m: "op" + m.group(1) if m.group(0) in names else m.group(0), text)
+    # handle.close is the HandleClose operation method; closeHandle is the facades' own shorthand for it.
+    unexport_ops = unexport
+    unexport = lambda text: re.sub(r"(\.|\) )CloseHandle\(", r"\1closeHandle(", unexport_ops(text))
+    # A comment directly after a closing brace is separated from it by a blank line (gofmt).
+    spaced = lambda text: re.sub(r"\}\n(// schema-derived:end)", r"}\n\n\1", text)
+    return {k: (spaced(with_json_import(unexport(v))) if k.startswith("ish/") and k.endswith(".go") else v) for k, v in files.items()}
+
+
+def align_struct_fields(text, struct):
+    """gofmt's layout of one struct: the field types of each run of consecutive fields start in one column."""
+    start = text.index(f"type {struct} struct {{\n") + len(f"type {struct} struct {{\n")
+    end = text.index("\n}\n", start)
+    out, run = [], []
+
+    def flush():
+        width = max((len(name) for name, _ in run), default=0)
+        out.extend(f"\t{name.ljust(width)} {rest}" for name, rest in run)
+        run.clear()
+
+    for line in text[start:end].split("\n"):
+        m = re.fullmatch(r"\t(\w+)\s+(\S.*)", line)
+        if m and not line.lstrip().startswith("//"):
+            run.append((m.group(1), m.group(2)))
+            continue
+        flush()
+        out.append(line)
+    flush()
+    return text[:start] + "\n".join(out) + text[end:]
+
+
+def with_json_import(text):
+    """A file that spells json.RawMessage (a non-object response) imports encoding/json."""
+    if "json.RawMessage" not in text or '"encoding/json"' in text:
+        return text
+    m = re.search(r'\nimport \(\n((?:\t"[^"]+"\n)+)\)\n', text)
+    if m:
+        block = "".join(sorted(m.group(1).splitlines(keepends=True) + ['\t"encoding/json"\n']))
+        return text[:m.start(1)] + block + text[m.end(1):]
+    if "\nimport \"" in text:
+        return re.sub(r'\nimport ("[^"]+")\n', lambda m: "\nimport (\n\t" + "\n\t".join(sorted([m.group(1), '"encoding/json"'])) + "\n)\n",
+                      text, count=1)
+    return text.replace("\npackage ish\n", '\npackage ish\n\nimport "encoding/json"\n', 1)
+
+
+def gen_handler_types() -> str:
+    """The handler interfaces and their blocking/async func types, from surface_spec.HANDLER_RECORDS (one naming rule:
+    surface_spec.go_handler_names)."""
+    out = []
+    for rec in surface_spec.HANDLER_RECORDS:
+        n = surface_spec.go_handler_names(rec["name"])
+        params = rec["params"]
+        names = ", ".join(p.split()[0] for p in params.split(", "))
+        pascal = surface_spec.to_pascal(rec["name"])
+        result = rec["result"]
+        blocking_result = f"({result}, error)" if result else "error"
+        call = f"f({names})"
+        body = f"v, err := {call}\n\treturn resolved[any](v, err)" if result else f"return resolved[any](nil, {call})"
+        out += [
+            f"// {n['interface']} {rec['doc']}",
+            f"// It is implemented by {n['blocking']} (blocking) and {n['async']} (asynchronous): a call accepts either. Its method",
+            "// returns the handler's future, an already resolved one for a blocking handler; an asynchronous call awaits it, a",
+            "// blocking call rejects it while still pending (see settle).",
+            f"type {n['interface']} interface {{",
+            f"\t{n['method']}({params}) *Future[any]",
+            "}", "",
+            f"// {n['blocking']} is the blocking {pascal} handler; pass a func literal as {n['blocking']}(func...).",
+            f"type {n['blocking']} func({params}) {blocking_result}", "",
+            f"// {n['method']} runs the handler and returns its resolved future.",
+            f"func (f {n['blocking']}) {n['method']}({params}) *Future[any] {{", f"\t{body}", "}", "",
+            f"// {n['async']} is the asynchronous {pascal} handler: it returns at once with the future of its result.",
+            f"type {n['async']} func({params}) *Future[any]", "",
+            f"// {n['method']} returns the handler's future.",
+            f"func (f {n['async']}) {n['method']}({params}) *Future[any] {{", f"\treturn f({names})", "}", ""]
+    return "\n".join(out)

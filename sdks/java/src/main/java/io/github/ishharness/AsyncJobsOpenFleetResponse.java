@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param handle The fleet handle of the async_fleet.* operations; handle.close closes it.
+ * @param maxConcurrency Effective handler concurrency bound; null means unbounded.
+ * @param storeHandle The fleet's job store, usable with the async_jobs.* operations until the fleet closes.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncJobsOpenFleetResponse(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("max_concurrency") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxConcurrency,
     @JsonProperty("store_handle") @JsonInclude(JsonInclude.Include.ALWAYS) String storeHandle
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -32,21 +46,46 @@ public record AsyncJobsOpenFleetResponse(
     private Long maxConcurrency;
     private String storeHandle = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value The fleet handle of the async_fleet.* operations; handle.close closes it.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets maxConcurrency.
+     *
+     * @param value Effective handler concurrency bound; null means unbounded.
+     * @return this builder
+     */
     public Builder maxConcurrency(Long value) {
       this.maxConcurrency = value;
       return this;
     }
 
+    /**
+     * Sets storeHandle.
+     *
+     * @param value The fleet's job store, usable with the async_jobs.* operations until the fleet closes.
+     * @return this builder
+     */
     public Builder storeHandle(String value) {
       this.storeHandle = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsOpenFleetResponse.
+     *
+     * @return the value
+     */
     public AsyncJobsOpenFleetResponse build() {
       return new AsyncJobsOpenFleetResponse(handle, maxConcurrency, storeHandle);
     }

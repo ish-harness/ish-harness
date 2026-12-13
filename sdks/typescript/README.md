@@ -17,9 +17,9 @@ npm install ish-harness
 Call any Rust operation by name. This needs no model provider:
 
 ```typescript
-import { createClient } from "ish-harness";
+import { IshClient } from "ish-harness";
 
-const ish = createClient();
+const ish = new IshClient();
 try {
   const digest = ish.invoke<{ sha256: string }>("crypto.sha256", { text: "hello" });
   console.log(digest.sha256);
@@ -31,10 +31,10 @@ try {
 Run an agent with a TypeScript tool. This needs a configured model provider (here OpenAI):
 
 ```typescript
-import { Agent, type AgentOptions } from "ish-harness";
+import { Agent, IshClient } from "ish-harness";
 
-const agent = new Agent();
-const request: AgentOptions = {
+const ish = new IshClient();
+const agent = new Agent(ish, {
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   tools: [{
     name: "double",
@@ -46,12 +46,12 @@ const request: AgentOptions = {
     },
     execute: async (args) => (args as { value: number }).value * 2,
   }],
-};
+});
 
-const result = await agent.runAsync("Double 21", request, AbortSignal.timeout(30_000));
+const result = await agent.runAsync("Double 21", AbortSignal.timeout(30_000));
 console.log(result.content);
 
-for await (const event of agent.streamAsync("Double 21", request)) {
+for await (const event of agent.streamAsync("Double 21")) {
   console.log(event.event_type, event.data);
 }
 ```
@@ -59,20 +59,20 @@ for await (const event of agent.streamAsync("Double 21", request)) {
 Every agent call has a blocking form and an asynchronous form, named by one rule in every SDK: the bare name blocks,
 the `Async` suffix is asynchronous.
 
-`Agent` and `IshClient` have the same set of calls. An `Agent` call takes a prompt, plus options over the agent's own;
+`Agent` and `IshClient` have the same set of calls. An `Agent` call takes a prompt and runs it with the agent's options (its request);
 an `IshClient` call takes a request: an `AgentRequest`, or its plain fields.
 
 | Call | Blocking (bare name) | Asynchronous (`Async`) |
 | --- | --- | --- |
-| Run | `run(prompt, options?, token?)`: `AgentResult` | `runAsync(prompt, options?, signal?)`: `Promise<AgentResult>` |
-| Stream (pull) | `stream(...)`: `Iterable<StreamEvent>` | `streamAsync(...)`: `AsyncIterable<StreamEvent>` |
-| Stream (push) | `streamTo(prompt, onEvent, options?, token?)`: `AgentResult` | `streamToAsync(prompt, onEvent, options?, signal?)` |
-| SSE frames (pull) | `streamSse(...)`: `Iterable<string>` | `streamSseAsync(...)`: `AsyncIterable<string>` |
-| SSE frames (push) | `streamSseTo(prompt, onFrame, options?, token?)` | `streamSseToAsync(prompt, onFrame, options?, signal?)` |
-| Run with a policy | `runWithPolicy(prompt, policy, options?, token?)` | `runWithPolicyAsync(prompt, policy, options?, signal?)` |
-| Stream with a policy | `streamWithPolicy(prompt, onEvent, policy, options?, token?)` | `streamWithPolicyAsync(prompt, onEvent, policy, options?, signal?)` |
+| Run | `run(prompt, token?)`: `AgentResult` | `runAsync(prompt, signal?)`: `Promise<AgentResult>` |
+| Stream (pull) | `stream(...)`: `AgentStream` (`Iterable<StreamEvent>`) | `streamAsync(...)`: `AsyncAgentStream` (`AsyncIterable<StreamEvent>`) |
+| Stream (push) | `streamTo(prompt, onEvent, token?)`: `AgentResult` | `streamToAsync(prompt, onEvent, signal?)` |
+| SSE frames (pull) | `streamSse(...)`: `SseStream` | `streamSseAsync(...)`: `AsyncSseStream` |
+| SSE frames (push) | `streamSseTo(prompt, onFrame, token?)` | `streamSseToAsync(prompt, onFrame, signal?)` |
+| Run with a policy | `runWithPolicy(prompt, policy, token?)` | `runWithPolicyAsync(prompt, policy, signal?)` |
+| Stream with a policy | `streamWithPolicy(prompt, onEvent, policy, token?)` | `streamWithPolicyAsync(prompt, onEvent, policy, signal?)` |
 
-On `IshClient` each call takes `request` in place of `prompt, options?`: for example, `client.streamTo(request, onEvent,
+On `IshClient` each call takes `request` in place of `prompt`: for example, `client.streamTo(request, onEvent,
 token?)`.
 
 - The asynchronous forms do not block the Node.js event loop while the Rust runner waits on a model or tool; their host
@@ -84,7 +84,7 @@ token?)`.
   `Async` form for asynchronous handlers.
 - A blocking call is cancelled with a Rust token id (`client.createCancellationToken()`, cancelled from another
   thread); an asynchronous call with an `AbortSignal`.
-- The blocking `stream` is lazy (the run starts at the first iteration); leaving it early closes Rust's stream.
+- The blocking `stream` is lazy (the run starts at the first iteration); leaving it early closes Rust's stream. A stream also has `next()`, `event()`, `err()`, `result()`, `close()` and `fail(cause)`; the async one `await next()`, `await result()` and `await close()`.
 
 Tools, workflows and subagents register as the `tools`, `workflows` and `subagents` option arrays or one at a time with
 `agent.addTool(tool)`, `agent.addWorkflow(workflow)` and `agent.addSubagent(subagent)` (each returns the agent).
@@ -120,7 +120,7 @@ Generated files come from [`sdks/generator/generate.py`](https://github.com/ish-
 
 ## Calling operations
 
-`IshClient` (returned by `createClient()`) exposes every operation in the ABI:
+`IshClient` (`new IshClient()`) exposes every operation in the ABI:
 
 | Method | What it does |
 | --- | --- |
@@ -132,7 +132,7 @@ Generated files come from [`sdks/generator/generate.py`](https://github.com/ish-
 | `validate(name, payload)` | Validates a payload and reports whether a schema exists for the operation |
 | `run`, `stream`, `streamTo`, `streamSse`, `streamSseTo`, `runWithPolicy`, `streamWithPolicy` and their `Async` forms | The agent calls (see the table above) |
 
-An agent call's request is Rust's `agent.run` request. A `tools` or `workflows` entry may also be a host `ToolDefinition`, whose `execute` serves the calls, a `subagents` entry a `HostSubagent`, and `model` or `speculative_draft_model` a `HostModelProvider`; `lifecycle`, `policy_engine` and `persistence` are the run's host hooks, as in `AgentOptions`. `new AgentRequest(fields)` builds one with `addTool`, `addTools`, `addWorkflow`, `addWorkflows`, `addSubagent` and `addSubagents`, the registration methods of `Agent`. The blocking forms serve the host objects on the blocked thread, so they must answer synchronously.
+An agent call's request is Rust's `agent.run` request. A `tools` or `workflows` entry may also be a host `Tool`, whose `execute` serves the calls, a `subagents` entry a `HostSubagent`, and `model` or `speculative_draft_model` a `HostModelProvider`; `lifecycle`, `policy_engine` and `persistence` are the run's host hooks, as in `AgentRequest`. `new AgentRequest(fields)` builds one with `addTool`, `addTools`, `addWorkflow`, `addWorkflows`, `addSubagent` and `addSubagents`, the registration methods of `Agent`. The blocking forms serve the host objects on the blocked thread, so they must answer synchronously.
 
 The ABI schema catalog describes all 461 declared operations, and every one stays callable with `invoke()`. Through it you reach context, skills, workflow steps, persistence, evaluation, MCP protocol operations and sandbox operations. Typed helpers for these are listed below.
 
@@ -140,7 +140,7 @@ Provider and Rust-operation tool configuration follow the [C ABI contract](https
 
 ### Errors
 
-Tool errors (`agent.runAsync(prompt, { tool_errors: "raise" })`: `tool_errors`, the same setting in every SDK): by default (`"report"`, Rust's default) a failed host tool becomes the tool result the model sees, and the run continues; an unfolded call counts the child as a failed call. In report mode the model sees Rust's text `Error executing tool '<name>': <message>`. With `"raise"`, the first failed host tool ends the run with `HostCallbackFailedError` (code `host_callback_failed`) whose `cause` is the error your tool raised.
+Tool errors (`new Agent(ish, { tool_errors: "raise" })`: `tool_errors`, the same setting in every SDK): by default (`"report"`, Rust's default) a failed host tool becomes the tool result the model sees, and the run continues; an unfolded call counts the child as a failed call. In report mode the model sees Rust's text `Error executing tool '<name>': <message>`. With `"raise"`, the first failed host tool ends the run with `HostCallbackFailedError` (code `host_callback_failed`) whose `cause` is the error your tool raised.
 
 In both modes Rust still ends the run for a fatal failure, such as a policy or approval error.
 
@@ -160,10 +160,11 @@ The SDK sends Rust one failure report `{type, message, code?, details?}` and Rus
 A cancelled call throws `CancelledError` (code `stream_cancelled`), also when the `AbortSignal` was aborted before the call. JSON integers beyond `Number.MAX_SAFE_INTEGER` arrive as `bigint` and `bigint` values are sent exactly; `NaN` and `Infinity` are sent to Rust, which rejects them with `InvalidArgumentError`.
 
 ```ts
-import { Agent, ApprovalRequiredError, BudgetExceededError } from "ish-harness";
+import { Agent, ApprovalRequiredError, BudgetExceededError, IshClient } from "ish-harness";
 
+const ish = new IshClient();
 try {
-  await new Agent().runAsync("Refund order 42", options);
+  await new Agent(ish, options).runAsync("Refund order 42");
 } catch (error) {
   if (error instanceof ApprovalRequiredError) console.log(`approve ${error.action} for ${error.snapshotId}`);
   else if (error instanceof BudgetExceededError) console.warn(`stopped after ${error.totalTokens} tokens`);
@@ -191,25 +192,25 @@ Also changed from 0.1.2: `ApprovalRequiredError` (like every typed error) is con
 
 - Tool callbacks may be async. They receive an `AbortSignal` as their second argument that aborts when the run is cancelled (`Agent.run`'s signal, or the `Agent.stream` consumer stopping) or when Rust abandons the call. On cancellation Rust abandons an in-flight read-only, unstaged tool (`read_only: true`) at once; it awaits other tools.
 - Existing one-argument callbacks continue to work.
-- `AgentOptions.workflows` takes agent-callable workflows: `ToolDefinition`s sent in `agent.run`'s `workflows`, served like tools. Rust lists them after the tools and reports their lifecycle events with `entity_type: "workflow"`.
-- `AgentOptions.reasoning_effort` replaces the model configuration's `reasoning_effort` for the run, on every member of a cascade.
-- `new Agent(options)` keeps the agent's own `AgentOptions`: every `run`, `stream` and `streamSse` applies them, and a call's options override them key by key. `Agent.getResumeClaim(snapshotId)` and `Agent.reconcileResume(snapshotId, resolution, processStopped, safeToRetry?)` call Rust's `persistence.snapshot.get_resume_claim` and `persistence.snapshot.reconcile_resume` on the agent's `persistence_handle`.
+- `AgentRequest.workflows` takes agent-callable workflows: `Tool`s sent in `agent.run`'s `workflows`, served like tools. Rust lists them after the tools and reports their lifecycle events with `entity_type: "workflow"`.
+- `AgentRequest.reasoning_effort` replaces the model configuration's `reasoning_effort` for the run, on every member of a cascade.
+- `new Agent(client, request)` keeps the agent's own `AgentRequest`: every `run`, `stream` and `streamSse` applies them, and a call's options override them key by key. `Agent.getResumeClaim(snapshotId)` and `Agent.reconcileResume(snapshotId, resolution, processStopped, safeToRetry?)` call Rust's `persistence.snapshot.get_resume_claim` and `persistence.snapshot.reconcile_resume` on the agent's `persistence_handle`.
 - Many helpers return Rust-generated tool descriptors from `agentTools()` (skills, memory, context, plans, sandbox, and an MCP server's tools through `McpClient.agentTools()`). Pass them in `tools` to compose shared operations without host callbacks.
 
 ### Policy and lifecycle callbacks
 
-`AgentOptions.policy_engine` can be synchronous or async. The Rust runner awaits it for source-handle authorization and sanitization, and composes it with async host tools.
+`AgentRequest.policy_engine` can be synchronous or async. The Rust runner awaits it for source-handle authorization and sanitization, and composes it with async host tools.
 
 - Return `true` or `false` to authorize.
 - Return a decision object such as `{ allowed: true, sanitized_payload: "redacted" }` to sanitize.
 - Invalid results and callback failures fail closed.
 - Set `sanitize_literal_arguments: true` to also run the sanitizer over nested ordinary string arguments before Rust resolves data handles. The default is `false`.
 
-`AgentOptions.lifecycle` exposes the shared Rust model and tool lifecycle; ordinary lifecycle callbacks may be async. `model_chunk` notifications are best effort: Rust ignores their return value and errors.
+`AgentRequest.lifecycle` exposes the shared Rust model and tool lifecycle; ordinary lifecycle callbacks may be async. `model_chunk` notifications are best effort: Rust ignores their return value and errors.
 
 ### Context offload
 
-Set `AgentOptions.context_offload` to let the Rust runner replace large tool observations with an artifact reference and a bounded preview:
+Set `AgentRequest.context_offload` to let the Rust runner replace large tool observations with an artifact reference and a bounded preview:
 
 - `true` uses the defaults.
 - `{ max_bytes, offload_dir, preview_chars }` sets the limits.
@@ -227,16 +228,16 @@ Portable child agents use the same Rust schema, context scoping, recursion guard
 This example needs a model provider:
 
 ```typescript
-import { Agent, type AgentOptions, type ToolDefinition } from "ish-harness";
+import { Agent, IshClient, type AgentRequest, Tool } from "ish-harness";
 
-const lookupTool: ToolDefinition = {
+const lookupTool = new Tool({
   name: "lookup",
   description: "Look up a record by id",
   parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   execute: async (args) => ({ id: (args as { id: string }).id, status: "active" }),
-};
-const reviewer = new Agent();
-const reviewRequest: AgentOptions = {
+});
+const ish = new IshClient();
+const reviewRequest: Partial<AgentRequest> = {
   model: "gpt-4o-mini",
   tools: [lookupTool],
   subagents: [{
@@ -248,19 +249,20 @@ const reviewRequest: AgentOptions = {
     return_direct: true,
   }],
 };
-const review = await reviewer.runAsync("Review the records", reviewRequest);
+const reviewer = new Agent(ish, reviewRequest);
+const review = await reviewer.runAsync("Review the records");
 ```
 
 `HostSubagent` declares a child agent implemented in TypeScript: `new HostSubagent({ name, description, execute: async (task, context, signal) => ... })` in `subagents`. Rust plans the model-facing `task` tool and calls the selected subagent.
 
-- An `Agent.run`/`Agent.stream` started inside `execute` automatically carries the delegation state Rust passed (an `AsyncLocalStorage` value; `AgentOptions.delegation` sets it explicitly). `withDelegation(delegation, fn)` and `delegationFromContext()` set and read it.
+- An `Agent.run`/`Agent.stream` started inside `execute` automatically carries the delegation state Rust passed (an `AsyncLocalStorage` value; `AgentRequest.delegation` sets it explicitly). `withDelegation(delegation, fn)` and `delegationFromContext()` set and read it.
 - Rust bounds the delegation depth (`max_depth`, default 3) and refuses cycles (`A -> B -> A`) with the errors `subagent_depth_exceeded` and `subagent_cycle`.
-- `HostSubagent.toToolDefinition()` still exposes one subagent as a standalone tool.
+- `HostSubagent.toTool()` still exposes one subagent as a standalone tool.
 
 ### Async delegation
 
 - `AsyncJobStore` exposes durable delegation job transitions and worker leases through direct Rust operations.
-- `AsyncDelegationFleet` runs background subagent jobs. Rust owns the job threads, job state, cancellation and drain; you supply only named handlers `(prompt, signal) => string | Promise<string>`, which run on the Node event loop. `launch`, `cancel`, `get`, `list`, `drain` and `close` call Rust directly, `tools()` returns the delegation tools for an `Agent`, and a cancelled job's `signal` aborts.
+- `AsyncDelegationFleet` runs background subagent jobs. Rust owns the job threads, job state, cancellation and drain; you supply only named handlers `(prompt, signal) => string | Promise<string>`, which run on the Node event loop. `launch`, `cancel`, `get`, `list`, `drain` and `close` (and `drainAsync` and `closeAsync`) call Rust directly, `getTools()` returns the delegation tools for an `Agent`, and a cancelled job's `signal` aborts.
 
 ## Durable workflows
 
@@ -269,7 +271,7 @@ const review = await reviewer.runAsync("Review the records", reviewRequest);
 - operation-backed steps and host-callback steps;
 - declarative fan-out and join;
 - bounded `map` concurrency;
-- JSON condition routing (`workflowCondition`) and loops;
+- JSON condition routing (`Condition.eq(...)`, `Condition.all(...)`, ...) and loops;
 - approval gates, compensations and replay.
 
 Rust evaluates conditions, reducers, scheduling, limits and WAL replay. Callbacks supply named step work only.
@@ -306,13 +308,13 @@ Graph runs: `run(initialState, handler?, { token? })` blocks and serves the step
 ### Persistence
 
 - Pass an existing persistence handle (a `PersistenceStore`) to reuse caller-owned storage. Closing the workflow does not close a caller-owned store.
-- Connector-backed setup: `openStorageConnector(client, connector)`, then `DurableWorkflow.withPersistenceStore(store, "review-42")`. The connector implements `get`, `put`, `putIf`, `delete`, plus `query` for host-side filtering or `scan` to let Rust filter.
+- Connector-backed setup: `client.openStorageConnector(connector)`, then `new DurableWorkflow(client, "review-42", { persistence: store })`. The connector implements `get`, `put`, `putIf`, `scan` and `delete` (`StorageConnector`, or `AsyncStorageConnector` with promises); it may also implement `StorageQuerier.query` for host-side filtering. `client.openWorkflowStepStore(store)` opens a `WorkflowStepStore` / `AsyncWorkflowStepStore`.
 - `PersistenceStore` exposes typed Rust-backed trace, span, session-message, workflow, intent, snapshot, approval-resume claim, durable-WAL acknowledgement and ring-buffer-stat operations.
-- `RunnerCheckpointStore` opens a shared Rust SQLite persistence handle with checkpoint inspection and explicit reconciliation. Pass its `handle` as `AgentOptions.persistence_handle` for checkpointed agents, and call `flush()` to drain pending durable writes.
-- `ApprovalResumeSession` exposes the Rust approval-resume begin, progress-save and finish operations. The TypeScript SDK does not coordinate resume execution; that callback-driven state machine is a future Rust migration.
+- `RunnerCheckpointStore` opens a shared Rust SQLite persistence handle with checkpoint inspection and explicit reconciliation. Pass its `handle` as `AgentRequest.persistence_handle` for checkpointed agents, and call `flush()` to drain pending durable writes.
+- `ApprovalResumeSupport` exposes the Rust approval-resume begin, progress-save and finish operations. The TypeScript SDK does not coordinate resume execution; that callback-driven state machine is a future Rust migration.
 
-- `resolvePersistence(client, persistence?, options?)` resolves a persistence argument the 0.1.2 way: nothing or a SQLite path / `sqlite:` DSN opens a store (in memory when omitted), an existing `PersistenceStore` is returned as it is, and other backends are refused.
-- `AgentOptions.persistence` takes a host persistence object (`HostPersistence`) instead of a handle. Implement any of `startTrace`, `getSessionHistory`, `logSpan`, `endTrace` and `saveSessionMessage` (the 0.1.2 Python snake_case names `start_trace`, ... are accepted too); each receives one object with Rust's snake_case fields (`trace_id`, `span_id`, ...). Rust decides when each hook runs, the span ids, the order and which failures are fatal: `startTrace`, `getSessionHistory` (its messages precede the request's `history`), one `logSpan` per span, `endTrace`, then `saveSessionMessage` for each new message. A cancelled stream ends the trace with `status: "cancelled"`. It cannot be combined with `persistence_handle`.
+- `PersistenceStore.resolve(client, persistence?, options?)` resolves a persistence argument the 0.1.2 way: nothing or a SQLite path / `sqlite:` DSN opens a store (in memory when omitted), an existing `PersistenceStore` is returned as it is, and other backends are refused.
+- `AgentRequest.persistence` takes a host persistence object (`HostPersistence`) instead of a handle. Implement any of `startTrace`, `getSessionHistory`, `logSpan`, `endTrace` and `saveSessionMessage` (the 0.1.2 Python snake_case names `start_trace`, ... are accepted too); each receives one object with Rust's snake_case fields (`trace_id`, `span_id`, ...). Rust decides when each hook runs, the span ids, the order and which failures are fatal: `startTrace`, `getSessionHistory` (its messages precede the request's `history`), one `logSpan` per span, `endTrace`, then `saveSessionMessage` for each new message. A cancelled stream ends the trace with `status: "cancelled"`. It cannot be combined with `persistence_handle`.
 
 `StorageConnector` accepts `bigint` (or a decimal string) for unsigned revision and query-limit values above `Number.MAX_SAFE_INTEGER`. Unsafe integer `number` values are rejected at the connector boundary; ordinary safe integers remain `number`.
 
@@ -326,9 +328,9 @@ Conversation history is durable when an agent run uses a configured persistence 
 Each is in-memory unless you pass an existing `PersistenceStore` and a non-empty namespace. Reopening a store with the same backend and namespace restores its state.
 
 ```typescript
-import { ContextStore, MemoryStore, PersistenceStore, createClient } from "ish-harness";
+import { ContextStore, MemoryStore, PersistenceStore, IshClient } from "ish-harness";
 
-const client = createClient();
+const client = new IshClient();
 const persistence = new PersistenceStore(client, { path: "agent-state.db" });
 const context = new ContextStore(client, { namespace: "tenant-42" }, persistence);
 const memory = new MemoryStore(client, { defaultScope: "profile", namespace: "user-17" }, persistence);
@@ -401,12 +403,12 @@ These wrap the same Rust primitives that the corresponding Python components use
 
 ## Protocols and servers
 
-- `McpProtocol`: Rust JSON-RPC request, response, catalog and server dispatch helpers. Network and stdio transports remain host-language adapters.
-- `McpServer`: `addTool`, `addResource`, `addTemplate`, `addPrompt` and `setCompletion` register host handlers. Every handler is a `HostHandler` `(args, signal?)` that receives the JSON object Rust passes: a tool, template or prompt its arguments, a resource `{uri}`, the completion handler `{reference, argument, context}`. A `Uint8Array` resource or template result is binary content with the descriptor's `mimeType` (`McpServer.binaryContent(data, mimeType)` builds it explicitly), and the first registration of a name wins. Rust validates requests, normalizes tool results and builds response envelopes. Use `handleRequest(message, token?)` (blocking) or `handleRequestAsync(message, signal?)` to embed it in a host server. To run Rust's newline-delimited stdio loop (`mcp.server.serve_stdio`), use `serveStdio(input?, output?, token?)` (blocking) or `serveStdioAsync(input?, output?, signal?)`; an omitted stream is the process's stdin or stdout, and a stream argument needs the `Async` form. Both return the number of messages handled.
+- MCP JSON-RPC helpers (request, response, catalog, server dispatch) are the `IshClient` `mcpClient*` / `mcpServer*` operations.
+- `McpServer`: `addTool`, `addResource`, `addTemplate`, `addPrompt` and `setCompletion` register host handlers. Every handler is a `HostHandler` `(args, signal?)` that receives the JSON object Rust passes: a tool, template or prompt its arguments, a resource `{uri}`, the completion handler `{reference, argument, context}`. A `Uint8Array` resource or template result is binary content with the descriptor's `mimeType` (`McpServer.binaryContent(data, mimeType)` builds it explicitly), and the first registration of a name wins. Rust validates requests, normalizes tool results and builds response envelopes. Use `handleRequest(message, token?)` (blocking) or `handleRequestAsync(message, signal?)` to embed it in a host server. To run Rust's newline-delimited stdio loop (`mcp.server.serve_stdio`), use `serveStdio(input?, output?, token?)` (blocking) or `serveStdioAsync(input?, output?, signal?)`; both take a file descriptor or a stream (omitted: the process's stdin and stdout). Both return the number of messages handled.
 - `A2ARouter`: `registerEndpoint(name, handler)`; `send` and `request` (blocking, `token?`) and `sendAsync` and `requestAsync` (`signal?`) return `{status, result}` (`dispatched` with the endpoint's result, or Rust's `unknown_recipient` / `history_full` answer with `error`). An endpoint that throws rejects with `HostCallbackFailedError`, whose `cause` is the thrown error.
-- `ACPServer`: `new ACPServer(client, (prompt, sessionId, signal?) => answerText)`; `handleRpc(line, token?)` (blocking) and `handleRpcAsync(line, signal?)` return Rust's JSON-RPC response.
-- `McpClient`: an MCP client over stdio (`command`) or HTTP (`url`). `agentTools()` returns the server's tools as agent tool descriptors that Rust calls itself; keep the transport open for the run. `McpToolSet` starts (or borrows, `McpToolSet.withMcpClient`) a transport for its `tools()`.
-- `AGUIEvent`: validates and serializes AG-UI events in Rust. `AGUIStream` is a shared Rust AG-UI stream with FIFO delivery; `receive({ timeoutMs })` returns the next event or its `empty`/`closed` status, waiting up to `timeoutMs` (0..60000, blocking the calling thread) for one. You can also pass event DTOs to your own host transport.
+- `ACPServer`: `new ACPServer(client)`, then `setRunner((prompt, sessionId, signal?) => answerText)`; `handleRpc(line, token?)` (blocking) and `handleRpcAsync(line, signal?)` return Rust's JSON-RPC response.
+- `McpClient`: an MCP client over stdio (`command`) or HTTP (`url`). `agentTools()` returns the server's tools as agent tool descriptors that Rust calls itself; keep the transport open for the run. `McpToolSet` starts (or borrows, with `{ mcpTransport }`) a transport for its `tools()`.
+- `AGUIEvent`: validates and serializes AG-UI events in Rust. `AGUIStream` is a shared Rust AG-UI stream with FIFO delivery; `receive(timeoutMs?)` returns the next event or its `empty`/`closed` status, waiting up to `timeoutMs` (0..60000, blocking the calling thread) for one. You can also pass event DTOs to your own host transport.
 - `AgentHttpServer`: a Node.js socket/SSE adapter over Rust's `server.admit_request` and `server.handle_request`, the path every SDK server shares. A missing or wrong token (401), a declared body over `maxBodyBytes` (413) or an unknown path (404) is refused from the request head, before any body byte is read. `run`, `lookupApproval` and `resume` get the default handler deadline (the request timeout): Rust aborts their signal then and answers 500 `{"error":"context deadline exceeded"}` (Rust's timer, not the handler, decides it). `handlerTimeoutMs` is a hard bound instead, answered 504 (`0` turns both off). `keepaliveSeconds` sets the idle interval after which Rust writes `: keepalive` on `/events`. The adapter may add `onApprovalRequired(approval, signal)`, which receives Rust's approval object.
 - `Agent.streamSse(prompt)` (blocking) and `Agent.streamSseAsync(prompt)` yield each streamed event as Rust's SSE frame (`server.stream_record`, `stream_event` source), as every SDK's `stream_sse` does.
 
@@ -449,7 +451,7 @@ The standalone `ish-server` binary is optional. It is an HTTP/SSE service and SQ
 
 ### Library lookup
 
-`createClient({ libraryPath })` names the library explicitly; it is loaded as given. Otherwise the SDK uses, in order (the
+`new IshClient({ libraryPath })` names the library explicitly; it is loaded as given. Otherwise the SDK uses, in order (the
 lookup of every ISH SDK):
 
 1. `ISH_NATIVE_LIBRARY`, which must name an existing file.

@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param catalogFormat the catalog_format member (optional)
+ * @param handle Handle returned by the matching create operation.
+ * @param maxItems the max_items member (optional)
+ */
 public record SkillsPromptRequest(
     @JsonProperty("catalog_format") @JsonInclude(JsonInclude.Include.NON_NULL) SkillsPromptRequestCatalogFormat catalogFormat,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("max_items") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxItems
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.catalogFormat = catalogFormat;
@@ -31,21 +45,46 @@ public record SkillsPromptRequest(
     private String handle = "";
     private Long maxItems;
 
+    private Builder() {}
+
+    /**
+     * Sets catalogFormat.
+     *
+     * @param value the catalog_format member (optional)
+     * @return this builder
+     */
     public Builder catalogFormat(SkillsPromptRequestCatalogFormat value) {
       this.catalogFormat = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value Handle returned by the matching create operation.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets maxItems.
+     *
+     * @param value the max_items member (optional)
+     * @return this builder
+     */
     public Builder maxItems(Long value) {
       this.maxItems = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsPromptRequest.
+     *
+     * @return the value
+     */
     public SkillsPromptRequest build() {
       return new SkillsPromptRequest(catalogFormat, handle, maxItems);
     }

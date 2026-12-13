@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param contextKeys the context_keys member (optional)
+ * @param prompt the prompt member
+ * @param sourceData the source_data member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SubagentTaskPrepareResponse(
     @JsonProperty("context_keys") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> contextKeys,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.ALWAYS) String prompt,
     @JsonProperty("source_data") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, String> sourceData
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.contextKeys = contextKeys;
@@ -32,21 +46,46 @@ public record SubagentTaskPrepareResponse(
     private String prompt = "";
     private Map<String, String> sourceData = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets contextKeys.
+     *
+     * @param value the context_keys member (optional)
+     * @return this builder
+     */
     public Builder contextKeys(List<String> value) {
       this.contextKeys = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Sets sourceData.
+     *
+     * @param value the source_data member
+     * @return this builder
+     */
     public Builder sourceData(Map<String, String> value) {
       this.sourceData = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskPrepareResponse.
+     *
+     * @return the value
+     */
     public SubagentTaskPrepareResponse build() {
       return new SubagentTaskPrepareResponse(contextKeys, prompt, sourceData);
     }

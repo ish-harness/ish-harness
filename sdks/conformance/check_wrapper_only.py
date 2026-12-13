@@ -284,15 +284,13 @@ def parsed_source(sdk: str, path: str):
 
 def _facade_factories() -> dict[str, set[str]]:
     """The alternate constructors every generated facade (sdks/c/abi/facades.json) has: wrapping a handle the host
-    already holds, the with-defaults form, and borrowing the owner facade's handle (`uses_handle`)."""
+    already holds and borrowing the owner facade's handle (`uses_handle`)."""
     spec = json.loads((ROOT / "sdks" / "c" / "abi" / "facades.json").read_text())
     kinds = spec["handle_kinds"]
     owners = {f["handle_kind"]: name for name, f in spec["facades"].items() if f.get("handle_kind")}
     out = {}
     for name, facade in spec["facades"].items():
         names = {"from_handle", "fromHandle"} if facade.get("handle_kind") or facade.get("uses_handle") else set()
-        if facade.get("request_defaults"):
-            names |= {"with_defaults", "withDefaults"}
         uses = facade.get("uses_handle")
         if uses and uses["kind"] in owners and uses["kind"] in kinds:
             owner = owners[uses["kind"]]
@@ -816,7 +814,7 @@ def validate_adapter_body(sdk: str, item: dict, body: tuple[str, str], allow_row
             return None
         return "does not only register or attach a host callback"
     if mode == "callback_context":
-        if re.search(r"_current_[A-Za-z0-9_]+|ContextVar|contextvars", body[1]):
+        if re.search(r"_current_[A-Za-z0-9_]+|ContextVar|contextvars|ambientDelegation|enterDelegation", body[1]):
             return None
         return "does not only bridge host callback context"
     if mode == "host_cancellation":
@@ -1589,6 +1587,8 @@ def python_inherited_callable_body(source: str, owner: str, name: str) -> str | 
     if cls is None:
         return None
     for base in cls.bases:
+        # a generic base (`Base[T]`) is its class `Base`
+        base = base.value if isinstance(base, ast.Subscript) else base
         base_name = base.id if isinstance(base, ast.Name) else None
         if not base_name:
             continue
@@ -1656,7 +1656,7 @@ def main() -> int:
         if key in symbols or row.get("category") not in allow_doc["categories"] or not row.get("reason", "").strip():
             raise ValueError(f"invalid or duplicate exact-symbol allowlist entry: {row!r}")
         source = ROOT / row.get("path", "")
-        if not source.is_file() or not str(source.resolve()).startswith(str(ROOT.resolve()) + "/"):
+        if not source.is_file() or not source.resolve().is_relative_to(ROOT.resolve()):
             raise ValueError(f"allowlisted symbol path must name an SDK source file: {row!r}")
         symbols[key] = row
     state_rows = {}
@@ -1666,7 +1666,7 @@ def main() -> int:
                 or not row.get("reason", "").strip()):
             raise ValueError(f"invalid or duplicate mutable-state allowlist entry: {row!r}")
         source = ROOT / row.get("path", "")
-        if row.get("sdk") not in SDK_NAMES or not source.is_file() or not str(source.resolve()).startswith(str(ROOT.resolve()) + "/"):
+        if row.get("sdk") not in SDK_NAMES or not source.is_file() or not source.resolve().is_relative_to(ROOT.resolve()):
             raise ValueError(f"mutable-state allowlist path must name an SDK source file: {row!r}")
         state_rows[key] = row
     private_symbols = {}
@@ -1684,7 +1684,7 @@ def main() -> int:
         ):
             raise ValueError(f"invalid or duplicate private_symbols allowlist entry: {row!r}")
         source = ROOT / row.get("path", "")
-        if row.get("sdk") not in SDK_NAMES or not source.is_file() or not str(source.resolve()).startswith(str(ROOT.resolve()) + "/"):
+        if row.get("sdk") not in SDK_NAMES or not source.is_file() or not source.resolve().is_relative_to(ROOT.resolve()):
             raise ValueError(f"private_symbols allowlist path must name an SDK source file: {row!r}")
         private_symbols[key] = row
     checker = load_source_checker()

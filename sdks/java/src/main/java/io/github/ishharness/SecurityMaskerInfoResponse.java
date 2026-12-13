@@ -5,25 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param defaultTtlSecs the default_ttl_secs member
+ * @param sessionId the session_id member
+ * @param tenantId the tenant_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SecurityMaskerInfoResponse(
     @JsonProperty("default_ttl_secs") @JsonInclude(JsonInclude.Include.ALWAYS) Double defaultTtlSecs,
     @JsonProperty("session_id") @JsonInclude(JsonInclude.Include.ALWAYS) String sessionId,
     @JsonProperty("tenant_id") @JsonInclude(JsonInclude.Include.ALWAYS) String tenantId
 ) {
-  /** {@code defaultTtlSecs} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration defaultTtlDuration() {
-    return java.time.Duration.ofNanos((long) (defaultTtlSecs * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultTtlSecs = defaultTtlSecs;
@@ -38,21 +46,46 @@ public record SecurityMaskerInfoResponse(
     private String sessionId = "";
     private String tenantId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets defaultTtlSecs.
+     *
+     * @param value the default_ttl_secs member
+     * @return this builder
+     */
     public Builder defaultTtlSecs(Double value) {
       this.defaultTtlSecs = value;
       return this;
     }
 
+    /**
+     * Sets sessionId.
+     *
+     * @param value the session_id member
+     * @return this builder
+     */
     public Builder sessionId(String value) {
       this.sessionId = value;
       return this;
     }
 
+    /**
+     * Sets tenantId.
+     *
+     * @param value the tenant_id member
+     * @return this builder
+     */
     public Builder tenantId(String value) {
       this.tenantId = value;
       return this;
     }
 
+    /**
+     * Builds the SecurityMaskerInfoResponse.
+     *
+     * @return the value
+     */
     public SecurityMaskerInfoResponse build() {
       return new SecurityMaskerInfoResponse(defaultTtlSecs, sessionId, tenantId);
     }

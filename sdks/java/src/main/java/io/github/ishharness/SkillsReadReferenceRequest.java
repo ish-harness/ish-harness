@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param relativePath the relative_path member (optional)
+ * @param skillDir the skill_dir member (optional)
+ * @param skillName the skill_name member (optional)
+ */
 public record SkillsReadReferenceRequest(
     @JsonProperty("relative_path") @JsonInclude(JsonInclude.Include.NON_NULL) String relativePath,
     @JsonProperty("skill_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String skillDir,
     @JsonProperty("skill_name") @JsonInclude(JsonInclude.Include.NON_NULL) String skillName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.relativePath = relativePath;
@@ -31,21 +45,46 @@ public record SkillsReadReferenceRequest(
     private String skillDir;
     private String skillName;
 
+    private Builder() {}
+
+    /**
+     * Sets relativePath.
+     *
+     * @param value the relative_path member (optional)
+     * @return this builder
+     */
     public Builder relativePath(String value) {
       this.relativePath = value;
       return this;
     }
 
+    /**
+     * Sets skillDir.
+     *
+     * @param value the skill_dir member (optional)
+     * @return this builder
+     */
     public Builder skillDir(String value) {
       this.skillDir = value;
       return this;
     }
 
+    /**
+     * Sets skillName.
+     *
+     * @param value the skill_name member (optional)
+     * @return this builder
+     */
     public Builder skillName(String value) {
       this.skillName = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsReadReferenceRequest.
+     *
+     * @return the value
+     */
     public SkillsReadReferenceRequest build() {
       return new SkillsReadReferenceRequest(relativePath, skillDir, skillName);
     }

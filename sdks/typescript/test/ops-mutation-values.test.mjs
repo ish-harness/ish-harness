@@ -279,7 +279,7 @@ test("void wrappers drive observable Rust state", withClient((ish) => {
 
 test("DurableWorkflow approve and reject act on a pending snapshot", withClient(async (ish) => {
   const store = new PersistenceStore(ish, { mode: "Memory" });
-  const workflow = DurableWorkflow.withPersistenceStore(store, "wf-approval");
+  const workflow = new DurableWorkflow(new IshClient(), "wf-approval", { persistence: store });
   try {
     for (const [stepKey, verdict] of [["approve-me", "approve"], ["reject-me", "reject"]]) {
       const outcome = await workflow.runHostStepAsync({ stepName: stepKey, input: {}, stepKey,

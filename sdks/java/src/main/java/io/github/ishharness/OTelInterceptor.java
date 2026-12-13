@@ -7,7 +7,7 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust otel_exporter handle: the handle member of every request is filled by the facade and close releases it. */
 public final class OTelInterceptor implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final String endpoint;
   private final String serviceName;
@@ -19,11 +19,11 @@ public final class OTelInterceptor implements AutoCloseable, RustHandle {
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'otel.exporter.create' and owns the returned handle. A null req is an empty request. */
-  public OTelInterceptor(Ops client, OtelExporterCreateRequest req) {
+  public OTelInterceptor(IshClient client, OtelExporterCreateRequest req) {
     this(client, open(client, req));
   }
 
-  private OTelInterceptor(Ops client, OtelExporterCreateResponse created) {
+  private OTelInterceptor(IshClient client, OtelExporterCreateResponse created) {
     this.client = client;
     this.handle = created.handle();
     this.endpoint = created.endpoint();
@@ -36,11 +36,11 @@ public final class OTelInterceptor implements AutoCloseable, RustHandle {
   }
 
   /** Calls Rust operation 'otel.exporter.create' with an empty request and owns the returned handle. */
-  public OTelInterceptor(Ops client) {
+  public OTelInterceptor(IshClient client) {
     this(client, (OtelExporterCreateRequest) null);
   }
 
-  private OTelInterceptor(Ops client, String handle) {
+  private OTelInterceptor(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
     this.endpoint = null;
@@ -53,11 +53,11 @@ public final class OTelInterceptor implements AutoCloseable, RustHandle {
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static OTelInterceptor fromHandle(Ops client, String handle) {
+  public static OTelInterceptor fromHandle(IshClient client, String handle) {
     return new OTelInterceptor(client, handle);
   }
 
-  private static OtelExporterCreateResponse open(Ops client, OtelExporterCreateRequest source) {
+  private static OtelExporterCreateResponse open(IshClient client, OtelExporterCreateRequest source) {
     OtelExporterCreateRequest request = source == null ? OtelExporterCreateRequest.builder().build() : source;
     return client.otelExporterCreate(request);
   }
@@ -69,7 +69,7 @@ public final class OTelInterceptor implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

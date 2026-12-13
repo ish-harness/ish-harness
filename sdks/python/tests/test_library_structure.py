@@ -1,4 +1,7 @@
-from mock_model import MockModel
+from ish.functions import mark_prompt_cacheable
+from ish.dto import AsyncJob, ContextEntry, PermissionRule
+from ish import AgentRequest
+from mock_model import host_model, host_of, MockModel
 import pytest
 import ish
 from ish.primitives import (
@@ -11,10 +14,8 @@ from ish.primitives import (
     workflow,
     DurableWorkflow,
     BasePrimitive,
-    PermissionRule,
     PermissionsManager,
     Plan,
-    AsyncJob,
     EntityType,
     LifecycleContext,
     AgentResult,
@@ -26,9 +27,7 @@ from ish.primitives import (
 )
 from ish.context import (
     ContextStore,
-    ContextEntry,
     ContextCompactor,
-    mark_prompt_cacheable,
 )
 from ish.memory import (
     AgentsMdMemory,
@@ -52,11 +51,9 @@ from ish.integrations import (
     WebTools,
     TransactionalSideEffect,
     PersistenceStore,
-    PersistenceProvider,
     AgentHttpServer,
     HttpAgentAdapter,
     ACPServer,
-    ACPMessage,
     A2ARouter,
     AGUIEvent,
 )
@@ -90,8 +87,8 @@ def test_primitives_exports():
 
 
 def test_agent_does_not_expose_python_only_memory_aggregation():
-    with pytest.raises(TypeError, match="memory"):
-        Agent(name="memory-api-check", memory=None)
+    with pytest.raises(TypeError, match="'memory'"):
+        host_of(Agent(request=AgentRequest(agent_name="memory-api-check", memory=None)))
 
 
 @pytest.mark.asyncio
@@ -117,13 +114,13 @@ async def test_concept_integration_flow():
     assert bus.poll(subscription)["messages"] == ['{"status":"ok"}']
 
     # 5. Primitives: Create and execute agent
-    agent = Agent(
-        name="concept_test_agent",
-        model=model,
+    agent = Agent(request=AgentRequest(
+        agent_name="concept_test_agent",
+        model_provider=host_model(model),
         context=ctx,
         instructions=mem.get_system_prompt_block(),
         tools=mem.agent_tools(),
-    )
+    ))
 
     res = await agent.run_async("Verify concept architecture")
     assert res.content == "Task complete successfully."

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param label the label member (optional)
+ * @param query the query member
+ */
 public record ContextDocumentCompareRequestQueriesItem(
     @JsonProperty("label") @JsonInclude(JsonInclude.Include.NON_NULL) String label,
     @JsonProperty("query") @JsonInclude(JsonInclude.Include.ALWAYS) String query
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.label = label;
@@ -28,16 +41,35 @@ public record ContextDocumentCompareRequestQueriesItem(
     private String label;
     private String query = "";
 
+    private Builder() {}
+
+    /**
+     * Sets label.
+     *
+     * @param value the label member (optional)
+     * @return this builder
+     */
     public Builder label(String value) {
       this.label = value;
       return this;
     }
 
+    /**
+     * Sets query.
+     *
+     * @param value the query member
+     * @return this builder
+     */
     public Builder query(String value) {
       this.query = value;
       return this;
     }
 
+    /**
+     * Builds the ContextDocumentCompareRequestQueriesItem.
+     *
+     * @return the value
+     */
     public ContextDocumentCompareRequestQueriesItem build() {
       return new ContextDocumentCompareRequestQueriesItem(label, query);
     }

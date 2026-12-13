@@ -27,8 +27,8 @@ func TestControlPlaneServerStartsOnAFreePortAndStops(t *testing.T) {
 	if !status.Running || status.Port == 0 || status.Url != server.Url || status.Address != server.Address || status.Handle != server.Handle {
 		t.Fatalf("status %+v does not describe %s (%s)", status, server.Url, server.Address)
 	}
-	if status.UptimeDuration() < 0 {
-		t.Fatalf("uptime %v", status.UptimeDuration())
+	if status.UptimeSeconds < 0 {
+		t.Fatalf("uptime %v", status.UptimeSeconds)
 	}
 	req, _ := http.NewRequest(http.MethodGet, server.Url+"/", nil)
 	req.Header.Set("Accept", "application/json")

@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param code the code member (optional)
+ * @param failureKind the failure_kind member (optional)
+ * @param id the id member
+ * @param message the message member (optional)
+ */
 public record McpServerErrorRequest(
     @JsonProperty("code") @JsonInclude(JsonInclude.Include.NON_NULL) Long code,
     @JsonProperty("failure_kind") @JsonInclude(JsonInclude.Include.NON_NULL) McpServerErrorRequestFailureKind failureKind,
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) Object id,
     @JsonProperty("message") @JsonInclude(JsonInclude.Include.NON_NULL) String message
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.code = code;
@@ -34,26 +49,57 @@ public record McpServerErrorRequest(
     private Object id;
     private String message;
 
+    private Builder() {}
+
+    /**
+     * Sets code.
+     *
+     * @param value the code member (optional)
+     * @return this builder
+     */
     public Builder code(Long value) {
       this.code = value;
       return this;
     }
 
+    /**
+     * Sets failureKind.
+     *
+     * @param value the failure_kind member (optional)
+     * @return this builder
+     */
     public Builder failureKind(McpServerErrorRequestFailureKind value) {
       this.failureKind = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets message.
+     *
+     * @param value the message member (optional)
+     * @return this builder
+     */
     public Builder message(String value) {
       this.message = value;
       return this;
     }
 
+    /**
+     * Builds the McpServerErrorRequest.
+     *
+     * @return the value
+     */
     public McpServerErrorRequest build() {
       return new McpServerErrorRequest(code, failureKind, id, message);
     }

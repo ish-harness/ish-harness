@@ -2,7 +2,10 @@
 
 package ish
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+)
 
 // AGUIEvent is generated from sdks/c/abi/facades.json: each method forwards one Rust operation.
 type AGUIEvent struct {
@@ -18,8 +21,7 @@ func NewAGUIEvent(c *Client, eventType AguiEventValidateRequestEventType, data a
 }
 
 // Validate calls Rust operation 'agui.event.validate'.
-func (s *AGUIEvent) Validate() (*AguiEventValidateResponse, error) {
-	var req AguiEventValidateRequest
+func (s *AGUIEvent) Validate(req AguiEventValidateRequest) (*AguiEventValidateResponse, error) {
 	if req.EventType == "" {
 		req.EventType = s.eventType
 	}
@@ -33,8 +35,7 @@ func (s *AGUIEvent) Validate() (*AguiEventValidateResponse, error) {
 }
 
 // ToSse calls Rust operation 'agui.event.sse'. Returns the response's 'sse' field.
-func (s *AGUIEvent) ToSse() (*string, error) {
-	var req AguiEventSseRequest
+func (s *AGUIEvent) ToSse(req AguiEventSseRequest) (*string, error) {
 	if req.EventType == "" {
 		v := AguiEventSseRequestEventType(s.eventType)
 		req.EventType = v
@@ -549,7 +550,7 @@ func NewBlobTable(c *Client, req DataBlobCreateRequest) (*BlobTable, error) {
 		return nil, err
 	}
 	if out.Handle == nil {
-		return nil, &Error{Message: "data.blob.create returned no handle"}
+		return nil, &Error{message: "data.blob.create returned no handle"}
 	}
 	return &BlobTable{c: c, Handle: *out.Handle}, nil
 }
@@ -884,7 +885,7 @@ func NewContextCompactor(c *Client) *ContextCompactor {
 }
 
 // Compact calls Rust operation 'context.compact_messages'.
-func (s *ContextCompactor) Compact(req ContextCompactMessagesRequest) (*ContextCompactMessagesResponse, error) {
+func (s *ContextCompactor) Compact(req ContextCompactMessagesRequest) (*json.RawMessage, error) {
 	return s.c.ContextCompactMessages(req)
 }
 
@@ -958,11 +959,11 @@ func (s *ContextStore) Set(req ContextSetRequest) (int64, error) {
 }
 
 // Get calls Rust operation 'context.get'. The Handle field of req is set by the facade. Returns the response's 'entry' field.
-func (s *ContextStore) Get(req ContextGetRequest) (*ContextGetResponseEntry, error) {
+func (s *ContextStore) Get(req ContextGetRequest) (*ContextEntry, error) {
 	req.Handle = s.Handle
 	out, err := s.c.ContextGet(req)
 	if err != nil {
-		var zero *ContextGetResponseEntry
+		var zero *ContextEntry
 		return zero, err
 	}
 	return out.Entry, nil
@@ -1316,14 +1317,14 @@ func ControlPlaneServerFromHandle(c *Client, handle string) *ControlPlaneServer 
 }
 
 // Status calls Rust operation 'control_plane.status'.
-func (s *ControlPlaneServer) Status() (*ControlPlaneStatusResponse, error) {
+func (s *ControlPlaneServer) Status() (*ControlPlaneStatus, error) {
 	var req ControlPlaneStatusRequest
 	req.Handle = s.Handle
 	return s.c.ControlPlaneStatus(req)
 }
 
 // Stop calls Rust operation 'control_plane.stop'. The Handle field of req is set by the facade.
-func (s *ControlPlaneServer) Stop(req ControlPlaneStopRequest) (*ControlPlaneStopResponse, error) {
+func (s *ControlPlaneServer) Stop(req ControlPlaneStopRequest) (*ControlPlaneStopResult, error) {
 	req.Handle = s.Handle
 	return s.c.ControlPlaneStop(req)
 }
@@ -1392,7 +1393,6 @@ func (s *CycleDetector) History() ([]CycleDetectorHistoryResponseCyclesItem, err
 type DataPlanePolicy struct {
 	c      *Client
 	Handle string
-	engine PolicyDecisionFunc
 }
 
 // NewDataPlanePolicy calls Rust operation 'data_policy.create' and wraps the returned handle.
@@ -1450,7 +1450,7 @@ func (s *DataPlanePolicy) SanitizeNested(req DataPolicySanitizeNestedRequest) (a
 }
 
 // NormalizeCallbackResult calls Rust operation 'data_policy.normalize_callback_result'.
-func (s *DataPlanePolicy) NormalizeCallbackResult(req DataPolicyNormalizeCallbackResultRequest) (*DataPolicyNormalizeCallbackResultResponse, error) {
+func (s *DataPlanePolicy) NormalizeCallbackResult(req DataPolicyNormalizeCallbackResultRequest) (*PolicyDecision, error) {
 	return s.c.DataPolicyNormalizeCallbackResult(req)
 }
 
@@ -1474,9 +1474,14 @@ func (s *DataPlanePolicy) Describe() (*DataPolicyDescribeResponse, error) {
 // CheckWithEngine calls Rust operation 'data_policy.engine.check'. The Handle field of req is set by the facade. It runs through ish_ffi_call_with_handlers: policyEngine (nil: not registered, Rust decides) serves the host handler of the same name; ctx reaches Rust's cancellation.
 func (s *DataPlanePolicy) CheckWithEngine(ctx context.Context, req DataPolicyEngineCheckRequest, policyEngine HostHandler) (*DataPolicyEngineCheckResponse, error) {
 	req.Handle = s.Handle
+	if wrappedNil(policyEngine) {
+		return nil, nilHandler("policyEngine")
+	}
 	handlers := HostHandlers{}
 	if policyEngine != nil {
-		handlers["policy_engine"] = policyEngine
+		if err := handlers.Add("policy_engine", policyEngine); err != nil {
+			return nil, err
+		}
 	}
 	var out DataPolicyEngineCheckResponse
 	if err := s.c.callHostOp(ctx, "data_policy.engine.check", req, handlers, &out); err != nil {
@@ -1488,9 +1493,16 @@ func (s *DataPlanePolicy) CheckWithEngine(ctx context.Context, req DataPolicyEng
 // SanitizeWithEngine calls Rust operation 'data_policy.engine.sanitize'. The Handle field of req is set by the facade. Returns the response's 'sanitized' field. It runs through ish_ffi_call_with_handlers: policyEngine (nil: not registered, Rust decides) serves the host handler of the same name; ctx reaches Rust's cancellation.
 func (s *DataPlanePolicy) SanitizeWithEngine(ctx context.Context, req DataPolicyEngineSanitizeRequest, policyEngine HostHandler) (string, error) {
 	req.Handle = s.Handle
+	if wrappedNil(policyEngine) {
+		var zero string
+		return zero, nilHandler("policyEngine")
+	}
 	handlers := HostHandlers{}
 	if policyEngine != nil {
-		handlers["policy_engine"] = policyEngine
+		if err := handlers.Add("policy_engine", policyEngine); err != nil {
+			var zero string
+			return zero, err
+		}
 	}
 	var out DataPolicyEngineSanitizeResponse
 	if err := s.c.callHostOp(ctx, "data_policy.engine.sanitize", req, handlers, &out); err != nil {
@@ -1503,9 +1515,16 @@ func (s *DataPlanePolicy) SanitizeWithEngine(ctx context.Context, req DataPolicy
 // UnmaskWithEngine calls Rust operation 'data_policy.engine.unmask'. The Handle field of req is set by the facade. Returns the response's 'value' field: the value with secrets unmasked and sanitized; same JSON shape as the input. It runs through ish_ffi_call_with_handlers: policyEngine (nil: not registered, Rust decides) serves the host handler of the same name; ctx reaches Rust's cancellation.
 func (s *DataPlanePolicy) UnmaskWithEngine(ctx context.Context, req DataPolicyEngineUnmaskRequest, policyEngine HostHandler) (any, error) {
 	req.Handle = s.Handle
+	if wrappedNil(policyEngine) {
+		var zero any
+		return zero, nilHandler("policyEngine")
+	}
 	handlers := HostHandlers{}
 	if policyEngine != nil {
-		handlers["policy_engine"] = policyEngine
+		if err := handlers.Add("policy_engine", policyEngine); err != nil {
+			var zero any
+			return zero, err
+		}
 	}
 	var out DataPolicyEngineUnmaskResponse
 	if err := s.c.callHostOp(ctx, "data_policy.engine.unmask", req, handlers, &out); err != nil {
@@ -1529,14 +1548,14 @@ type DecisionsClient struct {
 	defaults DecisionsClientDefaults
 }
 
-// NewDecisionsClient returns the facade; it holds no Rust handle.
-func NewDecisionsClient(c *Client) *DecisionsClient {
-	return &DecisionsClient{c: c}
-}
-
-// NewDecisionsClientWithDefaults returns the facade with request fields it fills in when a request leaves them unset.
-func NewDecisionsClientWithDefaults(c *Client, defaults DecisionsClientDefaults) *DecisionsClient {
-	return &DecisionsClient{c: c, defaults: defaults}
+// NewDecisionsClient returns the facade; it holds no Rust handle. Defaults, when given, are request fields it fills in
+// when a request leaves them unset.
+func NewDecisionsClient(c *Client, defaults ...DecisionsClientDefaults) *DecisionsClient {
+	f := &DecisionsClient{c: c}
+	if len(defaults) > 0 {
+		f.defaults = defaults[0]
+	}
+	return f
 }
 
 // Decide calls Rust operation 'model.decide'.
@@ -1778,21 +1797,20 @@ type DurableWorkflow struct {
 	raiseOnPendingApproval *bool
 }
 
-// NewDurableWorkflow calls Rust operation 'persistence.create' for a new persistence handle the facade owns: Close releases it.
-func NewDurableWorkflow(c *Client, workflowId string, req PersistenceCreateRequest) (*DurableWorkflow, error) {
+// NewDurableWorkflow calls Rust operation 'persistence.create' for a new persistence handle the facade owns (Close releases it), or, when persistence is not nil,
+// borrows that PersistenceStore's handle instead (Close leaves it open; c and req are not used).
+func NewDurableWorkflow(c *Client, workflowId string, req PersistenceCreateRequest, persistence *PersistenceStore) (*DurableWorkflow, error) {
+	if persistence != nil {
+		return &DurableWorkflow{c: persistence.c, Handle: persistence.Handle, workflowId: workflowId, graph: NewWorkflowGraphBuilder(), steps: map[string]StepHandler{}}, nil
+	}
+	if c == nil {
+		return nil, &Error{message: "NewDurableWorkflow: nil Client"}
+	}
 	out, err := c.PersistenceCreate(req)
 	if err != nil {
 		return nil, err
 	}
 	return &DurableWorkflow{c: c, Handle: out.Handle, owned: true, workflowId: workflowId, graph: NewWorkflowGraphBuilder(), steps: map[string]StepHandler{}}, nil
-}
-
-// NewDurableWorkflowWithPersistenceStore borrows the PersistenceStore's handle; Close leaves it open (the PersistenceStore owns it).
-func NewDurableWorkflowWithPersistenceStore(owner *PersistenceStore, workflowId string) (*DurableWorkflow, error) {
-	if owner == nil {
-		return nil, &Error{Message: "NewDurableWorkflowWithPersistenceStore: nil PersistenceStore"}
-	}
-	return &DurableWorkflow{c: owner.c, Handle: owner.Handle, workflowId: workflowId, graph: NewWorkflowGraphBuilder(), steps: map[string]StepHandler{}}, nil
 }
 
 // DurableWorkflowFromHandle wraps a Rust persistence handle the host already holds; Close releases it.
@@ -1863,9 +1881,8 @@ func (s *DurableWorkflow) ReconcileClaim(req WorkflowReconcileClaimRequest) (*Wo
 	return s.c.WorkflowReconcileClaim(req)
 }
 
-// Steps calls Rust operation 'persistence.workflow.steps'. Returns the response's 'steps' field.
-func (s *DurableWorkflow) Steps() ([]PersistenceWorkflowStepsResponseStepsItem, error) {
-	var req PersistenceWorkflowStepsRequest
+// Steps calls Rust operation 'persistence.workflow.steps'. The Handle field of req is set by the facade. Returns the response's 'steps' field.
+func (s *DurableWorkflow) Steps(req PersistenceWorkflowStepsRequest) ([]PersistenceWorkflowStepsResponseStepsItem, error) {
 	req.Handle = s.Handle
 	if req.WorkflowId == nil {
 		v := s.workflowId
@@ -1879,9 +1896,8 @@ func (s *DurableWorkflow) Steps() ([]PersistenceWorkflowStepsResponseStepsItem, 
 	return out.Steps, nil
 }
 
-// ExecutionClaims calls Rust operation 'persistence.workflow.steps'. Returns the response's 'execution_claims' field.
-func (s *DurableWorkflow) ExecutionClaims() ([]PersistenceWorkflowStepsResponseExecutionClaimsItem, error) {
-	var req PersistenceWorkflowStepsRequest
+// ExecutionClaims calls Rust operation 'persistence.workflow.steps'. The Handle field of req is set by the facade. Returns the response's 'execution_claims' field.
+func (s *DurableWorkflow) ExecutionClaims(req PersistenceWorkflowStepsRequest) ([]PersistenceWorkflowStepsResponseExecutionClaimsItem, error) {
 	req.Handle = s.Handle
 	if req.WorkflowId == nil {
 		v := s.workflowId
@@ -1900,7 +1916,7 @@ func (s *DurableWorkflow) WorkflowId() string { return s.workflowId }
 
 // RunHostStep runs ish_ffi_workflow_callback_step_run with the facade's handle; execute serves the step. ctx reaches Rust's cancellation
 // token and is passed to execute. When execute's error fails the step, the returned *Error carries it as Cause.
-func (s *DurableWorkflow) RunHostStep(ctx context.Context, req WorkflowCallbackStepRunRequest, execute func(ctx context.Context, input any) (any, error)) (*WorkflowCallbackStepRunResponse, error) {
+func (s *DurableWorkflow) RunHostStep(ctx context.Context, req WorkflowCallbackStepRunRequest, execute ExecutorHandler) (*WorkflowCallbackStepRunResponse, error) {
 	req.Handle = s.Handle
 	if req.WorkflowId == "" {
 		req.WorkflowId = s.workflowId
@@ -1915,34 +1931,43 @@ func (s *DurableWorkflow) RaiseOnPendingApproval(enabled bool) *DurableWorkflow 
 	return s
 }
 
-// stepHandler registers an inline handler under the node id and returns the handler name for the node: a string is
-// a handler name served by Run's fallback, a function is the node's own callback.
-func (s *DurableWorkflow) stepHandler(id string, handler any) string {
-	var step StepHandler
-	switch h := handler.(type) {
-	case string:
-		return h
-	case StepHandler:
-		step = h
-	case func(context.Context, string, any) (any, error):
-		step = h
-	case AsyncStepHandler:
-		step = h.Step()
-	case AsyncExecutor:
-		step = func(ctx context.Context, _ string, input any) (any, error) { return h(ctx, input), nil }
-	case func(context.Context, any) (any, error):
-		step = func(ctx context.Context, _ string, input any) (any, error) { return h(ctx, input) }
-	case func(map[string]any) (any, error):
-		step = func(_ context.Context, _ string, input any) (any, error) {
-			args, _ := input.(map[string]any)
-			return h(args)
-		}
-	}
-	if step == nil {
-		return ""
+// node registers the node's callback under the node id and appends the node.
+func (s *DurableWorkflow) node(id string, kind GraphNodeKind, step StepHandler, options *WorkflowStepOptions, set func(*GraphNode)) *DurableWorkflow {
+	if absent(step) {
+		panic(requiredHandler("ish: a workflow step needs a handler"))
 	}
 	s.steps[id] = step
-	return id
+	n := GraphNode{Id: id, Kind: &kind, Handler: id}
+	if options != nil {
+		n.MaxVisits, n.RequiresApproval, n.Compensate, n.OutputKey = options.MaxVisits, options.RequiresApproval, options.Compensate, options.OutputKey
+	}
+	if set != nil {
+		set(&n)
+	}
+	s.graph.AddNode(n)
+	return s
+}
+
+// stepOf serves an executor as the step handler of a node: the node id is already the handler name.
+func stepOf(handler ExecutorHandler) StepHandler {
+	if absent(handler) {
+		return nil
+	}
+	return AsyncStepFunc(func(ctx context.Context, _ string, input any) *Future[any] { return handler.HandleExecutor(ctx, input) })
+}
+
+func joinNode(n *GraphNode) { join := true; n.Join = &join }
+
+func mapNode(itemsPath, outputKey string, maxConcurrency int64) func(*GraphNode) {
+	return func(n *GraphNode) {
+		n.ItemsPath = &itemsPath
+		if maxConcurrency > 0 {
+			n.MaxConcurrency = &maxConcurrency
+		}
+		if n.OutputKey == nil {
+			n.OutputKey = &outputKey
+		}
+	}
 }
 
 // Entry sets the entry node.
@@ -1951,29 +1976,19 @@ func (s *DurableWorkflow) Entry(stepID string) *DurableWorkflow {
 	return s
 }
 
-// AddStep appends a step node. handler is a handler name (served by Run's fallback) or a step callback: a StepHandler,
-// func(context.Context, any) (any, error), func(map[string]any) (any, error), or an asynchronous AsyncStepHandler or
-// AsyncExecutor (any of them may return a *Future: see settle), registered under the node id.
-func (s *DurableWorkflow) AddStep(id string, handler any) *DurableWorkflow {
-	return s.AddStepWithOptions(id, handler)
-}
-
-// AddStepWithOptions appends a step node with node options (NodeWithRequiresApproval, NodeWithCompensate, ...).
-func (s *DurableWorkflow) AddStepWithOptions(id string, handler any, opts ...GraphNodeOption) *DurableWorkflow {
-	s.graph.AddStep(id, s.stepHandler(id, handler), opts...)
-	return s
+// AddStep appends a step node served by handler, registered under the node id; options may be nil.
+func (s *DurableWorkflow) AddStep(id string, handler ExecutorHandler, options *WorkflowStepOptions) *DurableWorkflow {
+	return s.node(id, GraphNodeKindStep, stepOf(handler), options, nil)
 }
 
 // AddJoinStep appends a join step node: Rust runs it once every incoming parallel branch has finished.
-func (s *DurableWorkflow) AddJoinStep(id string, handler any, opts ...GraphNodeOption) *DurableWorkflow {
-	return s.AddStepWithOptions(id, handler, append([]GraphNodeOption{NodeWithJoin(true)}, opts...)...)
+func (s *DurableWorkflow) AddJoinStep(id string, handler ExecutorHandler, options *WorkflowStepOptions) *DurableWorkflow {
+	return s.node(id, GraphNodeKindStep, stepOf(handler), options, joinNode)
 }
 
-// AddMapStep appends a map_fan_out node over the list at itemsPath, collecting results under outputKey.
-func (s *DurableWorkflow) AddMapStep(id string, handler any, itemsPath, outputKey string, maxConcurrency int, opts ...GraphNodeOption) *DurableWorkflow {
-	base := []GraphNodeOption{NodeWithItemsPath(itemsPath), NodeWithOutputKey(outputKey), NodeWithMaxConcurrency(int64(maxConcurrency))}
-	s.graph.AddMapFanOut(id, s.stepHandler(id, handler), append(base, opts...)...)
-	return s
+// AddMapStep appends a map_fan_out node over the list at itemsPath, collecting results under outputKey; maxConcurrency 0 leaves Rust's default.
+func (s *DurableWorkflow) AddMapStep(id string, handler ExecutorHandler, itemsPath, outputKey string, maxConcurrency int64, options *WorkflowStepOptions) *DurableWorkflow {
+	return s.node(id, GraphNodeKindMapFanOut, stepOf(handler), options, mapNode(itemsPath, outputKey, maxConcurrency))
 }
 
 // AddEdge adds an edge from -> to.
@@ -1982,14 +1997,14 @@ func (s *DurableWorkflow) AddEdge(from, to string) *DurableWorkflow {
 	return s
 }
 
-// AddParallelEdges adds parallel edges from -> targets.
-func (s *DurableWorkflow) AddParallelEdges(from string, targets ...string) *DurableWorkflow {
+// AddParallel adds parallel edges from -> targets.
+func (s *DurableWorkflow) AddParallel(from string, targets ...string) *DurableWorkflow {
 	s.graph.AddParallelEdge(from, targets...)
 	return s
 }
 
-// AddConditionalEdges routes from the first branch whose condition holds (evaluated by Rust), else defaultTo.
-func (s *DurableWorkflow) AddConditionalEdges(from string, branches []ConditionalBranch, defaultTo string) *DurableWorkflow {
+// AddConditional routes from the first branch whose condition holds (evaluated by Rust), else defaultTo.
+func (s *DurableWorkflow) AddConditional(from string, branches []ConditionalBranch, defaultTo string) *DurableWorkflow {
 	s.graph.SetConditionalEdge(from, ConditionalEdges{Branches: branches, Default: defaultTo})
 	return s
 }
@@ -2001,8 +2016,8 @@ func (s *DurableWorkflow) SetReducer(field string, reducer StateReducer) *Durabl
 }
 
 // MaxSteps caps the number of steps Rust runs.
-func (s *DurableWorkflow) MaxSteps(max int) *DurableWorkflow {
-	s.graph.MaxSteps(int64(max))
+func (s *DurableWorkflow) MaxSteps(value int64) *DurableWorkflow {
+	s.graph.MaxSteps(value)
 	return s
 }
 
@@ -2020,20 +2035,19 @@ func (s *DurableWorkflow) Validate() (*WorkflowGraphValidateResponse, error) {
 	return s.c.WorkflowGraphValidate(WorkflowGraphValidateRequest{Graph: s.graph.Build()})
 }
 
-// Run executes the graph through ish_ffi_workflow_graph_run with the facade's handle: inline step callbacks serve their nodes and
-// fallback (may be nil) serves handler names; without a fallback Rust fails before running a step nobody serves.
+// Run executes the graph through ish_ffi_workflow_graph_run with the facade's handle: each node's callback serves it.
 // Parallel and map steps may run concurrently, so callbacks must be safe for concurrent use. ctx reaches Rust's
 // cancellation token: once it is cancelled Rust starts no further step and fails the run. A run paused for approval
 // returns its response (status pending_approval) unless RaiseOnPendingApproval is on; then Rust fails it with code
 // approval_required (*ApprovalRequiredError) and Run returns only the error.
-func (s *DurableWorkflow) Run(ctx context.Context, initialState any, fallback StepHandler) (*WorkflowGraphRunResponse, error) {
+func (s *DurableWorkflow) Run(ctx context.Context, initialState any) (*WorkflowGraphRunResponse, error) {
 	req := WorkflowGraphRunRequest{Graph: s.graph.Build(), InitialState: initialState}
 	req.Handle = s.Handle
 	if req.WorkflowId == "" {
 		req.WorkflowId = s.workflowId
 	}
 	req.RaiseOnPendingApproval = s.raiseOnPendingApproval
-	out, err := s.c.WorkflowGraphRunHandlers(ctx, req, s.steps, fallback)
+	out, err := s.c.WorkflowGraphRunHandlers(ctx, req, s.steps, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2434,7 +2448,7 @@ func (s *HttpServerPolicy) ValidateRequest(req ServerValidateRequestRequest) (*S
 }
 
 // PlanRoute calls Rust operation 'server.route'.
-func (s *HttpServerPolicy) PlanRoute(req ServerRouteRequest) (*ServerRouteResponse, error) {
+func (s *HttpServerPolicy) PlanRoute(req ServerRouteRequest) (*HttpRoutePlan, error) {
 	return s.c.ServerRoute(req)
 }
 
@@ -2624,21 +2638,20 @@ type McpToolSet struct {
 	closed bool
 }
 
-// NewMcpToolSet calls Rust operation 'mcp.transport.start' for a new mcp_transport handle the facade owns: Close releases it.
-func NewMcpToolSet(c *Client, req McpTransportStartRequest) (*McpToolSet, error) {
+// NewMcpToolSet calls Rust operation 'mcp.transport.start' for a new mcp_transport handle the facade owns (Close releases it), or, when mcpTransport is not nil,
+// borrows that McpClient's handle instead (Close leaves it open; c and req are not used).
+func NewMcpToolSet(c *Client, req McpTransportStartRequest, mcpTransport *McpClient) (*McpToolSet, error) {
+	if mcpTransport != nil {
+		return &McpToolSet{c: mcpTransport.c, Handle: mcpTransport.Handle}, nil
+	}
+	if c == nil {
+		return nil, &Error{message: "NewMcpToolSet: nil Client"}
+	}
 	out, err := c.McpTransportStart(req)
 	if err != nil {
 		return nil, err
 	}
 	return &McpToolSet{c: c, Handle: out.Handle, owned: true}, nil
-}
-
-// NewMcpToolSetWithMcpClient borrows the McpClient's handle; Close leaves it open (the McpClient owns it).
-func NewMcpToolSetWithMcpClient(owner *McpClient) (*McpToolSet, error) {
-	if owner == nil {
-		return nil, &Error{Message: "NewMcpToolSetWithMcpClient: nil McpClient"}
-	}
-	return &McpToolSet{c: owner.c, Handle: owner.Handle}, nil
 }
 
 // McpToolSetFromHandle wraps a Rust mcp_transport handle the host already holds; Close releases it.
@@ -3711,11 +3724,11 @@ type ProgressiveContext struct {
 }
 
 // NewProgressiveContext borrows the ContextStore's handle; Close leaves it open (the ContextStore owns it).
-func NewProgressiveContext(owner *ContextStore, defaultKey *string) (*ProgressiveContext, error) {
-	if owner == nil {
-		return nil, &Error{Message: "NewProgressiveContext: nil ContextStore"}
+func NewProgressiveContext(context *ContextStore, defaultKey *string) (*ProgressiveContext, error) {
+	if context == nil {
+		return nil, &Error{message: "NewProgressiveContext: nil ContextStore"}
 	}
-	return &ProgressiveContext{c: owner.c, Handle: owner.Handle, defaultKey: defaultKey}, nil
+	return &ProgressiveContext{c: context.c, Handle: context.Handle, defaultKey: defaultKey}, nil
 }
 
 // ProgressiveContextFromHandle wraps a Rust context handle the host already holds; Close releases it.
@@ -3869,21 +3882,20 @@ type RunnerCheckpointStore struct {
 	closed bool
 }
 
-// NewRunnerCheckpointStore calls Rust operation 'persistence.create' for a new persistence handle the facade owns: Close releases it.
-func NewRunnerCheckpointStore(c *Client, req PersistenceCreateRequest) (*RunnerCheckpointStore, error) {
+// NewRunnerCheckpointStore calls Rust operation 'persistence.create' for a new persistence handle the facade owns (Close releases it), or, when persistence is not nil,
+// borrows that PersistenceStore's handle instead (Close leaves it open; c and req are not used).
+func NewRunnerCheckpointStore(c *Client, req PersistenceCreateRequest, persistence *PersistenceStore) (*RunnerCheckpointStore, error) {
+	if persistence != nil {
+		return &RunnerCheckpointStore{c: persistence.c, Handle: persistence.Handle}, nil
+	}
+	if c == nil {
+		return nil, &Error{message: "NewRunnerCheckpointStore: nil Client"}
+	}
 	out, err := c.PersistenceCreate(req)
 	if err != nil {
 		return nil, err
 	}
 	return &RunnerCheckpointStore{c: c, Handle: out.Handle, owned: true}, nil
-}
-
-// NewRunnerCheckpointStoreWithPersistenceStore borrows the PersistenceStore's handle; Close leaves it open (the PersistenceStore owns it).
-func NewRunnerCheckpointStoreWithPersistenceStore(owner *PersistenceStore) (*RunnerCheckpointStore, error) {
-	if owner == nil {
-		return nil, &Error{Message: "NewRunnerCheckpointStoreWithPersistenceStore: nil PersistenceStore"}
-	}
-	return &RunnerCheckpointStore{c: owner.c, Handle: owner.Handle}, nil
 }
 
 // RunnerCheckpointStoreFromHandle wraps a Rust persistence handle the host already holds; Close releases it.
@@ -4077,7 +4089,7 @@ func (s *Sandbox) FormatProcessOutput(req SandboxProcessFormatRequest) (*Sandbox
 }
 
 // ExecuteProcess calls Rust operation 'sandbox.process.execute'. The Handle field of req is set by the facade.
-func (s *Sandbox) ExecuteProcess(req SandboxProcessExecuteRequest) (*SandboxProcessExecuteResponse, error) {
+func (s *Sandbox) ExecuteProcess(req SandboxProcessExecuteRequest) (*ProcessExecution, error) {
 	req.Handle = s.Handle
 	return s.c.SandboxProcessExecute(req)
 }
@@ -4327,7 +4339,7 @@ func (s *SecretMasker) UnmaskText(req SecurityMaskerUnmaskRequest) (string, erro
 }
 
 // UnmaskNested calls Rust operation 'security.masker.unmask_nested'. The Handle field of req is set by the facade.
-func (s *SecretMasker) UnmaskNested(req SecurityMaskerUnmaskNestedRequest) (*SecurityMaskerUnmaskNestedResponse, error) {
+func (s *SecretMasker) UnmaskNested(req SecurityMaskerUnmaskNestedRequest) (*json.RawMessage, error) {
 	req.Handle = s.Handle
 	return s.c.SecurityMaskerUnmaskNested(req)
 }
@@ -4426,7 +4438,7 @@ func (s *SkillCatalog) Register(req SkillsRegisterRequest) error {
 }
 
 // AddSearchPath calls Rust operation 'skills.add_search_path'. The Handle field of req is set by the facade.
-func (s *SkillCatalog) AddSearchPath(req SkillsAddSearchPathRequest) (*SkillsAddSearchPathResponse, error) {
+func (s *SkillCatalog) AddSearchPath(req SkillsAddSearchPathRequest) (*SkillLoadResult, error) {
 	req.Handle = s.Handle
 	return s.c.SkillsAddSearchPath(req)
 }
@@ -4501,7 +4513,7 @@ func (s *SkillCatalog) FormatActivation(req SkillsActivationFormatRequest) (*Ski
 }
 
 // Activate calls Rust operation 'skills.activate'. The Handle field of req is set by the facade.
-func (s *SkillCatalog) Activate(req SkillsActivateRequest) (*SkillsActivateResponse, error) {
+func (s *SkillCatalog) Activate(req SkillsActivateRequest) (*SkillActivation, error) {
 	req.Handle = s.Handle
 	return s.c.SkillsActivate(req)
 }
@@ -4652,11 +4664,11 @@ type TransactionalSideEffect struct {
 }
 
 // NewTransactionalSideEffect borrows the PersistenceStore's handle; Close leaves it open (the PersistenceStore owns it).
-func NewTransactionalSideEffect(owner *PersistenceStore) (*TransactionalSideEffect, error) {
-	if owner == nil {
-		return nil, &Error{Message: "NewTransactionalSideEffect: nil PersistenceStore"}
+func NewTransactionalSideEffect(persistence *PersistenceStore) (*TransactionalSideEffect, error) {
+	if persistence == nil {
+		return nil, &Error{message: "NewTransactionalSideEffect: nil PersistenceStore"}
 	}
-	return &TransactionalSideEffect{c: owner.c, Handle: owner.Handle}, nil
+	return &TransactionalSideEffect{c: persistence.c, Handle: persistence.Handle}, nil
 }
 
 // TransactionalSideEffectFromHandle wraps a Rust persistence handle the host already holds; Close releases it.
@@ -4676,21 +4688,29 @@ func (s *TransactionalSideEffect) Close() error {
 
 // Execute runs ish_ffi_transactional_side_effect_run with the facade's handle; execute serves the callback and each reserved-name function (nil: not registered) the reserved callback of that name. ctx reaches Rust's cancellation
 // token and is passed to execute. When execute's error fails the step, the returned *Error carries it as Cause.
-func (s *TransactionalSideEffect) Execute(ctx context.Context, req TransactionalSideEffectRunRequest, execute func(ctx context.Context, input any) (any, error), statusLookup func(ctx context.Context, input any) (any, error)) (*TransactionalSideEffectRunResponse, error) {
+func (s *TransactionalSideEffect) Execute(ctx context.Context, req TransactionalSideEffectRunRequest, execute ExecutorHandler, statusLookup ExecutorHandler) (*json.RawMessage, error) {
 	req.Handle = s.Handle
-	if execute == nil {
-		return nil, &Error{Message: "execute callback is required"}
+	if absent(execute) {
+		return nil, requiredHandler("execute callback is required")
+	}
+	if wrappedNil(statusLookup) {
+		return nil, nilHandler("statusLookup")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	handlers := map[string]StepHandler{}
-	req.RegisteredHandlers = []string{req.ToolName}
-	if statusLookup != nil {
-		handlers["__ish_status_lookup"] = func(ctx context.Context, _ string, input any) (any, error) { return statusLookup(ctx, input) }
-		req.RegisteredHandlers = append(req.RegisteredHandlers, "__ish_status_lookup")
+	listed := req.RegisteredHandlers != nil
+	if !listed {
+		req.RegisteredHandlers = []string{req.ToolName}
 	}
-	return s.c.TransactionalSideEffectRun(ctx, req, stepHandlers(handlers, func(ctx context.Context, _ string, input any) (any, error) { return execute(ctx, input) }))
+	if statusLookup != nil {
+		handlers["__ish_status_lookup"] = stepOf(statusLookup)
+		if !listed {
+			req.RegisteredHandlers = append(req.RegisteredHandlers, "__ish_status_lookup")
+		}
+	}
+	return s.c.transactionalSideEffectRunRaw(ctx, req, stepHandlers(handlers, stepOf(execute)))
 }
 
 // WebTools is generated from sdks/c/abi/facades.json: each method forwards one Rust operation.
@@ -4753,7 +4773,7 @@ func (s *DataPlanePolicy) UnmaskWithEngineAsync(ctx context.Context, req DataPol
 
 // RunHostStepAsync is the asynchronous form of RunHostStep: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (s *DurableWorkflow) RunHostStepAsync(ctx context.Context, req WorkflowCallbackStepRunRequest, execute func(ctx context.Context, input any) (any, error)) *Future[*WorkflowCallbackStepRunResponse] {
+func (s *DurableWorkflow) RunHostStepAsync(ctx context.Context, req WorkflowCallbackStepRunRequest, execute ExecutorHandler) *Future[*WorkflowCallbackStepRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*WorkflowCallbackStepRunResponse, error) {
 		return s.RunHostStep(ctx, req, execute)
@@ -4762,18 +4782,18 @@ func (s *DurableWorkflow) RunHostStepAsync(ctx context.Context, req WorkflowCall
 
 // RunAsync is the asynchronous form of Run: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (s *DurableWorkflow) RunAsync(ctx context.Context, initialState any, fallback StepHandler) *Future[*WorkflowGraphRunResponse] {
+func (s *DurableWorkflow) RunAsync(ctx context.Context, initialState any) *Future[*WorkflowGraphRunResponse] {
 	ctx = asyncCall(ctx)
 	return Go(func() (*WorkflowGraphRunResponse, error) {
-		return s.Run(ctx, initialState, fallback)
+		return s.Run(ctx, initialState)
 	})
 }
 
 // ExecuteAsync is the asynchronous form of Execute: it returns at once with the future of its result,
 // and the futures its handlers return are awaited (see settle). Cancel ctx to cancel the call.
-func (s *TransactionalSideEffect) ExecuteAsync(ctx context.Context, req TransactionalSideEffectRunRequest, execute func(ctx context.Context, input any) (any, error), statusLookup func(ctx context.Context, input any) (any, error)) *Future[*TransactionalSideEffectRunResponse] {
+func (s *TransactionalSideEffect) ExecuteAsync(ctx context.Context, req TransactionalSideEffectRunRequest, execute ExecutorHandler, statusLookup ExecutorHandler) *Future[*json.RawMessage] {
 	ctx = asyncCall(ctx)
-	return Go(func() (*TransactionalSideEffectRunResponse, error) {
+	return Go(func() (*json.RawMessage, error) {
 		return s.Execute(ctx, req, execute, statusLookup)
 	})
 }

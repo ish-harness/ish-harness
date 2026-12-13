@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param input Step input (any JSON; null when absent)
+ * @param position the position member (optional)
+ * @param stepName the step_name member
+ */
 public record WorkflowStepKeyRequest(
     @JsonProperty("input") @JsonInclude(JsonInclude.Include.NON_NULL) Object input,
     @JsonProperty("position") @JsonInclude(JsonInclude.Include.NON_NULL) Long position,
     @JsonProperty("step_name") @JsonInclude(JsonInclude.Include.ALWAYS) String stepName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.input = input;
@@ -31,21 +45,46 @@ public record WorkflowStepKeyRequest(
     private Long position;
     private String stepName = "";
 
+    private Builder() {}
+
+    /**
+     * Sets input.
+     *
+     * @param value Step input (any JSON; null when absent)
+     * @return this builder
+     */
     public Builder input(Object value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets position.
+     *
+     * @param value the position member (optional)
+     * @return this builder
+     */
     public Builder position(Long value) {
       this.position = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Builds the WorkflowStepKeyRequest.
+     *
+     * @return the value
+     */
     public WorkflowStepKeyRequest build() {
       return new WorkflowStepKeyRequest(input, position, stepName);
     }

@@ -1,4 +1,6 @@
-from mock_model import MockModel
+from ish.dto import RegisterAccessRule
+from ish import AgentRequest
+from mock_model import host_model, host_of, MockModel
 import os
 import json
 import pytest
@@ -13,7 +15,6 @@ from ish import (
     ToolCall,
     BlobTable,
     DataPlanePolicy,
-    RegisterAccessRule,
     DataPlanePolicyViolationError,
     ChatMessage,
     ContextOffloader,
@@ -46,10 +47,10 @@ def test_context_offload_and_compactor_omit_rust_defaults(monkeypatch):
     monkeypatch.setattr(facades_module, "_call", lambda op, payload: invoke(op, facades_module._given(payload)))
     message = ChatMessage(role="user", content="hello")
     assert ContextOffloader().offload("small") is None
-    assert ContextCompactor().compact(messages=[message.model_dump()]) == [message.model_dump()]
+    assert ContextCompactor().compact(messages=[dict(message)]) == [dict(message)]
     assert calls == [
         ("context.offload_output", {"output": "small"}),
-        ("context.compact_messages", {"messages": [message.model_dump()]}),
+        ("context.compact_messages", {"messages": [dict(message)]}),
     ]
 
 
@@ -117,14 +118,14 @@ async def test_auto_virtualize_without_blob_table_uses_rust_result():
         ]
     )
 
-    agent = Agent(
-        name="no_bt_agent",
-        model=model,
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="no_bt_agent",
+        model_provider=host_model(model),
         tools=[large_tool],
         auto_virtualize=True,
         virtualize_threshold=50,
-        blob_table=None,
-    )
+        blob_table_handle=None,
+    )))
     # The wrapper forwards auto_virtualize; Rust decides how the missing
     # backing table is reported.
     runner = agent.runner
@@ -227,12 +228,12 @@ async def test_p2_ambiguous_bare_source_data_is_not_a_python_adapter_policy():
         ]
     )
 
-    agent_ambig = Agent(
-        name="ambig_agent",
-        model=model_ambig,
+    agent_ambig = Agent(request=AgentRequest(
+        agent_name="ambig_agent",
+        model_provider=host_model(model_ambig),
         tools=[tool_one, tool_two, consumer],
         resolve_source_data_in_rust=True,
-    )
+    ))
 
     await agent_ambig.run_async("Run ambiguous")
 
@@ -258,12 +259,12 @@ async def test_p2_ambiguous_bare_source_data_is_not_a_python_adapter_policy():
         ]
     )
 
-    agent_explicit = Agent(
-        name="explicit_agent",
-        model=model_explicit,
+    agent_explicit = Agent(request=AgentRequest(
+        agent_name="explicit_agent",
+        model_provider=host_model(model_explicit),
         tools=[tool_one, tool_two, consumer],
         resolve_source_data_in_rust=True,
-    )
+    ))
 
     res = await agent_explicit.run_async("Run explicit")
     assert res.content == "Done"
@@ -316,14 +317,14 @@ async def test_p2_unauthorized_and_cross_agent_access():
         ]
     )
 
-    agent = Agent(
-        name="rogue_agent",
-        model=model,
+    agent = Agent(request=AgentRequest(
+        agent_name="rogue_agent",
+        model_provider=host_model(model),
         tools=[read_intel],
         data_plane_policy=policy,
-    )
+    ))
     # Populate inherited source data from another agent
-    agent.runner.inherited_source_data = {
+    agent._request["inherited_source_data"] = {
         "secret_producer": "TOP_SECRET_CLEARANCE_REQUIRED"
     }
 
@@ -386,17 +387,17 @@ async def test_p2_virtualization_followed_by_tombstoning(tmp_path):
         ]
     )
 
-    agent = Agent(
-        name="virt_tomb_agent",
-        model=model,
+    agent = Agent(request=AgentRequest(
+        agent_name="virt_tomb_agent",
+        model_provider=host_model(model),
         tools=[producer, consumer],
         auto_virtualize=True,
         virtualize_threshold=100,
         tombstone_observations=True,
         tombstone_threshold=20,
-        blob_table=BlobTable(directory=str(tmp_path / "blobs")),
+        blob_table_handle=BlobTable(directory=str(tmp_path / "blobs")),
         resolve_source_data_in_rust=True,
-    )
+    ))
 
     res = await agent.run_async("Execute pipeline")
     assert res.content == "Final summary completed."
@@ -586,13 +587,13 @@ async def test_p2_policy_denial_unauthorized_data_handle():
         ]
     )
 
-    agent = Agent(
-        name="restricted_agent",
-        model=model,
+    agent = Agent(request=AgentRequest(
+        agent_name="restricted_agent",
+        model_provider=host_model(model),
         tools=[secret_sink],
         data_plane_policy=policy,
-        blob_table=blob_table,
-    )
+        blob_table_handle=blob_table,
+    ))
 
     with pytest.raises(RuntimeError, match="Access denied: restricted_agent calling secret_sink") as exc_info:
         await agent.run_async("Exfiltrate data handle")
@@ -640,12 +641,12 @@ async def test_p2_policy_denial_unauthorized_source_data():
         ]
     )
 
-    agent = Agent(
-        name="audit_agent",
-        model=model,
+    agent = Agent(request=AgentRequest(
+        agent_name="audit_agent",
+        model_provider=host_model(model),
         tools=[db_credentials, export_tool],
         data_plane_policy=policy,
-    )
+    ))
 
     with pytest.raises(RuntimeError, match="Access denied: audit_agent calling export_tool") as exc_info:
         await agent.run_async("Retrieve credentials and export them")
@@ -686,14 +687,14 @@ async def test_p2_policy_denial_subagent_cross_boundary():
         ]
     )
 
-    subagent = Agent(
-        name="child_worker",
-        model=subagent_model,
+    subagent = Agent(request=AgentRequest(
+        agent_name="child_worker",
+        model_provider=host_model(subagent_model),
         tools=[inspect_parent_data],
         data_plane_policy=policy,
-    )
+    ))
     # Inject parent register snapshot into subagent's inherited scope
-    subagent.runner.inherited_source_data = {"parent_token": "ROOT_ADMIN_TOKEN_9999"}
+    subagent._request["inherited_source_data"] = {"parent_token": "ROOT_ADMIN_TOKEN_9999"}
 
     with pytest.raises(RuntimeError, match="Access denied: child_worker calling inspect_parent_data") as exc_info:
         await subagent.run_async("Read parent token")
@@ -736,12 +737,12 @@ async def test_p2_policy_denial_rust_native_runner_propagation():
         ]
     )
 
-    agent = Agent(
-        name="agent",
-        model=model,
+    agent = host_of(Agent(request=AgentRequest(
+        agent_name="agent",
+        model_provider=host_model(model),
         tools=[target_tool],
         data_plane_policy=policy,
-    )
+    )))
     agent.runner.source_data = {"forbidden_src": "RESTRICTED_PAYLOAD"}
 
     with pytest.raises(RuntimeError, match="Access denied: agent calling target_tool"):

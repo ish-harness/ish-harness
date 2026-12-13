@@ -246,9 +246,6 @@ public sealed record A2aMessageSendRequest
 
     [JsonPropertyName("message")]
     public IReadOnlyDictionary<string, object?> Message { get; init; } = new Dictionary<string, object?>();
-
-    [JsonPropertyName("registered_handlers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? RegisteredHandlers { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
@@ -348,7 +345,7 @@ public sealed record AbiValidateRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AbiValidateResponse
+public sealed record AbiValidation
 {
     [JsonPropertyName("errors")]
     public IReadOnlyList<string> Errors { get; init; } = [];
@@ -483,9 +480,6 @@ public sealed record AcpServeRpcRequest
 {
     [JsonPropertyName("handle")]
     public string Handle { get; init; } = "";
-
-    [JsonPropertyName("registered_handlers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? RegisteredHandlers { get; init; }
 
     [JsonPropertyName("request")]
     public string Request { get; init; } = "";
@@ -625,6 +619,30 @@ public sealed record AgentOptionsValidateResponse
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AgentRequestComposeRequest
+{
+    [JsonPropertyName("planner"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, object?>? Planner { get; init; }
+
+    [JsonPropertyName("request")]
+    public IReadOnlyDictionary<string, object?> Request { get; init; } = new Dictionary<string, object?>();
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record AgentRequestComposeResponse
+{
+    [JsonPropertyName("context_tool_names")]
+    public IReadOnlyList<string> ContextToolNames { get; init; } = [];
+
+    [JsonPropertyName("host_subagent_names")]
+    public IReadOnlyList<string> HostSubagentNames { get; init; } = [];
+
+    [JsonPropertyName("request")]
+    public IReadOnlyDictionary<string, object?> Request { get; init; } = new Dictionary<string, object?>();
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record AgentRequestPlanRequestContextProjectionsItem
 {
     [JsonPropertyName("key")]
@@ -700,10 +718,6 @@ public sealed record AgentRequestPlanRequest
 
     [JsonPropertyName("workflows"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Workflows { get; init; }
-
-    /// <summary>Sets ContextProjections from a string map.</summary>
-    [JsonIgnore]
-    public IReadOnlyDictionary<string, string>? ContextProjectionsMap { init => ContextProjections = value is null ? null : Enumerable.ToArray(Enumerable.Select(value, kv => new AgentRequestPlanRequestContextProjectionsItem { Key = kv.Key, Value = kv.Value })); }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -768,7 +782,7 @@ public sealed record AgentResumePlanResponse
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentRunWireRequestApprovedActionsItem
+public sealed record AgentRunRequestApprovedActionsItem
 {
     [JsonPropertyName("arguments")]
     public IReadOnlyDictionary<string, object?> Arguments { get; init; } = new Dictionary<string, object?>();
@@ -783,7 +797,7 @@ public sealed record AgentRunWireRequestApprovedActionsItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestContextProjectionsItem
+public sealed record AgentRunRequestContextProjectionsItem
 {
     [JsonPropertyName("key")]
     public string Key { get; init; } = "";
@@ -793,7 +807,7 @@ public sealed record AgentRunWireRequestContextProjectionsItem
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentRunWireRequestCostRateProvenance
+public sealed record AgentRunRequestCostRateProvenance
 {
     [JsonPropertyName("expires_at_unix")]
     public double ExpiresAtUnix { get; init; }
@@ -811,7 +825,7 @@ public sealed record AgentRunWireRequestCostRateProvenance
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestDelegation
+public sealed record AgentRunRequestDelegation
 {
     [JsonPropertyName("chain")]
     public IReadOnlyList<string> Chain { get; init; } = [];
@@ -825,7 +839,7 @@ public sealed record AgentRunWireRequestDelegation
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestGuardrailsInputItem
+public sealed record AgentRunRequestGuardrailsInputItem
 {
     [JsonPropertyName("blocked_keywords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? BlockedKeywords { get; init; }
@@ -836,7 +850,7 @@ public sealed record AgentRunWireRequestGuardrailsInputItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestGuardrailsOutputItem
+public sealed record AgentRunRequestGuardrailsOutputItem
 {
     [JsonPropertyName("blocked_keywords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? BlockedKeywords { get; init; }
@@ -847,7 +861,7 @@ public sealed record AgentRunWireRequestGuardrailsOutputItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestGuardrailsToolInputItem
+public sealed record AgentRunRequestGuardrailsToolInputItem
 {
     [JsonPropertyName("blocked_keywords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? BlockedKeywords { get; init; }
@@ -858,7 +872,7 @@ public sealed record AgentRunWireRequestGuardrailsToolInputItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestGuardrailsToolOutputItem
+public sealed record AgentRunRequestGuardrailsToolOutputItem
 {
     [JsonPropertyName("blocked_keywords"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? BlockedKeywords { get; init; }
@@ -869,23 +883,23 @@ public sealed record AgentRunWireRequestGuardrailsToolOutputItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestGuardrails
+public sealed record AgentRunRequestGuardrails
 {
     [JsonPropertyName("input"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestGuardrailsInputItem>? Input { get; init; }
+    public IReadOnlyList<AgentRunRequestGuardrailsInputItem>? Input { get; init; }
 
     [JsonPropertyName("output"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestGuardrailsOutputItem>? Output { get; init; }
+    public IReadOnlyList<AgentRunRequestGuardrailsOutputItem>? Output { get; init; }
 
     [JsonPropertyName("tool_input"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestGuardrailsToolInputItem>? ToolInput { get; init; }
+    public IReadOnlyList<AgentRunRequestGuardrailsToolInputItem>? ToolInput { get; init; }
 
     [JsonPropertyName("tool_output"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestGuardrailsToolOutputItem>? ToolOutput { get; init; }
+    public IReadOnlyList<AgentRunRequestGuardrailsToolOutputItem>? ToolOutput { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentRunWireRequestHistoryItemToolCallsItem
+public sealed record ToolCall
 {
     [JsonPropertyName("arguments")]
     public object? Arguments { get; init; }
@@ -902,7 +916,7 @@ public sealed record AgentRunWireRequestHistoryItemToolCallsItem
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentRunWireRequestHistoryItem
+public sealed record ChatMessage
 {
     [JsonPropertyName("content"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Content { get; init; }
@@ -917,7 +931,7 @@ public sealed record AgentRunWireRequestHistoryItem
     public string? ToolCallId { get; init; }
 
     [JsonPropertyName("tool_calls"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestHistoryItemToolCallsItem>? ToolCalls { get; init; }
+    public IReadOnlyList<ToolCall>? ToolCalls { get; init; }
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -926,7 +940,7 @@ public sealed record AgentRunWireRequestHistoryItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestHostSubagentsItem
+public sealed record AgentRunRequestHostSubagentsItem
 {
     [JsonPropertyName("description"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; init; }
@@ -1063,22 +1077,6 @@ public sealed record ModelConfigProvidersItem
     [JsonPropertyName("timeout"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Timeout { get; init; }
 
-    /// <summary>ConnectTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? ConnectTimeoutDuration
-    {
-        get => ConnectTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => ConnectTimeout = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -1159,21 +1157,11 @@ public sealed record ModelConfig
     [JsonPropertyName("timeout"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Timeout { get; init; }
 
-    /// <summary>ConnectTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? ConnectTimeoutDuration
-    {
-        get => ConnectTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => ConnectTimeout = value is { } t ? t.TotalSeconds : null;
-    }
+    /// <summary>The value naming only its name (the schema's string shorthand): Rust resolves the rest.</summary>
+    public static ModelConfig FromName(string name) => new() { Name = name };
 
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
+    /// <summary>A bare string is <see cref="FromName"/>.</summary>
+    public static implicit operator ModelConfig(string name) => FromName(name);
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -1181,7 +1169,7 @@ public sealed record ModelConfig
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
-public enum AgentRunWireRequestOnBudgetExceeded
+public enum AgentRunRequestOnBudgetExceeded
 {
     [JsonStringEnumMemberName("raise")] Raise = 1,
     [JsonStringEnumMemberName("summarize_and_exit")] SummarizeAndExit,
@@ -1189,7 +1177,7 @@ public enum AgentRunWireRequestOnBudgetExceeded
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestSubagentsItem
+public sealed record AgentRunRequestSubagentsItem
 {
     [JsonPropertyName("description"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; init; }
@@ -1223,21 +1211,21 @@ public sealed record AgentRunWireRequestSubagentsItem
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
-public enum AgentRunWireRequestToolErrors
+public enum AgentRunRequestToolErrors
 {
     [JsonStringEnumMemberName("report")] Report = 1,
     [JsonStringEnumMemberName("raise")] Raise,
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
-public enum AgentRunWireRequestToolsItemUnfoldStrategy
+public enum AgentRunRequestToolsItemUnfoldStrategy
 {
     [JsonStringEnumMemberName("zip")] Zip = 1,
     [JsonStringEnumMemberName("cartesian_product")] CartesianProduct,
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentRunWireRequestToolsItem
+public sealed record AgentRunRequestToolsItem
 {
     [JsonPropertyName("arguments_field"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ArgumentsField { get; init; }
@@ -1297,7 +1285,7 @@ public sealed record AgentRunWireRequestToolsItem
     public bool? Staged { get; init; }
 
     [JsonPropertyName("unfold_strategy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestToolsItemUnfoldStrategy? UnfoldStrategy { get; init; }
+    public AgentRunRequestToolsItemUnfoldStrategy? UnfoldStrategy { get; init; }
 
     [JsonPropertyName("unfoldable"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Unfoldable { get; init; }
@@ -1309,7 +1297,7 @@ public sealed record AgentRunWireRequestToolsItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentRunWireRequestTraceContext
+public sealed record AgentRunRequestTraceContext
 {
     [JsonPropertyName("traceparent")]
     public string Traceparent { get; init; } = "";
@@ -1319,14 +1307,14 @@ public sealed record AgentRunWireRequestTraceContext
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
-public enum AgentRunWireRequestWorkflowsItemUnfoldStrategy
+public enum AgentRunRequestWorkflowsItemUnfoldStrategy
 {
     [JsonStringEnumMemberName("zip")] Zip = 1,
     [JsonStringEnumMemberName("cartesian_product")] CartesianProduct,
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentRunWireRequestWorkflowsItem
+public sealed record AgentRunRequestWorkflowsItem
 {
     [JsonPropertyName("description"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; init; }
@@ -1371,7 +1359,7 @@ public sealed record AgentRunWireRequestWorkflowsItem
     public bool? Staged { get; init; }
 
     [JsonPropertyName("unfold_strategy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestWorkflowsItemUnfoldStrategy? UnfoldStrategy { get; init; }
+    public AgentRunRequestWorkflowsItemUnfoldStrategy? UnfoldStrategy { get; init; }
 
     [JsonPropertyName("unfoldable"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Unfoldable { get; init; }
@@ -1382,13 +1370,13 @@ public sealed record AgentRunWireRequestWorkflowsItem
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentRunWireRequest
+public sealed record AgentRunRequest
 {
     [JsonPropertyName("agent_name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AgentName { get; init; }
 
     [JsonPropertyName("approved_actions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestApprovedActionsItem>? ApprovedActions { get; init; }
+    public IReadOnlyList<AgentRunRequestApprovedActionsItem>? ApprovedActions { get; init; }
 
     [JsonPropertyName("artifact_barrier"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ArtifactBarrier { get; init; }
@@ -1439,7 +1427,7 @@ public sealed record AgentRunWireRequest
     public object? ContextOffload { get; init; }
 
     [JsonPropertyName("context_projections"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestContextProjectionsItem>? ContextProjections { get; init; }
+    public IReadOnlyList<AgentRunRequestContextProjectionsItem>? ContextProjections { get; init; }
 
     [JsonPropertyName("context_prompt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ContextPrompt { get; init; }
@@ -1454,7 +1442,7 @@ public sealed record AgentRunWireRequest
     public long? ContextWindowTokens { get; init; }
 
     [JsonPropertyName("cost_rate_provenance"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestCostRateProvenance? CostRateProvenance { get; init; }
+    public AgentRunRequestCostRateProvenance? CostRateProvenance { get; init; }
 
     [JsonPropertyName("data_plane_policy"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, object?>? DataPlanePolicy { get; init; }
@@ -1463,7 +1451,7 @@ public sealed record AgentRunWireRequest
     public string? DataPolicyHandle { get; init; }
 
     [JsonPropertyName("delegation"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestDelegation? Delegation { get; init; }
+    public AgentRunRequestDelegation? Delegation { get; init; }
 
     [JsonPropertyName("enable_circuit_breaker"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? EnableCircuitBreaker { get; init; }
@@ -1475,16 +1463,16 @@ public sealed record AgentRunWireRequest
     public IReadOnlyList<string>? ExpectedArtifacts { get; init; }
 
     [JsonPropertyName("guardrails"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestGuardrails? Guardrails { get; init; }
+    public AgentRunRequestGuardrails? Guardrails { get; init; }
 
     [JsonPropertyName("history"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestHistoryItem>? History { get; init; }
+    public IReadOnlyList<ChatMessage>? History { get; init; }
 
     [JsonPropertyName("host_persistence"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public object? HostPersistence { get; init; }
 
     [JsonPropertyName("host_subagents"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestHostSubagentsItem>? HostSubagents { get; init; }
+    public IReadOnlyList<AgentRunRequestHostSubagentsItem>? HostSubagents { get; init; }
 
     [JsonPropertyName("inherited_source_data"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, string>? InheritedSourceData { get; init; }
@@ -1532,7 +1520,7 @@ public sealed record AgentRunWireRequest
     public string? ObjectTableHandle { get; init; }
 
     [JsonPropertyName("on_budget_exceeded"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestOnBudgetExceeded? OnBudgetExceeded { get; init; }
+    public AgentRunRequestOnBudgetExceeded? OnBudgetExceeded { get; init; }
 
     [JsonPropertyName("pass_by_reference"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? PassByReference { get; init; }
@@ -1580,7 +1568,7 @@ public sealed record AgentRunWireRequest
     public bool? Sovereign { get; init; }
 
     [JsonPropertyName("speculative_draft_model"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyDictionary<string, object?>? SpeculativeDraftModel { get; init; }
+    public ModelConfig? SpeculativeDraftModel { get; init; }
 
     [JsonPropertyName("speculative_gate"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SpeculativeGate { get; init; }
@@ -1595,7 +1583,7 @@ public sealed record AgentRunWireRequest
     public IReadOnlyDictionary<string, object?>? StructuredOutputSchema { get; init; }
 
     [JsonPropertyName("subagents"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestSubagentsItem>? Subagents { get; init; }
+    public IReadOnlyList<AgentRunRequestSubagentsItem>? Subagents { get; init; }
 
     [JsonPropertyName("system_prompt"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SystemPrompt { get; init; }
@@ -1610,13 +1598,13 @@ public sealed record AgentRunWireRequest
     public long? TombstoneThreshold { get; init; }
 
     [JsonPropertyName("tool_errors"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestToolErrors? ToolErrors { get; init; }
+    public AgentRunRequestToolErrors? ToolErrors { get; init; }
 
     [JsonPropertyName("tools"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestToolsItem>? Tools { get; init; }
+    public IReadOnlyList<AgentRunRequestToolsItem>? Tools { get; init; }
 
     [JsonPropertyName("trace_context"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public AgentRunWireRequestTraceContext? TraceContext { get; init; }
+    public AgentRunRequestTraceContext? TraceContext { get; init; }
 
     [JsonPropertyName("trace_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TraceId { get; init; }
@@ -1631,19 +1619,7 @@ public sealed record AgentRunWireRequest
     public long? WorkerId { get; init; }
 
     [JsonPropertyName("workflows"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<AgentRunWireRequestWorkflowsItem>? Workflows { get; init; }
-
-    /// <summary>Sets ContextProjections from a string map.</summary>
-    [JsonIgnore]
-    public IReadOnlyDictionary<string, string>? ContextProjectionsMap { init => ContextProjections = value is null ? null : Enumerable.ToArray(Enumerable.Select(value, kv => new AgentRunWireRequestContextProjectionsItem { Key = kv.Key, Value = kv.Value })); }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
+    public IReadOnlyList<AgentRunRequestWorkflowsItem>? Workflows { get; init; }
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -1703,13 +1679,24 @@ public sealed record AgentRunResponse
     [JsonPropertyName("trace_id")]
     public string TraceId { get; init; } = "";
 
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AgentStreamAdvanceRequest
+{
+    [JsonPropertyName("stream")]
+    public string Stream { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record AgentStreamAdvanceResponse
+{
+    [JsonPropertyName("event")]
+    public IReadOnlyDictionary<string, object?>? Event { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -1746,23 +1733,17 @@ public sealed record AgentStreamCloseResponse
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AgentStreamNextRequest
+public sealed record AgentStreamEventRequest
 {
-    [JsonPropertyName("max_events"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public long? MaxEvents { get; init; }
-
     [JsonPropertyName("stream")]
     public string Stream { get; init; } = "";
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AgentStreamNextResponse
+public sealed record AgentStreamEventResponse
 {
-    [JsonPropertyName("done")]
-    public bool Done { get; init; }
-
-    [JsonPropertyName("events")]
-    public IReadOnlyList<object?> Events { get; init; } = [];
+    [JsonPropertyName("event")]
+    public IReadOnlyDictionary<string, object?> Event { get; init; } = new Dictionary<string, object?>();
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -1774,6 +1755,21 @@ public sealed record AgentStreamOpenResponse
 {
     [JsonPropertyName("stream")]
     public string Stream { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AgentStreamResultRequest
+{
+    [JsonPropertyName("stream")]
+    public string Stream { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record AgentStreamResultResponse
+{
+    [JsonPropertyName("result")]
+    public IReadOnlyDictionary<string, object?>? Result { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -2003,14 +1999,6 @@ public sealed record AguiStreamReceiveRequest
 
     [JsonPropertyName("timeout_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TimeoutMs { get; init; }
-
-    /// <summary>TimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => TimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
@@ -2727,14 +2715,6 @@ public sealed record AsyncFleetDrainRequest
 
     [JsonPropertyName("timeout_seconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TimeoutSeconds { get; init; }
-
-    /// <summary>TimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => TimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -2759,7 +2739,7 @@ public sealed record AsyncFleetGetRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record AsyncFleetGetResponseJob
+public sealed record AsyncJob
 {
     [JsonPropertyName("completed_at")]
     public double? CompletedAt { get; init; }
@@ -2794,7 +2774,7 @@ public sealed record AsyncFleetGetResponseJob
 public sealed record AsyncFleetGetResponse
 {
     [JsonPropertyName("job")]
-    public AsyncFleetGetResponseJob? Job { get; init; }
+    public AsyncJob? Job { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -3205,14 +3185,6 @@ public sealed record AsyncJobsClaimRequest
 
     [JsonPropertyName("worker_id")]
     public string WorkerId { get; init; } = "";
-
-    /// <summary>LeaseSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan LeaseDuration
-    {
-        get => TimeSpan.FromSeconds(LeaseSeconds);
-        init => LeaseSeconds = value.TotalSeconds;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -3699,14 +3671,6 @@ public sealed record AsyncJobsRenewRequest
 
     [JsonPropertyName("worker_id")]
     public string WorkerId { get; init; } = "";
-
-    /// <summary>LeaseSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan LeaseDuration
-    {
-        get => TimeSpan.FromSeconds(LeaseSeconds);
-        init => LeaseSeconds = value.TotalSeconds;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -4503,7 +4467,7 @@ public sealed record ContextGetRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record ContextGetResponseEntry
+public sealed record ContextEntry
 {
     [JsonPropertyName("author")]
     public string Author { get; init; } = "";
@@ -4528,7 +4492,7 @@ public sealed record ContextGetResponseEntry
 public sealed record ContextGetResponse
 {
     [JsonPropertyName("entry")]
-    public ContextGetResponseEntry? Entry { get; init; }
+    public ContextEntry? Entry { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -5122,7 +5086,7 @@ public sealed record ControlPlaneStartRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record ControlPlaneStartResponse
+public sealed record ControlPlaneStartResult
 {
     [JsonPropertyName("address")]
     public string Address { get; init; } = "";
@@ -5158,7 +5122,7 @@ public sealed record ControlPlaneStatusRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record ControlPlaneStatusResponse
+public sealed record ControlPlaneStatus
 {
     [JsonPropertyName("address")]
     public string Address { get; init; } = "";
@@ -5180,10 +5144,6 @@ public sealed record ControlPlaneStatusResponse
 
     [JsonPropertyName("url")]
     public string Url { get; init; } = "";
-
-    /// <summary>UptimeSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan UptimeDuration => TimeSpan.FromSeconds(UptimeSeconds);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -5195,18 +5155,10 @@ public sealed record ControlPlaneStopRequest
 
     [JsonPropertyName("timeout_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TimeoutMs { get; init; }
-
-    /// <summary>TimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => TimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record ControlPlaneStopResponse
+public sealed record ControlPlaneStopResult
 {
     [JsonPropertyName("drained")]
     public bool Drained { get; init; }
@@ -5261,14 +5213,6 @@ public sealed record CryptoSha256Request
 
     [JsonPropertyName("text"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; init; }
-
-    /// <summary>The bytes of DataB64 (standard base64 on the wire).</summary>
-    [JsonIgnore]
-    public byte[]? DataBytes
-    {
-        get => DataB64 is null ? null : Convert.FromBase64String(DataB64);
-        init => DataB64 = value is null ? null : Convert.ToBase64String(value);
-    }
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -5615,10 +5559,6 @@ public sealed record DataBlobGetResponse
 
     [JsonPropertyName("text")]
     public string? Text { get; init; }
-
-    /// <summary>Bytes as bytes (a JSON number array on the wire).</summary>
-    [JsonIgnore]
-    public byte[] RawBytes => Enumerable.ToArray(Enumerable.Select(Bytes, x => (byte)x));
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -5734,14 +5674,6 @@ public sealed record DataBlobStoreRequest
 
     [JsonPropertyName("text"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; init; }
-
-    /// <summary>Bytes as bytes (a JSON number array on the wire).</summary>
-    [JsonIgnore]
-    public byte[]? RawBytes
-    {
-        get => Bytes is null ? null : Enumerable.ToArray(Enumerable.Select(Bytes, x => (byte)x));
-        init => Bytes = value is null ? null : Enumerable.ToArray(Enumerable.Select(value, x => (long)x));
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -5876,10 +5808,6 @@ public sealed record DataObjectGetResponse
     [JsonPropertyName("text")]
     public string? Text { get; init; }
 
-    /// <summary>Bytes as bytes (a JSON number array on the wire).</summary>
-    [JsonIgnore]
-    public byte[]? RawBytes => Bytes is null ? null : Enumerable.ToArray(Enumerable.Select(Bytes, x => (byte)x));
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -5944,14 +5872,6 @@ public sealed record DataObjectStoreRequest
 
     [JsonPropertyName("text"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; init; }
-
-    /// <summary>Bytes as bytes (a JSON number array on the wire).</summary>
-    [JsonIgnore]
-    public byte[]? RawBytes
-    {
-        get => Bytes is null ? null : Enumerable.ToArray(Enumerable.Select(Bytes, x => (byte)x));
-        init => Bytes = value is null ? null : Enumerable.ToArray(Enumerable.Select(value, x => (long)x));
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -5987,7 +5907,7 @@ public sealed record DataPolicyCheckResponse
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record DataPolicyCreateRequestRulesItem
+public sealed record RegisterAccessRule
 {
     [JsonPropertyName("agent_pattern"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AgentPattern { get; init; }
@@ -6019,7 +5939,7 @@ public sealed record DataPolicyCreateRequest
     public bool? MaskSecrets { get; init; }
 
     [JsonPropertyName("rules"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<DataPolicyCreateRequestRulesItem>? Rules { get; init; }
+    public IReadOnlyList<RegisterAccessRule>? Rules { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -6085,9 +6005,6 @@ public sealed record DataPolicyEngineCheckRequest
     [JsonPropertyName("payload"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Payload { get; init; }
 
-    [JsonPropertyName("registered_handlers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? RegisteredHandlers { get; init; }
-
     [JsonPropertyName("source_tool"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceTool { get; init; }
 
@@ -6117,9 +6034,6 @@ public sealed record DataPolicyEngineSanitizeRequest
 
     [JsonPropertyName("payload"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Payload { get; init; }
-
-    [JsonPropertyName("registered_handlers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? RegisteredHandlers { get; init; }
 
     [JsonPropertyName("source_tool"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceTool { get; init; }
@@ -6154,9 +6068,6 @@ public sealed record DataPolicyEngineUnmaskRequest
     [JsonPropertyName("principal"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Principal { get; init; }
 
-    [JsonPropertyName("registered_handlers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? RegisteredHandlers { get; init; }
-
     [JsonPropertyName("target_tool"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetTool { get; init; }
 
@@ -6190,7 +6101,7 @@ public sealed record DataPolicyNormalizeCallbackResultRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record DataPolicyNormalizeCallbackResultResponse
+public sealed record PolicyDecision
 {
     [JsonPropertyName("allowed")]
     public bool Allowed { get; init; }
@@ -6468,7 +6379,7 @@ public sealed record EnvFingerprintRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record EnvFingerprintResponse
+public sealed record EnvironmentFingerprint
 {
     [JsonPropertyName("file_hashes")]
     public IReadOnlyDictionary<string, string> FileHashes { get; init; } = new Dictionary<string, string>();
@@ -6529,10 +6440,6 @@ public sealed record EvalAggregateResponse
 
     [JsonPropertyName("total_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TotalTokens { get; init; }
-
-    /// <summary>AvgDurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? AvgDuration => AvgDurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -6725,14 +6632,6 @@ public sealed record EvalCaseRequest
     [JsonPropertyName("total_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TotalTokens { get; init; }
 
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration
-    {
-        get => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => DurationMs = value is { } t ? t.TotalMilliseconds : null;
-    }
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -6779,10 +6678,6 @@ public sealed record EvalCaseResponse
 
     [JsonPropertyName("turns"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Turns { get; init; }
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -6850,10 +6745,6 @@ public sealed record EvalDiffResponseAggregateDelta
 
     [JsonPropertyName("total_tokens")]
     public double TotalTokens { get; init; }
-
-    /// <summary>AvgDurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan AvgDuration => TimeSpan.FromMilliseconds(AvgDurationMs);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -7270,14 +7161,6 @@ public sealed record EvalRunRecordCaseRequest
     [JsonPropertyName("timer_handle"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TimerHandle { get; init; }
 
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration
-    {
-        get => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => DurationMs = value is { } t ? t.TotalMilliseconds : null;
-    }
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -7414,7 +7297,7 @@ public sealed record EvalSuiteRequestCapturesItem
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record EvalSuiteRequestCasesItem
+public sealed record EvalArtifactCase
 {
     [JsonPropertyName("expected"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, object?>? Expected { get; init; }
@@ -7446,7 +7329,7 @@ public sealed record EvalSuiteRequest
     public IReadOnlyList<EvalSuiteRequestCapturesItem>? Captures { get; init; }
 
     [JsonPropertyName("cases")]
-    public IReadOnlyList<EvalSuiteRequestCasesItem> Cases { get; init; } = [];
+    public IReadOnlyList<EvalArtifactCase> Cases { get; init; } = [];
 
     [JsonPropertyName("handle"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Handle { get; init; }
@@ -7515,10 +7398,6 @@ public sealed record EvalSuiteResponse
 
     [JsonPropertyName("total_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TotalTokens { get; init; }
-
-    /// <summary>AvgDurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? AvgDuration => AvgDurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -7749,14 +7628,6 @@ public sealed record EventsDurableMailboxClaimRequest
 
     [JsonPropertyName("lease_seconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? LeaseSeconds { get; init; }
-
-    /// <summary>LeaseSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? LeaseDuration
-    {
-        get => LeaseSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => LeaseSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -8198,7 +8069,7 @@ public sealed record EventsMailboxPopResponse
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
-public enum EventsMailboxSendRequestMessageClass
+public enum MessageClass
 {
     [JsonStringEnumMemberName("BestEffortTelemetry")] BestEffortTelemetry = 1,
     [JsonStringEnumMemberName("OrdinaryNotifications")] OrdinaryNotifications,
@@ -8214,7 +8085,7 @@ public sealed record EventsMailboxSendRequest
     public string Handle { get; init; } = "";
 
     [JsonPropertyName("message_class"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public EventsMailboxSendRequestMessageClass? MessageClass { get; init; }
+    public MessageClass? MessageClass { get; init; }
 
     [JsonPropertyName("payload"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public object? Payload { get; init; }
@@ -8353,14 +8224,6 @@ public sealed record EventsPollRequest
 
     [JsonPropertyName("wait_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? WaitMs { get; init; }
-
-    /// <summary>WaitMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? WaitDuration
-    {
-        get => WaitMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => WaitMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -8694,6 +8557,24 @@ public sealed record HostBlockingCallInAsyncContextResponse;
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HostHandlersAddRequest
+{
+    [JsonPropertyName("names")]
+    public IReadOnlyList<string> Names { get; init; } = [];
+
+    [JsonPropertyName("table"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Table { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record HostHandlersAddResponse
+{
+    [JsonPropertyName("table")]
+    public IReadOnlyList<string> Table { get; init; } = [];
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record HttpServerAddressRequest
 {
     [JsonPropertyName("handle")]
@@ -8749,14 +8630,6 @@ public sealed record HttpServerStopRequest
 
     [JsonPropertyName("timeout_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TimeoutMs { get; init; }
-
-    /// <summary>TimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => TimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -9249,9 +9122,6 @@ public sealed record McpServerHandleRequest
     [JsonPropertyName("prompts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Prompts { get; init; }
 
-    [JsonPropertyName("registered_handlers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? RegisteredHandlers { get; init; }
-
     [JsonPropertyName("request")]
     public object? Request { get; init; }
 
@@ -9293,9 +9163,6 @@ public sealed record McpServerServeStdioRequest
 
     [JsonPropertyName("prompts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Prompts { get; init; }
-
-    [JsonPropertyName("registered_handlers"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<string>? RegisteredHandlers { get; init; }
 
     [JsonPropertyName("resource_templates"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<IReadOnlyDictionary<string, object?>>? ResourceTemplates { get; init; }
@@ -9589,14 +9456,6 @@ public sealed record McpTransportStartRequest
 
     [JsonPropertyName("url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Url { get; init; }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
@@ -9611,6 +9470,9 @@ public sealed record McpTransportStartResponse
 {
     [JsonPropertyName("handle")]
     public string Handle { get; init; } = "";
+
+    [JsonPropertyName("max_catalog_pages")]
+    public long MaxCatalogPages { get; init; }
 
     [JsonPropertyName("transport")]
     public McpTransportStartResponseTransport Transport { get; init; }
@@ -9637,14 +9499,6 @@ public sealed record McpTransportStartHttpRequest
 
     [JsonPropertyName("url")]
     public string Url { get; init; } = "";
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -9681,14 +9535,6 @@ public sealed record McpTransportStartStdioRequest
 
     [JsonPropertyName("timeout"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Timeout { get; init; }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -9858,7 +9704,7 @@ public sealed record MemorySearchRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record MemorySearchResponseResultsItem
+public sealed record MemoryEntry
 {
     [JsonPropertyName("content")]
     public string Content { get; init; } = "";
@@ -9877,7 +9723,7 @@ public sealed record MemorySearchResponse
     public string PromptBlock { get; init; } = "";
 
     [JsonPropertyName("results")]
-    public IReadOnlyList<MemorySearchResponseResultsItem> Results { get; init; } = [];
+    public IReadOnlyList<MemoryEntry> Results { get; init; } = [];
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -9992,14 +9838,6 @@ public sealed record MetricsRecordCallRequest
 
     [JsonPropertyName("handle")]
     public string Handle { get; init; } = "";
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration
-    {
-        get => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => DurationMs = value is { } t ? t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10051,10 +9889,6 @@ public sealed record MetricsSnapshotResponse
 
     [JsonPropertyName("total_duration_ms")]
     public double TotalDurationMs { get; init; }
-
-    /// <summary>TotalDurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan TotalDuration => TimeSpan.FromMilliseconds(TotalDurationMs);
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -10190,22 +10024,6 @@ public sealed record ModelConfigRequest
 
     [JsonPropertyName("timeout"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Timeout { get; init; }
-
-    /// <summary>ConnectTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? ConnectTimeoutDuration
-    {
-        get => ConnectTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => ConnectTimeout = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10291,22 +10109,6 @@ public sealed record ModelDecideRequest
 
     [JsonPropertyName("timeout"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Timeout { get; init; }
-
-    /// <summary>ConnectTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? ConnectTimeoutDuration
-    {
-        get => ConnectTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => ConnectTimeout = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10350,10 +10152,6 @@ public sealed record ModelDecideResponse
     [JsonPropertyName("provider")]
     public string Provider { get; init; } = "";
 
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -10374,14 +10172,6 @@ public sealed record ModelGenerateRequest
 
     [JsonPropertyName("tools"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Tools { get; init; }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10473,14 +10263,6 @@ public sealed record ModelProviderNormalizeRequest
 
     [JsonPropertyName("temperature"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public object? Temperature { get; init; }
-
-    /// <summary>ConnectTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? ConnectTimeoutDuration
-    {
-        get => ConnectTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => ConnectTimeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10572,14 +10354,6 @@ public sealed record OtelBuildSpanRequest
 
     [JsonPropertyName("trace_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TraceId { get; init; }
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration
-    {
-        get => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => DurationMs = value is { } t ? t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10716,14 +10490,6 @@ public sealed record OtelExporterCreateRequest
 
     [JsonPropertyName("trace_export_data"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TraceExportData { get; init; }
-
-    /// <summary>ExportTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? ExportTimeoutDuration
-    {
-        get => ExportTimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => ExportTimeoutMs = value is { } t ? t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -10759,10 +10525,6 @@ public sealed record OtelExporterCreateResponse
     [JsonPropertyName("trace_export_data")]
     public string TraceExportData { get; init; } = "";
 
-    /// <summary>ExportTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan ExportTimeoutDuration => TimeSpan.FromSeconds(ExportTimeout);
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -10784,6 +10546,9 @@ public sealed record OtelExporterDescribeResponse
 
     [JsonPropertyName("endpoint")]
     public string Endpoint { get; init; } = "";
+
+    [JsonPropertyName("export_timeout")]
+    public double ExportTimeout { get; init; }
 
     [JsonPropertyName("export_to_memory")]
     public bool ExportToMemory { get; init; }
@@ -11128,7 +10893,7 @@ public sealed record PermissionsCheckToolCallResponse
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PermissionsCreateRequestRulesItem
+public sealed record PermissionRule
 {
     [JsonPropertyName("mode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Mode { get; init; }
@@ -11148,7 +10913,7 @@ public sealed record PermissionsCreateRequest
     public string? DefaultMode { get; init; }
 
     [JsonPropertyName("rules"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<PermissionsCreateRequestRulesItem>? Rules { get; init; }
+    public IReadOnlyList<PermissionRule>? Rules { get; init; }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -11237,14 +11002,6 @@ public sealed record PersistenceAwaitDurableAckRequest
 
     [JsonPropertyName("timeout_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TimeoutMs { get; init; }
-
-    /// <summary>TimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => TimeoutMs = value is { } t ? t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -11294,14 +11051,6 @@ public sealed record PersistenceCreateRequest
 
     [JsonPropertyName("sqlite_synchronous"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SqliteSynchronous { get; init; }
-
-    /// <summary>SqliteBusyTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? SqliteBusyTimeoutDuration
-    {
-        get => SqliteBusyTimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => SqliteBusyTimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
@@ -11329,10 +11078,6 @@ public sealed record PersistenceCreateResponse
 
     [JsonPropertyName("wal_mode")]
     public PersistenceCreateResponseWalMode WalMode { get; init; }
-
-    /// <summary>SqliteBusyTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? SqliteBusyTimeoutDuration => SqliteBusyTimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -11606,7 +11351,7 @@ public sealed record PersistenceIntentGetByKeyResponse
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
-public enum PersistenceIntentSaveRequestIntentCapabilityTier
+public enum SideEffectCapabilityTier
 {
     [JsonStringEnumMemberName("StableIdempotency")] StableIdempotency = 1,
     [JsonStringEnumMemberName("StatusLookup")] StatusLookup,
@@ -11614,7 +11359,7 @@ public enum PersistenceIntentSaveRequestIntentCapabilityTier
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
-public enum PersistenceIntentSaveRequestIntentStatus
+public enum SideEffectStatus
 {
     [JsonStringEnumMemberName("PendingIntent")] PendingIntent = 1,
     [JsonStringEnumMemberName("CommittedIntent")] CommittedIntent,
@@ -11626,13 +11371,13 @@ public enum PersistenceIntentSaveRequestIntentStatus
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record PersistenceIntentSaveRequestIntent
+public sealed record SideEffectIntent
 {
     [JsonPropertyName("arguments_json")]
     public string ArgumentsJson { get; init; } = "";
 
     [JsonPropertyName("capability_tier"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public PersistenceIntentSaveRequestIntentCapabilityTier? CapabilityTier { get; init; }
+    public SideEffectCapabilityTier? CapabilityTier { get; init; }
 
     [JsonPropertyName("created_at"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? CreatedAt { get; init; }
@@ -11650,7 +11395,7 @@ public sealed record PersistenceIntentSaveRequestIntent
     public string? ResultJson { get; init; }
 
     [JsonPropertyName("status"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public PersistenceIntentSaveRequestIntentStatus? Status { get; init; }
+    public SideEffectStatus? Status { get; init; }
 
     [JsonPropertyName("step_id")]
     public string StepId { get; init; } = "";
@@ -11670,7 +11415,7 @@ public sealed record PersistenceIntentSaveRequest
     public string Handle { get; init; } = "";
 
     [JsonPropertyName("intent")]
-    public PersistenceIntentSaveRequestIntent Intent { get; init; } = new();
+    public SideEffectIntent Intent { get; init; } = new();
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -11802,14 +11547,6 @@ public sealed record PersistenceResolveRequest
 
     [JsonPropertyName("sqlite_synchronous"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SqliteSynchronous { get; init; }
-
-    /// <summary>SqliteBusyTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? SqliteBusyTimeoutDuration
-    {
-        get => SqliteBusyTimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => SqliteBusyTimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
@@ -11843,10 +11580,6 @@ public sealed record PersistenceResolveResponse
 
     [JsonPropertyName("wal_mode")]
     public PersistenceResolveResponseWalMode WalMode { get; init; }
-
-    /// <summary>SqliteBusyTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? SqliteBusyTimeoutDuration => SqliteBusyTimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -12293,10 +12026,6 @@ public sealed record PersistenceSpanListResponseSpansItem
 
     [JsonPropertyName("trace_id")]
     public string TraceId { get; init; } = "";
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -12346,10 +12075,6 @@ public sealed record PersistenceSpanListAllResponseTracesItemSpansItem
 
     [JsonPropertyName("trace_id")]
     public string TraceId { get; init; } = "";
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -12399,14 +12124,6 @@ public sealed record PersistenceSpanLogRequest
 
     [JsonPropertyName("trace_id")]
     public string TraceId { get; init; } = "";
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration
-    {
-        get => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => DurationMs = value is { } t ? t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -12456,10 +12173,6 @@ public sealed record PersistenceStepGetResponseStep
 
     [JsonPropertyName("workflow_id")]
     public string WorkflowId { get; init; } = "";
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -12516,10 +12229,6 @@ public sealed record PersistenceStepResultResponseStep
     [JsonPropertyName("workflow_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkflowId { get; init; }
 
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -12568,14 +12277,6 @@ public sealed record PersistenceStepSaveRequest
 
     [JsonPropertyName("workflow_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkflowId { get; init; }
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? Duration
-    {
-        get => DurationMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => DurationMs = value is { } t ? t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -12623,14 +12324,6 @@ public sealed record PersistenceTelemetryRequest
 
     [JsonPropertyName("timestamp"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Timestamp { get; init; }
-
-    /// <summary>ElapsedMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? ElapsedDuration
-    {
-        get => ElapsedMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => ElapsedMs = value is { } t ? t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -12828,10 +12521,6 @@ public sealed record PersistenceWorkflowStepsResponseStepsItem
 
     [JsonPropertyName("workflow_id")]
     public string WorkflowId { get; init; } = "";
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan Duration => TimeSpan.FromMilliseconds(DurationMs);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13090,10 +12779,6 @@ public sealed record PromptAssembleRequest
 
     [JsonPropertyName("subagents"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PromptAssembleRequestSubagentsItem>? Subagents { get; init; }
-
-    /// <summary>Sets ContextProjections from a string map.</summary>
-    [JsonIgnore]
-    public IReadOnlyDictionary<string, string>? ContextProjectionsMap { init => ContextProjections = value is null ? null : Enumerable.ToArray(Enumerable.Select(value, kv => new PromptAssembleRequestContextProjectionsItem { Key = kv.Key, Value = kv.Value })); }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13118,14 +12803,6 @@ public sealed record RemoteAgentRunRequest
 
     [JsonPropertyName("url")]
     public string Url { get; init; } = "";
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13228,14 +12905,6 @@ public sealed record RunnerOptionsValidateRequest
 
     [JsonPropertyName("worker_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? WorkerId { get; init; }
-
-    /// <summary>TimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => TimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13357,22 +13026,6 @@ public sealed record SandboxCreateRequest
 
     [JsonPropertyName("strict_memory"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? StrictMemory { get; init; }
-
-    /// <summary>DefaultTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? DefaultTimeoutDuration
-    {
-        get => DefaultTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => DefaultTimeout = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>MaxCpuSeconds as a TimeSpan (seconds, rounded up on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? MaxCpuDuration
-    {
-        get => MaxCpuSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => MaxCpuSeconds = value is { } t ? (long)Math.Ceiling(t.TotalSeconds) : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13395,14 +13048,6 @@ public sealed record SandboxCreateResponse
 
     [JsonPropertyName("root_dir")]
     public string RootDir { get; init; } = "";
-
-    /// <summary>DefaultTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan DefaultTimeoutDuration => TimeSpan.FromSeconds(DefaultTimeout);
-
-    /// <summary>MaxCpuSeconds as a TimeSpan (seconds, rounded up on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? MaxCpuDuration => MaxCpuSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13480,14 +13125,6 @@ public sealed record SandboxExecuteRequest
 
     [JsonPropertyName("timeout"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Timeout { get; init; }
-
-    /// <summary>Timeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => Timeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => Timeout = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13599,26 +13236,10 @@ public sealed record SandboxProcessExecuteRequest
 
     [JsonPropertyName("timeout_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TimeoutMs { get; init; }
-
-    /// <summary>CpuTimeSeconds as a TimeSpan (seconds, rounded up on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? CpuTimeDuration
-    {
-        get => CpuTimeSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => CpuTimeSeconds = value is { } t ? (long)Math.Ceiling(t.TotalSeconds) : null;
-    }
-
-    /// <summary>TimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => TimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record SandboxProcessExecuteResponse
+public sealed record ProcessExecution
 {
     [JsonPropertyName("exit_code")]
     public long? ExitCode { get; init; }
@@ -13663,14 +13284,6 @@ public sealed record SandboxProcessFormatRequest
     [JsonPropertyName("timeout_seconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TimeoutSeconds { get; init; }
 
-    /// <summary>TimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => TimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -13698,30 +13311,6 @@ public sealed record SandboxProcessOptionsRequest
 
     [JsonPropertyName("timeout_seconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TimeoutSeconds { get; init; }
-
-    /// <summary>DefaultTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? DefaultTimeoutDuration
-    {
-        get => DefaultTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => DefaultTimeout = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>MaxCpuSeconds as a TimeSpan (seconds, rounded up on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? MaxCpuDuration
-    {
-        get => MaxCpuSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => MaxCpuSeconds = value is { } t ? (long)Math.Ceiling(t.TotalSeconds) : null;
-    }
-
-    /// <summary>TimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => TimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -13754,18 +13343,6 @@ public sealed record SandboxProcessOptionsResponse
 
     [JsonPropertyName("timeout_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? TimeoutMs { get; init; }
-
-    /// <summary>DefaultTimeout as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? DefaultTimeoutDuration => DefaultTimeout is { } v ? TimeSpan.FromSeconds(v) : null;
-
-    /// <summary>MaxCpuSeconds as a TimeSpan (seconds, rounded up on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? MaxCpuDuration => MaxCpuSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-
-    /// <summary>TimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration => TimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
 
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
@@ -13853,22 +13430,6 @@ public sealed record SandboxWasmExecuteRequest
 
     [JsonPropertyName("stdin_b64"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StdinB64 { get; init; }
-
-    /// <summary>The bytes of ModuleB64 (standard base64 on the wire).</summary>
-    [JsonIgnore]
-    public byte[] ModuleBytes
-    {
-        get => Convert.FromBase64String(ModuleB64);
-        init => ModuleB64 = Convert.ToBase64String(value);
-    }
-
-    /// <summary>The bytes of StdinB64 (standard base64 on the wire).</summary>
-    [JsonIgnore]
-    public byte[]? StdinBytes
-    {
-        get => StdinB64 is null ? null : Convert.FromBase64String(StdinB64);
-        init => StdinB64 = value is null ? null : Convert.ToBase64String(value);
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -13888,14 +13449,6 @@ public sealed record SandboxWasmExecuteResponse
 
     [JsonPropertyName("timed_out")]
     public bool TimedOut { get; init; }
-
-    /// <summary>The bytes of StderrB64 (standard base64 on the wire).</summary>
-    [JsonIgnore]
-    public byte[] StderrBytes => Convert.FromBase64String(StderrB64);
-
-    /// <summary>The bytes of StdoutB64 (standard base64 on the wire).</summary>
-    [JsonIgnore]
-    public byte[] StdoutBytes => Convert.FromBase64String(StdoutB64);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -14166,14 +13719,6 @@ public sealed record SecurityMaskerCreateRequest
 
     [JsonPropertyName("tenant_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TenantId { get; init; }
-
-    /// <summary>DefaultTtlSecs as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? DefaultTtlDuration
-    {
-        get => DefaultTtlSecs is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => DefaultTtlSecs = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -14220,10 +13765,6 @@ public sealed record SecurityMaskerInfoResponse
 
     [JsonPropertyName("tenant_id")]
     public string TenantId { get; init; } = "";
-
-    /// <summary>DefaultTtlSecs as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan DefaultTtlDuration => TimeSpan.FromSeconds(DefaultTtlSecs);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -14296,14 +13837,6 @@ public sealed record SecurityMaskerRegisterCapabilityRequest
 
     [JsonPropertyName("ttl_secs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? TtlSecs { get; init; }
-
-    /// <summary>TtlSecs as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TtlDuration
-    {
-        get => TtlSecs is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => TtlSecs = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -14610,14 +14143,6 @@ public sealed record ServerNotifyWebhookRequest
 
     [JsonPropertyName("url")]
     public string Url { get; init; } = "";
-
-    /// <summary>TimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => TimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -14743,7 +14268,7 @@ public enum ServerRouteResponseAction
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record ServerRouteResponse
+public sealed record HttpRoutePlan
 {
     [JsonPropertyName("action")]
     public ServerRouteResponseAction Action { get; init; }
@@ -14810,6 +14335,13 @@ public sealed record ServerStreamPlanRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
+public enum ServerStreamPlanResponseConnection
+{
+    [JsonStringEnumMemberName("close")] Close = 1,
+    [JsonStringEnumMemberName("keep-alive")] KeepAlive,
+}
+
+/// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
 public enum ServerStreamPlanResponseContentType
 {
     [JsonStringEnumMemberName("text/event-stream")] TextEventStream = 1,
@@ -14823,7 +14355,7 @@ public sealed record ServerStreamPlanResponse
     public string CacheControl { get; init; } = "";
 
     [JsonPropertyName("connection")]
-    public string Connection { get; init; } = "";
+    public ServerStreamPlanResponseConnection Connection { get; init; }
 
     [JsonPropertyName("content_type")]
     public ServerStreamPlanResponseContentType ContentType { get; init; }
@@ -14914,38 +14446,6 @@ public sealed record ServerValidateBindRequest
     [JsonPropertyName("webhook_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WebhookUrl { get; init; }
 
-    /// <summary>HandlerTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? HandlerTimeoutDuration
-    {
-        get => HandlerTimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => HandlerTimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
-
-    /// <summary>KeepaliveSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? KeepaliveDuration
-    {
-        get => KeepaliveSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => KeepaliveSeconds = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>RequestTimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? RequestTimeoutDuration
-    {
-        get => RequestTimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => RequestTimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>WebhookTimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? WebhookTimeoutDuration
-    {
-        get => WebhookTimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => WebhookTimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
-
     /// <summary>Members the schema does not name (the schema is open).</summary>
     [JsonExtensionData]
     public Dictionary<string, object?>? Extra { get; init; }
@@ -14983,22 +14483,6 @@ public sealed record ServerValidateBindResponse
 
     [JsonPropertyName("webhook_url")]
     public string? WebhookUrl { get; init; }
-
-    /// <summary>HandlerDeadlineMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan HandlerDeadlineDuration => TimeSpan.FromMilliseconds(HandlerDeadlineMs);
-
-    /// <summary>HandlerTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan HandlerTimeoutDuration => TimeSpan.FromMilliseconds(HandlerTimeoutMs);
-
-    /// <summary>KeepaliveSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan KeepaliveDuration => TimeSpan.FromSeconds(KeepaliveSeconds);
-
-    /// <summary>RequestTimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan RequestTimeoutDuration => TimeSpan.FromSeconds(RequestTimeoutSeconds);
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -15055,7 +14539,7 @@ public sealed record SkillsActivateRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record SkillsActivateResponse
+public sealed record SkillActivation
 {
     [JsonPropertyName("active_skills")]
     public IReadOnlyList<string> ActiveSkills { get; init; } = [];
@@ -15207,7 +14691,7 @@ public sealed record SkillsAddSearchPathRequest
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
-public sealed record SkillsAddSearchPathResponse
+public sealed record SkillLoadResult
 {
     [JsonPropertyName("diagnostics")]
     public IReadOnlyList<IReadOnlyList<string>> Diagnostics { get; init; } = [];
@@ -15648,6 +15132,21 @@ public sealed record StatisticsPercentilesResponse
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SubagentDefinitionNormalizeRequest
+{
+    [JsonPropertyName("definition")]
+    public IReadOnlyDictionary<string, object?> Definition { get; init; } = new Dictionary<string, object?>();
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record SubagentDefinitionNormalizeResponse
+{
+    [JsonPropertyName("definition")]
+    public IReadOnlyDictionary<string, object?> Definition { get; init; } = new Dictionary<string, object?>();
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SubagentGuardCheckRequest
 {
     [JsonPropertyName("chain")]
@@ -15767,10 +15266,6 @@ public sealed record SubagentTaskPrepareRequest
 
     [JsonPropertyName("subagent_instructions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SubagentInstructions { get; init; }
-
-    /// <summary>Sets SourceData from a string map.</summary>
-    [JsonIgnore]
-    public IReadOnlyDictionary<string, string> SourceDataMap { init => SourceData = Enumerable.ToArray(Enumerable.Select(value, kv => new SubagentTaskPrepareRequestSourceDataItem { Key = kv.Key, Value = kv.Value })); }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -15963,10 +15458,47 @@ public sealed record ToolExecutionMetadataNormalizeResponse
     public bool Mutates { get; init; }
 
     [JsonPropertyName("parallel_safe")]
-    public bool ParallelSafe { get; init; }
+    public bool? ParallelSafe { get; init; }
 
     [JsonPropertyName("read_only")]
     public bool ReadOnly { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record ToolFromDescriptorsRequestDescriptorsItem
+{
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = "";
+
+    /// <summary>Members the schema does not name (the schema is open).</summary>
+    [JsonExtensionData]
+    public Dictionary<string, object?>? Extra { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ToolFromDescriptorsRequest
+{
+    [JsonPropertyName("descriptors")]
+    public IReadOnlyList<ToolFromDescriptorsRequestDescriptorsItem> Descriptors { get; init; } = [];
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record ToolFromDescriptorsResponseToolsItem
+{
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = "";
+
+    /// <summary>Members the schema does not name (the schema is open).</summary>
+    [JsonExtensionData]
+    public Dictionary<string, object?>? Extra { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record ToolFromDescriptorsResponse
+{
+    [JsonPropertyName("tools")]
+    public IReadOnlyList<ToolFromDescriptorsResponseToolsItem> Tools { get; init; } = [];
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -16333,14 +15865,6 @@ public sealed record WebFetchPageRequest
 
     [JsonPropertyName("user_agent"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UserAgent { get; init; }
-
-    /// <summary>TimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? TimeoutDuration
-    {
-        get => TimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => TimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -16409,14 +15933,6 @@ public sealed record WorkflowCallbackStepFinishRequest
 
     [JsonPropertyName("workflow_id")]
     public string WorkflowId { get; init; } = "";
-
-    /// <summary>DurationMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan Duration
-    {
-        get => TimeSpan.FromMilliseconds(DurationMs);
-        init => DurationMs = value.TotalMilliseconds;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -16738,14 +16254,6 @@ public sealed record WorkflowRetryPolicyRequest
 
     [JsonPropertyName("retries"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Retries { get; init; }
-
-    /// <summary>BackoffSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? BackoffDuration
-    {
-        get => BackoffSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => BackoffSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -16801,14 +16309,6 @@ public sealed record WorkflowRunStepRequest
 
     [JsonPropertyName("workflow_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkflowId { get; init; }
-
-    /// <summary>BackoffSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? BackoffDuration
-    {
-        get => BackoffSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => BackoffSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -17002,6 +16502,27 @@ public sealed record CallWithHandlersResponse
     public Dictionary<string, object?>? Extra { get; init; }
 }
 
+/// <summary>Generated from the Rust JSON Schema.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record HostCallbackOpenRequest
+{
+    [JsonPropertyName("handler")]
+    public string Handler { get; init; } = "";
+
+    [JsonPropertyName("owner")]
+    public string Owner { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record HostCallbackOpenResponse
+{
+    [JsonPropertyName("handler")]
+    public string Handler { get; init; } = "";
+
+    [JsonPropertyName("owner")]
+    public string Owner { get; init; } = "";
+}
+
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
 public enum HttpServerOpenRequestHandlersItem
 {
@@ -17054,38 +16575,6 @@ public sealed record HttpServerOptions
 
     [JsonPropertyName("webhook_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WebhookUrl { get; init; }
-
-    /// <summary>HandlerTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? HandlerTimeoutDuration
-    {
-        get => HandlerTimeoutMs is { } v ? TimeSpan.FromMilliseconds(v) : null;
-        init => HandlerTimeoutMs = value is { } t ? (long)t.TotalMilliseconds : null;
-    }
-
-    /// <summary>KeepaliveSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? KeepaliveDuration
-    {
-        get => KeepaliveSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => KeepaliveSeconds = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>RequestTimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? RequestTimeoutDuration
-    {
-        get => RequestTimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => RequestTimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
-
-    /// <summary>WebhookTimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? WebhookTimeoutDuration
-    {
-        get => WebhookTimeoutSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => WebhookTimeoutSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -17131,22 +16620,6 @@ public sealed record HttpServerOpenResponse
 
     [JsonPropertyName("webhook_url")]
     public string? WebhookUrl { get; init; }
-
-    /// <summary>HandlerDeadlineMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan HandlerDeadlineDuration => TimeSpan.FromMilliseconds(HandlerDeadlineMs);
-
-    /// <summary>HandlerTimeoutMs as a TimeSpan (milliseconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan HandlerTimeoutDuration => TimeSpan.FromMilliseconds(HandlerTimeoutMs);
-
-    /// <summary>KeepaliveSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan KeepaliveDuration => TimeSpan.FromSeconds(KeepaliveSeconds);
-
-    /// <summary>RequestTimeoutSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan RequestTimeoutDuration => TimeSpan.FromSeconds(RequestTimeoutSeconds);
 }
 
 /// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
@@ -17262,14 +16735,6 @@ public sealed record WorkflowCallbackStepRunRequest
 
     [JsonPropertyName("workflow_id")]
     public string WorkflowId { get; init; } = "";
-
-    /// <summary>BackoffSeconds as a TimeSpan (seconds on the wire).</summary>
-    [JsonIgnore]
-    public TimeSpan? BackoffDuration
-    {
-        get => BackoffSeconds is { } v ? TimeSpan.FromSeconds(v) : null;
-        init => BackoffSeconds = value is { } t ? t.TotalSeconds : null;
-    }
 }
 
 /// <summary>Generated from the Rust JSON Schema.</summary>
@@ -17364,4 +16829,257 @@ public sealed record WorkflowGraphRunResponse
 
     [JsonPropertyName("status")]
     public WorkflowGraphRunResponseStatus Status { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record DurableStepOptions
+{
+    [JsonPropertyName("backoff_factor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? BackoffFactor { get; init; }
+
+    [JsonPropertyName("backoff_seconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? BackoffSeconds { get; init; }
+
+    [JsonPropertyName("base_payload"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, object?>? BasePayload { get; init; }
+
+    [JsonPropertyName("input"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? Input { get; init; }
+
+    [JsonPropertyName("operation")]
+    public string Operation { get; init; } = "";
+
+    [JsonPropertyName("position"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Position { get; init; }
+
+    [JsonPropertyName("requires_approval"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RequiresApproval { get; init; }
+
+    [JsonPropertyName("retries"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Retries { get; init; }
+
+    [JsonPropertyName("step_key"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StepKey { get; init; }
+
+    [JsonPropertyName("step_name")]
+    public string StepName { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record EvalCase
+{
+    [JsonPropertyName("expected_output_contains"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedOutputContains { get; init; }
+
+    [JsonPropertyName("expected_output_schema"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, object?>? ExpectedOutputSchema { get; init; }
+
+    [JsonPropertyName("expected_regex"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedRegex { get; init; }
+
+    [JsonPropertyName("expected_tool_calls"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<IReadOnlyDictionary<string, object?>>? ExpectedToolCalls { get; init; }
+
+    [JsonPropertyName("expected_tool_sequence"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ExpectedToolSequence { get; init; }
+
+    [JsonPropertyName("expected_tools"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ExpectedTools { get; init; }
+
+    [JsonPropertyName("forbidden_tools"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ForbiddenTools { get; init; }
+
+    [JsonPropertyName("id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; init; }
+
+    [JsonPropertyName("input")]
+    public string Input { get; init; } = "";
+
+    [JsonPropertyName("max_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MaxTokens { get; init; }
+
+    [JsonPropertyName("max_turns"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? MaxTurns { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record HostDurableStepOptions
+{
+    [JsonPropertyName("backoff_factor"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? BackoffFactor { get; init; }
+
+    [JsonPropertyName("backoff_seconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? BackoffSeconds { get; init; }
+
+    [JsonPropertyName("position"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Position { get; init; }
+
+    [JsonPropertyName("requires_approval"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RequiresApproval { get; init; }
+
+    [JsonPropertyName("retries"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Retries { get; init; }
+
+    [JsonPropertyName("step_key"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StepKey { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record HostModelRequest
+{
+    [JsonPropertyName("messages")]
+    public IReadOnlyList<ChatMessage> Messages { get; init; } = [];
+
+    [JsonPropertyName("options")]
+    public IReadOnlyDictionary<string, object?> Options { get; init; } = new Dictionary<string, object?>();
+
+    [JsonPropertyName("output_schema"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, object?>? OutputSchema { get; init; }
+
+    [JsonPropertyName("tools")]
+    public IReadOnlyList<IReadOnlyDictionary<string, object?>> Tools { get; init; } = [];
+}
+
+/// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
+public enum EntityType
+{
+    [JsonStringEnumMemberName("agent")] Agent = 1,
+    [JsonStringEnumMemberName("model")] Model,
+    [JsonStringEnumMemberName("tool")] Tool,
+    [JsonStringEnumMemberName("subagent")] Subagent,
+    [JsonStringEnumMemberName("workflow")] Workflow,
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record LifecycleContext
+{
+    [JsonPropertyName("duration_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? DurationMs { get; init; }
+
+    [JsonPropertyName("ended_at_unix_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? EndedAtUnixMs { get; init; }
+
+    [JsonPropertyName("entity_name")]
+    public string EntityName { get; init; } = "";
+
+    [JsonPropertyName("entity_type")]
+    public EntityType EntityType { get; init; }
+
+    [JsonPropertyName("error"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; init; }
+
+    [JsonPropertyName("input_payload"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? InputPayload { get; init; }
+
+    [JsonPropertyName("metadata")]
+    public object? Metadata { get; init; }
+
+    [JsonPropertyName("output_payload"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? OutputPayload { get; init; }
+
+    [JsonPropertyName("parent_span_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ParentSpanId { get; init; }
+
+    [JsonPropertyName("span_id")]
+    public string SpanId { get; init; } = "";
+
+    [JsonPropertyName("started_at_unix_ms")]
+    public long StartedAtUnixMs { get; init; }
+
+    [JsonPropertyName("trace_id")]
+    public string TraceId { get; init; } = "";
+}
+
+/// <summary>Generated from the Rust JSON Schema (closed set of strings).</summary>
+public enum LifecycleEvent
+{
+    [JsonStringEnumMemberName("before_model")] BeforeModel = 1,
+    [JsonStringEnumMemberName("after_model")] AfterModel,
+    [JsonStringEnumMemberName("model_error")] ModelError,
+    [JsonStringEnumMemberName("model_chunk")] ModelChunk,
+    [JsonStringEnumMemberName("before_tool")] BeforeTool,
+    [JsonStringEnumMemberName("after_tool")] AfterTool,
+    [JsonStringEnumMemberName("tool_error")] ToolError,
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record LifecycleRequest
+{
+    [JsonPropertyName("chunk"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Chunk { get; init; }
+
+    [JsonPropertyName("context")]
+    public LifecycleContext Context { get; init; } = new();
+
+    [JsonPropertyName("event")]
+    public LifecycleEvent Event { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record ModelResponse
+{
+    [JsonPropertyName("cache_write_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? CacheWriteTokens { get; init; }
+
+    [JsonPropertyName("cached_prompt_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? CachedPromptTokens { get; init; }
+
+    [JsonPropertyName("completion_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? CompletionTokens { get; init; }
+
+    [JsonPropertyName("content"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Content { get; init; }
+
+    [JsonPropertyName("cost_rate_provenance"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, object?>? CostRateProvenance { get; init; }
+
+    [JsonPropertyName("estimated_cost_usd"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? EstimatedCostUsd { get; init; }
+
+    [JsonPropertyName("latency_ms"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? LatencyMs { get; init; }
+
+    [JsonPropertyName("model"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; init; }
+
+    [JsonPropertyName("prompt_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PromptTokens { get; init; }
+
+    [JsonPropertyName("provider"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Provider { get; init; }
+
+    [JsonPropertyName("reasoning_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ReasoningTokens { get; init; }
+
+    [JsonPropertyName("tool_calls"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ToolCall>? ToolCalls { get; init; }
+
+    [JsonPropertyName("total_tokens"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? TotalTokens { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record PersistentStateOptions
+{
+    [JsonPropertyName("namespace"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Namespace { get; init; }
+
+    [JsonPropertyName("persistence_handle"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PersistenceHandle { get; init; }
+}
+
+/// <summary>Generated from the Rust JSON Schema.</summary>
+public sealed record Skill
+{
+    [JsonPropertyName("content"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Content { get; init; }
+
+    [JsonPropertyName("description"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+
+    [JsonPropertyName("directory"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Directory { get; init; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = "";
 }

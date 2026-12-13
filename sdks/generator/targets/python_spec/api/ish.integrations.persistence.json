@@ -24,7 +24,7 @@
   },
   {
    "stmt": [
-    "from typing import Any, Optional, Protocol, Union"
+    "from typing import Any, Awaitable, Callable, Optional, Protocol, Union"
    ]
   },
   {
@@ -48,17 +48,7 @@
    "items": [
     {
      "stmt": [
-      "\"\"\"Host-owned flat JSON record store used by Rust persistence logic.",
-      "",
-      "Besides the methods below, a connector implements one of:",
-      "",
-      "- ``query(collection, filters, order_by, descending, limit) -> list[dict]``: the host",
-      "  filters, orders and limits (pushdown); used whenever it is defined.",
-      "- ``scan(collection) -> list[dict]``: every record of the collection; Rust applies",
-      "  filters, ordering and limits.",
-      "",
-      "Either may be a coroutine function, like the other methods.",
-      "\"\"\""
+      "\"\"\"Host-owned flat JSON record store used by Rust persistence logic (a synchronous form). Rust applies filters, ordering and limits to what scan returns unless the connector also implements StorageQuerier.\"\"\""
      ]
     },
     {
@@ -70,7 +60,7 @@
     },
     {
      "def": "put",
-     "sig": "(self, collection: str, key: str, record: dict[str, Any]) -> Any",
+     "sig": "(self, collection: str, key: str, record: dict[str, Any]) -> None",
      "body": [
       "..."
      ]
@@ -78,6 +68,13 @@
     {
      "def": "put_if",
      "sig": "(self, collection: str, key: str, record: dict[str, Any], expected_revision: Optional[int]) -> bool",
+     "body": [
+      "..."
+     ]
+    },
+    {
+     "def": "scan",
+     "sig": "(self, collection: str) -> list[dict[str, Any]]",
      "body": [
       "..."
      ]
@@ -92,37 +89,94 @@
    ]
   },
   {
-   "class": "WorkflowPersistenceAdapter",
+   "stmt": [
+    "# The signature of a connector's optional query method: the host filters, orders and limits (pushdown).",
+    "StorageQuerier = Callable[[str, dict[str, Any], Optional[str], bool, Optional[int]], list[dict[str, Any]]]"
+   ]
+  },
+  {
+   "class": "AsyncStorageConnector",
    "bases": "(Protocol)",
    "items": [
     {
-     "def": "initialize",
-     "async": true,
-     "sig": "(self) -> None",
+     "stmt": [
+      "\"\"\"Host-owned flat JSON record store used by Rust persistence logic (a coroutine-function form). Rust applies filters, ordering and limits to what scan returns unless the connector also implements AsyncStorageQuerier.\"\"\""
+     ]
+    },
+    {
+     "def": "get_async",
+     "sig": "(self, collection: str, key: str) -> Optional[dict[str, Any]]",
      "body": [
       "..."
+     ],
+     "async": true
+    },
+    {
+     "def": "put_async",
+     "sig": "(self, collection: str, key: str, record: dict[str, Any]) -> None",
+     "body": [
+      "..."
+     ],
+     "async": true
+    },
+    {
+     "def": "put_if_async",
+     "sig": "(self, collection: str, key: str, record: dict[str, Any], expected_revision: Optional[int]) -> bool",
+     "body": [
+      "..."
+     ],
+     "async": true
+    },
+    {
+     "def": "scan_async",
+     "sig": "(self, collection: str) -> list[dict[str, Any]]",
+     "body": [
+      "..."
+     ],
+     "async": true
+    },
+    {
+     "def": "delete_async",
+     "sig": "(self, collection: str, key: str) -> bool",
+     "body": [
+      "..."
+     ],
+     "async": true
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "# The signature of an async connector's optional query_async method.",
+    "AsyncStorageQuerier = Callable[[str, dict[str, Any], Optional[str], bool, Optional[int]], Awaitable[list[dict[str, Any]]]]"
+   ]
+  },
+  {
+   "class": "WorkflowStepStore",
+   "bases": "(Protocol)",
+   "items": [
+    {
+     "stmt": [
+      "\"\"\"Host storage for durable workflow steps (synchronous form); replay, claims and completion decisions stay in Rust.\"\"\""
      ]
     },
     {
      "def": "get_step_result",
-     "async": true,
-     "sig": "(self, workflow_id: str, step_name: str, step_key: Optional[str]=None) -> Optional[dict[str, Any]]",
+     "sig": "(self, request: dict[str, Any]) -> Optional[dict[str, Any]]",
      "body": [
       "..."
      ]
     },
     {
      "def": "claim_workflow_step",
-     "async": true,
-     "sig": "(self, *, snapshot_id: str, workflow_id: str, step_name: str, step_key: str, input_payload: Any) -> bool",
+     "sig": "(self, request: dict[str, Any]) -> bool",
      "body": [
       "..."
      ]
     },
     {
      "def": "save_step_result",
-     "async": true,
-     "sig": "(self, *, snapshot_id: str, workflow_id: str, step_name: str, step_key: Optional[str]=None, status: Optional[str]=None, input_payload: Any=None, output_payload: Any=None, error: Optional[str]=None, duration_ms: float=0.0) -> None",
+     "sig": "(self, request: dict[str, Any]) -> None",
      "body": [
       "..."
      ]
@@ -130,43 +184,47 @@
    ]
   },
   {
-   "class": "EnvironmentDriftError",
-   "bases": "(Exception)",
+   "class": "AsyncWorkflowStepStore",
+   "bases": "(Protocol)",
    "items": [
     {
-     "def": "__init__",
-     "sig": "(self, message: str, drifted_files: Optional[dict[str, Any]]=None)",
-     "body": [
-      "super().__init__(message)",
-      "self.drifted_files = _ish_core._or(drifted_files, {})"
+     "stmt": [
+      "\"\"\"Host storage for durable workflow steps (coroutine-function form); replay, claims and completion decisions stay in Rust.\"\"\""
      ]
+    },
+    {
+     "def": "get_step_result_async",
+     "sig": "(self, request: dict[str, Any]) -> Optional[dict[str, Any]]",
+     "body": [
+      "..."
+     ],
+     "async": true
+    },
+    {
+     "def": "claim_workflow_step_async",
+     "sig": "(self, request: dict[str, Any]) -> bool",
+     "body": [
+      "..."
+     ],
+     "async": true
+    },
+    {
+     "def": "save_step_result_async",
+     "sig": "(self, request: dict[str, Any]) -> None",
+     "body": [
+      "..."
+     ],
+     "async": true
     }
    ]
   },
   {
-   "def": "capture_environment_fingerprint",
-   "sig": "(base_dir=None, max_files=None)",
-   "body": [
-    "\"\"\"Capture a Rust-backed file fingerprint with an optional file-count limit.\"\"\"",
-    "request = _ish_core._drop({\"base_dir\": _ish_core._opt(lambda path: str(Path(path)), base_dir), \"max_files\": max_files})",
-    "raw = _ish_core.ish_invoke_json_py(Op.EnvFingerprint, json.dumps(request))",
-    "return _ish_core._unwrap(Op.EnvFingerprint, raw)"
-   ]
-  },
-  {
-   "def": "verify_environment_integrity",
-   "sig": "(fingerprint, base_dir=None)",
-   "body": [
-    "return _ish_core.verify_env_integrity_py(fingerprint.get(\"file_hashes\", {}), str(Path(_ish_core._or(base_dir, Path.cwd()))))"
-   ]
-  },
-  {
-   "def": "open_storage_connector",
-   "sig": "(connector: StorageConnector, *, mode=None, capacity=None, overflow_policy=None) -> PersistenceStore",
+   "def": "_open_storage_connector",
+   "sig": "(connector: StorageConnector | AsyncStorageConnector, *, mode=None, capacity=None, overflow_policy=None, scan_mode=None, workflow_adapter=None) -> PersistenceStore",
    "body": [
     "\"\"\"Open a Rust persistence handle whose records are held by a host StorageConnector (query pushdown when the",
     "connector implements query, else scan mode); the returned PersistenceStore owns the handle.\"\"\"",
-    "native = _ish_core.NativeSqliteWalLogger.from_connector(connector, mode, capacity, overflow_policy)",
+    "native = _ish_core.NativeSqliteWalLogger.from_connector(connector, mode, capacity, overflow_policy, scan_mode, workflow_adapter)",
     "store = PersistenceStore.from_handle(native.handle)",
     "# the store owns the handle now; the connector's loop binding stays reachable from the store",
     "native._handle, store._bind_asyncio_loop = None, native._bind_asyncio_loop",
@@ -174,12 +232,12 @@
    ]
   },
   {
-   "def": "open_workflow_adapter",
-   "sig": "(adapter: WorkflowPersistenceAdapter) -> PersistenceStore",
+   "def": "_open_workflow_step_store",
+   "sig": "(adapter: WorkflowStepStore | AsyncWorkflowStepStore) -> PersistenceStore",
    "body": [
     "\"\"\"Open a Rust persistence handle whose workflow step storage is served by the host adapter; replay, claims and",
     "completion decisions stay in Rust. The returned PersistenceStore owns the handle.\"\"\"",
-    "native = _ish_core.NativeWorkflowPersistenceAdapter(lambda method, payload: _ish_core._await_on(None, getattr(adapter, method)(**payload)))",
+    "native = _ish_core.NativeWorkflowPersistenceAdapter(lambda method, payload: _ish_core._await_on(None, getattr(adapter, method + '_async', getattr(adapter, method, None))(payload)))",
     "store = PersistenceStore.from_handle(native.handle)",
     "native._handle = None",
     "return store"
@@ -187,11 +245,6 @@
   },
   {
    "glue": "resolve_persistence"
-  },
-  {
-   "stmt": [
-    "PersistenceProvider = Any"
-   ]
   }
  ]
 }

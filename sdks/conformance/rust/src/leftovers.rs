@@ -258,7 +258,7 @@ fn redact(request: &Value) -> Value {
     }
 }
 
-/// A streamed run of `request` (its events pulled through `agent.stream.next` while the run
+/// A streamed run of `request` (its events pulled through `agent.stream.advance` while the run
 /// produces them); the run's envelope and the events in order.
 fn stream(script: &Arc<Script>, request: &Value) -> (Value, Vec<Value>) {
     let stream = call("agent.stream.open", json!({}))["data"]["stream"].clone();
@@ -270,19 +270,11 @@ fn stream(script: &Arc<Script>, request: &Value) -> (Value, Vec<Value>) {
     };
     let mut events = Vec::new();
     loop {
-        let page = call("agent.stream.next", json!({"stream": stream}));
-        if page["ok"] != true {
+        let page = call("agent.stream.advance", json!({"stream": stream}));
+        if page["ok"] != true || page["data"]["event"].is_null() {
             break;
         }
-        events.extend(
-            page["data"]["events"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default(),
-        );
-        if page["data"]["done"] == true {
-            break;
-        }
+        events.push(page["data"]["event"].clone());
     }
     let envelope = runner.join().unwrap_or(Value::Null);
     call("handle.close", json!({"handle": stream}));
@@ -496,7 +488,7 @@ unsafe extern "C" fn async_tool_notify(
     let blocking = !user_data.is_null();
     let response = if name == "__ish_model" {
         let call = ASYNC_PROBE_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        if call % 2 == 0 {
+        if call.is_multiple_of(2) {
             tool_call("echo", json!({"value": "x"})).to_string()
         } else {
             json!({"content": "done"}).to_string()
@@ -525,7 +517,7 @@ fn async_tool_run(blocking: bool) -> Value {
             payload.as_ptr(),
             Some(async_tool_notify),
             if blocking {
-                1 as *mut c_void
+                std::ptr::NonNull::<c_void>::dangling().as_ptr()
             } else {
                 std::ptr::null_mut()
             },
@@ -673,6 +665,7 @@ pub fn host_handler_forms() -> Value {
         "model",
         "lifecycle",
         "policy",
+        "persistence",
     ];
     let completed = async_tool_run(false)["data"]["content"].clone();
     let rejected = async_tool_run(true)["code"].clone();

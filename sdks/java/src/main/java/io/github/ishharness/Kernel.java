@@ -7,8 +7,6 @@
 // results. sdks/generator/check_generated.py caps its size and rejects operation names.
 package io.github.ishharness;
 
-import io.github.ishharness.ffi.NativeLib;
-import io.github.ishharness.ffi.NativeLocator;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -26,10 +24,11 @@ final class Kernel implements AutoCloseable {
 
   /** The raw response, the session's handler failures by request id, and release, which ends a retained session (idempotent). */
   public record Outcome(byte[] raw, Map<Long, Throwable> failures, Runnable release) {
-    /** The handler exception kept under a request id (this call's or a live retained session's), or null. */
+    /** The handler exception kept under a request id (this call's or a live retained session's, which keeps it: a
+     * failure can be named again by a call that failed because of a call it made), or null. */
     public Throwable failure(long id) {
       Throwable found = failures.remove(id);
-      for (Session session : SESSIONS.values()) if (found == null) found = session.failures.remove(id);
+      for (Session session : SESSIONS.values()) if (found == null) found = session.failures.get(id);
       return found;
     }
   }
@@ -43,6 +42,13 @@ final class Kernel implements AutoCloseable {
 
   static {
     NativeLib.notify = Kernel::notify;
+  }
+
+  // The partial-output sink (ish_ffi_callback_chunk) of the request the calling handler thread serves, null outside one.
+  private static final ThreadLocal<java.util.function.Consumer<String>> CHUNKS = new ThreadLocal<>();
+
+  static java.util.function.Consumer<String> chunks() {
+    return CHUNKS.get();
   }
 
   private volatile boolean closed;
@@ -113,6 +119,7 @@ final class Kernel implements AutoCloseable {
     session.pending.put(id, request);
     Thread.ofPlatform().daemon().start(() -> {
       Runnable interrupt = request.register(Thread.currentThread()::interrupt);
+      CHUNKS.set(text -> session.lib.callbackChunk(text.getBytes(StandardCharsets.UTF_8), id));
       try {
         Callbacks.Handler handler = session.handlers.getOrDefault(name, session.handlers.get("*"));
         if (handler == null) throw new IllegalStateException("no host handler for " + name);

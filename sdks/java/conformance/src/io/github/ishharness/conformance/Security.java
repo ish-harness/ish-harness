@@ -15,12 +15,12 @@ final class PermissionsManager implements AutoCloseable {
   private final io.github.ishharness.PermissionsManager facade;
 
   PermissionsManager(IshClient client) {
-    facade = new io.github.ishharness.PermissionsManager(client.ops());
+    facade = new io.github.ishharness.PermissionsManager(client);
   }
 
   PermissionsManager(IshClient client, List<Rule> rules, String defaultMode) {
     facade = new io.github.ishharness.PermissionsManager(
-        client.ops(), J.req(PermissionsCreateRequest.class, "rules", rules.isEmpty() ? null : rules, "default_mode", defaultMode));
+        client, J.req(PermissionsCreateRequest.class, "rules", rules.isEmpty() ? null : rules, "default_mode", defaultMode));
   }
 
   String handle() {
@@ -58,26 +58,21 @@ final class DataPlanePolicy implements AutoCloseable {
     Object evaluate(JsonNode request) throws Exception;
   }
 
-  private final DataPlanePolicyEngine engine;
+  private final io.github.ishharness.DataPlanePolicy engine;
 
   DataPlanePolicy(IshClient client) {
-    engine = new DataPlanePolicyEngine(client);
+    engine = new io.github.ishharness.DataPlanePolicy(client);
   }
 
   DataPlanePolicy(IshClient client, Engine engine) {
-    this.engine = new DataPlanePolicyEngine(client, engine::evaluate);
+    this.engine = new io.github.ishharness.DataPlanePolicy(client).withEngine(engine::evaluate);
   }
 
   DataPlanePolicy(IshClient client, List<Rule> rules, String defaultMode, Boolean maskSecrets, Boolean maskPii, List<List<String>> patterns) {
     List<Map<String, String>> wire = rules == null || rules.isEmpty() ? null : rules.stream().map(r -> Map.of(
         "agent_pattern", r.agentPattern(), "source_tool_pattern", r.sourceToolPattern(), "target_tool_pattern", r.targetToolPattern(), "mode", r.mode())).toList();
-    engine = new DataPlanePolicyEngine(client, J.req(DataPolicyCreateRequest.class, "rules", wire, "default_mode", defaultMode,
-        "mask_secrets", maskSecrets, "mask_pii", maskPii, "custom_patterns", patterns == null || patterns.isEmpty() ? null : patterns), null);
-  }
-
-  /** The SDK binding of the Rust handle and the host engine, which the SDK's runWithPolicy takes. */
-  DataPlanePolicyEngine engine() {
-    return engine;
+    engine = new io.github.ishharness.DataPlanePolicy(client, J.req(DataPolicyCreateRequest.class, "rules", wire, "default_mode", defaultMode,
+        "mask_secrets", maskSecrets, "mask_pii", maskPii, "custom_patterns", patterns == null || patterns.isEmpty() ? null : patterns));
   }
 
   String handle() {
@@ -85,11 +80,11 @@ final class DataPlanePolicy implements AutoCloseable {
   }
 
   boolean check(String agent, String source, String target) {
-    return engine.check(agent, source, target);
+    return engine.check(J.req(DataPolicyCheckRequest.class, "agent_name", agent, "source_tool", source, "target_tool", target));
   }
 
   String sanitize(String payload) {
-    return engine.sanitize(payload);
+    return engine.sanitize(J.req(DataPolicySanitizeRequest.class, "payload", payload));
   }
 
   @Override
@@ -101,52 +96,54 @@ final class DataPlanePolicy implements AutoCloseable {
 final class SecretMasker implements AutoCloseable {
   record Options(String sessionId, String tenantId, double defaultTtlSecs) {}
 
-  private final SecurityMaskerHandle handle;
+  private final IshClient client;
+  private final String handle;
 
   SecretMasker(IshClient client, List<String> knownSecrets) {
     this(client, knownSecrets, null);
   }
 
   SecretMasker(IshClient client, List<String> knownSecrets, Options options) {
-    handle = client.ops().securityMaskerCreateHandle(J.req(SecurityMaskerCreateRequest.class, "known_secrets",
+    this.client = client;
+    handle = client.securityMaskerCreate(J.req(SecurityMaskerCreateRequest.class, "known_secrets",
         knownSecrets.isEmpty() ? null : knownSecrets, "session_id", options == null ? null : options.sessionId(),
-        "tenant_id", options == null ? null : options.tenantId(), "default_ttl_secs", options == null ? null : options.defaultTtlSecs()));
+        "tenant_id", options == null ? null : options.tenantId(), "default_ttl_secs", options == null ? null : options.defaultTtlSecs())).handle();
   }
 
   String handle() {
-    return handle.id();
+    return handle;
   }
 
   String register(String secret, String provenance) {
-    return handle.register(J.req(SecurityMaskerRegisterRequest.class, "secret", secret, "provenance", provenance)).reference();
+    return client.securityMaskerRegister(J.req(SecurityMaskerRegisterRequest.class, "handle", handle, "secret", secret, "provenance", provenance)).reference();
   }
 
   boolean hasToken(String token) {
-    return handle.has(J.req(SecurityMaskerHasRequest.class, "token", token)).hasToken();
+    return client.securityMaskerHas(J.req(SecurityMaskerHasRequest.class, "handle", handle, "token", token)).hasToken();
   }
 
   boolean isValidToken(String token) {
-    return handle.valid(J.req(SecurityMaskerValidRequest.class, "token", token)).valid();
+    return client.securityMaskerValid(J.req(SecurityMaskerValidRequest.class, "handle", handle, "token", token)).valid();
   }
 
   String resolveSecretReference(String token) {
-    return handle.resolve(J.req(SecurityMaskerResolveRequest.class, "token", token)).secret();
+    return client.securityMaskerResolve(J.req(SecurityMaskerResolveRequest.class, "handle", handle, "token", token)).secret();
   }
 
   String sessionId() {
-    return handle.info().sessionId();
+    return client.securityMaskerInfo(J.req(SecurityMaskerInfoRequest.class, "handle", handle)).sessionId();
   }
 
   String tenantId() {
-    return handle.info().tenantId();
+    return client.securityMaskerInfo(J.req(SecurityMaskerInfoRequest.class, "handle", handle)).tenantId();
   }
 
   double defaultTtlSecs() {
-    return handle.info().defaultTtlSecs();
+    return client.securityMaskerInfo(J.req(SecurityMaskerInfoRequest.class, "handle", handle)).defaultTtlSecs();
   }
 
   @Override
   public void close() {
-    handle.close();
+    client.invoke("handle.close", Map.of("handle", handle));
   }
 }

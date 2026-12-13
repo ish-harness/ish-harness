@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param action the action member (optional)
+ * @param data Response data used with status; for status 202, fields are normalized as approval-required data.
+ * @param error the error member (optional)
+ * @param outcome Provide this for semantic outcomes; mutually exclusive with status. internal_error answers 500 with the fixed body {"error":"internal server error"}, cancelled 503 and handler_timeout 504; none echo an error text.
+ * @param path the path member (optional)
+ * @param publicBaseUrl Optional public origin used to construct approval resume URLs; omitted URLs default to a relative /v1/approvals/{snapshot_id} path.
+ * @param reason the reason member (optional)
+ * @param resumeUrl the resume_url member (optional)
+ * @param snapshotId the snapshot_id member (optional)
+ * @param status Provide this with data to normalize an existing Rust-selected HTTP status.
+ */
 public record ServerResponsePlanRequest(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.NON_NULL) Object action,
     @JsonProperty("data") @JsonInclude(JsonInclude.Include.NON_NULL) Object data,
@@ -18,12 +31,20 @@ public record ServerResponsePlanRequest(
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.NON_NULL) String snapshotId,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.NON_NULL) Long status
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -52,56 +73,123 @@ public record ServerResponsePlanRequest(
     private String snapshotId;
     private Long status;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member (optional)
+     * @return this builder
+     */
     public Builder action(Object value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets data.
+     *
+     * @param value Response data used with status; for status 202, fields are normalized as approval-required data.
+     * @return this builder
+     */
     public Builder data(Object value) {
       this.data = value;
       return this;
     }
 
+    /**
+     * Sets error.
+     *
+     * @param value the error member (optional)
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets outcome.
+     *
+     * @param value Provide this for semantic outcomes; mutually exclusive with status. internal_error answers 500 with the fixed body {"error":"internal server error"}, cancelled 503 and handler_timeout 504; none echo an error text.
+     * @return this builder
+     */
     public Builder outcome(ServerResponsePlanRequestOutcome value) {
       this.outcome = value;
       return this;
     }
 
+    /**
+     * Sets path.
+     *
+     * @param value the path member (optional)
+     * @return this builder
+     */
     public Builder path(String value) {
       this.path = value;
       return this;
     }
 
+    /**
+     * Sets publicBaseUrl.
+     *
+     * @param value Optional public origin used to construct approval resume URLs; omitted URLs default to a relative /v1/approvals/{snapshot_id} path.
+     * @return this builder
+     */
     public Builder publicBaseUrl(String value) {
       this.publicBaseUrl = value;
       return this;
     }
 
+    /**
+     * Sets reason.
+     *
+     * @param value the reason member (optional)
+     * @return this builder
+     */
     public Builder reason(String value) {
       this.reason = value;
       return this;
     }
 
+    /**
+     * Sets resumeUrl.
+     *
+     * @param value the resume_url member (optional)
+     * @return this builder
+     */
     public Builder resumeUrl(String value) {
       this.resumeUrl = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member (optional)
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value Provide this with data to normalize an existing Rust-selected HTTP status.
+     * @return this builder
+     */
     public Builder status(Long value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Builds the ServerResponsePlanRequest.
+     *
+     * @return the value
+     */
     public ServerResponsePlanRequest build() {
       return new ServerResponsePlanRequest(action, data, error, outcome, path, publicBaseUrl, reason, resumeUrl, snapshotId, status);
     }

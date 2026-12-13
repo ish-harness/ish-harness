@@ -5,7 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param argumentsField For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it).
+ * @param basePayload the base_payload member (optional)
+ * @param description the description member (optional)
+ * @param entityType The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool fronts it); any other value is ignored. Workflows go in `workflows`, not here.
+ * @param exposedToModel the exposed_to_model member (optional)
+ * @param mutates the mutates member (optional)
+ * @param name the name member
+ * @param operation Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field.
+ * @param parallelSafe the parallel_safe member (optional)
+ * @param parameters the parameters member (optional)
+ * @param rawHandles the raw_handles member (optional)
+ * @param readOnly the read_only member (optional)
+ * @param requiresApproval the requires_approval member (optional)
+ * @param requiresSkill the requires_skill member (optional)
+ * @param resultTextField For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.
+ * @param returnDirect the return_direct member (optional)
+ * @param secretInputs the secret_inputs member (optional)
+ * @param skillCatalogHandle the skill_catalog_handle member (optional)
+ * @param staged Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+ * @param unfoldStrategy Array combination strategy when multiple argument fields are arrays.
+ * @param unfoldable Allow the Rust runner to fan array-valued arguments into multiple tool calls.
+ * @param extra members the schema does not name
+ */
 public record AgentRunRequestToolsItem(
     @JsonProperty("arguments_field") @JsonInclude(JsonInclude.Include.NON_NULL) String argumentsField,
     @JsonProperty("base_payload") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> basePayload,
@@ -30,18 +55,30 @@ public record AgentRunRequestToolsItem(
     @JsonProperty("unfoldable") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean unfoldable,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.argumentsField = argumentsField;
@@ -94,116 +131,255 @@ public record AgentRunRequestToolsItem(
     private Boolean unfoldable;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets argumentsField.
+     *
+     * @param value For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it).
+     * @return this builder
+     */
     public Builder argumentsField(String value) {
       this.argumentsField = value;
       return this;
     }
 
+    /**
+     * Sets basePayload.
+     *
+     * @param value the base_payload member (optional)
+     * @return this builder
+     */
     public Builder basePayload(Map<String, Object> value) {
       this.basePayload = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value the description member (optional)
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets entityType.
+     *
+     * @param value The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool fronts it); any other value is ignored. Workflows go in `workflows`, not here.
+     * @return this builder
+     */
     public Builder entityType(String value) {
       this.entityType = value;
       return this;
     }
 
+    /**
+     * Sets exposedToModel.
+     *
+     * @param value the exposed_to_model member (optional)
+     * @return this builder
+     */
     public Builder exposedToModel(Boolean value) {
       this.exposedToModel = value;
       return this;
     }
 
+    /**
+     * Sets mutates.
+     *
+     * @param value the mutates member (optional)
+     * @return this builder
+     */
     public Builder mutates(Boolean value) {
       this.mutates = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets operation.
+     *
+     * @param value Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field.
+     * @return this builder
+     */
     public Builder operation(String value) {
       this.operation = value;
       return this;
     }
 
+    /**
+     * Sets parallelSafe.
+     *
+     * @param value the parallel_safe member (optional)
+     * @return this builder
+     */
     public Builder parallelSafe(Boolean value) {
       this.parallelSafe = value;
       return this;
     }
 
+    /**
+     * Sets parameters.
+     *
+     * @param value the parameters member (optional)
+     * @return this builder
+     */
     public Builder parameters(Map<String, Object> value) {
       this.parameters = value;
       return this;
     }
 
+    /**
+     * Sets rawHandles.
+     *
+     * @param value the raw_handles member (optional)
+     * @return this builder
+     */
     public Builder rawHandles(Boolean value) {
       this.rawHandles = value;
       return this;
     }
 
+    /**
+     * Sets readOnly.
+     *
+     * @param value the read_only member (optional)
+     * @return this builder
+     */
     public Builder readOnly(Boolean value) {
       this.readOnly = value;
       return this;
     }
 
+    /**
+     * Sets requiresApproval.
+     *
+     * @param value the requires_approval member (optional)
+     * @return this builder
+     */
     public Builder requiresApproval(Boolean value) {
       this.requiresApproval = value;
       return this;
     }
 
+    /**
+     * Sets requiresSkill.
+     *
+     * @param value the requires_skill member (optional)
+     * @return this builder
+     */
     public Builder requiresSkill(String value) {
       this.requiresSkill = value;
       return this;
     }
 
+    /**
+     * Sets resultTextField.
+     *
+     * @param value For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.
+     * @return this builder
+     */
     public Builder resultTextField(String value) {
       this.resultTextField = value;
       return this;
     }
 
+    /**
+     * Sets returnDirect.
+     *
+     * @param value the return_direct member (optional)
+     * @return this builder
+     */
     public Builder returnDirect(Boolean value) {
       this.returnDirect = value;
       return this;
     }
 
+    /**
+     * Sets secretInputs.
+     *
+     * @param value the secret_inputs member (optional)
+     * @return this builder
+     */
     public Builder secretInputs(List<String> value) {
       this.secretInputs = value;
       return this;
     }
 
+    /**
+     * Sets skillCatalogHandle.
+     *
+     * @param value the skill_catalog_handle member (optional)
+     * @return this builder
+     */
     public Builder skillCatalogHandle(String value) {
       this.skillCatalogHandle = value;
       return this;
     }
 
+    /**
+     * Sets staged.
+     *
+     * @param value Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+     * @return this builder
+     */
     public Builder staged(Boolean value) {
       this.staged = value;
       return this;
     }
 
+    /**
+     * Sets unfoldStrategy.
+     *
+     * @param value Array combination strategy when multiple argument fields are arrays.
+     * @return this builder
+     */
     public Builder unfoldStrategy(AgentRunRequestToolsItemUnfoldStrategy value) {
       this.unfoldStrategy = value;
       return this;
     }
 
+    /**
+     * Sets unfoldable.
+     *
+     * @param value Allow the Rust runner to fan array-valued arguments into multiple tool calls.
+     * @return this builder
+     */
     public Builder unfoldable(Boolean value) {
       this.unfoldable = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunRequestToolsItem.
+     *
+     * @return the value
+     */
     public AgentRunRequestToolsItem build() {
       return new AgentRunRequestToolsItem(argumentsField, basePayload, description, entityType, exposedToModel, mutates, name, operation, parallelSafe, parameters, rawHandles, readOnly, requiresApproval, requiresSkill, resultTextField, returnDirect, secretInputs, skillCatalogHandle, staged, unfoldStrategy, unfoldable, extra);
     }

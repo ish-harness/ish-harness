@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param numDocs the num_docs member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record Bm25NumDocsResponse(
     @JsonProperty("num_docs") @JsonInclude(JsonInclude.Include.ALWAYS) Long numDocs
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.numDocs = numDocs;
@@ -26,11 +38,24 @@ public record Bm25NumDocsResponse(
   public static final class Builder {
     private Long numDocs;
 
+    private Builder() {}
+
+    /**
+     * Sets numDocs.
+     *
+     * @param value the num_docs member
+     * @return this builder
+     */
     public Builder numDocs(Long value) {
       this.numDocs = value;
       return this;
     }
 
+    /**
+     * Builds the Bm25NumDocsResponse.
+     *
+     * @return the value
+     */
     public Bm25NumDocsResponse build() {
       return new Bm25NumDocsResponse(numDocs);
     }

@@ -31,17 +31,17 @@ class ParityFormsTest {
     return CompletableFuture.supplyAsync(() -> value, CompletableFuture.delayedExecutor(10, TimeUnit.MILLISECONDS));
   }
 
-  private static IshClient.AgentTool echo(String name) {
-    return IshClient.AgentTool.of(name, "Echo", parameters(), arguments -> name + ":ok");
+  private static IshClient.Tool echo(String name) {
+    return new IshClient.Tool(name).description("Echo").parameters(parameters()).execute(arguments -> name + ":ok");
   }
 
   private static IshClient.AgentRequest scripted(List<JsonNode> seen, Object... responses) {
     AtomicInteger calls = new AtomicInteger();
-    return new IshClient.AgentRequest("go").modelProvider(request -> {
+    return new IshClient.AgentRequest("go").modelProvider(JsonModels.json(request -> {
       seen.add(request);
       int call = calls.getAndIncrement();
       return call < responses.length ? responses[call] : MockModelSupport.finalAnswer("done");
-    });
+    }));
   }
 
   private static IshClient.AgentRequest echoRun() {
@@ -50,15 +50,15 @@ class ParityFormsTest {
 
   @Test
   void agentAndClientPullStreamsAsynchronouslyWithTheSameEvents() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> blocking = new ArrayList<>();
       try (var stream = ish.stream(echoRun())) {
-        stream.forEach(event -> blocking.add(event.path("event_type").asText()));
+        stream.forEach(event -> blocking.add(event.eventType()));
       }
       for (AsyncAgentStream stream : List.of(ish.streamAsync(echoRun()), new Agent(ish, echoRun()).streamAsync())) {
         List<String> pulled = new ArrayList<>();
-        for (Optional<JsonNode> event = stream.next().get(); event.isPresent(); event = stream.next().get())
-          pulled.add(event.get().path("event_type").asText());
+        for (Optional<StreamEvent> event = stream.next().get(); event.isPresent(); event = stream.next().get())
+          pulled.add(event.get().eventType());
         assertEquals(blocking, pulled);
         assertEquals("done", stream.result().get().path("content").asText());
         assertTrue(stream.next().get().isEmpty(), "an ended stream stays ended");
@@ -68,7 +68,7 @@ class ParityFormsTest {
         assertTrue(first.orElseThrow().startsWith("event: tool_start\n"));
       }
       List<String> clientFrames = new ArrayList<>();
-      assertEquals("done", ish.streamSseAsync(echoRun(), clientFrames::add).get().path("content").asText());
+      assertEquals("done", ish.streamSseToAsync(echoRun(), clientFrames::add).get().path("content").asText());
       assertEquals(blocking.size(), clientFrames.size());
       try (SseStream frames = ish.streamSse(echoRun())) {
         assertEquals(blocking.size(), (int) java.util.stream.StreamSupport.stream(frames.spliterator(), false).count());
@@ -78,17 +78,18 @@ class ParityFormsTest {
 
   @Test
   void anAsyncPullStreamCanBeClosedEarly() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       AsyncAgentStream stream = ish.streamAsync(echoRun());
       assertTrue(stream.next().get().isPresent());
       stream.close();
-      assertTrue(stream.result().isDone());
+      // the run has ended: its result completes at once, and the early stop is not an error
+      stream.result().get(30, java.util.concurrent.TimeUnit.SECONDS);
     }
   }
 
   @Test
   void oneLambdaShapeServesSyncAndAsyncPoliciesOnTheAgent() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       Agent agent = new Agent(ish, echoRun().sanitizeLiteralArguments(true));
       AtomicInteger asked = new AtomicInteger();
       assertEquals("done", agent.runWithPolicy(request -> asked.incrementAndGet() > 0).path("content").asText());
@@ -103,9 +104,9 @@ class ParityFormsTest {
 
   @Test
   void agentRegistersToolsWorkflowsAndSubagentsLikeTheRequest() {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<JsonNode> seen = new CopyOnWriteArrayList<>();
-      var helper = new IshClient.AgentSubagent("helper", "Help.").description("Helps");
+      var helper = new IshClient.SubagentDefinition("helper").instructions("Help.").description("Helps");
       new Agent(ish, scripted(seen)).addTools(List.of(echo("echo"), echo("lookup"))).addWorkflow(echo("publish"))
           .addSubagents(List.of(helper)).run();
       List<String> names = new ArrayList<>();
@@ -117,32 +118,32 @@ class ParityFormsTest {
 
   @Test
   void hostSubagentAndDraftModelHaveAsyncForms() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       ObjectNode delegate = IshJson.MAPPER.createObjectNode();
       ObjectNode call = delegate.putArray("tool_calls").addObject().put("id", "call_1").put("name", "task");
       call.putObject("arguments").put("subagent_name", "helper").put("prompt", "go");
-      var helper = new IshClient.AgentSubagent("helper", "Help.").description("Helps").hostExecuteAsync((arguments, token) -> later("ok"));
+      var helper = new IshClient.HostSubagent("helper", "Helps", (String task, String context, IshClient.CancellationToken token) -> later("ok"));
       assertEquals("done", ish.runAsync(scripted(new ArrayList<>(), delegate).addSubagent(helper)).get().path("content").asText());
       assertThrows(AsyncHandlerInSyncCallException.class, () -> ish.run(scripted(new ArrayList<>(), delegate).addSubagent(
-          new IshClient.AgentSubagent("helper", "Help.").description("Helps").hostExecuteAsync((arguments, token) -> later("ok")))));
+          new IshClient.HostSubagent("helper", "Helps", (String task, String context, IshClient.CancellationToken token) -> later("ok")))));
 
-      var readOnly = IshClient.AgentTool.of("echo", "Echo", parameters(), arguments -> "echo:ok")
-          .options(new IshClient.AgentToolOptions().readOnly(true));
+      var readOnly = new IshClient.Tool("echo").description("Echo").parameters(parameters()).execute(arguments -> "echo:ok")
+          .readOnly(true);
       AtomicInteger drafts = new AtomicInteger();
       var request = scripted(new ArrayList<>(), MockModelSupport.toolCall("echo", Map.of("value", "x"))).addTool(readOnly)
-          .draftModelProvider(draft -> {
+          .draftModelProvider(JsonModels.json(draft -> {
             drafts.incrementAndGet();
             return MockModelSupport.finalAnswer("draft");
-          });
+          }));
       assertEquals(true, request.toJson().path("speculative_draft_model").path("host").asBoolean());
       assertEquals("done", ish.run(request).path("content").asText());
       assertTrue(drafts.get() > 0, "Rust asked the host draft model");
       AtomicInteger asyncDrafts = new AtomicInteger();
       var asyncRequest = scripted(new ArrayList<>(), MockModelSupport.toolCall("echo", Map.of("value", "x"))).addTool(readOnly)
-          .draftModelProviderAsync(draft -> {
+          .draftModelProvider(JsonModels.json(draft -> {
             asyncDrafts.incrementAndGet();
             return later(MockModelSupport.finalAnswer("draft"));
-          });
+          }));
       assertEquals("done", ish.runAsync(asyncRequest).get().path("content").asText());
       assertTrue(asyncDrafts.get() > 0);
     }
@@ -150,22 +151,18 @@ class ParityFormsTest {
 
   @Test
   void hostPersistenceHasAnAsyncForm() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       List<String> hooks = new CopyOnWriteArrayList<>();
-      var persistence = new IshClient.AsyncHostPersistence() {
-        @Override
-        public CompletionStage<Void> startTrace(String traceId, String agentName, String inputPrompt, double startTime) {
-          hooks.add("start_trace");
-          return later(null);
-        }
-
-        @Override
-        public CompletionStage<Void> endTrace(String traceId, String output, Double endTime, Double durationMs, String error, String status) {
-          hooks.add("end_trace");
-          return later(null);
-        }
-      };
-      var request = echoRun().hostPersistenceAsync(persistence);
+      var persistence = new IshClient.HostPersistence(
+          IshClient.PersistenceHook.async(request -> {
+            hooks.add("start_trace");
+            return later(null);
+          }), null, null,
+          IshClient.PersistenceHook.async(request -> {
+            hooks.add("end_trace");
+            return later(null);
+          }), null);
+      var request = echoRun().hostPersistence(persistence);
       assertEquals(List.of("end_trace", "start_trace"),
           IshJson.MAPPER.convertValue(request.toJson().path("host_persistence").path("hooks"), List.class));
       assertEquals("done", ish.runAsync(request).get().path("content").asText());
@@ -174,7 +171,7 @@ class ParityFormsTest {
   }
 
   /** An asynchronous in-memory connector (scan mode). */
-  private static final class AsyncMemoryConnector implements IAsyncStorageConnector {
+  private static final class AsyncMemoryConnector implements AsyncStorageConnector {
     final Map<String, JsonNode> rows = new ConcurrentHashMap<>();
     final AtomicInteger calls = new AtomicInteger();
 
@@ -183,41 +180,41 @@ class ParityFormsTest {
       return CompletableFuture.completedFuture(value);
     }
 
-    public CompletionStage<JsonNode> get(String collection, String key) { return done(rows.get(collection + "/" + key)); }
-    public CompletionStage<Void> put(String collection, String key, JsonNode record) { rows.put(collection + "/" + key, record); return done(null); }
-    public CompletionStage<Boolean> putIf(String collection, String key, JsonNode record, BigInteger expectedRevision) {
+    public CompletionStage<JsonNode> getAsync(String collection, String key) { return done(rows.get(collection + "/" + key)); }
+    public CompletionStage<Void> putAsync(String collection, String key, JsonNode record) { rows.put(collection + "/" + key, record); return done(null); }
+    public CompletionStage<Boolean> putIfAsync(String collection, String key, JsonNode record, BigInteger expectedRevision) {
       String id = collection + "/" + key;
       JsonNode current = rows.get(id);
       boolean matches = expectedRevision == null ? current == null : current != null && current.path("revision").bigIntegerValue().equals(expectedRevision);
       if (matches) rows.put(id, record);
       return done(matches);
     }
-    public CompletionStage<List<JsonNode>> scan(String collection) {
+    public CompletionStage<List<JsonNode>> scanAsync(String collection) {
       List<JsonNode> out = new ArrayList<>();
       rows.forEach((id, row) -> { if (id.startsWith(collection + "/")) out.add(row); });
       return done(out);
     }
-    public CompletionStage<Boolean> delete(String collection, String key) { return done(rows.remove(collection + "/" + key) != null); }
+    public CompletionStage<Boolean> deleteAsync(String collection, String key) { return done(rows.remove(collection + "/" + key) != null); }
   }
 
   @Test
   void storageConnectorsAndStepStoresHaveAsyncForms() throws Exception {
     var connector = new AsyncMemoryConnector();
-    try (IshClient ish = IshClient.load(); PersistenceStore store = ish.ops().openStorageConnector(connector)) {
+    try (IshClient ish = new IshClient(); PersistenceStore store = ish.openStorageConnector(connector)) {
       store.startTrace(PersistenceTraceStartRequest.builder().traceId("async-connector").build());
       assertEquals(1, store.listTraces(PersistenceTraceListRequest.builder().limit(10L).build()).size());
       assertTrue(connector.calls.get() > 0);
     }
     Map<String, JsonNode> rows = new ConcurrentHashMap<>();
-    IAsyncWorkflowStepStore steps = new IAsyncWorkflowStepStore() {
+    AsyncWorkflowStepStore steps = new AsyncWorkflowStepStore() {
       String key(JsonNode request) { return request.path("step_name").asText() + "/" + request.path("step_key").asText(); }
-      public CompletionStage<JsonNode> getStepResult(JsonNode request) { return later(rows.get(key(request))); }
-      public CompletionStage<Boolean> claimWorkflowStep(JsonNode request) {
+      public CompletionStage<JsonNode> getStepResultAsync(JsonNode request) { return later(rows.get(key(request))); }
+      public CompletionStage<Boolean> claimWorkflowStepAsync(JsonNode request) {
         ObjectNode row = IshJson.MAPPER.createObjectNode().put("snapshot_id", request.path("snapshot_id").asText()).put("status", "running");
         row.set("input", request.path("input_payload"));
         return later(rows.putIfAbsent(key(request), row) == null);
       }
-      public CompletionStage<Void> saveStepResult(JsonNode request) {
+      public CompletionStage<Void> saveStepResultAsync(JsonNode request) {
         ObjectNode row = IshJson.MAPPER.createObjectNode().put("snapshot_id", request.path("snapshot_id").asText())
             .put("status", request.path("status").asText());
         row.set("input", request.path("input_payload"));
@@ -227,15 +224,15 @@ class ParityFormsTest {
       }
     };
     AtomicInteger executions = new AtomicInteger();
-    try (IshClient ish = IshClient.load(); PersistenceStore store = ish.ops().openWorkflowStepStore(steps)) {
+    try (IshClient ish = new IshClient(); PersistenceStore store = ish.openWorkflowStepStore(steps)) {
       var request = WorkflowCallbackStepRunRequest.builder().handle(store.handle()).workflowId("async-steps").stepName("work").stepKey("k")
           .input(Map.of("value", 1)).build();
       // An asynchronous step body (a JsonHandler answering with a stage), run blocking and asynchronously; the replay is stored.
-      var first = ish.ops().workflowCallbackStepRunHandlerAsync(request, input -> {
+      var first = ish.workflowCallbackStepRunHandlerAsync(request, (Callbacks.AsyncJsonHandler) input -> {
         executions.incrementAndGet();
         return later(Map.of("answer", 42));
       }).get();
-      var replay = ish.ops().workflowCallbackStepRunHandler(request, input -> Map.of("answer", -1));
+      var replay = ish.workflowCallbackStepRunHandler(request, (Callbacks.JsonHandler) input -> Map.of("answer", -1));
       assertEquals(Map.of("answer", 42), first.output());
       assertEquals(first.output(), replay.output());
       assertEquals(1, executions.get());
@@ -244,10 +241,10 @@ class ParityFormsTest {
 
   @Test
   void durableStepsAcceptAsyncBodiesAndTheRunHasAnAsyncForm() throws Exception {
-    try (var ish = IshClient.load(); var wf = new DurableWorkflow(ish.ops(), "java-async-steps")) {
-      wf.entry("a").addStep("a", input -> later(Map.of("a", 1))).addStep("b", input -> later(Map.of("b", 2)))
-          .addStep("c", input -> Map.of("c", 3)).addJoinStep("j", input -> later(Map.of("j", 4)))
-          .addParallelEdges("a", "b", "c").addEdge("b", "j").addEdge("c", "j").addEdge("j", "END");
+    try (var ish = new IshClient(); var wf = new DurableWorkflow(ish, "java-async-steps")) {
+      wf.entry("a").addStepAsync("a", input -> later(Map.of("a", 1)), null).addStepAsync("b", input -> later(Map.of("b", 2)), null)
+          .addStep("c", input -> Map.of("c", 3), null).addJoinStepAsync("j", input -> later(Map.of("j", 4)), null)
+          .addParallel("a", "b", "c").addEdge("b", "j").addEdge("c", "j").addEdge("j", "END");
       var out = wf.runAsync(Map.of("start", true)).get();
       assertEquals(WorkflowGraphRunResponseStatus.COMPLETED, out.status());
       assertEquals(4L, out.executedSteps());
@@ -256,8 +253,8 @@ class ParityFormsTest {
 
   @Test
   void handlerTableCallsWithEngineAndEventPollHaveAsyncForms() throws Exception {
-    try (IshClient ish = IshClient.load();
-        var policy = new DataPlanePolicy(ish.ops(), DataPolicyCreateRequest.builder().build())) {
+    try (IshClient ish = new IshClient();
+        var policy = new DataPlanePolicy(ish, DataPolicyCreateRequest.builder().build())) {
       var check = DataPolicyEngineCheckRequest.builder().agentName("worker").sourceTool("fetch").targetTool("summarize").payload("hello").build();
       List<Map<String, Object>> seen = new CopyOnWriteArrayList<>();
       HostHandler engine = args -> {
@@ -267,7 +264,7 @@ class ParityFormsTest {
       assertEquals(policy.checkWithEngine(check, engine), policy.checkWithEngineAsync(check, engine).get());
       assertEquals(2, seen.size());
 
-      Ops ops = ish.ops();
+      IshClient ops = ish;
       String bus = ops.eventsCreate().handle();
       try (EventBus events = EventBus.fromHandle(ops, bus)) {
         String subscription = events.subscribe();
@@ -285,8 +282,8 @@ class ParityFormsTest {
 
   @Test
   void httpAdapterCallbacksMayAnswerWithAStage() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      HttpAgentAdapter adapter = new HttpAgentAdapter((prompt, token) -> later(Map.of("content", "async:" + prompt)), null, null, null, null, null);
+    try (IshClient ish = new IshClient()) {
+      HttpAgentAdapter adapter = new HttpAgentAdapter((prompt, token) -> later(Map.of("content", "async:" + prompt)), null, null, null, null, null, null, null, null, null, null, null);
       var server = new AgentHttpServer(ish, adapter, HttpServerOptions.builder().port(0L).build());
       try {
         var address = server.start();
@@ -304,19 +301,19 @@ class ParityFormsTest {
 
   @Test
   void protocolHostClassesHaveCancellableBlockingAndAsyncForms() throws Exception {
-    try (IshClient ish = IshClient.load(); A2ARouter router = new A2ARouter(ish.ops())) {
+    try (IshClient ish = new IshClient(); A2ARouter router = new A2ARouter(ish)) {
       router.registerEndpointAsync("worker", message -> later(Map.of("accepted", true)));
       var async = router.requestAsync("a", "worker", "ping", Map.of(), new Cancellation()).get();
       assertEquals(async.status(), router.requestAsync("a", "worker", "ping", Map.of()).get().status());
       var refused = assertThrows(IshException.class, () -> router.request("a", "worker", "ping", Map.of(), new Cancellation()));
       assertEquals("async_handler_in_sync_call", refused.code());
-      var created = router.createMessage(A2aMessageCreateRequest.builder().sender("a").recipient("worker").action("ping").build());
+      var created = router.createMessage("a", "worker", "ping", null, null);
       @SuppressWarnings("unchecked")
-      Map<String, Object> message = IshJson.MAPPER.convertValue(created.message(), Map.class);
+      Map<String, Object> message = created;
       assertEquals(async.status(), router.sendAsync(message, null).get().status());
     }
-    try (IshClient ish = IshClient.load()) {
-      McpServer server = new McpServer(ish.ops());
+    try (IshClient ish = new IshClient()) {
+      McpServer server = new McpServer(ish);
       server.addToolAsync(Map.of("name", "later"), args -> later("async-result"));
       Map<String, Object> call = Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/call", "params", Map.of("name", "later", "arguments", Map.of()));
       assertTrue(IshJson.text(server.handleRequestAsync(call, new Cancellation()).get()).contains("async-result"));
@@ -330,8 +327,8 @@ class ParityFormsTest {
           new Cancellation()).get());
       assertTrue(bytes.toString(java.nio.charset.StandardCharsets.UTF_8).contains("async-result"));
     }
-    try (IshClient ish = IshClient.load();
-        ACPServer acp = new ACPServer(ish.ops(), ACPServer.Runner.async((prompt, session) -> later("async:" + prompt)))) {
+    try (IshClient ish = new IshClient();
+        ACPServer acp = acpServerAsync(ish, (prompt, session) -> later("async:" + prompt))) {
       Map<String, Object> created = acp.handleRPCAsync("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/create\"}", new Cancellation()).get();
       @SuppressWarnings("unchecked")
       String sessionId = (String) ((Map<String, Object>) created.get("result")).get("sessionId");
@@ -339,5 +336,17 @@ class ParityFormsTest {
       assertTrue(IshJson.text(acp.handleRPCAsync(prompt).get()).contains("async:go"));
       assertNotNull(acp.handleRPC("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"initialize\",\"params\":{}}", new Cancellation()));
     }
+  }
+
+  private static ACPServer acpServer(IshClient ops, ACPServer.TurnRunner runner) {
+    ACPServer server = new ACPServer(ops);
+    server.setRunner(runner);
+    return server;
+  }
+
+  private static ACPServer acpServerAsync(IshClient ops, ACPServer.AsyncTurnRunner runner) {
+    ACPServer server = new ACPServer(ops);
+    server.setRunnerAsync(runner);
+    return server;
   }
 }

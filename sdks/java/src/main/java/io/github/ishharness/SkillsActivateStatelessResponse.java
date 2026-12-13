@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param activeSkills the active_skills member
+ * @param content the content member
+ * @param description the description member
+ * @param evicted the evicted member
+ * @param name the name member
+ * @param extra members the schema does not name
+ */
 public record SkillsActivateStatelessResponse(
     @JsonProperty("active_skills") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> activeSkills,
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.ALWAYS) String content,
@@ -14,18 +23,30 @@ public record SkillsActivateStatelessResponse(
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.activeSkills = activeSkills;
@@ -46,36 +67,79 @@ public record SkillsActivateStatelessResponse(
     private String name = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets activeSkills.
+     *
+     * @param value the active_skills member
+     * @return this builder
+     */
     public Builder activeSkills(List<String> value) {
       this.activeSkills = value;
       return this;
     }
 
+    /**
+     * Sets content.
+     *
+     * @param value the content member
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets description.
+     *
+     * @param value the description member
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets evicted.
+     *
+     * @param value the evicted member
+     * @return this builder
+     */
     public Builder evicted(List<String> value) {
       this.evicted = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsActivateStatelessResponse.
+     *
+     * @return the value
+     */
     public SkillsActivateStatelessResponse build() {
       return new SkillsActivateStatelessResponse(activeSkills, content, description, evicted, name, extra);
     }

@@ -160,6 +160,15 @@ class ModuleEmitter:
             return self.pad(head, depth) + self.pad(it["body"], depth + 1)
         if "typed_dict" in it:
             return self.pad(typed_dict(it, self.schemas, self.errors), depth)
+        if "generated" in it:  # a class written by a shared emitter (targets/runner.py, module_items.py, streams.py, callbacks.py)
+            import callbacks  # noqa: PLC0415
+            import module_items  # noqa: PLC0415
+            import runner  # noqa: PLC0415
+            import streams  # noqa: PLC0415
+
+            emit = (getattr(runner, it["generated"], None) or getattr(module_items, it["generated"], None)
+                    or getattr(streams, it["generated"], None) or getattr(callbacks, it["generated"]))
+            return self.pad(emit(self.schemas), depth)
         if "class" in it:
             head = [f"@{d}" for d in it.get("decorators", [])] + [f"class {it['class']}{it.get('bases', '')}:"]
             body = []
@@ -174,7 +183,7 @@ class ModuleEmitter:
         lines = [BANNER]
         prev = None
         for it in self.doc["items"]:
-            kind = next(k for k in ("stmt", "def", "class", "glue", "typed_dict") if k in it)
+            kind = next(k for k in ("stmt", "def", "class", "glue", "typed_dict", "generated") if k in it)
             if prev is not None and (kind != "stmt" or prev != "stmt"):
                 lines += ["", ""]
             lines += self.item(it, 0, "")
@@ -195,42 +204,52 @@ _ANNOTATION = {"string": "str", "integer": "int", "number": "float", "boolean": 
                "array": "list[Any]"}
 
 
-def errors_module(catalogue: dict) -> str:
-    """`ish/errors.py`: one class per type of Rust's error-code catalogue (crates/ish-core/schemas/error-codes.json),
+def errors_module(surface) -> str:
+    """`ish/errors.py`: one class per canonical SurfaceSpec error type (`error-codes.json`),
     `TError(IshError[, python_builtin])`, with the host-facing constructor (message, details) whose code is the type's
     first catalogue code, and a read-only accessor per `details` member of the type and per `callback_details` member.
     The kernel raises the class of an envelope's code (`_kernel.ERRORS`), keeping that code; any other code is IshError."""
-    types: dict[str, dict] = {}
-    for code, entry in catalogue["codes"].items():
-        t = types.setdefault(entry["type"], {"codes": [], "details": {}, "builtin": entry.get("python_builtin"),
-                                             "doc": entry["description"]})
-        if t["builtin"] != entry.get("python_builtin"):
-            raise SystemExit(f"error-codes.json: the codes of {entry['type']} disagree on python_builtin")
-        t["codes"].append(code)
-        for name, schema in entry.get("details", {}).items():
-            t["details"].setdefault(name, schema)
+    def accessor(name: str, schema: dict) -> list[str]:
+        kinds = schema.get("type")
+        kinds = [k for k in (kinds if isinstance(kinds, list) else [kinds]) if k != "null"]
+        annotation = _ANNOTATION.get(kinds[0], "Any") if len(kinds) == 1 else "Any"
+        annotation = annotation if annotation == "Any" else f"{annotation} | None"
+        # a detail named like a member of the error (its message) is the `detail_<name>` accessor in every SDK
+        member = f"detail_{name}" if name in ("message", "code", "details", "cause") else name
+        return ["", "    @property", f"    def {member}(self) -> {annotation}:", f"        return self.details.get({name!r})"]
+
     lines = [BANNER, '"""The typed errors of the ISH SDK, one per type of the Rust error-code catalogue (generated from',
-             "crates/ish-core/schemas/error-codes.json). Every class carries `code`, `details` and Rust's message verbatim;",
-             "a host constructs one as `TError(message, details)` (the code is the type's first catalogue code).\"\"\"", "",
-             "from __future__ import annotations", "", "import builtins", "from typing import Any", "",
-             "from ._kernel import ERRORS as _ERRORS, IshError", ""]
+             "sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). Every class carries `code`, `details` and Rust's message verbatim;",
+             "a host constructs one as `TError(message, details, cause)` (the code is the type's first catalogue code).\"\"\"", "",
+             "from __future__ import annotations", "", "import builtins", "from typing import Any", "", "",
+             "class IshError(RuntimeError):",
+             '    """An `{"ok":false}` envelope from Rust: Rust\'s message verbatim, its `code` and `details`; `cause` (the',
+             '    `__cause__`) is the host error of the failed callback the envelope names."""', "",
+             "    __str__ = Exception.__str__  # the message verbatim (a KeyError subclass would quote it)", "",
+             "    code: str | None", "    details: dict[str, Any]", "",
+             "    def __init__(self, message: str, code: str | None = None, details: dict[str, Any] | None = None,",
+             "                 cause: BaseException | None = None) -> None:",
+             "        super().__init__(message)",
+             "        self.code, self.details = code, {} if details is None else details",
+             "        self.__cause__ = cause"]
+    for name, schema in surface.callback_details.items():
+        lines += accessor(name, schema)
+    lines += ["", "", "# The typed error class of each catalogue code; any other failure is an IshError.",
+              "_ERRORS: dict[str, type[IshError]] = {}", ""]
     names = ["IshError"]
-    for type_name, t in types.items():
-        cls = f"{type_name}Error"
+    for rec in surface.error_records:
+        cls = rec.native_name("python")
         names.append(cls)
-        bases = "IshError" + (f", builtins.{t['builtin']}" if t["builtin"] else "")
-        doc = t["doc"].replace("\\", "\\\\").replace('"""', "'''")
+        bases = "IshError" + (f", builtins.{rec.python_builtin}" if rec.python_builtin else "")
+        doc = rec.description.replace("\\", "\\\\").replace('"""', "'''")
         lines += ["", f"class {cls}({bases}):", f'    """{doc}"""', "",
-                  "    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:",
-                  f"        super().__init__(message, {t['codes'][0]!r}, details)"]
-        for name, schema in {**t["details"], **catalogue["callback_details"]}.items():
-            kinds = schema.get("type")
-            kinds = [k for k in (kinds if isinstance(kinds, list) else [kinds]) if k != "null"]
-            annotation = _ANNOTATION.get(kinds[0], "Any") if len(kinds) == 1 else "Any"
-            annotation = annotation if annotation == "Any" else f"{annotation} | None"
-            lines += ["", "    @property", f"    def {name}(self) -> {annotation}:", f"        return self.details.get({name!r})"]
+                  "    def __init__(self, message: str, details: dict[str, Any] | None = None,",
+                  "                 cause: BaseException | None = None) -> None:",
+                  f"        super().__init__(message, {rec.codes[0]!r}, details, cause)"]
+        for name, schema in rec.details.items():
+            lines += accessor(name, schema)
         lines.append("")
-    lines += ["", "_ERRORS.update({", *(f"    {code!r}: {t}Error," for t, v in types.items() for code in v["codes"]), "})", "",
+    lines += ["", "_ERRORS.update({", *(f"    {code!r}: {rec.native_name('python')}," for rec in surface.error_records for code in rec.codes), "})", "",
               "__all__ = [", *(f"    {name!r}," for name in sorted(names)), "]"]
     text = "\n".join(lines) + "\n"
     ast.parse(text)
@@ -248,7 +267,7 @@ def glue_tokens(spec) -> dict[str, str]:
 
 def render(spec) -> dict[str, str]:
     op_names = {_pascal(op) for op in spec.ops}
-    files: dict[str, str] = {"errors.py": errors_module(spec.error_codes)}
+    files: dict[str, str] = {"errors.py": errors_module(spec.surface)}
     tokens = glue_tokens(spec)
     ModuleEmitter.schemas = spec
     errors: list[str] = []

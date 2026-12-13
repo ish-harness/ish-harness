@@ -1777,10 +1777,9 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    out.insert(
-        "mcp_stdio".into(),
-        json!({"handled": served["messages"], "responses": responses}),
-    );
+    let stdio_result = json!({"handled": served["messages"], "responses": responses});
+    out.insert("mcp_stdio_async".into(), stdio_result.clone());
+    out.insert("mcp_stdio".into(), stdio_result);
 
     let a2a = invoke("a2a.create", json!({}))?["handle"]
         .as_str()
@@ -1918,7 +1917,7 @@ unsafe extern "C" fn on_policy_decision(
     };
     let out = if req["action"].as_str() == Some("sanitize") {
         let payload = req["payload"].as_str().unwrap_or_default();
-        let sanitized = payload.replace("password=hunter2", "password=[REDACTED_PASSWORD]");
+        let sanitized = payload.replace("ticket=ISH-7731", "ticket=[KEPT_ENGINE]");
         json!({"allowed": true, "sanitized_payload": sanitized})
     } else {
         json!({"allowed": true})
@@ -6105,13 +6104,13 @@ fn run_case() -> Result<Value, InvokeError> {
             .unwrap_or_default()
             .to_string();
         let art_path = offloaded
-            .split("file://")
-            .nth(1)
-            .and_then(|s| s.split(']').next())
-            .unwrap_or_default();
-        let art_matches = fs::read_to_string(art_path)
-            .map(|s| s == "0123456789")
-            .unwrap_or(false);
+            .find("file://")
+            .and_then(|start| offloaded[start..].split(']').next())
+            .and_then(|url| reqwest::Url::parse(url).ok())
+            .and_then(|url| url.to_file_path().ok());
+        let art_matches = art_path
+            .and_then(|path| fs::read_to_string(path).ok())
+            .is_some_and(|s| s == "0123456789");
         let prev_matches =
             offloaded.contains("10 bytes offloaded") && offloaded.contains("Preview:\n012...");
         let rej_neg_off = invoke(

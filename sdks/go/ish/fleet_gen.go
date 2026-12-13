@@ -13,24 +13,29 @@ import (
 )
 
 // AsyncSubagentHandler runs one delegated job. ctx is cancelled when Rust asks to cancel the job or closes the fleet.
-// The returned string is the subagent output; an error fails the job (or counts as cancelled after a cancel).
-type AsyncSubagentHandler func(ctx context.Context, prompt string) (string, error)
-
-// AsyncSubagentFutureHandler is the asynchronous form of AsyncSubagentHandler: it returns at once with the future of the
-// job's output, which the fleet awaits.
-type AsyncSubagentFutureHandler func(ctx context.Context, prompt string) *Future[string]
-
-// Handler adapts h to AsyncSubagentHandler (NewAsyncDelegationFleet, RegisterSubagent).
-func (h AsyncSubagentFutureHandler) Handler() AsyncSubagentHandler {
-	return func(ctx context.Context, prompt string) (string, error) {
-		out, err := settle(asyncCall(ctx), h(ctx, prompt), nil)
-		text, _ := out.(string)
-		return text, err
-	}
+// The returned text is the subagent output; an error fails the job (or counts as cancelled after a cancel).
+// It is implemented by SubagentFunc (blocking) and AsyncSubagentFunc (asynchronous): a call accepts either. Its method
+// returns the handler's future, an already resolved one for a blocking handler; the fleet awaits it.
+type AsyncSubagentHandler interface {
+	HandleSubagent(ctx context.Context, prompt string) *Future[string]
 }
 
-// AsyncJob is the job record Rust returns from the fleet operations.
-type AsyncJob = AsyncFleetGetResponseJob
+// SubagentFunc is the blocking subagent handler; pass a func literal as SubagentFunc(func...).
+type SubagentFunc func(ctx context.Context, prompt string) (string, error)
+
+// HandleSubagent runs the handler and returns its resolved future.
+func (f SubagentFunc) HandleSubagent(ctx context.Context, prompt string) *Future[string] {
+	v, err := f(ctx, prompt)
+	return resolved(v, err)
+}
+
+// AsyncSubagentFunc is the asynchronous subagent handler: it returns at once with the future of the job's output.
+type AsyncSubagentFunc func(ctx context.Context, prompt string) *Future[string]
+
+// HandleSubagent returns the handler's future.
+func (f AsyncSubagentFunc) HandleSubagent(ctx context.Context, prompt string) *Future[string] {
+	return f(ctx, prompt)
+}
 
 // AsyncDelegationFleet runs background subagent jobs. Rust plans the tools, owns the job store and runs each handler
 // on its own thread; Handle and StoreHandle expose the Rust handles (StoreHandle works with the async_jobs.* operations
@@ -46,43 +51,30 @@ type AsyncDelegationFleet struct {
 	closed      bool
 }
 
-// AsyncFleetOptions overrides Rust defaults of a fleet; a nil field keeps the Rust default.
-type AsyncFleetOptions struct {
-	// MaxConcurrency bounds the job handlers running at once (default unbounded).
-	MaxConcurrency *int64
-	// SqliteSynchronous is the SQLite synchronous setting of a durable job store (OFF, NORMAL, FULL or EXTRA).
-	SqliteSynchronous *string
-}
-
 // NewAsyncDelegationFleet opens a fleet serving the given subagents (name to handler). databasePath, when not empty,
-// selects a durable SQLite job store. The handlers stay registered until Close.
-func NewAsyncDelegationFleet(c *Client, subagents map[string]AsyncSubagentHandler, databasePath string, options ...AsyncFleetOptions) (*AsyncDelegationFleet, error) {
-	for name, handler := range subagents {
-		if handler == nil {
-			return nil, errors.New("subagent callback must not be nil: " + name)
-		}
+// selects a durable SQLite job store; maxConcurrency bounds the job handlers running at once and sqliteSynchronous is the
+// SQLite synchronous setting of a durable store (OFF, NORMAL, FULL or EXTRA); nil keeps the Rust default. The handlers stay registered until Close.
+func NewAsyncDelegationFleet(subagents map[string]AsyncSubagentHandler, databasePath string, maxConcurrency *int64, sqliteSynchronous *string) (*AsyncDelegationFleet, error) {
+	c, err := processClient()
+	if err != nil {
+		return nil, err
 	}
 	f := &AsyncDelegationFleet{c: c, handlers: make(map[string]AsyncSubagentHandler, len(subagents))}
-	for name, handler := range subagents {
-		f.handlers[name] = handler
-	}
 	req := AsyncJobsOpenFleetRequest{}
-	for name := range subagents {
+	for name, handler := range subagents {
+		if absent(handler) {
+			return nil, requiredHandler("subagent callback must not be nil: " + name)
+		}
+		f.handlers[name] = handler
 		req.Subagents = append(req.Subagents, name)
 	}
 	if databasePath != "" {
 		req.DbPath = &databasePath
 	}
-	for _, option := range options {
-		if option.MaxConcurrency != nil {
-			req.MaxConcurrency = option.MaxConcurrency
-		}
-		if option.SqliteSynchronous != nil {
-			req.SqliteSynchronous = option.SqliteSynchronous
-		}
-	}
+	req.MaxConcurrency = maxConcurrency
+	req.SqliteSynchronous = sqliteSynchronous
 	// Each job is one request (subagent name, {job_id, prompt}); its context ends when Rust cancels the job.
-	out, err := c.AsyncJobsOpenFleet(req, Handlers{"*": func(ctx context.Context, name, args string) (string, error) {
+	out, err := c.asyncJobsOpenFleet(req, kernelHandlers{"*": func(ctx context.Context, name, args string) (string, error) {
 		f.mu.Lock()
 		handler := f.handlers[name]
 		f.mu.Unlock()
@@ -94,7 +86,7 @@ func NewAsyncDelegationFleet(c *Client, subagents map[string]AsyncSubagentHandle
 			return "", err
 		}
 		prompt, _ := job["prompt"].(string)
-		result, err := handler(ctx, prompt)
+		result, err := settle(asyncCall(ctx), handler.HandleSubagent(ctx, prompt), nil)
 		if err != nil {
 			return "", err
 		}
@@ -112,8 +104,8 @@ func NewAsyncDelegationFleet(c *Client, subagents map[string]AsyncSubagentHandle
 // fleet already serves replaces its handler. The handler is in place before Rust lists the name, so a job launched at
 // once finds it; when Rust rejects the name the previous handler (or none) is restored.
 func (f *AsyncDelegationFleet) RegisterSubagent(name string, handler AsyncSubagentHandler) error {
-	if handler == nil {
-		return errors.New("subagent callback must not be nil")
+	if absent(handler) {
+		return requiredHandler("subagent callback must not be nil")
 	}
 	f.registerMu.Lock()
 	defer f.registerMu.Unlock()
@@ -134,17 +126,17 @@ func (f *AsyncDelegationFleet) RegisterSubagent(name string, handler AsyncSubage
 	return nil
 }
 
-// Tools returns Rust's fleet tool definitions untouched: agent.run executes each descriptor's operation inside Rust,
+// GetTools returns Rust's fleet tool definitions untouched: agent.run executes each descriptor's operation inside Rust,
 // so Rust answers the model and schedules or cancels the job itself.
-func (f *AsyncDelegationFleet) Tools() ([]AgentTool, error) {
+func (f *AsyncDelegationFleet) GetTools() ([]Tool, error) {
 	defs, err := f.c.AsyncFleetToolDefinitions(AsyncFleetToolDefinitionsRequest{Handle: f.Handle})
 	if err != nil {
 		return nil, err
 	}
-	tools := make([]AgentTool, 0, len(defs.Tools))
+	tools := make([]Tool, 0, len(defs.Tools))
 	for _, d := range defs.Tools {
-		tools = append(tools, AgentTool{Descriptor: AgentRunRequestToolsItem{Name: d.Name, Description: &d.Description, Parameters: d.Parameters,
-			Operation: &d.Operation, BasePayload: d.BasePayload, ResultTextField: &d.ResultTextField}})
+		tools = append(tools, Tool{Name: d.Name, Description: &d.Description, Parameters: d.Parameters,
+			Operation: &d.Operation, BasePayload: d.BasePayload, ResultTextField: &d.ResultTextField})
 	}
 	return tools, nil
 }
@@ -177,10 +169,15 @@ func (f *AsyncDelegationFleet) List() ([]AsyncFleetListResponseJobsItem, error) 
 	return out.Jobs, nil
 }
 
-// Drain waits until no job is running, or timeoutSeconds elapsed (Rust validates the value: zero only checks), and reports whether
-// the fleet is idle.
-func (f *AsyncDelegationFleet) Drain(timeoutSeconds float64) (*AsyncFleetDrainResponse, error) {
-	return f.c.AsyncFleetDrain(AsyncFleetDrainRequest{Handle: f.Handle, TimeoutSeconds: &timeoutSeconds})
+// Drain waits until no job is running, or timeoutSeconds elapsed (Rust validates the value: zero only checks; nil keeps
+// Rust's default), and reports whether the fleet is idle.
+func (f *AsyncDelegationFleet) Drain(timeoutSeconds *float64) (*AsyncFleetDrainResponse, error) {
+	return f.c.AsyncFleetDrain(AsyncFleetDrainRequest{Handle: f.Handle, TimeoutSeconds: timeoutSeconds})
+}
+
+// DrainAsync is the asynchronous form of Drain: it returns at once with the future of the drain result.
+func (f *AsyncDelegationFleet) DrainAsync(timeoutSeconds *float64) *Future[*AsyncFleetDrainResponse] {
+	return Go(func() (*AsyncFleetDrainResponse, error) { return f.Drain(timeoutSeconds) })
 }
 
 // Close cancels running jobs, waits for their handlers and releases the fleet. It is idempotent.
@@ -197,4 +194,9 @@ func (f *AsyncDelegationFleet) Close() error {
 	}
 	f.closed = true
 	return nil
+}
+
+// CloseAsync is the asynchronous form of Close: it returns at once with the future of the close.
+func (f *AsyncDelegationFleet) CloseAsync() *Future[struct{}] {
+	return Go(func() (struct{}, error) { return struct{}{}, f.Close() })
 }

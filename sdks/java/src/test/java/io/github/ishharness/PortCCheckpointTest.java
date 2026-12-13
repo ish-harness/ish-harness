@@ -46,7 +46,7 @@ class PortCCheckpointTest {
   }
 
   private static Map<String, Object> checkpoint(IshClient ish, String handle, String runId) {
-    return ish.ops().runnerCheckpointGet(RunnerCheckpointGetRequest.builder().handle(handle).runId(runId).build()).checkpoint();
+    return ish.runnerCheckpointGet(RunnerCheckpointGetRequest.builder().handle(handle).runId(runId).build()).checkpoint();
   }
 
   private static void deleteDatabase(Path directory, Path database) throws Exception {
@@ -59,12 +59,13 @@ class PortCCheckpointTest {
     var database = directory.resolve("runner.db");
     var modelCalls = new AtomicInteger();
     var server = server(modelCalls, true, "recovered result");
-    try (var ish = IshClient.load();
-        var persistence = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(database.toString()).build())) {
+    try (var ish = new IshClient();
+        var persistence = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(database.toString()).build())) {
       var baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
       java.util.function.Supplier<IshClient.AgentRequest> request = () ->
           new IshClient.AgentRequest("reconcile-model", "Be concise.", "Recover after provider failure.")
-              .provider("openai_chat").apiKey("test").baseUrl(baseUrl).modelOptions(Map.of("retry_attempts", 0))
+              .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "reconcile-model")
+                  .put("api_key", "test").put("base_url", baseUrl).put("retry_attempts", 0))
               .persistenceHandle(persistence.handle()).checkpointRunId("java-reconcile-run").executionFingerprint("reconcile-model-v1");
       assertThrows(IshException.class, () -> ish.run(request.get()));
       var uncertain = checkpoint(ish, persistence.handle(), "java-reconcile-run");
@@ -72,7 +73,7 @@ class PortCCheckpointTest {
       long sequence = ((Number) uncertain.get("sequence")).longValue() + 1;
       ObjectNode state = (ObjectNode) MAPPER.readTree((String) uncertain.get("state_json"));
       state.put("sequence", sequence);
-      var reconciled = ish.ops().runnerCheckpointReconcile(RunnerCheckpointReconcileRequest.builder().handle(persistence.handle())
+      var reconciled = ish.runnerCheckpointReconcile(RunnerCheckpointReconcileRequest.builder().handle(persistence.handle())
           .runId("java-reconcile-run").expectedRevision(((Number) uncertain.get("revision")).longValue()).sequence(sequence)
           .state(MAPPER.convertValue(state, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {})).build());
       assertEquals("ready", reconciled.checkpoint().get("status"));
@@ -88,7 +89,7 @@ class PortCCheckpointTest {
 
   @Test
   void runnerCheckpointStoreUsesRustPersistenceDefaultsWhenPathIsOmitted() {
-    try (var ish = IshClient.load(); var persistence = new PersistenceStore(ish.ops())) {
+    try (var ish = new IshClient(); var persistence = new PersistenceStore(ish)) {
       assertFalse(persistence.handle().isBlank());
       // The handle is a working Rust persistence handle: an unknown run has no checkpoint but the call is accepted or refused by Rust, not Java.
       try {
@@ -106,12 +107,13 @@ class PortCCheckpointTest {
     var database = directory.resolve("runner.db");
     var modelCalls = new AtomicInteger();
     var server = server(modelCalls, false, "checkpoint result");
-    try (var ish = IshClient.load();
-        var persistence = new PersistenceStore(ish.ops(), PersistenceCreateRequest.builder().path(database.toString()).build())) {
+    try (var ish = new IshClient();
+        var persistence = new PersistenceStore(ish, PersistenceCreateRequest.builder().path(database.toString()).build())) {
       var baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
       java.util.function.Supplier<IshClient.AgentRequest> request = () ->
           new IshClient.AgentRequest("checkpoint-model", "Be concise", "Resume this result.")
-              .provider("openai_chat").apiKey("test").baseUrl(baseUrl)
+              .model(MAPPER.createObjectNode().put("provider", "openai_chat").put("model", "checkpoint-model")
+                  .put("api_key", "test").put("base_url", baseUrl))
               .persistenceHandle(persistence.handle()).checkpointRunId("java-checkpoint-run").executionFingerprint("checkpoint-model-v1");
       var first = ish.run(request.get());
       var resumed = ish.run(request.get().resumeCheckpoint(true));

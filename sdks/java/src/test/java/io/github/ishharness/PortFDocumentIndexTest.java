@@ -10,8 +10,8 @@ class PortFDocumentIndexTest {
   @Test
   void projectsRustRetrievalAndHandleLifetime() {
     String source = "service:\n  name: ledger\n  retries: 4\n";
-    try (IshClient ish = IshClient.load()) {
-      Ops ops = ish.ops();
+    try (IshClient ish = new IshClient()) {
+      IshClient ops = ish;
       DocumentIndex index = new DocumentIndex(ops, DocumentIndexCreateRequest.builder().source(source).build());
       try (index) {
         assertTrue(index.inspect().contains("format=yaml"));

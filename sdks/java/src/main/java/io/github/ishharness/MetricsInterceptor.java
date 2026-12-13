@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust metrics handle: the handle member of every request is filled by the facade and close releases it. */
 public final class MetricsInterceptor implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'metrics.create' and owns the returned handle. A null req is an empty request. */
-  public MetricsInterceptor(Ops client, MetricsCreateRequest req) {
+  private MetricsInterceptor(IshClient client, MetricsCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'metrics.create' with an empty request and owns the returned handle. */
-  public MetricsInterceptor(Ops client) {
+  public MetricsInterceptor(IshClient client) {
     this(client, (MetricsCreateRequest) null);
   }
 
-  private MetricsInterceptor(Ops client, String handle) {
+  private MetricsInterceptor(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static MetricsInterceptor fromHandle(Ops client, String handle) {
+  public static MetricsInterceptor fromHandle(IshClient client, String handle) {
     return new MetricsInterceptor(client, handle);
   }
 
-  private static String open(Ops client, MetricsCreateRequest source) {
+  private static String open(IshClient client, MetricsCreateRequest source) {
     MetricsCreateRequest request = source == null ? MetricsCreateRequest.builder().build() : source;
     return client.metricsCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class MetricsInterceptor implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

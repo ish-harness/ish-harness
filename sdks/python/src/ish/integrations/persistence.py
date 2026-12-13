@@ -3,91 +3,94 @@ from ish._ops_gen import Op
 from ish.abi import _c
 import asyncio, inspect, json
 from pathlib import Path
-from typing import Any, Optional, Protocol, Union
+from typing import Any, Awaitable, Callable, Optional, Protocol, Union
 from ish import _ish_core
 from types import SimpleNamespace
 from ish.facades import ApprovalResumeSession, PersistenceStore, RunnerCheckpointStore, TransactionalSideEffect
 
 
 class StorageConnector(Protocol):
-    """Host-owned flat JSON record store used by Rust persistence logic.
-
-    Besides the methods below, a connector implements one of:
-
-    - ``query(collection, filters, order_by, descending, limit) -> list[dict]``: the host
-      filters, orders and limits (pushdown); used whenever it is defined.
-    - ``scan(collection) -> list[dict]``: every record of the collection; Rust applies
-      filters, ordering and limits.
-
-    Either may be a coroutine function, like the other methods.
-    """
+    """Host-owned flat JSON record store used by Rust persistence logic (a synchronous form). Rust applies filters, ordering and limits to what scan returns unless the connector also implements StorageQuerier."""
 
     def get(self, collection: str, key: str) -> Optional[dict[str, Any]]: ...
 
-    def put(self, collection: str, key: str, record: dict[str, Any]) -> Any: ...
+    def put(self, collection: str, key: str, record: dict[str, Any]) -> None: ...
 
     def put_if(self, collection: str, key: str, record: dict[str, Any], expected_revision: Optional[int]) -> bool: ...
+
+    def scan(self, collection: str) -> list[dict[str, Any]]: ...
 
     def delete(self, collection: str, key: str) -> bool: ...
 
 
-class WorkflowPersistenceAdapter(Protocol):
-    async def initialize(self) -> None: ...
-
-    async def get_step_result(self, workflow_id: str, step_name: str, step_key: Optional[str]=None) -> Optional[dict[str, Any]]: ...
-
-    async def claim_workflow_step(self, *, snapshot_id: str, workflow_id: str, step_name: str, step_key: str, input_payload: Any) -> bool: ...
-
-    async def save_step_result(self, *, snapshot_id: str, workflow_id: str, step_name: str, step_key: Optional[str]=None, status: Optional[str]=None, input_payload: Any=None, output_payload: Any=None, error: Optional[str]=None, duration_ms: float=0.0) -> None: ...
+# The signature of a connector's optional query method: the host filters, orders and limits (pushdown).
+StorageQuerier = Callable[[str, dict[str, Any], Optional[str], bool, Optional[int]], list[dict[str, Any]]]
 
 
-class EnvironmentDriftError(Exception):
-    def __init__(self, message: str, drifted_files: Optional[dict[str, Any]]=None):
-        super().__init__(message)
-        self.drifted_files = _ish_core._or(drifted_files, {})
+class AsyncStorageConnector(Protocol):
+    """Host-owned flat JSON record store used by Rust persistence logic (a coroutine-function form). Rust applies filters, ordering and limits to what scan returns unless the connector also implements AsyncStorageQuerier."""
+
+    async def get_async(self, collection: str, key: str) -> Optional[dict[str, Any]]: ...
+
+    async def put_async(self, collection: str, key: str, record: dict[str, Any]) -> None: ...
+
+    async def put_if_async(self, collection: str, key: str, record: dict[str, Any], expected_revision: Optional[int]) -> bool: ...
+
+    async def scan_async(self, collection: str) -> list[dict[str, Any]]: ...
+
+    async def delete_async(self, collection: str, key: str) -> bool: ...
 
 
-def capture_environment_fingerprint(base_dir=None, max_files=None):
-    """Capture a Rust-backed file fingerprint with an optional file-count limit."""
-    request = _ish_core._drop({"base_dir": _ish_core._opt(lambda path: str(Path(path)), base_dir), "max_files": max_files})
-    raw = _ish_core.ish_invoke_json_py(Op.EnvFingerprint, json.dumps(request))
-    return _ish_core._unwrap(Op.EnvFingerprint, raw)
+# The signature of an async connector's optional query_async method.
+AsyncStorageQuerier = Callable[[str, dict[str, Any], Optional[str], bool, Optional[int]], Awaitable[list[dict[str, Any]]]]
 
 
-def verify_environment_integrity(fingerprint, base_dir=None):
-    return _ish_core.verify_env_integrity_py(fingerprint.get("file_hashes", {}), str(Path(_ish_core._or(base_dir, Path.cwd()))))
+class WorkflowStepStore(Protocol):
+    """Host storage for durable workflow steps (synchronous form); replay, claims and completion decisions stay in Rust."""
+
+    def get_step_result(self, request: dict[str, Any]) -> Optional[dict[str, Any]]: ...
+
+    def claim_workflow_step(self, request: dict[str, Any]) -> bool: ...
+
+    def save_step_result(self, request: dict[str, Any]) -> None: ...
 
 
-def open_storage_connector(connector: StorageConnector, *, mode=None, capacity=None, overflow_policy=None) -> PersistenceStore:
+class AsyncWorkflowStepStore(Protocol):
+    """Host storage for durable workflow steps (coroutine-function form); replay, claims and completion decisions stay in Rust."""
+
+    async def get_step_result_async(self, request: dict[str, Any]) -> Optional[dict[str, Any]]: ...
+
+    async def claim_workflow_step_async(self, request: dict[str, Any]) -> bool: ...
+
+    async def save_step_result_async(self, request: dict[str, Any]) -> None: ...
+
+
+def _open_storage_connector(connector: StorageConnector | AsyncStorageConnector, *, mode=None, capacity=None, overflow_policy=None, scan_mode=None, workflow_adapter=None) -> PersistenceStore:
     """Open a Rust persistence handle whose records are held by a host StorageConnector (query pushdown when the
     connector implements query, else scan mode); the returned PersistenceStore owns the handle."""
-    native = _ish_core.NativeSqliteWalLogger.from_connector(connector, mode, capacity, overflow_policy)
+    native = _ish_core.NativeSqliteWalLogger.from_connector(connector, mode, capacity, overflow_policy, scan_mode, workflow_adapter)
     store = PersistenceStore.from_handle(native.handle)
     # the store owns the handle now; the connector's loop binding stays reachable from the store
     native._handle, store._bind_asyncio_loop = None, native._bind_asyncio_loop
     return store
 
 
-def open_workflow_adapter(adapter: WorkflowPersistenceAdapter) -> PersistenceStore:
+def _open_workflow_step_store(adapter: WorkflowStepStore | AsyncWorkflowStepStore) -> PersistenceStore:
     """Open a Rust persistence handle whose workflow step storage is served by the host adapter; replay, claims and
     completion decisions stay in Rust. The returned PersistenceStore owns the handle."""
-    native = _ish_core.NativeWorkflowPersistenceAdapter(lambda method, payload: _ish_core._await_on(None, getattr(adapter, method)(**payload)))
+    native = _ish_core.NativeWorkflowPersistenceAdapter(lambda method, payload: _ish_core._await_on(None, getattr(adapter, method + '_async', getattr(adapter, method, None))(payload)))
     store = PersistenceStore.from_handle(native.handle)
     native._handle = None
     return store
 
 
 # glue:begin resolve_persistence
-def resolve_persistence(val: Any) -> Any:
-    # A host persistence object (or an open PersistenceStore) is used as it is; None or a path/DSN string is a
-    # PersistenceStore over the store Rust's persistence.resolve opens (other backends: NotImplementedError).
-    if val is not None and not isinstance(val, str):
-        return val
-    native = _ish_core.NativeSqliteWalLogger(val)
-    store = PersistenceStore.from_handle(native.handle)
-    native._handle = None
-    return store
+def resolve_persistence(persistence: Any=None, *, mode=None, capacity=None, overflow_policy=None, sqlite_synchronous=None, sqlite_busy_timeout_ms=None) -> Any:
+    # Rust's persistence.resolve: None or a path/DSN opens a store (a PersistenceStore owning it), an open PersistenceStore
+    # is returned as it is, other backends are refused; a host persistence object is used as it is.
+    if persistence is not None and not isinstance(persistence, (str, PersistenceStore)):
+        return persistence
+    existing = persistence if isinstance(persistence, PersistenceStore) else None
+    data = _ish_core._call(Op.PersistenceResolve, _ish_core._drop({'handle': existing and existing._handle, 'path': None if existing else persistence, 'mode': mode, 'capacity': capacity, 'overflow_policy': overflow_policy, 'sqlite_synchronous': sqlite_synchronous, 'sqlite_busy_timeout_ms': sqlite_busy_timeout_ms}))
+    return PersistenceStore.from_handle(data["handle"]) if data['created'] else existing
 # glue:end
-
-
-PersistenceProvider = Any

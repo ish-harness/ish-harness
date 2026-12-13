@@ -4,933 +4,945 @@ package ish
 
 // Operation names exposed by the Rust core ABI.
 const (
-	OpA2aClear                             = "a2a.clear"
-	OpA2aCreate                            = "a2a.create"
-	OpA2aEndpointRegister                  = "a2a.endpoint.register"
-	OpA2aEndpointUnregister                = "a2a.endpoint.unregister"
-	OpA2aHistory                           = "a2a.history"
-	OpA2aLimits                            = "a2a.limits"
-	OpA2aMessageAppend                     = "a2a.message.append"
-	OpA2aMessageCreate                     = "a2a.message.create"
-	OpA2aMessageRoute                      = "a2a.message.route"
-	OpA2aMessageSend                       = "a2a.message.send"
-	OpA2aStats                             = "a2a.stats"
-	OpAbiSchema                            = "abi.schema"
-	OpAbiValidate                          = "abi.validate"
-	OpAcpCompleteTurn                      = "acp.complete_turn"
-	OpAcpCreate                            = "acp.create"
-	OpAcpHandleRpc                         = "acp.handle_rpc"
-	OpAcpServeRpc                          = "acp.serve_rpc"
-	OpAcpSessionStatus                     = "acp.session_status"
-	OpAgentHostRunnerPrepare               = "agent.host_runner.prepare"
-	OpAgentOptionsValidate                 = "agent.options.validate"
-	OpAgentRequestPlan                     = "agent.request.plan"
-	OpAgentResumePlan                      = "agent.resume.plan"
-	OpAgentRun                             = "agent.run"
-	OpAgentStreamClose                     = "agent.stream.close"
-	OpAgentStreamNext                      = "agent.stream.next"
-	OpAgentStreamOpen                      = "agent.stream.open"
-	OpAgentsMdAppend                       = "agents_md.append"
-	OpAgentsMdAppendPitfall                = "agents_md.append_pitfall"
-	OpAgentsMdCreate                       = "agents_md.create"
-	OpAgentsMdLoad                         = "agents_md.load"
-	OpAguiEventSse                         = "agui.event.sse"
-	OpAguiEventValidate                    = "agui.event.validate"
-	OpAguiStreamClose                      = "agui.stream.close"
-	OpAguiStreamCreate                     = "agui.stream.create"
-	OpAguiStreamEmit                       = "agui.stream.emit"
-	OpAguiStreamReceive                    = "agui.stream.receive"
-	OpApprovalActionsIndex                 = "approval.actions.index"
-	OpApprovalActionsValidate              = "approval.actions.validate"
-	OpApprovalResumeBegin                  = "approval.resume.begin"
-	OpApprovalResumeFinish                 = "approval.resume.finish"
-	OpApprovalResumeHistory                = "approval.resume.history"
-	OpApprovalResumeInspect                = "approval.resume.inspect"
-	OpApprovalResumePersistReapproval      = "approval.resume.persist_reapproval"
-	OpApprovalResumeSaveProgress           = "approval.resume.save_progress"
-	OpApprovalResumeSessionBegin           = "approval.resume.session.begin"
-	OpApprovalResumeSessionFinish          = "approval.resume.session.finish"
-	OpApprovalResumeSessionInspect         = "approval.resume.session.inspect"
-	OpApprovalResumeSessionSaveProgress    = "approval.resume.session.save_progress"
-	OpApprovalResumeSessionSettle          = "approval.resume.session.settle"
-	OpApprovalResumeSessionState           = "approval.resume.session.state"
-	OpApprovalResumeSettle                 = "approval.resume.settle"
-	OpApprovalSnapshotPrepare              = "approval.snapshot.prepare"
-	OpAsyncFleetCancel                     = "async_fleet.cancel"
-	OpAsyncFleetClose                      = "async_fleet.close"
-	OpAsyncFleetDrain                      = "async_fleet.drain"
-	OpAsyncFleetGet                        = "async_fleet.get"
-	OpAsyncFleetLaunch                     = "async_fleet.launch"
-	OpAsyncFleetList                       = "async_fleet.list"
-	OpAsyncFleetRegisterSubagent           = "async_fleet.register_subagent"
-	OpAsyncFleetToolAction                 = "async_fleet.tool_action"
-	OpAsyncFleetToolDefinitions            = "async_fleet.tool_definitions"
-	OpAsyncJobFormat                       = "async_job.format"
-	OpAsyncJobToolDefinitions              = "async_job.tool_definitions"
-	OpAsyncJobsCallbackResult              = "async_jobs.callback_result"
-	OpAsyncJobsCancel                      = "async_jobs.cancel"
-	OpAsyncJobsCancelClaimed               = "async_jobs.cancel_claimed"
-	OpAsyncJobsClaim                       = "async_jobs.claim"
-	OpAsyncJobsComplete                    = "async_jobs.complete"
-	OpAsyncJobsCompleteClaimed             = "async_jobs.complete_claimed"
-	OpAsyncJobsCreate                      = "async_jobs.create"
-	OpAsyncJobsFail                        = "async_jobs.fail"
-	OpAsyncJobsFailClaimed                 = "async_jobs.fail_claimed"
-	OpAsyncJobsGet                         = "async_jobs.get"
-	OpAsyncJobsLaunch                      = "async_jobs.launch"
-	OpAsyncJobsList                        = "async_jobs.list"
-	OpAsyncJobsReconcile                   = "async_jobs.reconcile"
-	OpAsyncJobsRelease                     = "async_jobs.release"
-	OpAsyncJobsRenew                       = "async_jobs.renew"
-	OpAsyncJobsToolAction                  = "async_jobs.tool_action"
-	OpAsyncJobsUpdate                      = "async_jobs.update"
-	OpAsyncJobsUpdateClaimed               = "async_jobs.update_claimed"
-	OpBm25Add                              = "bm25.add"
-	OpBm25Create                           = "bm25.create"
-	OpBm25NumDocs                          = "bm25.num_docs"
-	OpBm25Search                           = "bm25.search"
-	OpBm25Tokenize                         = "bm25.tokenize"
-	OpContextAgentTools                    = "context.agent_tools"
-	OpContextAppend                        = "context.append"
-	OpContextBlackboardAction              = "context.blackboard.action"
-	OpContextCheckStoragePath              = "context.check_storage_path"
-	OpContextClear                         = "context.clear"
-	OpContextCompactMessages               = "context.compact_messages"
-	OpContextCreate                        = "context.create"
-	OpContextDelete                        = "context.delete"
-	OpContextDocumentCompare               = "context.document.compare"
-	OpContextDocumentInspect               = "context.document.inspect"
-	OpContextDocumentRead                  = "context.document.read"
-	OpContextDocumentSearch                = "context.document.search"
-	OpContextDocumentStats                 = "context.document.stats"
-	OpContextFileRead                      = "context.file.read"
-	OpContextFileWrite                     = "context.file.write"
-	OpContextFormatHostEntries             = "context.format_host_entries"
-	OpContextGet                           = "context.get"
-	OpContextGrep                          = "context.grep"
-	OpContextHas                           = "context.has"
-	OpContextList                          = "context.list"
-	OpContextListFormatted                 = "context.list_formatted"
-	OpContextOffloadOutput                 = "context.offload_output"
-	OpContextPatch                         = "context.patch"
-	OpContextProject                       = "context.project"
-	OpContextPrompt                        = "context.prompt"
-	OpContextPromptProjection              = "context.prompt_projection"
-	OpContextReadBytes                     = "context.read_bytes"
-	OpContextReadFormatted                 = "context.read_formatted"
-	OpContextReadLines                     = "context.read_lines"
-	OpContextReplaceLines                  = "context.replace_lines"
-	OpContextSearchFormatted               = "context.search_formatted"
-	OpContextSection                       = "context.section"
-	OpContextSections                      = "context.sections"
-	OpContextSet                           = "context.set"
-	OpContextStorageCreate                 = "context.storage.create"
-	OpContextToolAction                    = "context.tool_action"
-	OpControlPlaneStart                    = "control_plane.start"
-	OpControlPlaneStatus                   = "control_plane.status"
-	OpControlPlaneStop                     = "control_plane.stop"
-	OpCryptoInfo                           = "crypto.info"
-	OpCryptoSha256                         = "crypto.sha256"
-	OpCycleDetectorBeforeTool              = "cycle_detector.before_tool"
-	OpCycleDetectorCreate                  = "cycle_detector.create"
-	OpCycleDetectorHistory                 = "cycle_detector.history"
-	OpCycleDetectorRecord                  = "cycle_detector.record"
-	OpCycleDetectorRecordEvent             = "cycle_detector.record_event"
-	OpDataBlobCacheStats                   = "data.blob.cache_stats"
-	OpDataBlobClear                        = "data.blob.clear"
-	OpDataBlobClearCache                   = "data.blob.clear_cache"
-	OpDataBlobContains                     = "data.blob.contains"
-	OpDataBlobCreate                       = "data.blob.create"
-	OpDataBlobDelete                       = "data.blob.delete"
-	OpDataBlobGet                          = "data.blob.get"
-	OpDataBlobLen                          = "data.blob.len"
-	OpDataBlobMetadata                     = "data.blob.metadata"
-	OpDataBlobPath                         = "data.blob.path"
-	OpDataBlobPurge                        = "data.blob.purge"
-	OpDataBlobStore                        = "data.blob.store"
-	OpDataObjectClear                      = "data.object.clear"
-	OpDataObjectContains                   = "data.object.contains"
-	OpDataObjectCreate                     = "data.object.create"
-	OpDataObjectDelete                     = "data.object.delete"
-	OpDataObjectGet                        = "data.object.get"
-	OpDataObjectGetStr                     = "data.object.get_str"
-	OpDataObjectLen                        = "data.object.len"
-	OpDataObjectStore                      = "data.object.store"
-	OpDataPolicyCheck                      = "data_policy.check"
-	OpDataPolicyCreate                     = "data_policy.create"
-	OpDataPolicyDescribe                   = "data_policy.describe"
-	OpDataPolicyEngineCheck                = "data_policy.engine.check"
-	OpDataPolicyEngineSanitize             = "data_policy.engine.sanitize"
-	OpDataPolicyEngineUnmask               = "data_policy.engine.unmask"
-	OpDataPolicyNormalizeCallbackResult    = "data_policy.normalize_callback_result"
-	OpDataPolicyPayloadLength              = "data_policy.payload_length"
-	OpDataPolicySanitize                   = "data_policy.sanitize"
-	OpDataPolicySanitizeNested             = "data_policy.sanitize_nested"
-	OpDocumentIndexCompare                 = "document_index.compare"
-	OpDocumentIndexCreate                  = "document_index.create"
-	OpDocumentIndexInspect                 = "document_index.inspect"
-	OpDocumentIndexRead                    = "document_index.read"
-	OpDocumentIndexSearch                  = "document_index.search"
-	OpDocumentIndexStats                   = "document_index.stats"
-	OpEnvFingerprint                       = "env.fingerprint"
-	OpEnvVerify                            = "env.verify"
-	OpEvalAggregate                        = "eval.aggregate"
-	OpEvalAggregateByTag                   = "eval.aggregate_by_tag"
-	OpEvalAssert                           = "eval.assert"
-	OpEvalCase                             = "eval.case"
-	OpEvalCaseId                           = "eval.case_id"
-	OpEvalDiff                             = "eval.diff"
-	OpEvalFormatScoreboard                 = "eval.format_scoreboard"
-	OpEvalNormalizeConcurrency             = "eval.normalize_concurrency"
-	OpEvalParseJsonl                       = "eval.parse_jsonl"
-	OpEvalQualityGate                      = "eval.quality_gate"
-	OpEvalReplayArtifact                   = "eval.replay_artifact"
-	OpEvalRunClaim                         = "eval.run.claim"
-	OpEvalRunFinish                        = "eval.run.finish"
-	OpEvalRunGet                           = "eval.run.get"
-	OpEvalRunList                          = "eval.run.list"
-	OpEvalRunPrepare                       = "eval.run.prepare"
-	OpEvalRunRecordCase                    = "eval.run.record_case"
-	OpEvalRunRelease                       = "eval.run.release"
-	OpEvalRunSave                          = "eval.run.save"
-	OpEvalRunSaveClaimed                   = "eval.run.save_claimed"
-	OpEvalSuite                            = "eval.suite"
-	OpEvalValidateCases                    = "eval.validate_cases"
-	OpEventsAgentTools                     = "events.agent_tools"
-	OpEventsCallbackFailure                = "events.callback.failure"
-	OpEventsCallbackPlan                   = "events.callback.plan"
-	OpEventsCallbackRegister               = "events.callback.register"
-	OpEventsCallbackUnregister             = "events.callback.unregister"
-	OpEventsClearFailures                  = "events.clear_failures"
-	OpEventsClearHistory                   = "events.clear_history"
-	OpEventsCreate                         = "events.create"
-	OpEventsDurableMailboxAck              = "events.durable_mailbox.ack"
-	OpEventsDurableMailboxClaim            = "events.durable_mailbox.claim"
-	OpEventsDurableMailboxClose            = "events.durable_mailbox.close"
-	OpEventsDurableMailboxOpen             = "events.durable_mailbox.open"
-	OpEventsDurableMailboxPop              = "events.durable_mailbox.pop"
-	OpEventsDurableMailboxSend             = "events.durable_mailbox.send"
-	OpEventsDurableMailboxStats            = "events.durable_mailbox.stats"
-	OpEventsFailures                       = "events.failures"
-	OpEventsHistory                        = "events.history"
-	OpEventsInbox                          = "events.inbox"
-	OpEventsMailboxCreate                  = "events.mailbox.create"
-	OpEventsMailboxDeliveryGaps            = "events.mailbox.delivery_gaps"
-	OpEventsMailboxPop                     = "events.mailbox.pop"
-	OpEventsMailboxSend                    = "events.mailbox.send"
-	OpEventsMailboxStats                   = "events.mailbox.stats"
-	OpEventsMailboxTelemetryTags           = "events.mailbox.telemetry_tags"
-	OpEventsMatchesTopic                   = "events.matches_topic"
-	OpEventsPoll                           = "events.poll"
-	OpEventsPublish                        = "events.publish"
-	OpEventsPublishBatch                   = "events.publish_batch"
-	OpEventsRecordFailure                  = "events.record_failure"
-	OpEventsSubscribe                      = "events.subscribe"
-	OpEventsToolAction                     = "events.tool_action"
-	OpEventsUnsubscribe                    = "events.unsubscribe"
-	OpGuardrailCheck                       = "guardrail.check"
-	OpGuardrailCheckAll                    = "guardrail.check_all"
-	OpGuardrailCreate                      = "guardrail.create"
-	OpHandleClose                          = "handle.close"
-	OpHostBlockingCallInAsyncContext       = "host.blocking_call_in_async_context"
-	OpHttpServerAddress                    = "http_server.address"
-	OpHttpServerStart                      = "http_server.start"
-	OpHttpServerStop                       = "http_server.stop"
-	OpIdGenerate                           = "id.generate"
-	OpMcpClientCatalog                     = "mcp.client.catalog"
-	OpMcpClientCatalogContinue             = "mcp.client.catalog_continue"
-	OpMcpClientCatalogPage                 = "mcp.client.catalog_page"
-	OpMcpClientNotification                = "mcp.client.notification"
-	OpMcpClientRequest                     = "mcp.client.request"
-	OpMcpClientResult                      = "mcp.client.result"
-	OpMcpClientRouteResponse               = "mcp.client.route_response"
-	OpMcpClientToolText                    = "mcp.client.tool_text"
-	OpMcpClientTools                       = "mcp.client.tools"
-	OpMcpServerCompleteResult              = "mcp.server.complete_result"
-	OpMcpServerCompleteTool                = "mcp.server.complete_tool"
-	OpMcpServerDispatch                    = "mcp.server.dispatch"
-	OpMcpServerError                       = "mcp.server.error"
-	OpMcpServerHandle                      = "mcp.server.handle"
-	OpMcpServerServeStdio                  = "mcp.server.serve_stdio"
-	OpMcpTransportAgentTools               = "mcp.transport.agent_tools"
-	OpMcpTransportCall                     = "mcp.transport.call"
-	OpMcpTransportCallTool                 = "mcp.transport.call_tool"
-	OpMcpTransportClose                    = "mcp.transport.close"
-	OpMcpTransportGetPrompt                = "mcp.transport.get_prompt"
-	OpMcpTransportListPrompts              = "mcp.transport.list_prompts"
-	OpMcpTransportListResources            = "mcp.transport.list_resources"
-	OpMcpTransportListTools                = "mcp.transport.list_tools"
-	OpMcpTransportNotify                   = "mcp.transport.notify"
-	OpMcpTransportReadResource             = "mcp.transport.read_resource"
-	OpMcpTransportRequest                  = "mcp.transport.request"
-	OpMcpTransportStart                    = "mcp.transport.start"
-	OpMcpTransportStartHttp                = "mcp.transport.start_http"
-	OpMcpTransportStartStdio               = "mcp.transport.start_stdio"
-	OpMemoryAgentTools                     = "memory.agent_tools"
-	OpMemoryClear                          = "memory.clear"
-	OpMemoryCreate                         = "memory.create"
-	OpMemoryGet                            = "memory.get"
-	OpMemoryPrompt                         = "memory.prompt"
-	OpMemoryRecall                         = "memory.recall"
-	OpMemorySearch                         = "memory.search"
-	OpMemoryStore                          = "memory.store"
-	OpMetricsCreate                        = "metrics.create"
-	OpMetricsObserver                      = "metrics.observer"
-	OpMetricsOnLifecycle                   = "metrics.on_lifecycle"
-	OpMetricsRecordCall                    = "metrics.record_call"
-	OpMetricsRecordError                   = "metrics.record_error"
-	OpMetricsSnapshot                      = "metrics.snapshot"
-	OpModelCacheableText                   = "model.cacheable_text"
-	OpModelCascadeNormalize                = "model.cascade.normalize"
-	OpModelConfig                          = "model.config"
-	OpModelDecide                          = "model.decide"
-	OpModelGenerate                        = "model.generate"
-	OpModelProviderNormalize               = "model.provider.normalize"
-	OpModelProviderResolve                 = "model.provider.resolve"
-	OpModelSupportsTemperature             = "model.supports_temperature"
-	OpOtelBuildSpan                        = "otel.build_span"
-	OpOtelExportPayload                    = "otel.export_payload"
-	OpOtelExporterCreate                   = "otel.exporter.create"
-	OpOtelExporterDescribe                 = "otel.exporter.describe"
-	OpOtelExporterObserver                 = "otel.exporter.observer"
-	OpOtelExporterOnLifecycle              = "otel.exporter.on_lifecycle"
-	OpOtelExporterSpans                    = "otel.exporter.spans"
-	OpOtelHex                              = "otel.hex"
-	OpOtelLifecycleSpan                    = "otel.lifecycle_span"
-	OpOtelProject                          = "otel.project"
-	OpOtelResolveExporter                  = "otel.resolve_exporter"
-	OpOutputExtractStructuredJson          = "output.extract_structured_json"
-	OpPermissionsCheck                     = "permissions.check"
-	OpPermissionsCheckFileTool             = "permissions.check_file_tool"
-	OpPermissionsCheckToolCall             = "permissions.check_tool_call"
-	OpPermissionsCreate                    = "permissions.create"
-	OpPermissionsDescribe                  = "permissions.describe"
-	OpPermissionsExplainFileTool           = "permissions.explain_file_tool"
-	OpPermissionsRemove                    = "permissions.remove"
-	OpPersistenceAwaitDurableAck           = "persistence.await_durable_ack"
-	OpPersistenceCreate                    = "persistence.create"
-	OpPersistenceFlush                     = "persistence.flush"
-	OpPersistenceInfo                      = "persistence.info"
-	OpPersistenceIntentClaimIrreversible   = "persistence.intent.claim_irreversible"
-	OpPersistenceIntentGet                 = "persistence.intent.get"
-	OpPersistenceIntentGetByKey            = "persistence.intent.get_by_key"
-	OpPersistenceIntentSave                = "persistence.intent.save"
-	OpPersistenceIntentUpdate              = "persistence.intent.update"
-	OpPersistenceLatencySamples            = "persistence.latency_samples"
-	OpPersistencePlanRunSpans              = "persistence.plan_run_spans"
-	OpPersistenceResolve                   = "persistence.resolve"
-	OpPersistenceRingBufferStats           = "persistence.ring_buffer_stats"
-	OpPersistenceSessionGetMessages        = "persistence.session.get_messages"
-	OpPersistenceSessionSaveMessage        = "persistence.session.save_message"
-	OpPersistenceSideEffectFinish          = "persistence.side_effect.finish"
-	OpPersistenceSideEffectPrepare         = "persistence.side_effect.prepare"
-	OpPersistenceSideEffectResolveStatus   = "persistence.side_effect.resolve_status"
-	OpPersistenceSnapshotClaimResume       = "persistence.snapshot.claim_resume"
-	OpPersistenceSnapshotFinishResume      = "persistence.snapshot.finish_resume"
-	OpPersistenceSnapshotGet               = "persistence.snapshot.get"
-	OpPersistenceSnapshotGetResumeClaim    = "persistence.snapshot.get_resume_claim"
-	OpPersistenceSnapshotReconcileResume   = "persistence.snapshot.reconcile_resume"
-	OpPersistenceSnapshotSave              = "persistence.snapshot.save"
-	OpPersistenceSnapshotSaveClaimed       = "persistence.snapshot.save_claimed"
-	OpPersistenceSpanList                  = "persistence.span.list"
-	OpPersistenceSpanListAll               = "persistence.span.list_all"
-	OpPersistenceSpanLog                   = "persistence.span.log"
-	OpPersistenceStepGet                   = "persistence.step.get"
-	OpPersistenceStepResult                = "persistence.step.result"
-	OpPersistenceStepSave                  = "persistence.step.save"
-	OpPersistenceTelemetry                 = "persistence.telemetry"
-	OpPersistenceTraceFinish               = "persistence.trace.finish"
-	OpPersistenceTraceList                 = "persistence.trace.list"
-	OpPersistenceTraceStart                = "persistence.trace.start"
-	OpPersistenceWorkflowList              = "persistence.workflow.list"
-	OpPersistenceWorkflowSteps             = "persistence.workflow.steps"
-	OpPlanAgentTools                       = "plan.agent_tools"
-	OpPlanCreate                           = "plan.create"
-	OpPlanMarkdown                         = "plan.markdown"
-	OpPlanSteps                            = "plan.steps"
-	OpPlanUpdate                           = "plan.update"
-	OpPromptAssemble                       = "prompt.assemble"
-	OpRemoteAgentRun                       = "remote_agent.run"
-	OpRunnerCheckpointFingerprint          = "runner.checkpoint.fingerprint"
-	OpRunnerCheckpointGet                  = "runner.checkpoint.get"
-	OpRunnerCheckpointReconcile            = "runner.checkpoint.reconcile"
-	OpRunnerCheckpointValidateControls     = "runner.checkpoint.validate_controls"
-	OpRunnerOptionsValidate                = "runner.options.validate"
-	OpRunnerTranscriptAfterPersistedPrefix = "runner.transcript.after_persisted_prefix"
-	OpRunnerTranscriptNewRunMessages       = "runner.transcript.new_run_messages"
-	OpSandboxAssess                        = "sandbox.assess"
-	OpSandboxCreate                        = "sandbox.create"
-	OpSandboxDelete                        = "sandbox.delete"
-	OpSandboxEditFile                      = "sandbox.edit_file"
-	OpSandboxEvalExpression                = "sandbox.eval_expression"
-	OpSandboxExecute                       = "sandbox.execute"
-	OpSandboxGlob                          = "sandbox.glob"
-	OpSandboxGrep                          = "sandbox.grep"
-	OpSandboxLs                            = "sandbox.ls"
-	OpSandboxProcessExecute                = "sandbox.process.execute"
-	OpSandboxProcessFormat                 = "sandbox.process.format"
-	OpSandboxProcessOptions                = "sandbox.process.options"
-	OpSandboxReadFile                      = "sandbox.read_file"
-	OpSandboxResolve                       = "sandbox.resolve"
-	OpSandboxTools                         = "sandbox.tools"
-	OpSandboxWasmExecute                   = "sandbox.wasm.execute"
-	OpSandboxWriteFile                     = "sandbox.write_file"
-	OpSchemaMinify                         = "schema.minify"
-	OpSchemaProviderNormalize              = "schema.provider.normalize"
-	OpScratchpadCreate                     = "scratchpad.create"
-	OpScratchpadExport                     = "scratchpad.export"
-	OpScratchpadGet                        = "scratchpad.get"
-	OpScratchpadMerge                      = "scratchpad.merge"
-	OpScratchpadNormalizeEntries           = "scratchpad.normalize_entries"
-	OpScratchpadSet                        = "scratchpad.set"
-	OpSecurityCheckDomain                  = "security.check_domain"
-	OpSecurityFindForgedSecret             = "security.find_forged_secret"
-	OpSecurityMaskerCreate                 = "security.masker.create"
-	OpSecurityMaskerHas                    = "security.masker.has"
-	OpSecurityMaskerInfo                   = "security.masker.info"
-	OpSecurityMaskerMask                   = "security.masker.mask"
-	OpSecurityMaskerRegister               = "security.masker.register"
-	OpSecurityMaskerRegisterCapability     = "security.masker.register_capability"
-	OpSecurityMaskerResolve                = "security.masker.resolve"
-	OpSecurityMaskerRevoke                 = "security.masker.revoke"
-	OpSecurityMaskerUnmask                 = "security.masker.unmask"
-	OpSecurityMaskerUnmaskNested           = "security.masker.unmask_nested"
-	OpSecurityMaskerUnmaskNestedHost       = "security.masker.unmask_nested_host"
-	OpSecurityMaskerValid                  = "security.masker.valid"
-	OpSecuritySanitize                     = "security.sanitize"
-	OpServerConfigureWebhooks              = "server.configure_webhooks"
-	OpServerJsonBody                       = "server.json_body"
-	OpServerNotifyWebhook                  = "server.notify_webhook"
-	OpServerResponsePlan                   = "server.response_plan"
-	OpServerRoute                          = "server.route"
-	OpServerSseFrame                       = "server.sse_frame"
-	OpServerStreamPlan                     = "server.stream_plan"
-	OpServerStreamRecord                   = "server.stream_record"
-	OpServerValidateBind                   = "server.validate_bind"
-	OpServerValidateRequest                = "server.validate_request"
-	OpSkillsActivate                       = "skills.activate"
-	OpSkillsActivateStateless              = "skills.activate_stateless"
-	OpSkillsActivationFormat               = "skills.activation.format"
-	OpSkillsActivationTransition           = "skills.activation.transition"
-	OpSkillsActive                         = "skills.active"
-	OpSkillsAddSearchPath                  = "skills.add_search_path"
-	OpSkillsAgentTools                     = "skills.agent_tools"
-	OpSkillsAttachPrompt                   = "skills.attach_prompt"
-	OpSkillsBindTool                       = "skills.bind_tool"
-	OpSkillsCreate                         = "skills.create"
-	OpSkillsDeactivate                     = "skills.deactivate"
-	OpSkillsGet                            = "skills.get"
-	OpSkillsList                           = "skills.list"
-	OpSkillsListFiles                      = "skills.list_files"
-	OpSkillsParseMarkdown                  = "skills.parse_markdown"
-	OpSkillsPrompt                         = "skills.prompt"
-	OpSkillsReadReference                  = "skills.read_reference"
-	OpSkillsRegister                       = "skills.register"
-	OpSkillsRemove                         = "skills.remove"
-	OpSkillsSearch                         = "skills.search"
-	OpSqliteDsnParse                       = "sqlite.dsn.parse"
-	OpSqlitePathIsMemory                   = "sqlite.path_is_memory"
-	OpStatisticsPercentiles                = "statistics.percentiles"
-	OpSubagentGuardCheck                   = "subagent.guard.check"
-	OpSubagentTaskFormatReport             = "subagent.task.format_report"
-	OpSubagentTaskNormalize                = "subagent.task.normalize"
-	OpSubagentTaskPrepare                  = "subagent.task.prepare"
-	OpSubagentTaskSchema                   = "subagent.task.schema"
-	OpSubagentTaskVirtualizationPlan       = "subagent.task.virtualization_plan"
-	OpSubagentTaskVirtualizedReference     = "subagent.task.virtualized_reference"
-	OpToolAcceptsSecretPath                = "tool.accepts_secret_path"
-	OpToolExecutionMetadataNormalize       = "tool.execution_metadata.normalize"
-	OpToolNamesValidate                    = "tool.names.validate"
-	OpToolOpenaiTool                       = "tool.openai_tool"
-	OpToolOperationRequest                 = "tool.operation.request"
-	OpToolOperationResult                  = "tool.operation.result"
-	OpToolSchemaFromSignature              = "tool.schema_from_signature"
-	OpTraceContextChild                    = "trace.context.child"
-	OpTraceContextFormat                   = "trace.context.format"
-	OpTraceContextParse                    = "trace.context.parse"
-	OpTraceContextParseHeaders             = "trace.context.parse_headers"
-	OpWebFetchPage                         = "web.fetch_page"
-	OpWebTools                             = "web.tools"
-	OpWorkflowApprove                      = "workflow.approve"
-	OpWorkflowCallbackStepFinish           = "workflow.callback_step.finish"
-	OpWorkflowCallbackStepPrepare          = "workflow.callback_step.prepare"
-	OpWorkflowGraphValidate                = "workflow.graph.validate"
-	OpWorkflowPositionsCreate              = "workflow.positions.create"
-	OpWorkflowPositionsNext                = "workflow.positions.next"
-	OpWorkflowReconcileClaim               = "workflow.reconcile_claim"
-	OpWorkflowReject                       = "workflow.reject"
-	OpWorkflowRetryPolicy                  = "workflow.retry_policy"
-	OpWorkflowRunStep                      = "workflow.run_step"
-	OpWorkflowStepCacheKey                 = "workflow.step_cache_key"
-	OpWorkflowStepDecision                 = "workflow.step_decision"
-	OpWorkflowStepInputMatches             = "workflow.step_input_matches"
-	OpWorkflowStepKey                      = "workflow.step_key"
+	opA2aClear                             = "a2a.clear"
+	opA2aCreate                            = "a2a.create"
+	opA2aEndpointRegister                  = "a2a.endpoint.register"
+	opA2aEndpointUnregister                = "a2a.endpoint.unregister"
+	opA2aHistory                           = "a2a.history"
+	opA2aLimits                            = "a2a.limits"
+	opA2aMessageAppend                     = "a2a.message.append"
+	opA2aMessageCreate                     = "a2a.message.create"
+	opA2aMessageRoute                      = "a2a.message.route"
+	opA2aMessageSend                       = "a2a.message.send"
+	opA2aStats                             = "a2a.stats"
+	opAbiSchema                            = "abi.schema"
+	opAbiValidate                          = "abi.validate"
+	opAcpCompleteTurn                      = "acp.complete_turn"
+	opAcpCreate                            = "acp.create"
+	opAcpHandleRpc                         = "acp.handle_rpc"
+	opAcpServeRpc                          = "acp.serve_rpc"
+	opAcpSessionStatus                     = "acp.session_status"
+	opAgentHostRunnerPrepare               = "agent.host_runner.prepare"
+	opAgentOptionsValidate                 = "agent.options.validate"
+	opAgentRequestCompose                  = "agent.request.compose"
+	opAgentRequestPlan                     = "agent.request.plan"
+	opAgentResumePlan                      = "agent.resume.plan"
+	opAgentRun                             = "agent.run"
+	opAgentStreamAdvance                   = "agent.stream.advance"
+	opAgentStreamClose                     = "agent.stream.close"
+	opAgentStreamEvent                     = "agent.stream.event"
+	opAgentStreamOpen                      = "agent.stream.open"
+	opAgentStreamResult                    = "agent.stream.result"
+	opAgentsMdAppend                       = "agents_md.append"
+	opAgentsMdAppendPitfall                = "agents_md.append_pitfall"
+	opAgentsMdCreate                       = "agents_md.create"
+	opAgentsMdLoad                         = "agents_md.load"
+	opAguiEventSse                         = "agui.event.sse"
+	opAguiEventValidate                    = "agui.event.validate"
+	opAguiStreamClose                      = "agui.stream.close"
+	opAguiStreamCreate                     = "agui.stream.create"
+	opAguiStreamEmit                       = "agui.stream.emit"
+	opAguiStreamReceive                    = "agui.stream.receive"
+	opApprovalActionsIndex                 = "approval.actions.index"
+	opApprovalActionsValidate              = "approval.actions.validate"
+	opApprovalResumeBegin                  = "approval.resume.begin"
+	opApprovalResumeFinish                 = "approval.resume.finish"
+	opApprovalResumeHistory                = "approval.resume.history"
+	opApprovalResumeInspect                = "approval.resume.inspect"
+	opApprovalResumePersistReapproval      = "approval.resume.persist_reapproval"
+	opApprovalResumeSaveProgress           = "approval.resume.save_progress"
+	opApprovalResumeSessionBegin           = "approval.resume.session.begin"
+	opApprovalResumeSessionFinish          = "approval.resume.session.finish"
+	opApprovalResumeSessionInspect         = "approval.resume.session.inspect"
+	opApprovalResumeSessionSaveProgress    = "approval.resume.session.save_progress"
+	opApprovalResumeSessionSettle          = "approval.resume.session.settle"
+	opApprovalResumeSessionState           = "approval.resume.session.state"
+	opApprovalResumeSettle                 = "approval.resume.settle"
+	opApprovalSnapshotPrepare              = "approval.snapshot.prepare"
+	opAsyncFleetCancel                     = "async_fleet.cancel"
+	opAsyncFleetClose                      = "async_fleet.close"
+	opAsyncFleetDrain                      = "async_fleet.drain"
+	opAsyncFleetGet                        = "async_fleet.get"
+	opAsyncFleetLaunch                     = "async_fleet.launch"
+	opAsyncFleetList                       = "async_fleet.list"
+	opAsyncFleetRegisterSubagent           = "async_fleet.register_subagent"
+	opAsyncFleetToolAction                 = "async_fleet.tool_action"
+	opAsyncFleetToolDefinitions            = "async_fleet.tool_definitions"
+	opAsyncJobFormat                       = "async_job.format"
+	opAsyncJobToolDefinitions              = "async_job.tool_definitions"
+	opAsyncJobsCallbackResult              = "async_jobs.callback_result"
+	opAsyncJobsCancel                      = "async_jobs.cancel"
+	opAsyncJobsCancelClaimed               = "async_jobs.cancel_claimed"
+	opAsyncJobsClaim                       = "async_jobs.claim"
+	opAsyncJobsComplete                    = "async_jobs.complete"
+	opAsyncJobsCompleteClaimed             = "async_jobs.complete_claimed"
+	opAsyncJobsCreate                      = "async_jobs.create"
+	opAsyncJobsFail                        = "async_jobs.fail"
+	opAsyncJobsFailClaimed                 = "async_jobs.fail_claimed"
+	opAsyncJobsGet                         = "async_jobs.get"
+	opAsyncJobsLaunch                      = "async_jobs.launch"
+	opAsyncJobsList                        = "async_jobs.list"
+	opAsyncJobsReconcile                   = "async_jobs.reconcile"
+	opAsyncJobsRelease                     = "async_jobs.release"
+	opAsyncJobsRenew                       = "async_jobs.renew"
+	opAsyncJobsToolAction                  = "async_jobs.tool_action"
+	opAsyncJobsUpdate                      = "async_jobs.update"
+	opAsyncJobsUpdateClaimed               = "async_jobs.update_claimed"
+	opBm25Add                              = "bm25.add"
+	opBm25Create                           = "bm25.create"
+	opBm25NumDocs                          = "bm25.num_docs"
+	opBm25Search                           = "bm25.search"
+	opBm25Tokenize                         = "bm25.tokenize"
+	opContextAgentTools                    = "context.agent_tools"
+	opContextAppend                        = "context.append"
+	opContextBlackboardAction              = "context.blackboard.action"
+	opContextCheckStoragePath              = "context.check_storage_path"
+	opContextClear                         = "context.clear"
+	opContextCompactMessages               = "context.compact_messages"
+	opContextCreate                        = "context.create"
+	opContextDelete                        = "context.delete"
+	opContextDocumentCompare               = "context.document.compare"
+	opContextDocumentInspect               = "context.document.inspect"
+	opContextDocumentRead                  = "context.document.read"
+	opContextDocumentSearch                = "context.document.search"
+	opContextDocumentStats                 = "context.document.stats"
+	opContextFileRead                      = "context.file.read"
+	opContextFileWrite                     = "context.file.write"
+	opContextFormatHostEntries             = "context.format_host_entries"
+	opContextGet                           = "context.get"
+	opContextGrep                          = "context.grep"
+	opContextHas                           = "context.has"
+	opContextList                          = "context.list"
+	opContextListFormatted                 = "context.list_formatted"
+	opContextOffloadOutput                 = "context.offload_output"
+	opContextPatch                         = "context.patch"
+	opContextProject                       = "context.project"
+	opContextPrompt                        = "context.prompt"
+	opContextPromptProjection              = "context.prompt_projection"
+	opContextReadBytes                     = "context.read_bytes"
+	opContextReadFormatted                 = "context.read_formatted"
+	opContextReadLines                     = "context.read_lines"
+	opContextReplaceLines                  = "context.replace_lines"
+	opContextSearchFormatted               = "context.search_formatted"
+	opContextSection                       = "context.section"
+	opContextSections                      = "context.sections"
+	opContextSet                           = "context.set"
+	opContextStorageCreate                 = "context.storage.create"
+	opContextToolAction                    = "context.tool_action"
+	opControlPlaneStart                    = "control_plane.start"
+	opControlPlaneStatus                   = "control_plane.status"
+	opControlPlaneStop                     = "control_plane.stop"
+	opCryptoInfo                           = "crypto.info"
+	opCryptoSha256                         = "crypto.sha256"
+	opCycleDetectorBeforeTool              = "cycle_detector.before_tool"
+	opCycleDetectorCreate                  = "cycle_detector.create"
+	opCycleDetectorHistory                 = "cycle_detector.history"
+	opCycleDetectorRecord                  = "cycle_detector.record"
+	opCycleDetectorRecordEvent             = "cycle_detector.record_event"
+	opDataBlobCacheStats                   = "data.blob.cache_stats"
+	opDataBlobClear                        = "data.blob.clear"
+	opDataBlobClearCache                   = "data.blob.clear_cache"
+	opDataBlobContains                     = "data.blob.contains"
+	opDataBlobCreate                       = "data.blob.create"
+	opDataBlobDelete                       = "data.blob.delete"
+	opDataBlobGet                          = "data.blob.get"
+	opDataBlobLen                          = "data.blob.len"
+	opDataBlobMetadata                     = "data.blob.metadata"
+	opDataBlobPath                         = "data.blob.path"
+	opDataBlobPurge                        = "data.blob.purge"
+	opDataBlobStore                        = "data.blob.store"
+	opDataObjectClear                      = "data.object.clear"
+	opDataObjectContains                   = "data.object.contains"
+	opDataObjectCreate                     = "data.object.create"
+	opDataObjectDelete                     = "data.object.delete"
+	opDataObjectGet                        = "data.object.get"
+	opDataObjectGetStr                     = "data.object.get_str"
+	opDataObjectLen                        = "data.object.len"
+	opDataObjectStore                      = "data.object.store"
+	opDataPolicyCheck                      = "data_policy.check"
+	opDataPolicyCreate                     = "data_policy.create"
+	opDataPolicyDescribe                   = "data_policy.describe"
+	opDataPolicyEngineCheck                = "data_policy.engine.check"
+	opDataPolicyEngineSanitize             = "data_policy.engine.sanitize"
+	opDataPolicyEngineUnmask               = "data_policy.engine.unmask"
+	opDataPolicyNormalizeCallbackResult    = "data_policy.normalize_callback_result"
+	opDataPolicyPayloadLength              = "data_policy.payload_length"
+	opDataPolicySanitize                   = "data_policy.sanitize"
+	opDataPolicySanitizeNested             = "data_policy.sanitize_nested"
+	opDocumentIndexCompare                 = "document_index.compare"
+	opDocumentIndexCreate                  = "document_index.create"
+	opDocumentIndexInspect                 = "document_index.inspect"
+	opDocumentIndexRead                    = "document_index.read"
+	opDocumentIndexSearch                  = "document_index.search"
+	opDocumentIndexStats                   = "document_index.stats"
+	opEnvFingerprint                       = "env.fingerprint"
+	opEnvVerify                            = "env.verify"
+	opEvalAggregate                        = "eval.aggregate"
+	opEvalAggregateByTag                   = "eval.aggregate_by_tag"
+	opEvalAssert                           = "eval.assert"
+	opEvalCase                             = "eval.case"
+	opEvalCaseId                           = "eval.case_id"
+	opEvalDiff                             = "eval.diff"
+	opEvalFormatScoreboard                 = "eval.format_scoreboard"
+	opEvalNormalizeConcurrency             = "eval.normalize_concurrency"
+	opEvalParseJsonl                       = "eval.parse_jsonl"
+	opEvalQualityGate                      = "eval.quality_gate"
+	opEvalReplayArtifact                   = "eval.replay_artifact"
+	opEvalRunClaim                         = "eval.run.claim"
+	opEvalRunFinish                        = "eval.run.finish"
+	opEvalRunGet                           = "eval.run.get"
+	opEvalRunList                          = "eval.run.list"
+	opEvalRunPrepare                       = "eval.run.prepare"
+	opEvalRunRecordCase                    = "eval.run.record_case"
+	opEvalRunRelease                       = "eval.run.release"
+	opEvalRunSave                          = "eval.run.save"
+	opEvalRunSaveClaimed                   = "eval.run.save_claimed"
+	opEvalSuite                            = "eval.suite"
+	opEvalValidateCases                    = "eval.validate_cases"
+	opEventsAgentTools                     = "events.agent_tools"
+	opEventsCallbackFailure                = "events.callback.failure"
+	opEventsCallbackPlan                   = "events.callback.plan"
+	opEventsCallbackRegister               = "events.callback.register"
+	opEventsCallbackUnregister             = "events.callback.unregister"
+	opEventsClearFailures                  = "events.clear_failures"
+	opEventsClearHistory                   = "events.clear_history"
+	opEventsCreate                         = "events.create"
+	opEventsDurableMailboxAck              = "events.durable_mailbox.ack"
+	opEventsDurableMailboxClaim            = "events.durable_mailbox.claim"
+	opEventsDurableMailboxClose            = "events.durable_mailbox.close"
+	opEventsDurableMailboxOpen             = "events.durable_mailbox.open"
+	opEventsDurableMailboxPop              = "events.durable_mailbox.pop"
+	opEventsDurableMailboxSend             = "events.durable_mailbox.send"
+	opEventsDurableMailboxStats            = "events.durable_mailbox.stats"
+	opEventsFailures                       = "events.failures"
+	opEventsHistory                        = "events.history"
+	opEventsInbox                          = "events.inbox"
+	opEventsMailboxCreate                  = "events.mailbox.create"
+	opEventsMailboxDeliveryGaps            = "events.mailbox.delivery_gaps"
+	opEventsMailboxPop                     = "events.mailbox.pop"
+	opEventsMailboxSend                    = "events.mailbox.send"
+	opEventsMailboxStats                   = "events.mailbox.stats"
+	opEventsMailboxTelemetryTags           = "events.mailbox.telemetry_tags"
+	opEventsMatchesTopic                   = "events.matches_topic"
+	opEventsPoll                           = "events.poll"
+	opEventsPublish                        = "events.publish"
+	opEventsPublishBatch                   = "events.publish_batch"
+	opEventsRecordFailure                  = "events.record_failure"
+	opEventsSubscribe                      = "events.subscribe"
+	opEventsToolAction                     = "events.tool_action"
+	opEventsUnsubscribe                    = "events.unsubscribe"
+	opGuardrailCheck                       = "guardrail.check"
+	opGuardrailCheckAll                    = "guardrail.check_all"
+	opGuardrailCreate                      = "guardrail.create"
+	opHandleClose                          = "handle.close"
+	opHostBlockingCallInAsyncContext       = "host.blocking_call_in_async_context"
+	opHostHandlersAdd                      = "host.handlers.add"
+	opHttpServerAddress                    = "http_server.address"
+	opHttpServerStart                      = "http_server.start"
+	opHttpServerStop                       = "http_server.stop"
+	opIdGenerate                           = "id.generate"
+	opMcpClientCatalog                     = "mcp.client.catalog"
+	opMcpClientCatalogContinue             = "mcp.client.catalog_continue"
+	opMcpClientCatalogPage                 = "mcp.client.catalog_page"
+	opMcpClientNotification                = "mcp.client.notification"
+	opMcpClientRequest                     = "mcp.client.request"
+	opMcpClientResult                      = "mcp.client.result"
+	opMcpClientRouteResponse               = "mcp.client.route_response"
+	opMcpClientToolText                    = "mcp.client.tool_text"
+	opMcpClientTools                       = "mcp.client.tools"
+	opMcpServerCompleteResult              = "mcp.server.complete_result"
+	opMcpServerCompleteTool                = "mcp.server.complete_tool"
+	opMcpServerDispatch                    = "mcp.server.dispatch"
+	opMcpServerError                       = "mcp.server.error"
+	opMcpServerHandle                      = "mcp.server.handle"
+	opMcpServerServeStdio                  = "mcp.server.serve_stdio"
+	opMcpTransportAgentTools               = "mcp.transport.agent_tools"
+	opMcpTransportCall                     = "mcp.transport.call"
+	opMcpTransportCallTool                 = "mcp.transport.call_tool"
+	opMcpTransportClose                    = "mcp.transport.close"
+	opMcpTransportGetPrompt                = "mcp.transport.get_prompt"
+	opMcpTransportListPrompts              = "mcp.transport.list_prompts"
+	opMcpTransportListResources            = "mcp.transport.list_resources"
+	opMcpTransportListTools                = "mcp.transport.list_tools"
+	opMcpTransportNotify                   = "mcp.transport.notify"
+	opMcpTransportReadResource             = "mcp.transport.read_resource"
+	opMcpTransportRequest                  = "mcp.transport.request"
+	opMcpTransportStart                    = "mcp.transport.start"
+	opMcpTransportStartHttp                = "mcp.transport.start_http"
+	opMcpTransportStartStdio               = "mcp.transport.start_stdio"
+	opMemoryAgentTools                     = "memory.agent_tools"
+	opMemoryClear                          = "memory.clear"
+	opMemoryCreate                         = "memory.create"
+	opMemoryGet                            = "memory.get"
+	opMemoryPrompt                         = "memory.prompt"
+	opMemoryRecall                         = "memory.recall"
+	opMemorySearch                         = "memory.search"
+	opMemoryStore                          = "memory.store"
+	opMetricsCreate                        = "metrics.create"
+	opMetricsObserver                      = "metrics.observer"
+	opMetricsOnLifecycle                   = "metrics.on_lifecycle"
+	opMetricsRecordCall                    = "metrics.record_call"
+	opMetricsRecordError                   = "metrics.record_error"
+	opMetricsSnapshot                      = "metrics.snapshot"
+	opModelCacheableText                   = "model.cacheable_text"
+	opModelCascadeNormalize                = "model.cascade.normalize"
+	opModelConfig                          = "model.config"
+	opModelDecide                          = "model.decide"
+	opModelGenerate                        = "model.generate"
+	opModelProviderNormalize               = "model.provider.normalize"
+	opModelProviderResolve                 = "model.provider.resolve"
+	opModelSupportsTemperature             = "model.supports_temperature"
+	opOtelBuildSpan                        = "otel.build_span"
+	opOtelExportPayload                    = "otel.export_payload"
+	opOtelExporterCreate                   = "otel.exporter.create"
+	opOtelExporterDescribe                 = "otel.exporter.describe"
+	opOtelExporterObserver                 = "otel.exporter.observer"
+	opOtelExporterOnLifecycle              = "otel.exporter.on_lifecycle"
+	opOtelExporterSpans                    = "otel.exporter.spans"
+	opOtelHex                              = "otel.hex"
+	opOtelLifecycleSpan                    = "otel.lifecycle_span"
+	opOtelProject                          = "otel.project"
+	opOtelResolveExporter                  = "otel.resolve_exporter"
+	opOutputExtractStructuredJson          = "output.extract_structured_json"
+	opPermissionsCheck                     = "permissions.check"
+	opPermissionsCheckFileTool             = "permissions.check_file_tool"
+	opPermissionsCheckToolCall             = "permissions.check_tool_call"
+	opPermissionsCreate                    = "permissions.create"
+	opPermissionsDescribe                  = "permissions.describe"
+	opPermissionsExplainFileTool           = "permissions.explain_file_tool"
+	opPermissionsRemove                    = "permissions.remove"
+	opPersistenceAwaitDurableAck           = "persistence.await_durable_ack"
+	opPersistenceCreate                    = "persistence.create"
+	opPersistenceFlush                     = "persistence.flush"
+	opPersistenceInfo                      = "persistence.info"
+	opPersistenceIntentClaimIrreversible   = "persistence.intent.claim_irreversible"
+	opPersistenceIntentGet                 = "persistence.intent.get"
+	opPersistenceIntentGetByKey            = "persistence.intent.get_by_key"
+	opPersistenceIntentSave                = "persistence.intent.save"
+	opPersistenceIntentUpdate              = "persistence.intent.update"
+	opPersistenceLatencySamples            = "persistence.latency_samples"
+	opPersistencePlanRunSpans              = "persistence.plan_run_spans"
+	opPersistenceResolve                   = "persistence.resolve"
+	opPersistenceRingBufferStats           = "persistence.ring_buffer_stats"
+	opPersistenceSessionGetMessages        = "persistence.session.get_messages"
+	opPersistenceSessionSaveMessage        = "persistence.session.save_message"
+	opPersistenceSideEffectFinish          = "persistence.side_effect.finish"
+	opPersistenceSideEffectPrepare         = "persistence.side_effect.prepare"
+	opPersistenceSideEffectResolveStatus   = "persistence.side_effect.resolve_status"
+	opPersistenceSnapshotClaimResume       = "persistence.snapshot.claim_resume"
+	opPersistenceSnapshotFinishResume      = "persistence.snapshot.finish_resume"
+	opPersistenceSnapshotGet               = "persistence.snapshot.get"
+	opPersistenceSnapshotGetResumeClaim    = "persistence.snapshot.get_resume_claim"
+	opPersistenceSnapshotReconcileResume   = "persistence.snapshot.reconcile_resume"
+	opPersistenceSnapshotSave              = "persistence.snapshot.save"
+	opPersistenceSnapshotSaveClaimed       = "persistence.snapshot.save_claimed"
+	opPersistenceSpanList                  = "persistence.span.list"
+	opPersistenceSpanListAll               = "persistence.span.list_all"
+	opPersistenceSpanLog                   = "persistence.span.log"
+	opPersistenceStepGet                   = "persistence.step.get"
+	opPersistenceStepResult                = "persistence.step.result"
+	opPersistenceStepSave                  = "persistence.step.save"
+	opPersistenceTelemetry                 = "persistence.telemetry"
+	opPersistenceTraceFinish               = "persistence.trace.finish"
+	opPersistenceTraceList                 = "persistence.trace.list"
+	opPersistenceTraceStart                = "persistence.trace.start"
+	opPersistenceWorkflowList              = "persistence.workflow.list"
+	opPersistenceWorkflowSteps             = "persistence.workflow.steps"
+	opPlanAgentTools                       = "plan.agent_tools"
+	opPlanCreate                           = "plan.create"
+	opPlanMarkdown                         = "plan.markdown"
+	opPlanSteps                            = "plan.steps"
+	opPlanUpdate                           = "plan.update"
+	opPromptAssemble                       = "prompt.assemble"
+	opRemoteAgentRun                       = "remote_agent.run"
+	opRunnerCheckpointFingerprint          = "runner.checkpoint.fingerprint"
+	opRunnerCheckpointGet                  = "runner.checkpoint.get"
+	opRunnerCheckpointReconcile            = "runner.checkpoint.reconcile"
+	opRunnerCheckpointValidateControls     = "runner.checkpoint.validate_controls"
+	opRunnerOptionsValidate                = "runner.options.validate"
+	opRunnerTranscriptAfterPersistedPrefix = "runner.transcript.after_persisted_prefix"
+	opRunnerTranscriptNewRunMessages       = "runner.transcript.new_run_messages"
+	opSandboxAssess                        = "sandbox.assess"
+	opSandboxCreate                        = "sandbox.create"
+	opSandboxDelete                        = "sandbox.delete"
+	opSandboxEditFile                      = "sandbox.edit_file"
+	opSandboxEvalExpression                = "sandbox.eval_expression"
+	opSandboxExecute                       = "sandbox.execute"
+	opSandboxGlob                          = "sandbox.glob"
+	opSandboxGrep                          = "sandbox.grep"
+	opSandboxLs                            = "sandbox.ls"
+	opSandboxProcessExecute                = "sandbox.process.execute"
+	opSandboxProcessFormat                 = "sandbox.process.format"
+	opSandboxProcessOptions                = "sandbox.process.options"
+	opSandboxReadFile                      = "sandbox.read_file"
+	opSandboxResolve                       = "sandbox.resolve"
+	opSandboxTools                         = "sandbox.tools"
+	opSandboxWasmExecute                   = "sandbox.wasm.execute"
+	opSandboxWriteFile                     = "sandbox.write_file"
+	opSchemaMinify                         = "schema.minify"
+	opSchemaProviderNormalize              = "schema.provider.normalize"
+	opScratchpadCreate                     = "scratchpad.create"
+	opScratchpadExport                     = "scratchpad.export"
+	opScratchpadGet                        = "scratchpad.get"
+	opScratchpadMerge                      = "scratchpad.merge"
+	opScratchpadNormalizeEntries           = "scratchpad.normalize_entries"
+	opScratchpadSet                        = "scratchpad.set"
+	opSecurityCheckDomain                  = "security.check_domain"
+	opSecurityFindForgedSecret             = "security.find_forged_secret"
+	opSecurityMaskerCreate                 = "security.masker.create"
+	opSecurityMaskerHas                    = "security.masker.has"
+	opSecurityMaskerInfo                   = "security.masker.info"
+	opSecurityMaskerMask                   = "security.masker.mask"
+	opSecurityMaskerRegister               = "security.masker.register"
+	opSecurityMaskerRegisterCapability     = "security.masker.register_capability"
+	opSecurityMaskerResolve                = "security.masker.resolve"
+	opSecurityMaskerRevoke                 = "security.masker.revoke"
+	opSecurityMaskerUnmask                 = "security.masker.unmask"
+	opSecurityMaskerUnmaskNested           = "security.masker.unmask_nested"
+	opSecurityMaskerUnmaskNestedHost       = "security.masker.unmask_nested_host"
+	opSecurityMaskerValid                  = "security.masker.valid"
+	opSecuritySanitize                     = "security.sanitize"
+	opServerConfigureWebhooks              = "server.configure_webhooks"
+	opServerJsonBody                       = "server.json_body"
+	opServerNotifyWebhook                  = "server.notify_webhook"
+	opServerResponsePlan                   = "server.response_plan"
+	opServerRoute                          = "server.route"
+	opServerSseFrame                       = "server.sse_frame"
+	opServerStreamPlan                     = "server.stream_plan"
+	opServerStreamRecord                   = "server.stream_record"
+	opServerValidateBind                   = "server.validate_bind"
+	opServerValidateRequest                = "server.validate_request"
+	opSkillsActivate                       = "skills.activate"
+	opSkillsActivateStateless              = "skills.activate_stateless"
+	opSkillsActivationFormat               = "skills.activation.format"
+	opSkillsActivationTransition           = "skills.activation.transition"
+	opSkillsActive                         = "skills.active"
+	opSkillsAddSearchPath                  = "skills.add_search_path"
+	opSkillsAgentTools                     = "skills.agent_tools"
+	opSkillsAttachPrompt                   = "skills.attach_prompt"
+	opSkillsBindTool                       = "skills.bind_tool"
+	opSkillsCreate                         = "skills.create"
+	opSkillsDeactivate                     = "skills.deactivate"
+	opSkillsGet                            = "skills.get"
+	opSkillsList                           = "skills.list"
+	opSkillsListFiles                      = "skills.list_files"
+	opSkillsParseMarkdown                  = "skills.parse_markdown"
+	opSkillsPrompt                         = "skills.prompt"
+	opSkillsReadReference                  = "skills.read_reference"
+	opSkillsRegister                       = "skills.register"
+	opSkillsRemove                         = "skills.remove"
+	opSkillsSearch                         = "skills.search"
+	opSqliteDsnParse                       = "sqlite.dsn.parse"
+	opSqlitePathIsMemory                   = "sqlite.path_is_memory"
+	opStatisticsPercentiles                = "statistics.percentiles"
+	opSubagentDefinitionNormalize          = "subagent.definition.normalize"
+	opSubagentGuardCheck                   = "subagent.guard.check"
+	opSubagentTaskFormatReport             = "subagent.task.format_report"
+	opSubagentTaskNormalize                = "subagent.task.normalize"
+	opSubagentTaskPrepare                  = "subagent.task.prepare"
+	opSubagentTaskSchema                   = "subagent.task.schema"
+	opSubagentTaskVirtualizationPlan       = "subagent.task.virtualization_plan"
+	opSubagentTaskVirtualizedReference     = "subagent.task.virtualized_reference"
+	opToolAcceptsSecretPath                = "tool.accepts_secret_path"
+	opToolExecutionMetadataNormalize       = "tool.execution_metadata.normalize"
+	opToolFromDescriptors                  = "tool.from_descriptors"
+	opToolNamesValidate                    = "tool.names.validate"
+	opToolOpenaiTool                       = "tool.openai_tool"
+	opToolOperationRequest                 = "tool.operation.request"
+	opToolOperationResult                  = "tool.operation.result"
+	opToolSchemaFromSignature              = "tool.schema_from_signature"
+	opTraceContextChild                    = "trace.context.child"
+	opTraceContextFormat                   = "trace.context.format"
+	opTraceContextParse                    = "trace.context.parse"
+	opTraceContextParseHeaders             = "trace.context.parse_headers"
+	opWebFetchPage                         = "web.fetch_page"
+	opWebTools                             = "web.tools"
+	opWorkflowApprove                      = "workflow.approve"
+	opWorkflowCallbackStepFinish           = "workflow.callback_step.finish"
+	opWorkflowCallbackStepPrepare          = "workflow.callback_step.prepare"
+	opWorkflowGraphValidate                = "workflow.graph.validate"
+	opWorkflowPositionsCreate              = "workflow.positions.create"
+	opWorkflowPositionsNext                = "workflow.positions.next"
+	opWorkflowReconcileClaim               = "workflow.reconcile_claim"
+	opWorkflowReject                       = "workflow.reject"
+	opWorkflowRetryPolicy                  = "workflow.retry_policy"
+	opWorkflowRunStep                      = "workflow.run_step"
+	opWorkflowStepCacheKey                 = "workflow.step_cache_key"
+	opWorkflowStepDecision                 = "workflow.step_decision"
+	opWorkflowStepInputMatches             = "workflow.step_input_matches"
+	opWorkflowStepKey                      = "workflow.step_key"
 )
 
-// AllOperations lists every Rust ABI operation.
-var AllOperations = []string{
-	OpA2aClear,
-	OpA2aCreate,
-	OpA2aEndpointRegister,
-	OpA2aEndpointUnregister,
-	OpA2aHistory,
-	OpA2aLimits,
-	OpA2aMessageAppend,
-	OpA2aMessageCreate,
-	OpA2aMessageRoute,
-	OpA2aMessageSend,
-	OpA2aStats,
-	OpAbiSchema,
-	OpAbiValidate,
-	OpAcpCompleteTurn,
-	OpAcpCreate,
-	OpAcpHandleRpc,
-	OpAcpServeRpc,
-	OpAcpSessionStatus,
-	OpAgentHostRunnerPrepare,
-	OpAgentOptionsValidate,
-	OpAgentRequestPlan,
-	OpAgentResumePlan,
-	OpAgentRun,
-	OpAgentStreamClose,
-	OpAgentStreamNext,
-	OpAgentStreamOpen,
-	OpAgentsMdAppend,
-	OpAgentsMdAppendPitfall,
-	OpAgentsMdCreate,
-	OpAgentsMdLoad,
-	OpAguiEventSse,
-	OpAguiEventValidate,
-	OpAguiStreamClose,
-	OpAguiStreamCreate,
-	OpAguiStreamEmit,
-	OpAguiStreamReceive,
-	OpApprovalActionsIndex,
-	OpApprovalActionsValidate,
-	OpApprovalResumeBegin,
-	OpApprovalResumeFinish,
-	OpApprovalResumeHistory,
-	OpApprovalResumeInspect,
-	OpApprovalResumePersistReapproval,
-	OpApprovalResumeSaveProgress,
-	OpApprovalResumeSessionBegin,
-	OpApprovalResumeSessionFinish,
-	OpApprovalResumeSessionInspect,
-	OpApprovalResumeSessionSaveProgress,
-	OpApprovalResumeSessionSettle,
-	OpApprovalResumeSessionState,
-	OpApprovalResumeSettle,
-	OpApprovalSnapshotPrepare,
-	OpAsyncFleetCancel,
-	OpAsyncFleetClose,
-	OpAsyncFleetDrain,
-	OpAsyncFleetGet,
-	OpAsyncFleetLaunch,
-	OpAsyncFleetList,
-	OpAsyncFleetRegisterSubagent,
-	OpAsyncFleetToolAction,
-	OpAsyncFleetToolDefinitions,
-	OpAsyncJobFormat,
-	OpAsyncJobToolDefinitions,
-	OpAsyncJobsCallbackResult,
-	OpAsyncJobsCancel,
-	OpAsyncJobsCancelClaimed,
-	OpAsyncJobsClaim,
-	OpAsyncJobsComplete,
-	OpAsyncJobsCompleteClaimed,
-	OpAsyncJobsCreate,
-	OpAsyncJobsFail,
-	OpAsyncJobsFailClaimed,
-	OpAsyncJobsGet,
-	OpAsyncJobsLaunch,
-	OpAsyncJobsList,
-	OpAsyncJobsReconcile,
-	OpAsyncJobsRelease,
-	OpAsyncJobsRenew,
-	OpAsyncJobsToolAction,
-	OpAsyncJobsUpdate,
-	OpAsyncJobsUpdateClaimed,
-	OpBm25Add,
-	OpBm25Create,
-	OpBm25NumDocs,
-	OpBm25Search,
-	OpBm25Tokenize,
-	OpContextAgentTools,
-	OpContextAppend,
-	OpContextBlackboardAction,
-	OpContextCheckStoragePath,
-	OpContextClear,
-	OpContextCompactMessages,
-	OpContextCreate,
-	OpContextDelete,
-	OpContextDocumentCompare,
-	OpContextDocumentInspect,
-	OpContextDocumentRead,
-	OpContextDocumentSearch,
-	OpContextDocumentStats,
-	OpContextFileRead,
-	OpContextFileWrite,
-	OpContextFormatHostEntries,
-	OpContextGet,
-	OpContextGrep,
-	OpContextHas,
-	OpContextList,
-	OpContextListFormatted,
-	OpContextOffloadOutput,
-	OpContextPatch,
-	OpContextProject,
-	OpContextPrompt,
-	OpContextPromptProjection,
-	OpContextReadBytes,
-	OpContextReadFormatted,
-	OpContextReadLines,
-	OpContextReplaceLines,
-	OpContextSearchFormatted,
-	OpContextSection,
-	OpContextSections,
-	OpContextSet,
-	OpContextStorageCreate,
-	OpContextToolAction,
-	OpControlPlaneStart,
-	OpControlPlaneStatus,
-	OpControlPlaneStop,
-	OpCryptoInfo,
-	OpCryptoSha256,
-	OpCycleDetectorBeforeTool,
-	OpCycleDetectorCreate,
-	OpCycleDetectorHistory,
-	OpCycleDetectorRecord,
-	OpCycleDetectorRecordEvent,
-	OpDataBlobCacheStats,
-	OpDataBlobClear,
-	OpDataBlobClearCache,
-	OpDataBlobContains,
-	OpDataBlobCreate,
-	OpDataBlobDelete,
-	OpDataBlobGet,
-	OpDataBlobLen,
-	OpDataBlobMetadata,
-	OpDataBlobPath,
-	OpDataBlobPurge,
-	OpDataBlobStore,
-	OpDataObjectClear,
-	OpDataObjectContains,
-	OpDataObjectCreate,
-	OpDataObjectDelete,
-	OpDataObjectGet,
-	OpDataObjectGetStr,
-	OpDataObjectLen,
-	OpDataObjectStore,
-	OpDataPolicyCheck,
-	OpDataPolicyCreate,
-	OpDataPolicyDescribe,
-	OpDataPolicyEngineCheck,
-	OpDataPolicyEngineSanitize,
-	OpDataPolicyEngineUnmask,
-	OpDataPolicyNormalizeCallbackResult,
-	OpDataPolicyPayloadLength,
-	OpDataPolicySanitize,
-	OpDataPolicySanitizeNested,
-	OpDocumentIndexCompare,
-	OpDocumentIndexCreate,
-	OpDocumentIndexInspect,
-	OpDocumentIndexRead,
-	OpDocumentIndexSearch,
-	OpDocumentIndexStats,
-	OpEnvFingerprint,
-	OpEnvVerify,
-	OpEvalAggregate,
-	OpEvalAggregateByTag,
-	OpEvalAssert,
-	OpEvalCase,
-	OpEvalCaseId,
-	OpEvalDiff,
-	OpEvalFormatScoreboard,
-	OpEvalNormalizeConcurrency,
-	OpEvalParseJsonl,
-	OpEvalQualityGate,
-	OpEvalReplayArtifact,
-	OpEvalRunClaim,
-	OpEvalRunFinish,
-	OpEvalRunGet,
-	OpEvalRunList,
-	OpEvalRunPrepare,
-	OpEvalRunRecordCase,
-	OpEvalRunRelease,
-	OpEvalRunSave,
-	OpEvalRunSaveClaimed,
-	OpEvalSuite,
-	OpEvalValidateCases,
-	OpEventsAgentTools,
-	OpEventsCallbackFailure,
-	OpEventsCallbackPlan,
-	OpEventsCallbackRegister,
-	OpEventsCallbackUnregister,
-	OpEventsClearFailures,
-	OpEventsClearHistory,
-	OpEventsCreate,
-	OpEventsDurableMailboxAck,
-	OpEventsDurableMailboxClaim,
-	OpEventsDurableMailboxClose,
-	OpEventsDurableMailboxOpen,
-	OpEventsDurableMailboxPop,
-	OpEventsDurableMailboxSend,
-	OpEventsDurableMailboxStats,
-	OpEventsFailures,
-	OpEventsHistory,
-	OpEventsInbox,
-	OpEventsMailboxCreate,
-	OpEventsMailboxDeliveryGaps,
-	OpEventsMailboxPop,
-	OpEventsMailboxSend,
-	OpEventsMailboxStats,
-	OpEventsMailboxTelemetryTags,
-	OpEventsMatchesTopic,
-	OpEventsPoll,
-	OpEventsPublish,
-	OpEventsPublishBatch,
-	OpEventsRecordFailure,
-	OpEventsSubscribe,
-	OpEventsToolAction,
-	OpEventsUnsubscribe,
-	OpGuardrailCheck,
-	OpGuardrailCheckAll,
-	OpGuardrailCreate,
-	OpHandleClose,
-	OpHostBlockingCallInAsyncContext,
-	OpHttpServerAddress,
-	OpHttpServerStart,
-	OpHttpServerStop,
-	OpIdGenerate,
-	OpMcpClientCatalog,
-	OpMcpClientCatalogContinue,
-	OpMcpClientCatalogPage,
-	OpMcpClientNotification,
-	OpMcpClientRequest,
-	OpMcpClientResult,
-	OpMcpClientRouteResponse,
-	OpMcpClientToolText,
-	OpMcpClientTools,
-	OpMcpServerCompleteResult,
-	OpMcpServerCompleteTool,
-	OpMcpServerDispatch,
-	OpMcpServerError,
-	OpMcpServerHandle,
-	OpMcpServerServeStdio,
-	OpMcpTransportAgentTools,
-	OpMcpTransportCall,
-	OpMcpTransportCallTool,
-	OpMcpTransportClose,
-	OpMcpTransportGetPrompt,
-	OpMcpTransportListPrompts,
-	OpMcpTransportListResources,
-	OpMcpTransportListTools,
-	OpMcpTransportNotify,
-	OpMcpTransportReadResource,
-	OpMcpTransportRequest,
-	OpMcpTransportStart,
-	OpMcpTransportStartHttp,
-	OpMcpTransportStartStdio,
-	OpMemoryAgentTools,
-	OpMemoryClear,
-	OpMemoryCreate,
-	OpMemoryGet,
-	OpMemoryPrompt,
-	OpMemoryRecall,
-	OpMemorySearch,
-	OpMemoryStore,
-	OpMetricsCreate,
-	OpMetricsObserver,
-	OpMetricsOnLifecycle,
-	OpMetricsRecordCall,
-	OpMetricsRecordError,
-	OpMetricsSnapshot,
-	OpModelCacheableText,
-	OpModelCascadeNormalize,
-	OpModelConfig,
-	OpModelDecide,
-	OpModelGenerate,
-	OpModelProviderNormalize,
-	OpModelProviderResolve,
-	OpModelSupportsTemperature,
-	OpOtelBuildSpan,
-	OpOtelExportPayload,
-	OpOtelExporterCreate,
-	OpOtelExporterDescribe,
-	OpOtelExporterObserver,
-	OpOtelExporterOnLifecycle,
-	OpOtelExporterSpans,
-	OpOtelHex,
-	OpOtelLifecycleSpan,
-	OpOtelProject,
-	OpOtelResolveExporter,
-	OpOutputExtractStructuredJson,
-	OpPermissionsCheck,
-	OpPermissionsCheckFileTool,
-	OpPermissionsCheckToolCall,
-	OpPermissionsCreate,
-	OpPermissionsDescribe,
-	OpPermissionsExplainFileTool,
-	OpPermissionsRemove,
-	OpPersistenceAwaitDurableAck,
-	OpPersistenceCreate,
-	OpPersistenceFlush,
-	OpPersistenceInfo,
-	OpPersistenceIntentClaimIrreversible,
-	OpPersistenceIntentGet,
-	OpPersistenceIntentGetByKey,
-	OpPersistenceIntentSave,
-	OpPersistenceIntentUpdate,
-	OpPersistenceLatencySamples,
-	OpPersistencePlanRunSpans,
-	OpPersistenceResolve,
-	OpPersistenceRingBufferStats,
-	OpPersistenceSessionGetMessages,
-	OpPersistenceSessionSaveMessage,
-	OpPersistenceSideEffectFinish,
-	OpPersistenceSideEffectPrepare,
-	OpPersistenceSideEffectResolveStatus,
-	OpPersistenceSnapshotClaimResume,
-	OpPersistenceSnapshotFinishResume,
-	OpPersistenceSnapshotGet,
-	OpPersistenceSnapshotGetResumeClaim,
-	OpPersistenceSnapshotReconcileResume,
-	OpPersistenceSnapshotSave,
-	OpPersistenceSnapshotSaveClaimed,
-	OpPersistenceSpanList,
-	OpPersistenceSpanListAll,
-	OpPersistenceSpanLog,
-	OpPersistenceStepGet,
-	OpPersistenceStepResult,
-	OpPersistenceStepSave,
-	OpPersistenceTelemetry,
-	OpPersistenceTraceFinish,
-	OpPersistenceTraceList,
-	OpPersistenceTraceStart,
-	OpPersistenceWorkflowList,
-	OpPersistenceWorkflowSteps,
-	OpPlanAgentTools,
-	OpPlanCreate,
-	OpPlanMarkdown,
-	OpPlanSteps,
-	OpPlanUpdate,
-	OpPromptAssemble,
-	OpRemoteAgentRun,
-	OpRunnerCheckpointFingerprint,
-	OpRunnerCheckpointGet,
-	OpRunnerCheckpointReconcile,
-	OpRunnerCheckpointValidateControls,
-	OpRunnerOptionsValidate,
-	OpRunnerTranscriptAfterPersistedPrefix,
-	OpRunnerTranscriptNewRunMessages,
-	OpSandboxAssess,
-	OpSandboxCreate,
-	OpSandboxDelete,
-	OpSandboxEditFile,
-	OpSandboxEvalExpression,
-	OpSandboxExecute,
-	OpSandboxGlob,
-	OpSandboxGrep,
-	OpSandboxLs,
-	OpSandboxProcessExecute,
-	OpSandboxProcessFormat,
-	OpSandboxProcessOptions,
-	OpSandboxReadFile,
-	OpSandboxResolve,
-	OpSandboxTools,
-	OpSandboxWasmExecute,
-	OpSandboxWriteFile,
-	OpSchemaMinify,
-	OpSchemaProviderNormalize,
-	OpScratchpadCreate,
-	OpScratchpadExport,
-	OpScratchpadGet,
-	OpScratchpadMerge,
-	OpScratchpadNormalizeEntries,
-	OpScratchpadSet,
-	OpSecurityCheckDomain,
-	OpSecurityFindForgedSecret,
-	OpSecurityMaskerCreate,
-	OpSecurityMaskerHas,
-	OpSecurityMaskerInfo,
-	OpSecurityMaskerMask,
-	OpSecurityMaskerRegister,
-	OpSecurityMaskerRegisterCapability,
-	OpSecurityMaskerResolve,
-	OpSecurityMaskerRevoke,
-	OpSecurityMaskerUnmask,
-	OpSecurityMaskerUnmaskNested,
-	OpSecurityMaskerUnmaskNestedHost,
-	OpSecurityMaskerValid,
-	OpSecuritySanitize,
-	OpServerConfigureWebhooks,
-	OpServerJsonBody,
-	OpServerNotifyWebhook,
-	OpServerResponsePlan,
-	OpServerRoute,
-	OpServerSseFrame,
-	OpServerStreamPlan,
-	OpServerStreamRecord,
-	OpServerValidateBind,
-	OpServerValidateRequest,
-	OpSkillsActivate,
-	OpSkillsActivateStateless,
-	OpSkillsActivationFormat,
-	OpSkillsActivationTransition,
-	OpSkillsActive,
-	OpSkillsAddSearchPath,
-	OpSkillsAgentTools,
-	OpSkillsAttachPrompt,
-	OpSkillsBindTool,
-	OpSkillsCreate,
-	OpSkillsDeactivate,
-	OpSkillsGet,
-	OpSkillsList,
-	OpSkillsListFiles,
-	OpSkillsParseMarkdown,
-	OpSkillsPrompt,
-	OpSkillsReadReference,
-	OpSkillsRegister,
-	OpSkillsRemove,
-	OpSkillsSearch,
-	OpSqliteDsnParse,
-	OpSqlitePathIsMemory,
-	OpStatisticsPercentiles,
-	OpSubagentGuardCheck,
-	OpSubagentTaskFormatReport,
-	OpSubagentTaskNormalize,
-	OpSubagentTaskPrepare,
-	OpSubagentTaskSchema,
-	OpSubagentTaskVirtualizationPlan,
-	OpSubagentTaskVirtualizedReference,
-	OpToolAcceptsSecretPath,
-	OpToolExecutionMetadataNormalize,
-	OpToolNamesValidate,
-	OpToolOpenaiTool,
-	OpToolOperationRequest,
-	OpToolOperationResult,
-	OpToolSchemaFromSignature,
-	OpTraceContextChild,
-	OpTraceContextFormat,
-	OpTraceContextParse,
-	OpTraceContextParseHeaders,
-	OpWebFetchPage,
-	OpWebTools,
-	OpWorkflowApprove,
-	OpWorkflowCallbackStepFinish,
-	OpWorkflowCallbackStepPrepare,
-	OpWorkflowGraphValidate,
-	OpWorkflowPositionsCreate,
-	OpWorkflowPositionsNext,
-	OpWorkflowReconcileClaim,
-	OpWorkflowReject,
-	OpWorkflowRetryPolicy,
-	OpWorkflowRunStep,
-	OpWorkflowStepCacheKey,
-	OpWorkflowStepDecision,
-	OpWorkflowStepInputMatches,
-	OpWorkflowStepKey,
+// allOperations lists every Rust ABI operation.
+var allOperations = []string{
+	opA2aClear,
+	opA2aCreate,
+	opA2aEndpointRegister,
+	opA2aEndpointUnregister,
+	opA2aHistory,
+	opA2aLimits,
+	opA2aMessageAppend,
+	opA2aMessageCreate,
+	opA2aMessageRoute,
+	opA2aMessageSend,
+	opA2aStats,
+	opAbiSchema,
+	opAbiValidate,
+	opAcpCompleteTurn,
+	opAcpCreate,
+	opAcpHandleRpc,
+	opAcpServeRpc,
+	opAcpSessionStatus,
+	opAgentHostRunnerPrepare,
+	opAgentOptionsValidate,
+	opAgentRequestCompose,
+	opAgentRequestPlan,
+	opAgentResumePlan,
+	opAgentRun,
+	opAgentStreamAdvance,
+	opAgentStreamClose,
+	opAgentStreamEvent,
+	opAgentStreamOpen,
+	opAgentStreamResult,
+	opAgentsMdAppend,
+	opAgentsMdAppendPitfall,
+	opAgentsMdCreate,
+	opAgentsMdLoad,
+	opAguiEventSse,
+	opAguiEventValidate,
+	opAguiStreamClose,
+	opAguiStreamCreate,
+	opAguiStreamEmit,
+	opAguiStreamReceive,
+	opApprovalActionsIndex,
+	opApprovalActionsValidate,
+	opApprovalResumeBegin,
+	opApprovalResumeFinish,
+	opApprovalResumeHistory,
+	opApprovalResumeInspect,
+	opApprovalResumePersistReapproval,
+	opApprovalResumeSaveProgress,
+	opApprovalResumeSessionBegin,
+	opApprovalResumeSessionFinish,
+	opApprovalResumeSessionInspect,
+	opApprovalResumeSessionSaveProgress,
+	opApprovalResumeSessionSettle,
+	opApprovalResumeSessionState,
+	opApprovalResumeSettle,
+	opApprovalSnapshotPrepare,
+	opAsyncFleetCancel,
+	opAsyncFleetClose,
+	opAsyncFleetDrain,
+	opAsyncFleetGet,
+	opAsyncFleetLaunch,
+	opAsyncFleetList,
+	opAsyncFleetRegisterSubagent,
+	opAsyncFleetToolAction,
+	opAsyncFleetToolDefinitions,
+	opAsyncJobFormat,
+	opAsyncJobToolDefinitions,
+	opAsyncJobsCallbackResult,
+	opAsyncJobsCancel,
+	opAsyncJobsCancelClaimed,
+	opAsyncJobsClaim,
+	opAsyncJobsComplete,
+	opAsyncJobsCompleteClaimed,
+	opAsyncJobsCreate,
+	opAsyncJobsFail,
+	opAsyncJobsFailClaimed,
+	opAsyncJobsGet,
+	opAsyncJobsLaunch,
+	opAsyncJobsList,
+	opAsyncJobsReconcile,
+	opAsyncJobsRelease,
+	opAsyncJobsRenew,
+	opAsyncJobsToolAction,
+	opAsyncJobsUpdate,
+	opAsyncJobsUpdateClaimed,
+	opBm25Add,
+	opBm25Create,
+	opBm25NumDocs,
+	opBm25Search,
+	opBm25Tokenize,
+	opContextAgentTools,
+	opContextAppend,
+	opContextBlackboardAction,
+	opContextCheckStoragePath,
+	opContextClear,
+	opContextCompactMessages,
+	opContextCreate,
+	opContextDelete,
+	opContextDocumentCompare,
+	opContextDocumentInspect,
+	opContextDocumentRead,
+	opContextDocumentSearch,
+	opContextDocumentStats,
+	opContextFileRead,
+	opContextFileWrite,
+	opContextFormatHostEntries,
+	opContextGet,
+	opContextGrep,
+	opContextHas,
+	opContextList,
+	opContextListFormatted,
+	opContextOffloadOutput,
+	opContextPatch,
+	opContextProject,
+	opContextPrompt,
+	opContextPromptProjection,
+	opContextReadBytes,
+	opContextReadFormatted,
+	opContextReadLines,
+	opContextReplaceLines,
+	opContextSearchFormatted,
+	opContextSection,
+	opContextSections,
+	opContextSet,
+	opContextStorageCreate,
+	opContextToolAction,
+	opControlPlaneStart,
+	opControlPlaneStatus,
+	opControlPlaneStop,
+	opCryptoInfo,
+	opCryptoSha256,
+	opCycleDetectorBeforeTool,
+	opCycleDetectorCreate,
+	opCycleDetectorHistory,
+	opCycleDetectorRecord,
+	opCycleDetectorRecordEvent,
+	opDataBlobCacheStats,
+	opDataBlobClear,
+	opDataBlobClearCache,
+	opDataBlobContains,
+	opDataBlobCreate,
+	opDataBlobDelete,
+	opDataBlobGet,
+	opDataBlobLen,
+	opDataBlobMetadata,
+	opDataBlobPath,
+	opDataBlobPurge,
+	opDataBlobStore,
+	opDataObjectClear,
+	opDataObjectContains,
+	opDataObjectCreate,
+	opDataObjectDelete,
+	opDataObjectGet,
+	opDataObjectGetStr,
+	opDataObjectLen,
+	opDataObjectStore,
+	opDataPolicyCheck,
+	opDataPolicyCreate,
+	opDataPolicyDescribe,
+	opDataPolicyEngineCheck,
+	opDataPolicyEngineSanitize,
+	opDataPolicyEngineUnmask,
+	opDataPolicyNormalizeCallbackResult,
+	opDataPolicyPayloadLength,
+	opDataPolicySanitize,
+	opDataPolicySanitizeNested,
+	opDocumentIndexCompare,
+	opDocumentIndexCreate,
+	opDocumentIndexInspect,
+	opDocumentIndexRead,
+	opDocumentIndexSearch,
+	opDocumentIndexStats,
+	opEnvFingerprint,
+	opEnvVerify,
+	opEvalAggregate,
+	opEvalAggregateByTag,
+	opEvalAssert,
+	opEvalCase,
+	opEvalCaseId,
+	opEvalDiff,
+	opEvalFormatScoreboard,
+	opEvalNormalizeConcurrency,
+	opEvalParseJsonl,
+	opEvalQualityGate,
+	opEvalReplayArtifact,
+	opEvalRunClaim,
+	opEvalRunFinish,
+	opEvalRunGet,
+	opEvalRunList,
+	opEvalRunPrepare,
+	opEvalRunRecordCase,
+	opEvalRunRelease,
+	opEvalRunSave,
+	opEvalRunSaveClaimed,
+	opEvalSuite,
+	opEvalValidateCases,
+	opEventsAgentTools,
+	opEventsCallbackFailure,
+	opEventsCallbackPlan,
+	opEventsCallbackRegister,
+	opEventsCallbackUnregister,
+	opEventsClearFailures,
+	opEventsClearHistory,
+	opEventsCreate,
+	opEventsDurableMailboxAck,
+	opEventsDurableMailboxClaim,
+	opEventsDurableMailboxClose,
+	opEventsDurableMailboxOpen,
+	opEventsDurableMailboxPop,
+	opEventsDurableMailboxSend,
+	opEventsDurableMailboxStats,
+	opEventsFailures,
+	opEventsHistory,
+	opEventsInbox,
+	opEventsMailboxCreate,
+	opEventsMailboxDeliveryGaps,
+	opEventsMailboxPop,
+	opEventsMailboxSend,
+	opEventsMailboxStats,
+	opEventsMailboxTelemetryTags,
+	opEventsMatchesTopic,
+	opEventsPoll,
+	opEventsPublish,
+	opEventsPublishBatch,
+	opEventsRecordFailure,
+	opEventsSubscribe,
+	opEventsToolAction,
+	opEventsUnsubscribe,
+	opGuardrailCheck,
+	opGuardrailCheckAll,
+	opGuardrailCreate,
+	opHandleClose,
+	opHostBlockingCallInAsyncContext,
+	opHostHandlersAdd,
+	opHttpServerAddress,
+	opHttpServerStart,
+	opHttpServerStop,
+	opIdGenerate,
+	opMcpClientCatalog,
+	opMcpClientCatalogContinue,
+	opMcpClientCatalogPage,
+	opMcpClientNotification,
+	opMcpClientRequest,
+	opMcpClientResult,
+	opMcpClientRouteResponse,
+	opMcpClientToolText,
+	opMcpClientTools,
+	opMcpServerCompleteResult,
+	opMcpServerCompleteTool,
+	opMcpServerDispatch,
+	opMcpServerError,
+	opMcpServerHandle,
+	opMcpServerServeStdio,
+	opMcpTransportAgentTools,
+	opMcpTransportCall,
+	opMcpTransportCallTool,
+	opMcpTransportClose,
+	opMcpTransportGetPrompt,
+	opMcpTransportListPrompts,
+	opMcpTransportListResources,
+	opMcpTransportListTools,
+	opMcpTransportNotify,
+	opMcpTransportReadResource,
+	opMcpTransportRequest,
+	opMcpTransportStart,
+	opMcpTransportStartHttp,
+	opMcpTransportStartStdio,
+	opMemoryAgentTools,
+	opMemoryClear,
+	opMemoryCreate,
+	opMemoryGet,
+	opMemoryPrompt,
+	opMemoryRecall,
+	opMemorySearch,
+	opMemoryStore,
+	opMetricsCreate,
+	opMetricsObserver,
+	opMetricsOnLifecycle,
+	opMetricsRecordCall,
+	opMetricsRecordError,
+	opMetricsSnapshot,
+	opModelCacheableText,
+	opModelCascadeNormalize,
+	opModelConfig,
+	opModelDecide,
+	opModelGenerate,
+	opModelProviderNormalize,
+	opModelProviderResolve,
+	opModelSupportsTemperature,
+	opOtelBuildSpan,
+	opOtelExportPayload,
+	opOtelExporterCreate,
+	opOtelExporterDescribe,
+	opOtelExporterObserver,
+	opOtelExporterOnLifecycle,
+	opOtelExporterSpans,
+	opOtelHex,
+	opOtelLifecycleSpan,
+	opOtelProject,
+	opOtelResolveExporter,
+	opOutputExtractStructuredJson,
+	opPermissionsCheck,
+	opPermissionsCheckFileTool,
+	opPermissionsCheckToolCall,
+	opPermissionsCreate,
+	opPermissionsDescribe,
+	opPermissionsExplainFileTool,
+	opPermissionsRemove,
+	opPersistenceAwaitDurableAck,
+	opPersistenceCreate,
+	opPersistenceFlush,
+	opPersistenceInfo,
+	opPersistenceIntentClaimIrreversible,
+	opPersistenceIntentGet,
+	opPersistenceIntentGetByKey,
+	opPersistenceIntentSave,
+	opPersistenceIntentUpdate,
+	opPersistenceLatencySamples,
+	opPersistencePlanRunSpans,
+	opPersistenceResolve,
+	opPersistenceRingBufferStats,
+	opPersistenceSessionGetMessages,
+	opPersistenceSessionSaveMessage,
+	opPersistenceSideEffectFinish,
+	opPersistenceSideEffectPrepare,
+	opPersistenceSideEffectResolveStatus,
+	opPersistenceSnapshotClaimResume,
+	opPersistenceSnapshotFinishResume,
+	opPersistenceSnapshotGet,
+	opPersistenceSnapshotGetResumeClaim,
+	opPersistenceSnapshotReconcileResume,
+	opPersistenceSnapshotSave,
+	opPersistenceSnapshotSaveClaimed,
+	opPersistenceSpanList,
+	opPersistenceSpanListAll,
+	opPersistenceSpanLog,
+	opPersistenceStepGet,
+	opPersistenceStepResult,
+	opPersistenceStepSave,
+	opPersistenceTelemetry,
+	opPersistenceTraceFinish,
+	opPersistenceTraceList,
+	opPersistenceTraceStart,
+	opPersistenceWorkflowList,
+	opPersistenceWorkflowSteps,
+	opPlanAgentTools,
+	opPlanCreate,
+	opPlanMarkdown,
+	opPlanSteps,
+	opPlanUpdate,
+	opPromptAssemble,
+	opRemoteAgentRun,
+	opRunnerCheckpointFingerprint,
+	opRunnerCheckpointGet,
+	opRunnerCheckpointReconcile,
+	opRunnerCheckpointValidateControls,
+	opRunnerOptionsValidate,
+	opRunnerTranscriptAfterPersistedPrefix,
+	opRunnerTranscriptNewRunMessages,
+	opSandboxAssess,
+	opSandboxCreate,
+	opSandboxDelete,
+	opSandboxEditFile,
+	opSandboxEvalExpression,
+	opSandboxExecute,
+	opSandboxGlob,
+	opSandboxGrep,
+	opSandboxLs,
+	opSandboxProcessExecute,
+	opSandboxProcessFormat,
+	opSandboxProcessOptions,
+	opSandboxReadFile,
+	opSandboxResolve,
+	opSandboxTools,
+	opSandboxWasmExecute,
+	opSandboxWriteFile,
+	opSchemaMinify,
+	opSchemaProviderNormalize,
+	opScratchpadCreate,
+	opScratchpadExport,
+	opScratchpadGet,
+	opScratchpadMerge,
+	opScratchpadNormalizeEntries,
+	opScratchpadSet,
+	opSecurityCheckDomain,
+	opSecurityFindForgedSecret,
+	opSecurityMaskerCreate,
+	opSecurityMaskerHas,
+	opSecurityMaskerInfo,
+	opSecurityMaskerMask,
+	opSecurityMaskerRegister,
+	opSecurityMaskerRegisterCapability,
+	opSecurityMaskerResolve,
+	opSecurityMaskerRevoke,
+	opSecurityMaskerUnmask,
+	opSecurityMaskerUnmaskNested,
+	opSecurityMaskerUnmaskNestedHost,
+	opSecurityMaskerValid,
+	opSecuritySanitize,
+	opServerConfigureWebhooks,
+	opServerJsonBody,
+	opServerNotifyWebhook,
+	opServerResponsePlan,
+	opServerRoute,
+	opServerSseFrame,
+	opServerStreamPlan,
+	opServerStreamRecord,
+	opServerValidateBind,
+	opServerValidateRequest,
+	opSkillsActivate,
+	opSkillsActivateStateless,
+	opSkillsActivationFormat,
+	opSkillsActivationTransition,
+	opSkillsActive,
+	opSkillsAddSearchPath,
+	opSkillsAgentTools,
+	opSkillsAttachPrompt,
+	opSkillsBindTool,
+	opSkillsCreate,
+	opSkillsDeactivate,
+	opSkillsGet,
+	opSkillsList,
+	opSkillsListFiles,
+	opSkillsParseMarkdown,
+	opSkillsPrompt,
+	opSkillsReadReference,
+	opSkillsRegister,
+	opSkillsRemove,
+	opSkillsSearch,
+	opSqliteDsnParse,
+	opSqlitePathIsMemory,
+	opStatisticsPercentiles,
+	opSubagentDefinitionNormalize,
+	opSubagentGuardCheck,
+	opSubagentTaskFormatReport,
+	opSubagentTaskNormalize,
+	opSubagentTaskPrepare,
+	opSubagentTaskSchema,
+	opSubagentTaskVirtualizationPlan,
+	opSubagentTaskVirtualizedReference,
+	opToolAcceptsSecretPath,
+	opToolExecutionMetadataNormalize,
+	opToolFromDescriptors,
+	opToolNamesValidate,
+	opToolOpenaiTool,
+	opToolOperationRequest,
+	opToolOperationResult,
+	opToolSchemaFromSignature,
+	opTraceContextChild,
+	opTraceContextFormat,
+	opTraceContextParse,
+	opTraceContextParseHeaders,
+	opWebFetchPage,
+	opWebTools,
+	opWorkflowApprove,
+	opWorkflowCallbackStepFinish,
+	opWorkflowCallbackStepPrepare,
+	opWorkflowGraphValidate,
+	opWorkflowPositionsCreate,
+	opWorkflowPositionsNext,
+	opWorkflowReconcileClaim,
+	opWorkflowReject,
+	opWorkflowRetryPolicy,
+	opWorkflowRunStep,
+	opWorkflowStepCacheKey,
+	opWorkflowStepDecision,
+	opWorkflowStepInputMatches,
+	opWorkflowStepKey,
 }
 
-// NeedsSchema lists operations whose request/response Rust has not yet specified; their methods are untyped.
-var NeedsSchema = []string{}
+// needsSchema lists operations whose request/response Rust has not yet specified; their methods are untyped.
+var needsSchema = []string{}

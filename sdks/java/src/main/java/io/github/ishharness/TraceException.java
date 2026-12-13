@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) trace_error (crates/ish-core/schemas/error-codes.json). agent.run: a trace could not be recorded. details: kind='trace', message. */
+/** The failure of error code(s) trace_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a trace could not be recorded. details: kind='trace', message. */
 public final class TraceException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -28,7 +28,7 @@ public final class TraceException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

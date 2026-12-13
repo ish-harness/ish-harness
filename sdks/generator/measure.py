@@ -36,7 +36,7 @@ def main():
     spec.loader.exec_module(budget)
     go = ROOT / "sdks/go"
     rows = {
-        "kernel (hand-written Go, shipping)": count(files("sdks/go/kernel", ".go"), ("//",)),
+        "kernel (hand-written Go, shipping)": count(files("sdks/go/internal/kernel", ".go"), ("//",)),
         "generator templates + logic (hand-written Python)": count([ROOT / "sdks/generator/generate.py"], ("#",)),
         "generated native/ Go": count(files("sdks/go/native", ".go"), ("//",)),
         "generated native/ C (bridge.c + bridge.h)": count([go / "native/bridge.c", go / "native/bridge.h"], ("/*", "*", "//")),

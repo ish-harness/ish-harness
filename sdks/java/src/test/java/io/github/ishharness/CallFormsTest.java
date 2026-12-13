@@ -22,41 +22,58 @@ class CallFormsTest {
     return schema;
   }
 
-  private static IshClient.AgentRequest echoRun(IshClient.AgentTool echo) {
+  private static IshClient.AgentRequest echoRun(IshClient.Tool echo) {
     AtomicInteger calls = new AtomicInteger();
-    return new IshClient.AgentRequest("go").addTool(echo).modelProvider(model -> calls.getAndIncrement() == 0
-        ? MockModelSupport.toolCall("echo", Map.of("value", "x")) : MockModelSupport.finalAnswer("done"));
+    return new IshClient.AgentRequest("go").addTool(echo).modelProvider(JsonModels.json(model -> calls.getAndIncrement() == 0
+        ? MockModelSupport.toolCall("echo", Map.of("value", "x")) : MockModelSupport.finalAnswer("done")));
   }
 
-  private static IshClient.AgentTool pendingEcho() {
-    return IshClient.AgentTool.ofAsync("echo", "Echo", parameters(),
-        arguments -> CompletableFuture.supplyAsync(() -> "echo:ok", CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS)));
+  private static IshClient.Tool pendingEcho() {
+    return new IshClient.Tool("echo").description("Echo").parameters(parameters()).executeAsync(arguments -> CompletableFuture.supplyAsync(() -> "echo:ok", CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS)));
   }
 
   @Test
   void aPendingAsyncToolFailsABlockingRunWithRustsCodeAndIsAwaitedByTheAsyncForm() throws Exception {
-    try (IshClient ish = IshClient.load()) {
+    try (IshClient ish = new IshClient()) {
       AsyncHandlerInSyncCallException refused = assertThrows(AsyncHandlerInSyncCallException.class, () -> ish.run(echoRun(pendingEcho())));
       assertEquals("async_handler_in_sync_call", refused.code());
       assertEquals("done", ish.runAsync(echoRun(pendingEcho())).get().path("content").asText());
-      List<JsonNode> events = new CopyOnWriteArrayList<>();
-      assertThrows(AsyncHandlerInSyncCallException.class, () -> ish.stream(echoRun(pendingEcho()), events::add));
-      assertEquals("done", ish.streamAsync(echoRun(pendingEcho()), events::add).get().path("content").asText());
+      List<StreamEvent> events = new CopyOnWriteArrayList<>();
+      assertThrows(AsyncHandlerInSyncCallException.class, () -> ish.streamTo(echoRun(pendingEcho()), events::add));
+      assertEquals("done", ish.streamToAsync(echoRun(pendingEcho()), events::add).get().path("content").asText());
       // A stage already complete when the callback returns is a synchronous answer.
-      var completed = IshClient.AgentTool.ofAsync("echo", "Echo", parameters(), arguments -> CompletableFuture.completedFuture("echo:ok"));
+      var completed = new IshClient.Tool("echo").description("Echo").parameters(parameters()).executeAsync(arguments -> CompletableFuture.completedFuture("echo:ok"));
       assertEquals("done", ish.run(echoRun(completed)).path("content").asText());
     }
   }
 
   @Test
+  void aBlockingRunRefusesAPendingAsyncToolWithoutCancellingAnyToken() throws Exception {
+    try (IshClient ish = new IshClient(); var caller = new IshClient.CancellationToken()) {
+      CompletableFuture<IshClient.CancellationToken> toolToken = new CompletableFuture<>();
+      CompletableFuture<Object> release = new CompletableFuture<>();
+      var pending = new IshClient.Tool("echo").description("Echo").parameters(parameters())
+          .executeAsync((IshClient.CancellableAsyncToolHandler) (arguments, token) -> {
+            toolToken.complete(token);
+            return release;
+          });
+      AsyncHandlerInSyncCallException refused = assertThrows(AsyncHandlerInSyncCallException.class, () -> ish.run(echoRun(pending), caller));
+      assertEquals("async_handler_in_sync_call", refused.code());
+      assertFalse(caller.isCancelled(), "the refusal cancelled the caller's token");
+      assertFalse(toolToken.get(30, TimeUnit.SECONDS).isCancelled(), "the refusal cancelled the tool's token");
+      release.complete("late");
+    }
+  }
+
+  @Test
   void aPendingAsyncPolicyFailsABlockingRunAndEveryPolicyKindHasBothForms() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      var echo = IshClient.AgentTool.of("echo", "Echo", parameters(), arguments -> "echo:ok");
+    try (IshClient ish = new IshClient()) {
+      var echo = new IshClient.Tool("echo").description("Echo").parameters(parameters()).execute(arguments -> "echo:ok");
       IshClient.PolicyEvaluator allow = request -> true;
       IshClient.PolicyEvaluator allowNow = request -> CompletableFuture.completedFuture(true);
       assertEquals("done", ish.runWithPolicy(echoRun(echo), allowNow).path("content").asText());
       assertEquals("done", ish.runWithPolicyAsync(echoRun(echo), allow).get().path("content").asText());
-      List<JsonNode> events = new CopyOnWriteArrayList<>();
+      List<StreamEvent> events = new CopyOnWriteArrayList<>();
       assertEquals("done", ish.streamWithPolicy(echoRun(echo), events::add, allowNow).path("content").asText());
       assertEquals("done", ish.streamWithPolicyAsync(echoRun(echo), events::add, allow).get().path("content").asText());
       IshClient.PolicyEvaluator later = request -> CompletableFuture.supplyAsync(() -> true, CompletableFuture.delayedExecutor(50, TimeUnit.MILLISECONDS));
@@ -68,8 +85,8 @@ class CallFormsTest {
 
   @Test
   void agentRunTakesACancellationTokenInBothForms() throws Exception {
-    try (IshClient ish = IshClient.load()) {
-      var echo = IshClient.AgentTool.of("echo", "Echo", parameters(), arguments -> "echo:ok");
+    try (IshClient ish = new IshClient()) {
+      var echo = new IshClient.Tool("echo").description("Echo").parameters(parameters()).execute(arguments -> "echo:ok");
       try (var live = new IshClient.CancellationToken()) {
         assertEquals("done", new Agent(ish, echoRun(echo)).run("go", live).path("content").asText());
         assertEquals("done", new Agent(ish, echoRun(echo)).runAsync(live).toCompletableFuture().get().path("content").asText());
@@ -84,11 +101,11 @@ class CallFormsTest {
 
   @Test
   void toolsWorkflowsAndSubagentsRegisterAsListsOrOneAtATime() {
-    var echo = IshClient.AgentTool.of("echo", "Echo", parameters(), arguments -> "echo:ok");
-    var lookup = IshClient.AgentTool.ofAsync("lookup", "Look up", parameters(), arguments -> CompletableFuture.completedFuture("lookup:ok"))
-        .options(new IshClient.AgentToolOptions().readOnly(true));
-    var publish = IshClient.AgentTool.of("publish", "Publish", parameters(), (arguments, token) -> "publish:ok");
-    var helper = new IshClient.AgentSubagent("helper", "Help.").description("Helps");
+    var echo = new IshClient.Tool("echo").description("Echo").parameters(parameters()).execute(arguments -> "echo:ok");
+    var lookup = new IshClient.Tool("lookup").description("Look up").parameters(parameters()).executeAsync(arguments -> CompletableFuture.completedFuture("lookup:ok"))
+        .readOnly(true);
+    var publish = new IshClient.Tool("publish").description("Publish").parameters(parameters()).execute((arguments, token) -> "publish:ok");
+    var helper = new IshClient.SubagentDefinition("helper").instructions("Help.").description("Helps");
     JsonNode lists = new IshClient.AgentRequest("go").addTools(List.of(echo, lookup)).addWorkflows(List.of(publish)).addSubagents(List.of(helper)).toJson();
     JsonNode single = new IshClient.AgentRequest("go").addTool(echo).addTool(lookup).addWorkflow(publish).addSubagent(helper).toJson();
     assertEquals(lists, single);

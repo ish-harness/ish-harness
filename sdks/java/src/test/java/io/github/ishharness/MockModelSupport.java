@@ -51,10 +51,10 @@ final class MockModelSupport {
     List<JsonNode> seen = new ArrayList<>();
     AtomicInteger turn = new AtomicInteger();
     request.modelProvider(
-        modelRequest -> {
+        JsonModels.json(modelRequest -> {
           seen.add(modelRequest.deepCopy());
           return script.apply(turn.getAndIncrement());
-        });
+        }));
     return new Run(ish.run(request), seen);
   }
 }

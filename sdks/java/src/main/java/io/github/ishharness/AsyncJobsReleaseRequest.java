@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param claimToken the claim_token member
+ * @param handle the handle member
+ * @param jobId the job_id member
+ * @param workerId the worker_id member
+ */
 public record AsyncJobsReleaseRequest(
     @JsonProperty("claim_token") @JsonInclude(JsonInclude.Include.ALWAYS) String claimToken,
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("job_id") @JsonInclude(JsonInclude.Include.ALWAYS) String jobId,
     @JsonProperty("worker_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workerId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.claimToken = claimToken;
@@ -34,26 +49,57 @@ public record AsyncJobsReleaseRequest(
     private String jobId = "";
     private String workerId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets claimToken.
+     *
+     * @param value the claim_token member
+     * @return this builder
+     */
     public Builder claimToken(String value) {
       this.claimToken = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets jobId.
+     *
+     * @param value the job_id member
+     * @return this builder
+     */
     public Builder jobId(String value) {
       this.jobId = value;
       return this;
     }
 
+    /**
+     * Sets workerId.
+     *
+     * @param value the worker_id member
+     * @return this builder
+     */
     public Builder workerId(String value) {
       this.workerId = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsReleaseRequest.
+     *
+     * @return the value
+     */
     public AsyncJobsReleaseRequest build() {
       return new AsyncJobsReleaseRequest(claimToken, handle, jobId, workerId);
     }

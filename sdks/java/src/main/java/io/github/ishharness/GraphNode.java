@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param compensate Handler name called to undo this node when compensate_on_failure is set.
+ * @param handler Host handler name Rust calls for this node.
+ * @param id the id member
+ * @param itemsPath Dotted state path of the items a map_fan_out node maps over.
+ * @param join Marks the join node of a parallel fan-out.
+ * @param kind the kind member (optional)
+ * @param maxConcurrency the max_concurrency member (optional)
+ * @param maxVisits the max_visits member (optional)
+ * @param outputKey State key that receives a map_fan_out result.
+ * @param requiresApproval the requires_approval member (optional)
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record GraphNode(
     @JsonProperty("compensate") @JsonInclude(JsonInclude.Include.NON_NULL) String compensate,
@@ -19,12 +32,20 @@ public record GraphNode(
     @JsonProperty("output_key") @JsonInclude(JsonInclude.Include.NON_NULL) String outputKey,
     @JsonProperty("requires_approval") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean requiresApproval
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.compensate = compensate;
@@ -53,56 +74,123 @@ public record GraphNode(
     private String outputKey;
     private Boolean requiresApproval;
 
+    private Builder() {}
+
+    /**
+     * Sets compensate.
+     *
+     * @param value Handler name called to undo this node when compensate_on_failure is set.
+     * @return this builder
+     */
     public Builder compensate(String value) {
       this.compensate = value;
       return this;
     }
 
+    /**
+     * Sets handler.
+     *
+     * @param value Host handler name Rust calls for this node.
+     * @return this builder
+     */
     public Builder handler(String value) {
       this.handler = value;
       return this;
     }
 
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(String value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets itemsPath.
+     *
+     * @param value Dotted state path of the items a map_fan_out node maps over.
+     * @return this builder
+     */
     public Builder itemsPath(String value) {
       this.itemsPath = value;
       return this;
     }
 
+    /**
+     * Sets join.
+     *
+     * @param value Marks the join node of a parallel fan-out.
+     * @return this builder
+     */
     public Builder join(Boolean value) {
       this.join = value;
       return this;
     }
 
+    /**
+     * Sets kind.
+     *
+     * @param value the kind member (optional)
+     * @return this builder
+     */
     public Builder kind(GraphNodeKind value) {
       this.kind = value;
       return this;
     }
 
+    /**
+     * Sets maxConcurrency.
+     *
+     * @param value the max_concurrency member (optional)
+     * @return this builder
+     */
     public Builder maxConcurrency(Long value) {
       this.maxConcurrency = value;
       return this;
     }
 
+    /**
+     * Sets maxVisits.
+     *
+     * @param value the max_visits member (optional)
+     * @return this builder
+     */
     public Builder maxVisits(Long value) {
       this.maxVisits = value;
       return this;
     }
 
+    /**
+     * Sets outputKey.
+     *
+     * @param value State key that receives a map_fan_out result.
+     * @return this builder
+     */
     public Builder outputKey(String value) {
       this.outputKey = value;
       return this;
     }
 
+    /**
+     * Sets requiresApproval.
+     *
+     * @param value the requires_approval member (optional)
+     * @return this builder
+     */
     public Builder requiresApproval(Boolean value) {
       this.requiresApproval = value;
       return this;
     }
 
+    /**
+     * Builds the GraphNode.
+     *
+     * @return the value
+     */
     public GraphNode build() {
       return new GraphNode(compensate, handler, id, itemsPath, join, kind, maxConcurrency, maxVisits, outputKey, requiresApproval);
     }

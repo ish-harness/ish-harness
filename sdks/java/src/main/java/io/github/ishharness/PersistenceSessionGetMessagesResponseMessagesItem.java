@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param content the content member
+ * @param name the name member
+ * @param role the role member
+ * @param toolCallId the tool_call_id member
+ * @param toolCalls the tool_calls member
+ * @param toolCallsText The stored tool_calls text verbatim
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceSessionGetMessagesResponseMessagesItem(
     @JsonProperty("content") @JsonInclude(JsonInclude.Include.ALWAYS) String content,
@@ -15,12 +24,20 @@ public record PersistenceSessionGetMessagesResponseMessagesItem(
     @JsonProperty("tool_calls") @JsonInclude(JsonInclude.Include.ALWAYS) Object toolCalls,
     @JsonProperty("tool_calls_text") @JsonInclude(JsonInclude.Include.NON_NULL) String toolCallsText
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.content = content;
@@ -41,36 +58,79 @@ public record PersistenceSessionGetMessagesResponseMessagesItem(
     private Object toolCalls;
     private String toolCallsText;
 
+    private Builder() {}
+
+    /**
+     * Sets content.
+     *
+     * @param value the content member
+     * @return this builder
+     */
     public Builder content(String value) {
       this.content = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets role.
+     *
+     * @param value the role member
+     * @return this builder
+     */
     public Builder role(String value) {
       this.role = value;
       return this;
     }
 
+    /**
+     * Sets toolCallId.
+     *
+     * @param value the tool_call_id member
+     * @return this builder
+     */
     public Builder toolCallId(String value) {
       this.toolCallId = value;
       return this;
     }
 
+    /**
+     * Sets toolCalls.
+     *
+     * @param value the tool_calls member
+     * @return this builder
+     */
     public Builder toolCalls(Object value) {
       this.toolCalls = value;
       return this;
     }
 
+    /**
+     * Sets toolCallsText.
+     *
+     * @param value The stored tool_calls text verbatim
+     * @return this builder
+     */
     public Builder toolCallsText(String value) {
       this.toolCallsText = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceSessionGetMessagesResponseMessagesItem.
+     *
+     * @return the value
+     */
     public PersistenceSessionGetMessagesResponseMessagesItem build() {
       return new PersistenceSessionGetMessagesResponseMessagesItem(content, name, role, toolCallId, toolCalls, toolCallsText);
     }

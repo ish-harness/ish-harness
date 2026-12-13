@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param stepCount the step_count member
+ * @param workflowId the workflow_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceWorkflowListResponseWorkflowsItem(
     @JsonProperty("step_count") @JsonInclude(JsonInclude.Include.ALWAYS) Long stepCount,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workflowId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.stepCount = stepCount;
@@ -29,16 +42,35 @@ public record PersistenceWorkflowListResponseWorkflowsItem(
     private Long stepCount;
     private String workflowId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets stepCount.
+     *
+     * @param value the step_count member
+     * @return this builder
+     */
     public Builder stepCount(Long value) {
       this.stepCount = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceWorkflowListResponseWorkflowsItem.
+     *
+     * @return the value
+     */
     public PersistenceWorkflowListResponseWorkflowsItem build() {
       return new PersistenceWorkflowListResponseWorkflowsItem(stepCount, workflowId);
     }

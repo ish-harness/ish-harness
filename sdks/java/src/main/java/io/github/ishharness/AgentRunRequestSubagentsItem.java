@@ -5,7 +5,20 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param description the description member (optional)
+ * @param instructions the instructions member (optional)
+ * @param maxDepth the max_depth member (optional)
+ * @param maxTurns the max_turns member (optional)
+ * @param model Optional child provider/model configuration; omitted children inherit the parent model.
+ * @param name the name member
+ * @param passByReference the pass_by_reference member (optional)
+ * @param returnDirect Return this child result directly when it is the only configured child.
+ * @param subagents the subagents member (optional)
+ * @param tools the tools member (optional)
+ */
 public record AgentRunRequestSubagentsItem(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.NON_NULL) String description,
     @JsonProperty("instructions") @JsonInclude(JsonInclude.Include.NON_NULL) String instructions,
@@ -18,12 +31,20 @@ public record AgentRunRequestSubagentsItem(
     @JsonProperty("subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> subagents,
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> tools
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -52,56 +73,123 @@ public record AgentRunRequestSubagentsItem(
     private List<Map<String, Object>> subagents;
     private List<String> tools;
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value the description member (optional)
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets instructions.
+     *
+     * @param value the instructions member (optional)
+     * @return this builder
+     */
     public Builder instructions(String value) {
       this.instructions = value;
       return this;
     }
 
+    /**
+     * Sets maxDepth.
+     *
+     * @param value the max_depth member (optional)
+     * @return this builder
+     */
     public Builder maxDepth(Long value) {
       this.maxDepth = value;
       return this;
     }
 
+    /**
+     * Sets maxTurns.
+     *
+     * @param value the max_turns member (optional)
+     * @return this builder
+     */
     public Builder maxTurns(Long value) {
       this.maxTurns = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value Optional child provider/model configuration; omitted children inherit the parent model.
+     * @return this builder
+     */
     public Builder model(Map<String, Object> value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets passByReference.
+     *
+     * @param value the pass_by_reference member (optional)
+     * @return this builder
+     */
     public Builder passByReference(Boolean value) {
       this.passByReference = value;
       return this;
     }
 
+    /**
+     * Sets returnDirect.
+     *
+     * @param value Return this child result directly when it is the only configured child.
+     * @return this builder
+     */
     public Builder returnDirect(Boolean value) {
       this.returnDirect = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value the subagents member (optional)
+     * @return this builder
+     */
     public Builder subagents(List<Map<String, Object>> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value the tools member (optional)
+     * @return this builder
+     */
     public Builder tools(List<String> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Builds the AgentRunRequestSubagentsItem.
+     *
+     * @return the value
+     */
     public AgentRunRequestSubagentsItem build() {
       return new AgentRunRequestSubagentsItem(description, instructions, maxDepth, maxTurns, model, name, passByReference, returnDirect, subagents, tools);
     }

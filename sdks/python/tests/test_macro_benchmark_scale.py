@@ -1,9 +1,11 @@
+from ish import AgentRequest
 import asyncio
 import os
 import time
 from pathlib import Path
 from types import MappingProxyType
 import pytest
+from mock_model import host_model, host_of, with_request
 
 from ish import (
     Agent,
@@ -99,7 +101,7 @@ async def test_parallel_fanout_macro_benchmark_32_workers():
         return f"AUDIT_CLEAN: worker {worker_id} analyzed {assigned_service}"
 
     class FanoutSpecialistModel(ModelProvider):
-        async def generate(self, messages, tools=None, on_chunk=None) -> ModelResponse:
+        async def generate_async(self, messages, tools=None, chunks=None) -> ModelResponse:
             user_text = next((m.content for m in messages if m.role == "user"), "")
             wid = int(user_text.split("WORKER_ID=")[1].split()[0])
             tool_msgs = [m for m in messages if m.role == "tool"]
@@ -118,12 +120,12 @@ async def test_parallel_fanout_macro_benchmark_32_workers():
                 )
             return ModelResponse(content=f"specialist_finished_{wid}", tool_calls=[])
 
-    specialist = Agent(
-        name="code_security_specialist",
+    specialist = host_of(Agent(request=AgentRequest(
+        agent_name="code_security_specialist",
         instructions="Analyze codebase slices for architecture and security compliance.",
         tools=[ast_security_analyzer],
-        model=FanoutSpecialistModel(),
-    )
+        model_provider=host_model(FanoutSpecialistModel()),
+    )))
 
     # Provide the massive manifest into the specialist's inherited register
     specialist.runner.inherited_source_data = {"code_manifest": full_manifest}
@@ -190,7 +192,7 @@ async def test_sqlite_wal_heavy_contention_32_concurrent_writers(tmp_path: Path)
                 "trace_id": trace_id,
                 "step_index": spans_per_writer,
                 "status": "paused",
-                "history": [ChatMessage(role="user", content=f"Burst prompt {writer_id}").model_dump()],
+                "history": [dict(ChatMessage(role="user", content=f"Burst prompt {writer_id}"))],
                 "environment_state": {"writer": writer_id},
             },
         )
@@ -338,7 +340,7 @@ async def test_50_concurrent_subagents_macro_payload_isolation_and_immutability(
         return f"worker_{worker_id}_verified"
 
     class MacroConcurrentModel(ModelProvider):
-        async def generate(self, messages, tools=None, on_chunk=None) -> ModelResponse:
+        async def generate_async(self, messages, tools=None, chunks=None) -> ModelResponse:
             user_text = next((m.content for m in messages if m.role == "user"), "")
             wid = int(user_text.split("WORKER_ID=")[1].split()[0])
             tool_msgs = [m for m in messages if m.role == "tool"]
@@ -357,16 +359,16 @@ async def test_50_concurrent_subagents_macro_payload_isolation_and_immutability(
                 )
             return ModelResponse(content=f"worker_complete_{wid}", tool_calls=[])
 
-    shared_agent = Agent(
-        name="shared_macro_agent",
+    shared_agent = host_of(Agent(request=AgentRequest(
+        agent_name="shared_macro_agent",
         tools=[process_macro_slice],
-        model=MacroConcurrentModel(),
-    )
+        model_provider=host_model(MacroConcurrentModel()),
+    )))
     shared_agent.runner.inherited_source_data = {"macro_manifest": full_manifest}
 
     results = await asyncio.gather(
         *(
-            shared_agent.run_async(f"WORKER_ID={i} process", worker_id=i)
+            with_request(shared_agent, worker_id=i).run_async(f"WORKER_ID={i} process")
             for i in range(num_workers)
         )
     )

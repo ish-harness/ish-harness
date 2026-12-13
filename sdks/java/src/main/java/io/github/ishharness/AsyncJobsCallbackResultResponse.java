@@ -5,19 +5,33 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param job the job member
+ * @param status the status member
+ * @param updated the updated member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncJobsCallbackResultResponse(
     @JsonProperty("job") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> job,
     @JsonProperty("status") @JsonInclude(JsonInclude.Include.ALWAYS) AsyncJobsCallbackResultResponseStatus status,
     @JsonProperty("updated") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean updated
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.job = job;
@@ -32,21 +46,46 @@ public record AsyncJobsCallbackResultResponse(
     private AsyncJobsCallbackResultResponseStatus status;
     private Boolean updated;
 
+    private Builder() {}
+
+    /**
+     * Sets job.
+     *
+     * @param value the job member
+     * @return this builder
+     */
     public Builder job(Map<String, Object> value) {
       this.job = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(AsyncJobsCallbackResultResponseStatus value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets updated.
+     *
+     * @param value the updated member
+     * @return this builder
+     */
     public Builder updated(Boolean value) {
       this.updated = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsCallbackResultResponse.
+     *
+     * @return the value
+     */
     public AsyncJobsCallbackResultResponse build() {
       return new AsyncJobsCallbackResultResponse(job, status, updated);
     }

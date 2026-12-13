@@ -5,7 +5,17 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param created false when handle named an existing store
+ * @param dbPath The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.
+ * @param handle the handle member
+ * @param memory Whether the store is in memory (wal_mode Memory)
+ * @param sqliteBusyTimeoutMs SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
+ * @param sqliteSynchronous SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
+ * @param walMode the wal_mode member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceResolveResponse(
     @JsonProperty("created") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean created,
@@ -16,18 +26,20 @@ public record PersistenceResolveResponse(
     @JsonProperty("sqlite_synchronous") @JsonInclude(JsonInclude.Include.NON_NULL) String sqliteSynchronous,
     @JsonProperty("wal_mode") @JsonInclude(JsonInclude.Include.ALWAYS) PersistenceResolveResponseWalMode walMode
 ) {
-  /** {@code sqliteBusyTimeoutMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration sqliteBusyTimeoutDuration() {
-    return sqliteBusyTimeoutMs == null ? null : java.time.Duration.ofMillis(sqliteBusyTimeoutMs);
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.created = created;
@@ -50,41 +62,90 @@ public record PersistenceResolveResponse(
     private String sqliteSynchronous;
     private PersistenceResolveResponseWalMode walMode;
 
+    private Builder() {}
+
+    /**
+     * Sets created.
+     *
+     * @param value false when handle named an existing store
+     * @return this builder
+     */
     public Builder created(Boolean value) {
       this.created = value;
       return this;
     }
 
+    /**
+     * Sets dbPath.
+     *
+     * @param value The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.
+     * @return this builder
+     */
     public Builder dbPath(String value) {
       this.dbPath = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets memory.
+     *
+     * @param value Whether the store is in memory (wal_mode Memory)
+     * @return this builder
+     */
     public Builder memory(Boolean value) {
       this.memory = value;
       return this;
     }
 
+    /**
+     * Sets sqliteBusyTimeoutMs.
+     *
+     * @param value SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
+     * @return this builder
+     */
     public Builder sqliteBusyTimeoutMs(Long value) {
       this.sqliteBusyTimeoutMs = value;
       return this;
     }
 
+    /**
+     * Sets sqliteSynchronous.
+     *
+     * @param value SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
+     * @return this builder
+     */
     public Builder sqliteSynchronous(String value) {
       this.sqliteSynchronous = value;
       return this;
     }
 
+    /**
+     * Sets walMode.
+     *
+     * @param value the wal_mode member
+     * @return this builder
+     */
     public Builder walMode(PersistenceResolveResponseWalMode value) {
       this.walMode = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceResolveResponse.
+     *
+     * @return the value
+     */
     public PersistenceResolveResponse build() {
       return new PersistenceResolveResponse(created, dbPath, handle, memory, sqliteBusyTimeoutMs, sqliteSynchronous, walMode);
     }

@@ -1,10 +1,9 @@
 #@ resolve_persistence
-def resolve_persistence(val: Any) -> Any:
-    # A host persistence object (or an open PersistenceStore) is used as it is; None or a path/DSN string is a
-    # PersistenceStore over the store Rust's persistence.resolve opens (other backends: NotImplementedError).
-    if val is not None and not isinstance(val, str):
-        return val
-    native = _ish_core.NativeSqliteWalLogger(val)
-    store = PersistenceStore.from_handle(native.handle)
-    native._handle = None
-    return store
+def resolve_persistence(persistence: Any=None, *, mode=None, capacity=None, overflow_policy=None, sqlite_synchronous=None, sqlite_busy_timeout_ms=None) -> Any:
+    # Rust's persistence.resolve: None or a path/DSN opens a store (a PersistenceStore owning it), an open PersistenceStore
+    # is returned as it is, other backends are refused; a host persistence object is used as it is.
+    if persistence is not None and not isinstance(persistence, (str, PersistenceStore)):
+        return persistence
+    existing = persistence if isinstance(persistence, PersistenceStore) else None
+    data = _ish_core._call(Op.PersistenceResolve, _ish_core._drop({'handle': existing and existing._handle, 'path': None if existing else persistence, 'mode': mode, 'capacity': capacity, 'overflow_policy': overflow_policy, 'sqlite_synchronous': sqlite_synchronous, 'sqlite_busy_timeout_ms': sqlite_busy_timeout_ms}))
+    return PersistenceStore.from_handle(data["handle"]) if data['created'] else existing

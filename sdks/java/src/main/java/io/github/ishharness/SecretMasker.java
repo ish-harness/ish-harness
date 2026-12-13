@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust secret_masker handle: the handle member of every request is filled by the facade and close releases it. */
 public final class SecretMasker implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'security.masker.create' and owns the returned handle. A null req is an empty request. */
-  public SecretMasker(Ops client, SecurityMaskerCreateRequest req) {
+  public SecretMasker(IshClient client, SecurityMaskerCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'security.masker.create' with an empty request and owns the returned handle. */
-  public SecretMasker(Ops client) {
+  public SecretMasker(IshClient client) {
     this(client, (SecurityMaskerCreateRequest) null);
   }
 
-  private SecretMasker(Ops client, String handle) {
+  private SecretMasker(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static SecretMasker fromHandle(Ops client, String handle) {
+  public static SecretMasker fromHandle(IshClient client, String handle) {
     return new SecretMasker(client, handle);
   }
 
-  private static String open(Ops client, SecurityMaskerCreateRequest source) {
+  private static String open(IshClient client, SecurityMaskerCreateRequest source) {
     SecurityMaskerCreateRequest request = source == null ? SecurityMaskerCreateRequest.builder().build() : source;
     return client.securityMaskerCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class SecretMasker implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

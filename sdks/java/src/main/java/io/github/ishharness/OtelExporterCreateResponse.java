@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param disabled the disabled member
+ * @param endpoint the endpoint member
+ * @param exportTimeout The export timeout in seconds Rust applies (Rust default 5).
+ * @param exportToMemory the export_to_memory member
+ * @param genai the genai member
+ * @param handle the handle member
+ * @param headers the headers member
+ * @param preset the preset member
+ * @param serviceName The service name the exporter reports (Rust default ish-agent).
+ * @param traceExportData The lower-cased export mode (Rust default digest).
+ * @param extra members the schema does not name
+ */
 public record OtelExporterCreateResponse(
     @JsonProperty("disabled") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean disabled,
     @JsonProperty("endpoint") @JsonInclude(JsonInclude.Include.ALWAYS) String endpoint,
@@ -19,24 +33,30 @@ public record OtelExporterCreateResponse(
     @JsonProperty("trace_export_data") @JsonInclude(JsonInclude.Include.ALWAYS) String traceExportData,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code exportTimeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration exportTimeoutDuration() {
-    return java.time.Duration.ofNanos((long) (exportTimeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.disabled = disabled;
@@ -67,61 +87,134 @@ public record OtelExporterCreateResponse(
     private String traceExportData = "";
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets disabled.
+     *
+     * @param value the disabled member
+     * @return this builder
+     */
     public Builder disabled(Boolean value) {
       this.disabled = value;
       return this;
     }
 
+    /**
+     * Sets endpoint.
+     *
+     * @param value the endpoint member
+     * @return this builder
+     */
     public Builder endpoint(String value) {
       this.endpoint = value;
       return this;
     }
 
+    /**
+     * Sets exportTimeout.
+     *
+     * @param value The export timeout in seconds Rust applies (Rust default 5).
+     * @return this builder
+     */
     public Builder exportTimeout(Double value) {
       this.exportTimeout = value;
       return this;
     }
 
+    /**
+     * Sets exportToMemory.
+     *
+     * @param value the export_to_memory member
+     * @return this builder
+     */
     public Builder exportToMemory(Boolean value) {
       this.exportToMemory = value;
       return this;
     }
 
+    /**
+     * Sets genai.
+     *
+     * @param value the genai member
+     * @return this builder
+     */
     public Builder genai(Boolean value) {
       this.genai = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets headers.
+     *
+     * @param value the headers member
+     * @return this builder
+     */
     public Builder headers(Map<String, String> value) {
       this.headers = value;
       return this;
     }
 
+    /**
+     * Sets preset.
+     *
+     * @param value the preset member
+     * @return this builder
+     */
     public Builder preset(String value) {
       this.preset = value;
       return this;
     }
 
+    /**
+     * Sets serviceName.
+     *
+     * @param value The service name the exporter reports (Rust default ish-agent).
+     * @return this builder
+     */
     public Builder serviceName(String value) {
       this.serviceName = value;
       return this;
     }
 
+    /**
+     * Sets traceExportData.
+     *
+     * @param value The lower-cased export mode (Rust default digest).
+     * @return this builder
+     */
     public Builder traceExportData(String value) {
       this.traceExportData = value;
       return this;
     }
 
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the OtelExporterCreateResponse.
+     *
+     * @return the value
+     */
     public OtelExporterCreateResponse build() {
       return new OtelExporterCreateResponse(disabled, endpoint, exportTimeout, exportToMemory, genai, handle, headers, preset, serviceName, traceExportData, extra);
     }

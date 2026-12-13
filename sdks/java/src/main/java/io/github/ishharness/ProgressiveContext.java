@@ -7,46 +7,36 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It carries a Rust context handle that ContextStore owns: the handle member of every request is filled by the facade. Constructed over a ContextStore, it borrows that handle and close leaves it open; created (or wrapped with fromHandle), it owns the handle and close releases it. */
 public final class ProgressiveContext implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final boolean ownsHandle;
   private final String defaultKey;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
-  private ProgressiveContext(boolean ownsHandle, Ops client, String handle, String defaultKey) {
+  private ProgressiveContext(boolean ownsHandle, IshClient client, String handle, String defaultKey) {
     this.client = Objects.requireNonNull(client, "client");
     this.handle = handle;
     this.ownsHandle = ownsHandle;
     this.defaultKey = defaultKey;
   }
 
-  /** Borrows the context handle of owner; close leaves it open. */
-  public ProgressiveContext(Ops client, String defaultKey, ContextStore owner) {
-    this(false, client, Objects.requireNonNull(owner, "owner").handle(), defaultKey);
-  }
-
-  /** Borrows the context handle of owner and calls through owner's client; close leaves the handle open. */
-  public ProgressiveContext(ContextStore owner, String defaultKey) {
-    this(false, Objects.requireNonNull(owner, "owner").ops(), owner.handle(), defaultKey);
+  /** Borrows the context handle of context and calls through its client; close leaves the handle open. */
+  public ProgressiveContext(ContextStore context, String defaultKey) {
+    this(false, Objects.requireNonNull(context, "context").ops(), context.handle(), defaultKey);
   }
 
   /** Wraps a context handle Rust already issued; close releases it. */
-  public static ProgressiveContext fromHandle(Ops client, String handle, String defaultKey) {
+  public static ProgressiveContext fromHandle(IshClient client, String handle, String defaultKey) {
     return new ProgressiveContext(true, client, handle, defaultKey);
   }
 
-  /** Borrows the context handle of owner; close leaves it open. */
-  public ProgressiveContext(Ops client, ContextStore owner) {
-    this(false, client, Objects.requireNonNull(owner, "owner").handle(), (String) null);
-  }
-
-  /** Borrows the context handle of owner and calls through owner's client; close leaves the handle open. */
-  public ProgressiveContext(ContextStore owner) {
-    this(false, Objects.requireNonNull(owner, "owner").ops(), owner.handle(), (String) null);
+  /** Borrows the context handle of context and calls through its client; close leaves the handle open. */
+  public ProgressiveContext(ContextStore context) {
+    this(false, Objects.requireNonNull(context, "context").ops(), context.handle(), (String) null);
   }
 
   /** Wraps a context handle Rust already issued; close releases it. */
-  public static ProgressiveContext fromHandle(Ops client, String handle) {
+  public static ProgressiveContext fromHandle(IshClient client, String handle) {
     return new ProgressiveContext(true, client, handle, (String) null);
   }
 
@@ -57,7 +47,7 @@ public final class ProgressiveContext implements AutoCloseable, RustHandle {
   }
 
   /** True when close releases the handle (this facade created or wrapped it). */
-  public boolean ownsHandle() {
+  boolean ownsHandle() {
     return ownsHandle;
   }
 

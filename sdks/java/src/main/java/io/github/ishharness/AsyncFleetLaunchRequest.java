@@ -5,18 +5,32 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+ * @param prompt the prompt member (optional)
+ * @param subagentName One of the subagents given to ish_ffi_async_jobs_open_fleet.
+ */
 public record AsyncFleetLaunchRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.NON_NULL) String prompt,
     @JsonProperty("subagent_name") @JsonInclude(JsonInclude.Include.ALWAYS) String subagentName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -31,21 +45,46 @@ public record AsyncFleetLaunchRequest(
     private String prompt;
     private String subagentName = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member (optional)
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Sets subagentName.
+     *
+     * @param value One of the subagents given to ish_ffi_async_jobs_open_fleet.
+     * @return this builder
+     */
     public Builder subagentName(String value) {
       this.subagentName = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncFleetLaunchRequest.
+     *
+     * @return the value
+     */
     public AsyncFleetLaunchRequest build() {
       return new AsyncFleetLaunchRequest(handle, prompt, subagentName);
     }

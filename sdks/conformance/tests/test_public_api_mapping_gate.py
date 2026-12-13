@@ -50,6 +50,11 @@ def _run_gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: dict, mappin
     abi_dir = tmp_path / "sdks/c/abi"
     abi_dir.mkdir(parents=True)
     (abi_dir / "operations.json").write_text(json.dumps({"operations": []}))
+    surface_dir = tmp_path / "sdks/generator/surface"
+    surface_dir.mkdir(parents=True)
+    (surface_dir / "abi_structs.json").write_text(json.dumps({"structs": {}}))
+    (surface_dir / "functions.json").write_text(json.dumps({"functions": [], "constants": []}))
+    (surface_dir / "value_types.json").write_text(json.dumps({"structs": {}, "operations": {}}))
 
     inventory.main()
     return json.loads(inventory.OUTPUT.read_text())
@@ -155,7 +160,7 @@ def test_mapping_gate_rejects_missing_structured_parameters(
 
 def assert_typescript_agent_options_inherit_generated_request() -> None:
     index = (ROOT / "sdks/typescript/src/index.ts").read_text(encoding="utf-8")
-    start = index.index("export interface AgentOptions")
+    start = index.index("export interface AgentRequest")
     assert "ops.AgentRunRequest" in index[start:index.index("> {", start)]
 
 
@@ -171,7 +176,7 @@ def test_checkpoint_controls_are_mapped_to_behavior_contracts() -> None:
         assert "agent.checkpoint-options" in by_path[path]["mapping"].get("contract_ids", [])
 
     # Go, C# and Java are generated from the agent.run schema: the checkpoint options are generated request members.
-    # TypeScript AgentOptions extends the generated ops.AgentRunRequest, so they are its generated members too.
+    # TypeScript AgentRequest extends the generated ops.AgentRunRequest, so they are its generated members too.
     assert_typescript_agent_options_inherit_generated_request()
     for source in (ROOT / "sdks/go/ish/types_gen.go", ROOT / "sdks/csharp/ish/Agent.g.cs",
                    ROOT / "sdks/java/src/main/java/io/github/ishharness/AgentRunRequest.java",
@@ -270,3 +275,11 @@ def test_host_model_callback_surface_links_to_differential_contract() -> None:
         feature["id"] in mappings[item["id"]].get("host_contract_ids", [])
         for item in declarations
     )
+
+
+def test_a_host_model_callback_type_is_mapped_to_its_host_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    member = {**_row(), "type": "ModelChunks", "name": "send", "kind": "method", "signature": "(self, text)"}
+    surface = _run_gate(tmp_path, monkeypatch, member, {})
+    assert surface["complete_mapping"] is True
+    record = json.loads((tmp_path / "sdks/conformance/public-api-map.json").read_text())["items"][surface["api_items"][0]["id"]]
+    assert record["host_contract_ids"] == ["host.model-provider-callbacks"]

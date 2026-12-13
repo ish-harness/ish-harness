@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param unregistered the unregistered member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventsCallbackUnregisterResponse(
     @JsonProperty("unregistered") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean unregistered
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.unregistered = unregistered;
@@ -26,11 +38,24 @@ public record EventsCallbackUnregisterResponse(
   public static final class Builder {
     private Boolean unregistered;
 
+    private Builder() {}
+
+    /**
+     * Sets unregistered.
+     *
+     * @param value the unregistered member
+     * @return this builder
+     */
     public Builder unregistered(Boolean value) {
       this.unregistered = value;
       return this;
     }
 
+    /**
+     * Builds the EventsCallbackUnregisterResponse.
+     *
+     * @return the value
+     */
     public EventsCallbackUnregisterResponse build() {
       return new EventsCallbackUnregisterResponse(unregistered);
     }

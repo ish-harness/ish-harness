@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) guardrail_violation (crates/ish-core/schemas/error-codes.json). agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
+/** The failure of error code(s) guardrail_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
 public final class GuardrailViolationException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -38,7 +38,7 @@ public final class GuardrailViolationException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

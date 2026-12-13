@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param drift Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED'].
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EnvVerifyResponse(
     @JsonProperty("drift") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> drift
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.drift = drift;
@@ -26,11 +38,24 @@ public record EnvVerifyResponse(
   public static final class Builder {
     private Map<String, Object> drift = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets drift.
+     *
+     * @param value Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED'].
+     * @return this builder
+     */
     public Builder drift(Map<String, Object> value) {
       this.drift = value;
       return this;
     }
 
+    /**
+     * Builds the EnvVerifyResponse.
+     *
+     * @return the value
+     */
     public EnvVerifyResponse build() {
       return new EnvVerifyResponse(drift);
     }

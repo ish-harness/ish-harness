@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param defaultTimeout the default_timeout member (optional)
+ * @param maxCpuSeconds the max_cpu_seconds member (optional)
+ * @param maxMemoryBytes the max_memory_bytes member (optional)
+ * @param timeoutSeconds the timeout_seconds member (optional)
+ * @param extra members the schema does not name
+ */
 public record SandboxProcessOptionsRequest(
     @JsonProperty("default_timeout") @JsonInclude(JsonInclude.Include.NON_NULL) Double defaultTimeout,
     @JsonProperty("max_cpu_seconds") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxCpuSeconds,
@@ -13,36 +21,30 @@ public record SandboxProcessOptionsRequest(
     @JsonProperty("timeout_seconds") @JsonInclude(JsonInclude.Include.NON_NULL) Double timeoutSeconds,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code defaultTimeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration defaultTimeoutDuration() {
-    return defaultTimeout == null ? null : java.time.Duration.ofNanos((long) (defaultTimeout * 1e9));
-  }
-
-  /** {@code maxCpuSeconds} as a Duration (seconds, rounded up on the wire). */
-  @JsonIgnore
-  public java.time.Duration maxCpuDuration() {
-    return maxCpuSeconds == null ? null : java.time.Duration.ofSeconds(maxCpuSeconds);
-  }
-
-  /** {@code timeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration timeoutDuration() {
-    return timeoutSeconds == null ? null : java.time.Duration.ofNanos((long) (timeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultTimeout = defaultTimeout;
@@ -61,49 +63,68 @@ public record SandboxProcessOptionsRequest(
     private Double timeoutSeconds;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets defaultTimeout.
+     *
+     * @param value the default_timeout member (optional)
+     * @return this builder
+     */
     public Builder defaultTimeout(Double value) {
       this.defaultTimeout = value;
       return this;
     }
 
+    /**
+     * Sets maxCpuSeconds.
+     *
+     * @param value the max_cpu_seconds member (optional)
+     * @return this builder
+     */
     public Builder maxCpuSeconds(Long value) {
       this.maxCpuSeconds = value;
       return this;
     }
 
+    /**
+     * Sets maxMemoryBytes.
+     *
+     * @param value the max_memory_bytes member (optional)
+     * @return this builder
+     */
     public Builder maxMemoryBytes(Long value) {
       this.maxMemoryBytes = value;
       return this;
     }
 
+    /**
+     * Sets timeoutSeconds.
+     *
+     * @param value the timeout_seconds member (optional)
+     * @return this builder
+     */
     public Builder timeoutSeconds(Double value) {
       this.timeoutSeconds = value;
       return this;
     }
 
-    /** Sets {@code defaultTimeout} from a Duration. */
-    public Builder defaultTimeoutDuration(java.time.Duration value) {
-      this.defaultTimeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
-    /** Sets {@code maxCpuSeconds} from a Duration. */
-    public Builder maxCpuDuration(java.time.Duration value) {
-      this.maxCpuSeconds = value == null ? null : (value.toNanos() + 999_999_999L) / 1_000_000_000L;
-      return this;
-    }
-
-    /** Sets {@code timeoutSeconds} from a Duration. */
-    public Builder timeoutDuration(java.time.Duration value) {
-      this.timeoutSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the SandboxProcessOptionsRequest.
+     *
+     * @return the value
+     */
     public SandboxProcessOptionsRequest build() {
       return new SandboxProcessOptionsRequest(defaultTimeout, maxCpuSeconds, maxMemoryBytes, timeoutSeconds, extra);
     }

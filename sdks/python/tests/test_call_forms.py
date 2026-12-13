@@ -1,6 +1,8 @@
 """Every agent call in a blocking form (bare name) and an asynchronous form (`_async`), the same rule in every SDK; a
 blocking call refuses an awaitable handler answer with Rust's code; tools, workflows and subagents register as lists
 or one at a time."""
+from mock_model import host_model
+from ish import AgentRequest
 
 import asyncio
 
@@ -37,12 +39,12 @@ def echo(asynchronous=False, calls=None):
 
     async def serve_async(value: str) -> str:
         return serve(value)
-    return tool(name="echo", description="Echo a value", parameters_schema=VALUE)(serve_async if asynchronous else serve)
+    return tool(name="echo", description="Echo a value", parameters=VALUE)(serve_async if asynchronous else serve)
 
 
 def agent(asynchronous_tool=False, asynchronous_model=False):
-    return Agent(name="forms", model=scripted([echo_call(), ModelResponse(content="done")], asynchronous=asynchronous_model),
-                 tools=[echo(asynchronous_tool)])
+    return Agent(request=AgentRequest(agent_name="forms", model_provider=host_model(scripted([echo_call(), ModelResponse(content="done")], asynchronous=asynchronous_model)),
+                 tools=[echo(asynchronous_tool)]))
 
 
 def test_blocking_forms_return_what_the_async_forms_return():
@@ -72,7 +74,7 @@ def test_run_with_policy_blocking_and_async_apply_the_policy():
     def request():
         secret = ModelResponse(content=None, tool_calls=[ToolCall(id="c", name="echo", arguments={"value": "password=hunter2"})])
         return {"user_prompt": "go", "sanitize_literal_arguments": True,
-                "model": scripted([secret, ModelResponse(content="done")]), "tools": [echo()]}
+                "model_provider": scripted([secret, ModelResponse(content="done")]), "tools": [echo()]}
 
     def allow(policy_request):
         decisions.append(policy_request.get("action"))
@@ -91,8 +93,8 @@ def test_run_with_policy_blocking_and_async_apply_the_policy():
     lambda: list(agent(asynchronous_tool=True).stream("go")),
     lambda: list(agent(asynchronous_tool=True).stream_sse("go")),
     lambda: agent(asynchronous_model=True).run("go"),
-    lambda: IshClient().run_with_policy({"user_prompt": "go", "model": scripted([echo_call()]), "tools": [echo(True)]}, lambda _: True),
-    lambda: IshClient().stream_with_policy({"user_prompt": "go", "model": scripted([echo_call()]), "tools": [echo(True)]},
+    lambda: IshClient().run_with_policy({"user_prompt": "go", "model_provider": scripted([echo_call()]), "tools": [echo(True)]}, lambda _: True),
+    lambda: IshClient().stream_with_policy({"user_prompt": "go", "model_provider": scripted([echo_call()]), "tools": [echo(True)]},
                                            lambda _: None, lambda _: True),
 ])
 def test_a_blocking_call_refuses_an_async_handler_with_rusts_code(call):
@@ -101,31 +103,46 @@ def test_a_blocking_call_refuses_an_async_handler_with_rusts_code(call):
     assert raised.value.code == "async_handler_in_sync_call"
 
 
+def test_a_blocking_run_refuses_a_pending_async_tool_without_cancelling_any_token():
+    from ish import CancellationToken
+
+    caller = CancellationToken()
+    try:
+        with pytest.raises(AsyncHandlerInSyncCallError) as raised:
+            IshClient().run({"user_prompt": "go", "model_provider": scripted([echo_call()]), "tools": [echo(True)]}, caller)
+        assert raised.value.code == "async_handler_in_sync_call"
+        assert not caller.cancelled, "the refusal cancelled the caller's token"
+        # the caller's token still runs a call
+        assert IshClient().run({"user_prompt": "go", "model_provider": scripted([ModelResponse(content="again")])}, caller).content == "again"
+    finally:
+        caller.close()
+
+
 def test_the_async_forms_await_async_handlers():
     assert asyncio.run(agent(asynchronous_tool=True, asynchronous_model=True).run_async("go")).content == "done"
 
 
 def test_a_host_subagent_answers_a_blocking_run_in_its_blocking_form():
-    child = Agent(name="child", model=scripted([ModelResponse(content="child done")]))
-    parent = Agent(name="parent", subagents=[child], model=scripted([
+    child = Agent(request=AgentRequest(agent_name="child", model_provider=host_model(scripted([ModelResponse(content="child done")]))))
+    parent = Agent(request=AgentRequest(agent_name="parent", subagents=[child], model_provider=host_model(scripted([
         ModelResponse(content=None, tool_calls=[ToolCall(id="t", name="task", arguments={"subagent_name": "child", "prompt": "help"})]),
-        ModelResponse(content="parent done")]))
+        ModelResponse(content="parent done")]))))
     assert parent.run("go").content == "parent done"
 
 
 def test_tools_workflows_and_subagents_register_as_lists_or_one_at_a_time():
     def tools():
-        return [tool(name=n, description=n, parameters_schema=VALUE)(lambda value: value) for n in ("echo", "lookup")]
+        return [tool(name=n, description=n, parameters=VALUE)(lambda value: value) for n in ("echo", "lookup")]
 
     def flows():
-        return [workflow(name="publish", description="publish", parameters_schema=VALUE)(lambda value: value)]
+        return [workflow(name="publish", description="publish", parameters=VALUE)(lambda value: value)]
 
     seen = []
-    listed = Agent(name="a", model=scripted([], seen), tools=tools(), workflows=flows(),
-                   subagents=[SubagentDefinition(name="helper", description="Helps", instructions="Help.")])
+    listed = Agent(request=AgentRequest(agent_name="a", model_provider=host_model(scripted([], seen)), tools=tools(), workflows=flows(),
+                   subagents=[SubagentDefinition(name="helper", description="Helps", instructions="Help.")]))
     listed.run("go")
     one_seen = []
-    single = Agent(name="a", model=scripted([], one_seen))
+    single = Agent(request=AgentRequest(agent_name="a", model_provider=host_model(scripted([], one_seen))))
     for item in tools():
         assert single.add_tool(item) is single
     assert single.add_workflow(flows()[0]) is single
@@ -133,3 +150,20 @@ def test_tools_workflows_and_subagents_register_as_lists_or_one_at_a_time():
     single.run("go")
     tool_names = [sorted(t.get("function", {}).get("name", t.get("name")) for t in requests[0].tools) for requests in (seen, one_seen)]
     assert tool_names[0] == tool_names[1] == ["echo", "lookup", "publish", "task"]
+
+
+def test_host_objects_are_rejected_on_wire_model_and_handle_fields():
+    from ish import PersistenceStore
+
+    with pytest.raises(TypeError, match="model_provider"):
+        Agent(request=AgentRequest(model=scripted([]))).run("go")
+    with pytest.raises(TypeError, match="draft_model_provider"):
+        Agent(request=AgentRequest(model_provider=host_model(scripted([])), speculative_draft_model=scripted([]))).run("go")
+    with pytest.raises(TypeError, match="host_persistence"):
+        Agent(request=AgentRequest(model_provider=host_model(scripted([])), persistence_handle=object())).run("go")
+    store = PersistenceStore(path=":memory:")
+    try:
+        with pytest.raises(TypeError, match="persistence_handle"):
+            Agent(request=AgentRequest(model_provider=host_model(scripted([])), host_persistence=store)).run("go")
+    finally:
+        store.close()

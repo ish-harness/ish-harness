@@ -5,7 +5,21 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra. */
+/**
+ * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ *
+ * @param handlerTimeoutMs Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler deadline (the request timeout) applies instead.
+ * @param hasAuthToken the has_auth_token member (optional)
+ * @param host the host member (optional)
+ * @param keepaliveSeconds SSE keepalive interval of the events route; null or 0 selects 15.
+ * @param maxBodyBytes Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.
+ * @param port Port the host intends to bind (0 asks the OS for a free port).
+ * @param publicBaseUrl Empty string is the same as omitted.
+ * @param requestTimeoutSeconds Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1.
+ * @param webhookTimeoutSeconds the webhook_timeout_seconds member (optional)
+ * @param webhookUrl Empty string is the same as omitted.
+ * @param extra members the schema does not name
+ */
 public record ServerValidateBindRequest(
     @JsonProperty("handler_timeout_ms") @JsonInclude(JsonInclude.Include.NON_NULL) Long handlerTimeoutMs,
     @JsonProperty("has_auth_token") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean hasAuthToken,
@@ -19,42 +33,30 @@ public record ServerValidateBindRequest(
     @JsonProperty("webhook_url") @JsonInclude(JsonInclude.Include.NON_NULL) String webhookUrl,
     @JsonAnySetter Map<String, Object> extra
 ) {
-  /** Members the schema does not name. */
+  /**
+   * Members the schema does not name.
+   *
+   * @return the unnamed members, or null
+   */
   @JsonAnyGetter
   public Map<String, Object> extra() {
     return extra;
   }
 
-  /** {@code handlerTimeoutMs} as a Duration (milliseconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration handlerTimeoutDuration() {
-    return handlerTimeoutMs == null ? null : java.time.Duration.ofMillis(handlerTimeoutMs);
-  }
-
-  /** {@code keepaliveSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration keepaliveDuration() {
-    return keepaliveSeconds == null ? null : java.time.Duration.ofNanos((long) (keepaliveSeconds * 1e9));
-  }
-
-  /** {@code requestTimeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration requestTimeoutDuration() {
-    return requestTimeoutSeconds == null ? null : java.time.Duration.ofNanos((long) (requestTimeoutSeconds * 1e9));
-  }
-
-  /** {@code webhookTimeoutSeconds} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration webhookTimeoutDuration() {
-    return webhookTimeoutSeconds == null ? null : java.time.Duration.ofNanos((long) (webhookTimeoutSeconds * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handlerTimeoutMs = handlerTimeoutMs;
@@ -85,85 +87,134 @@ public record ServerValidateBindRequest(
     private String webhookUrl;
     private Map<String, Object> extra;
 
+    private Builder() {}
+
+    /**
+     * Sets handlerTimeoutMs.
+     *
+     * @param value Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler deadline (the request timeout) applies instead.
+     * @return this builder
+     */
     public Builder handlerTimeoutMs(Long value) {
       this.handlerTimeoutMs = value;
       return this;
     }
 
+    /**
+     * Sets hasAuthToken.
+     *
+     * @param value the has_auth_token member (optional)
+     * @return this builder
+     */
     public Builder hasAuthToken(Boolean value) {
       this.hasAuthToken = value;
       return this;
     }
 
+    /**
+     * Sets host.
+     *
+     * @param value the host member (optional)
+     * @return this builder
+     */
     public Builder host(String value) {
       this.host = value;
       return this;
     }
 
+    /**
+     * Sets keepaliveSeconds.
+     *
+     * @param value SSE keepalive interval of the events route; null or 0 selects 15.
+     * @return this builder
+     */
     public Builder keepaliveSeconds(Double value) {
       this.keepaliveSeconds = value;
       return this;
     }
 
+    /**
+     * Sets maxBodyBytes.
+     *
+     * @param value Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.
+     * @return this builder
+     */
     public Builder maxBodyBytes(Long value) {
       this.maxBodyBytes = value;
       return this;
     }
 
+    /**
+     * Sets port.
+     *
+     * @param value Port the host intends to bind (0 asks the OS for a free port).
+     * @return this builder
+     */
     public Builder port(Long value) {
       this.port = value;
       return this;
     }
 
+    /**
+     * Sets publicBaseUrl.
+     *
+     * @param value Empty string is the same as omitted.
+     * @return this builder
+     */
     public Builder publicBaseUrl(String value) {
       this.publicBaseUrl = value;
       return this;
     }
 
+    /**
+     * Sets requestTimeoutSeconds.
+     *
+     * @param value Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1.
+     * @return this builder
+     */
     public Builder requestTimeoutSeconds(Double value) {
       this.requestTimeoutSeconds = value;
       return this;
     }
 
+    /**
+     * Sets webhookTimeoutSeconds.
+     *
+     * @param value the webhook_timeout_seconds member (optional)
+     * @return this builder
+     */
     public Builder webhookTimeoutSeconds(Double value) {
       this.webhookTimeoutSeconds = value;
       return this;
     }
 
+    /**
+     * Sets webhookUrl.
+     *
+     * @param value Empty string is the same as omitted.
+     * @return this builder
+     */
     public Builder webhookUrl(String value) {
       this.webhookUrl = value;
       return this;
     }
 
-    /** Sets {@code handlerTimeoutMs} from a Duration. */
-    public Builder handlerTimeoutDuration(java.time.Duration value) {
-      this.handlerTimeoutMs = value == null ? null : value.toMillis();
-      return this;
-    }
-
-    /** Sets {@code keepaliveSeconds} from a Duration. */
-    public Builder keepaliveDuration(java.time.Duration value) {
-      this.keepaliveSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
-    /** Sets {@code requestTimeoutSeconds} from a Duration. */
-    public Builder requestTimeoutDuration(java.time.Duration value) {
-      this.requestTimeoutSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
-    /** Sets {@code webhookTimeoutSeconds} from a Duration. */
-    public Builder webhookTimeoutDuration(java.time.Duration value) {
-      this.webhookTimeoutSeconds = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Sets the members the schema does not name.
+     *
+     * @param value the unnamed members
+     * @return this builder
+     */
     public Builder extra(Map<String, Object> value) {
       this.extra = value;
       return this;
     }
 
+    /**
+     * Builds the ServerValidateBindRequest.
+     *
+     * @return the value
+     */
     public ServerValidateBindRequest build() {
       return new ServerValidateBindRequest(handlerTimeoutMs, hasAuthToken, host, keepaliveSeconds, maxBodyBytes, port, publicBaseUrl, requestTimeoutSeconds, webhookTimeoutSeconds, webhookUrl, extra);
     }

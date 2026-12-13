@@ -26,6 +26,8 @@ struct Host {
     persisted: Value,
     /// A host persistence hook that fails.
     fail_hook: Option<&'static str>,
+    /// A host persistence hook that answers the blocking run with a pending awaitable.
+    pending_hook: Option<&'static str>,
     /// A cancellation token the first model request cancels instead of answering.
     cancel_on_model: usize,
 }
@@ -55,6 +57,9 @@ fn answer(host: &Host, name: &str, request: &Value) -> Result<String, String> {
             let hook = request["hook"].as_str().unwrap();
             if host.fail_hook == Some(hook) {
                 return Err(format!("{hook} failed"));
+            }
+            if host.pending_hook == Some(hook) {
+                return Err(ish_data_plane::host_error::async_handler_in_sync_call_report());
             }
             Ok(if hook == "get_session_history" {
                 host.persisted.to_string()
@@ -682,6 +687,23 @@ fn host_persistence_declares_its_hooks_and_failures_follow_0_1_2() {
         };
         let out = run(persistence_payload(json!(true)), &host, HANDLER_MODEL);
         assert_eq!(out["ok"], true, "{hook}: {out}");
+    }
+    // ... but a pending answer is not a failure of the hook: every hook that answers a blocking run
+    // with a pending awaitable ends it with async_handler_in_sync_call.
+    for hook in [
+        "start_trace",
+        "get_session_history",
+        "end_trace",
+        "log_span",
+    ] {
+        let host = Host {
+            pending_hook: Some(hook),
+            persisted: json!([]),
+            ..Host::default()
+        };
+        let out = run(persistence_payload(json!(true)), &host, HANDLER_MODEL);
+        assert_eq!(out["ok"], false, "{hook}: {out}");
+        assert_eq!(out["code"], "async_handler_in_sync_call", "{hook}: {out}");
     }
     // ... the others fail the run with the host's error.
     for hook in ["get_session_history", "log_span", "save_session_message"] {

@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param blocked the blocked member
+ * @param drift the drift member
+ * @param revision the revision member
+ * @param snapshot the snapshot member
+ * @param warning the warning member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ApprovalResumeSessionInspectResponse(
     @JsonProperty("blocked") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean blocked,
@@ -14,12 +22,20 @@ public record ApprovalResumeSessionInspectResponse(
     @JsonProperty("snapshot") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> snapshot,
     @JsonProperty("warning") @JsonInclude(JsonInclude.Include.ALWAYS) String warning
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.blocked = blocked;
@@ -38,31 +54,68 @@ public record ApprovalResumeSessionInspectResponse(
     private Map<String, Object> snapshot = Map.of();
     private String warning = "";
 
+    private Builder() {}
+
+    /**
+     * Sets blocked.
+     *
+     * @param value the blocked member
+     * @return this builder
+     */
     public Builder blocked(Boolean value) {
       this.blocked = value;
       return this;
     }
 
+    /**
+     * Sets drift.
+     *
+     * @param value the drift member
+     * @return this builder
+     */
     public Builder drift(Map<String, List<String>> value) {
       this.drift = value;
       return this;
     }
 
+    /**
+     * Sets revision.
+     *
+     * @param value the revision member
+     * @return this builder
+     */
     public Builder revision(Long value) {
       this.revision = value;
       return this;
     }
 
+    /**
+     * Sets snapshot.
+     *
+     * @param value the snapshot member
+     * @return this builder
+     */
     public Builder snapshot(Map<String, Object> value) {
       this.snapshot = value;
       return this;
     }
 
+    /**
+     * Sets warning.
+     *
+     * @param value the warning member
+     * @return this builder
+     */
     public Builder warning(String value) {
       this.warning = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumeSessionInspectResponse.
+     *
+     * @return the value
+     */
     public ApprovalResumeSessionInspectResponse build() {
       return new ApprovalResumeSessionInspectResponse(blocked, drift, revision, snapshot, warning);
     }

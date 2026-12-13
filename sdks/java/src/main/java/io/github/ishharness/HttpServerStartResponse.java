@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param host The bound IP address.
+ * @param listening True once http_server.start bound the socket.
+ * @param port The bound port (the actual one when 0 was asked for).
+ * @param url http://host:port of the bound socket.
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record HttpServerStartResponse(
     @JsonProperty("host") @JsonInclude(JsonInclude.Include.ALWAYS) String host,
@@ -13,12 +20,20 @@ public record HttpServerStartResponse(
     @JsonProperty("port") @JsonInclude(JsonInclude.Include.ALWAYS) Long port,
     @JsonProperty("url") @JsonInclude(JsonInclude.Include.ALWAYS) String url
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.host = host;
@@ -35,26 +50,57 @@ public record HttpServerStartResponse(
     private Long port;
     private String url = "";
 
+    private Builder() {}
+
+    /**
+     * Sets host.
+     *
+     * @param value The bound IP address.
+     * @return this builder
+     */
     public Builder host(String value) {
       this.host = value;
       return this;
     }
 
+    /**
+     * Sets listening.
+     *
+     * @param value True once http_server.start bound the socket.
+     * @return this builder
+     */
     public Builder listening(Boolean value) {
       this.listening = value;
       return this;
     }
 
+    /**
+     * Sets port.
+     *
+     * @param value The bound port (the actual one when 0 was asked for).
+     * @return this builder
+     */
     public Builder port(Long value) {
       this.port = value;
       return this;
     }
 
+    /**
+     * Sets url.
+     *
+     * @param value http://host:port of the bound socket.
+     * @return this builder
+     */
     public Builder url(String value) {
       this.url = value;
       return this;
     }
 
+    /**
+     * Builds the HttpServerStartResponse.
+     *
+     * @return the value
+     */
     public HttpServerStartResponse build() {
       return new HttpServerStartResponse(host, listening, port, url);
     }

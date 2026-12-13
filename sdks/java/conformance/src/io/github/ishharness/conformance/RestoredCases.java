@@ -24,7 +24,7 @@ final class RestoredCases {
 
   private static <T> T req(Class<T> type, String json) {
     try {
-      return IshJson.MAPPER.readValue(json, type);
+      return J.JSON.readValue(json, type);
     } catch (Exception error) {
       throw new IllegalArgumentException("bad request literal " + json, error);
     }
@@ -53,7 +53,7 @@ final class RestoredCases {
   }
 
   static JsonNode run(IshClient client, String kind) throws Exception {
-    Ops ops = client.ops();
+    IshClient ops = client;
     return switch (kind) {
       case "persistence_write_diagnostics" -> writeDiagnostics(ops);
       case "snapshot_payload_validation" -> snapshotPayload(ops);
@@ -68,7 +68,7 @@ final class RestoredCases {
     };
   }
 
-  private static JsonNode writeDiagnostics(Ops ops) {
+  private static JsonNode writeDiagnostics(IshClient ops) {
     try (var store = new io.github.ishharness.PersistenceStore(ops)) {
       String failed = code(() -> store.logSpan(req(PersistenceSpanLogRequest.class,
           "{\"handle\":\"\",\"span_id\":\"s1\",\"trace_id\":\"t1\",\"name\":\"n\",\"output\":{\"a\":1},\"output_text\":\"x\"}")));
@@ -84,7 +84,7 @@ final class RestoredCases {
     }
   }
 
-  private static JsonNode snapshotPayload(Ops ops) {
+  private static JsonNode snapshotPayload(IshClient ops) {
     try (var store = new io.github.ishharness.PersistenceStore(ops)) {
       List<String> codes = new ArrayList<>();
       for (Object payload : new Object[] {"text", List.of(1)}) {
@@ -99,7 +99,7 @@ final class RestoredCases {
     }
   }
 
-  private static JsonNode dbPath(Ops ops) throws Exception {
+  private static JsonNode dbPath(IshClient ops) throws Exception {
     Path directory = Files.createTempDirectory("ish-db-path-");
     try {
       String path = directory.resolve("store.db").toString();
@@ -117,7 +117,7 @@ final class RestoredCases {
     }
   }
 
-  private static JsonNode openAiTool(Ops ops) {
+  private static JsonNode openAiTool(IshClient ops) {
     var definitions = new io.github.ishharness.ToolDefinitions(ops);
     ObjectNode out = J.JSON.createObjectNode();
     out.set("tool", J.node(definitions.toOpenaiTool(req(ToolOpenaiToolRequest.class,
@@ -127,7 +127,7 @@ final class RestoredCases {
     return out;
   }
 
-  private static JsonNode mailbox(Ops ops) {
+  private static JsonNode mailbox(IshClient ops) {
     try (var mailbox = new io.github.ishharness.BoundedMailbox(ops, req(EventsMailboxCreateRequest.class, "{\"max_queue_messages\":2,\"overflow_policy\":\"DropOldest\"}"))) {
       ObjectNode out = J.JSON.createObjectNode();
       out.put("empty_len", mailbox.len());
@@ -143,7 +143,7 @@ final class RestoredCases {
     }
   }
 
-  private static JsonNode settle(Ops ops) {
+  private static JsonNode settle(IshClient ops) {
     try (var store = new io.github.ishharness.PersistenceStore(ops)) {
       store.saveSnapshot(J.req(PersistenceSnapshotSaveRequest.class, "snapshot_id", "snap_settle", "payload", Map.of(
           "snapshot_id", "snap_settle", "trace_id", "tr_settle", "status", "pending_approval", "step_index", 0,
@@ -176,7 +176,7 @@ final class RestoredCases {
     }
   }
 
-  private static JsonNode bindTool(Ops ops) {
+  private static JsonNode bindTool(IshClient ops) {
     try (var catalog = new io.github.ishharness.SkillCatalog(ops)) {
       catalog.register(J.req(SkillsRegisterRequest.class, "name", "demo", "description", "Demo", "content", "Body"));
       JsonNode bound = J.node(catalog.bindTool(J.req(SkillsBindToolRequest.class, "tool", Map.of("name", "lookup", "description", "Find"), "skill_name", "demo")));
@@ -190,10 +190,10 @@ final class RestoredCases {
     }
   }
 
-  private static JsonNode policyEngine(Ops ops) {
+  private static JsonNode policyEngine(IshClient ops) {
     try (var policy = new io.github.ishharness.DataPlanePolicy(ops, req(DataPolicyCreateRequest.class,
              "{\"rules\":[{\"agent_pattern\":\"worker\",\"source_tool_pattern\":\"fetch\",\"target_tool_pattern\":\"summarize\",\"mode\":\"deny\"}],\"default_mode\":\"allow\",\"mask_secrets\":true}"));
-         var masker = ops.securityMaskerCreateHandle(J.req(SecurityMaskerCreateRequest.class))) {
+         var masker = new io.github.ishharness.SecretMasker(ops, J.req(SecurityMaskerCreateRequest.class))) {
       List<JsonNode> seenCheck = new ArrayList<>(), seenSanitize = new ArrayList<>(), seenUnmask = new ArrayList<>(), ignored = new ArrayList<>();
       var check = J.req(DataPolicyEngineCheckRequest.class, "agent_name", "worker", "source_tool", "fetch", "target_tool", "summarize", "payload", "hello");
       var without = policy.checkWithEngine(check, null);
@@ -209,10 +209,10 @@ final class RestoredCases {
         denialCode = error.code();
         denialMessage = error.getMessage();
       }
-      String reference = masker.register(J.req(SecurityMaskerRegisterRequest.class, "secret", "hunter2-secret")).reference();
-      Object unmasked = policy.unmaskWithEngine(J.req(DataPolicyEngineUnmaskRequest.class, "masker_handle", masker.id(),
+      String reference = masker.register(J.req(SecurityMaskerRegisterRequest.class, "secret", "hunter2-secret"));
+      Object unmasked = policy.unmaskWithEngine(J.req(DataPolicyEngineUnmaskRequest.class, "masker_handle", masker.handle(),
           "value", Map.of("a", reference, "b", List.of(reference))), null);
-      Object unmaskedEngine = policy.unmaskWithEngine(J.req(DataPolicyEngineUnmaskRequest.class, "masker_handle", masker.id(), "value", Map.of("a", reference)),
+      Object unmaskedEngine = policy.unmaskWithEngine(J.req(DataPolicyEngineUnmaskRequest.class, "masker_handle", masker.handle(), "value", Map.of("a", reference)),
           engine(seenUnmask, args -> Map.of("allowed", true, "sanitized_payload", "[engine]")));
       ObjectNode out = J.JSON.createObjectNode();
       out.set("check_without_engine", J.node(without.allowed()));
@@ -232,20 +232,20 @@ final class RestoredCases {
     }
   }
 
-  private static JsonNode ruleJson(Ops ops) throws Exception {
+  private static JsonNode ruleJson(IshClient ops) throws Exception {
     try (var permissions = new io.github.ishharness.PermissionsManager(ops, req(PermissionsCreateRequest.class,
              "{\"default_mode\":\"deny\",\"rules\":[{\"paths\":[\"/vault/**\"],\"operations\":[\"read\"],\"mode\":\"allow\"}]}"));
          var policy = new io.github.ishharness.DataPlanePolicy(ops, req(DataPolicyCreateRequest.class,
              "{\"rules\":[{\"agent_pattern\":\"worker\",\"source_tool_pattern\":\"fetch\",\"target_tool_pattern\":\"summarize\",\"mode\":\"deny\"},{\"agent_pattern\":\"*\",\"source_tool_pattern\":\"db\",\"mode\":\"allow\"}],\"default_mode\":\"allow\",\"mask_secrets\":true,\"custom_patterns\":[[\"SECRET-[0-9]+\",\"[secret]\"]]}"))) {
-      String described = IshJson.MAPPER.writeValueAsString(permissions.describe());
-      String policyDescribed = IshJson.MAPPER.writeValueAsString(policy.describe());
+      String described = J.JSON.writeValueAsString(permissions.describe());
+      String policyDescribed = J.JSON.writeValueAsString(policy.describe());
       try (var again = new io.github.ishharness.PermissionsManager(ops, req(PermissionsCreateRequest.class, described));
            var policyAgain = new io.github.ishharness.DataPlanePolicy(ops, req(DataPolicyCreateRequest.class, policyDescribed))) {
         ObjectNode out = J.JSON.createObjectNode();
         out.set("permissions", J.node(permissions.describe()));
-        out.put("permissions_round_trip", IshJson.MAPPER.writeValueAsString(again.describe()).equals(described));
+        out.put("permissions_round_trip", J.JSON.writeValueAsString(again.describe()).equals(described));
         out.set("data_policy", J.node(policy.describe()));
-        out.put("data_policy_round_trip", IshJson.MAPPER.writeValueAsString(policyAgain.describe()).equals(policyDescribed));
+        out.put("data_policy_round_trip", J.JSON.writeValueAsString(policyAgain.describe()).equals(policyDescribed));
         return out;
       }
     }

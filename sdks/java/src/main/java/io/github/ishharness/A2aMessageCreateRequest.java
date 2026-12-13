@@ -5,7 +5,16 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param action the action member (optional)
+ * @param correlationId Empty string generates a corr_ id; null stays null
+ * @param handle the handle member
+ * @param payload the payload member (optional)
+ * @param recipient the recipient member (optional)
+ * @param sender the sender member (optional)
+ */
 public record A2aMessageCreateRequest(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.NON_NULL) String action,
     @JsonProperty("correlation_id") @JsonInclude(JsonInclude.Include.NON_NULL) String correlationId,
@@ -14,12 +23,20 @@ public record A2aMessageCreateRequest(
     @JsonProperty("recipient") @JsonInclude(JsonInclude.Include.NON_NULL) String recipient,
     @JsonProperty("sender") @JsonInclude(JsonInclude.Include.NON_NULL) String sender
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -40,36 +57,79 @@ public record A2aMessageCreateRequest(
     private String recipient;
     private String sender;
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member (optional)
+     * @return this builder
+     */
     public Builder action(String value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets correlationId.
+     *
+     * @param value Empty string generates a corr_ id; null stays null
+     * @return this builder
+     */
     public Builder correlationId(String value) {
       this.correlationId = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets payload.
+     *
+     * @param value the payload member (optional)
+     * @return this builder
+     */
     public Builder payload(Object value) {
       this.payload = value;
       return this;
     }
 
+    /**
+     * Sets recipient.
+     *
+     * @param value the recipient member (optional)
+     * @return this builder
+     */
     public Builder recipient(String value) {
       this.recipient = value;
       return this;
     }
 
+    /**
+     * Sets sender.
+     *
+     * @param value the sender member (optional)
+     * @return this builder
+     */
     public Builder sender(String value) {
       this.sender = value;
       return this;
     }
 
+    /**
+     * Builds the A2aMessageCreateRequest.
+     *
+     * @return the value
+     */
     public A2aMessageCreateRequest build() {
       return new A2aMessageCreateRequest(action, correlationId, handle, payload, recipient, sender);
     }

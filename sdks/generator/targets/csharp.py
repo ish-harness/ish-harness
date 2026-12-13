@@ -15,10 +15,10 @@ from __future__ import annotations
 import json
 import re
 
-from spec import (RUST_INTERNAL, BANNER, facade_field_note, CALLBACK_SEMANTICS, COMPLETION_MODE_ENTRY_POINTS, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT,
-                  callback_kind, camel, conveniences, fn_short, pascal, singular, split_param)
+from spec import (surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, CALLBACK_SEMANTICS, COMPLETION_MODE_ENTRY_POINTS, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT,
+                  callback_kind, camel, fn_short, pascal, singular, split_param)
 
-from targets import csharp_agent, csharp_fleet, csharp_host, native_library  # noqa: E402
+from targets import csharp_agent, csharp_fleet, csharp_host, module_items, native_library, runner, sandboxes, streams  # noqa: E402
 
 NAME = "csharp"
 OUT = ROOT / "sdks/csharp"
@@ -235,6 +235,8 @@ class Types:
         in, a JsonElement coming back."""
         if schema is True or schema == {} or schema is None:
             return "object?", "any"
+        if "x-ish-type" in schema:  # an already generated type (value_types.json)
+            return schema["x-ish-type"], "struct"
         if "$ref" in schema:
             return self.ref_type(schema["$ref"])
         t = schema.get("type")
@@ -265,70 +267,6 @@ class Types:
             return f"IReadOnlyDictionary<string, {inner}>", "map"
         return "object?", "any"
 
-    def conveniences(self, name, schema, used):
-        """Host-type members for fields whose schema says they carry bytes, a duration or a key/value list."""
-        rows = []
-        req = self.direction == "request"
-        for item in conveniences(schema):
-            cname, ct, declared = self.fields[name][item["prop"]]
-            nullable = declared.endswith("?") and ct != declared
-            kind, stem = item["kind"], pascal(item["stem"])
-            if kind in ("bytes_b64", "bytes_array"):
-                member = f"{stem}Bytes"
-            elif kind == "kv_map":
-                member = f"{stem}Map"
-            else:
-                member = stem if stem.endswith("Duration") else stem + "Duration"
-            if member in used:
-                continue
-            used.add(member)
-            q = "?" if nullable else ""
-            if kind == "bytes_b64":
-                doc = f"The bytes of {cname} (standard base64 on the wire)."
-                typ = f"byte[]{q}"
-                get = f"{cname} is null ? null : Convert.FromBase64String({cname})" if nullable else f"Convert.FromBase64String({cname})"
-                init = f"value is null ? null : Convert.ToBase64String(value)" if nullable else "Convert.ToBase64String(value)"
-            elif kind == "bytes_array":
-                doc = f"{cname} as bytes (a JSON number array on the wire)."
-                typ = f"byte[]{q}"
-                dot = "?" if nullable else ""
-                get = (f"{cname} is null ? null : Enumerable.ToArray(Enumerable.Select({cname}, x => (byte)x))" if nullable
-                       else f"Enumerable.ToArray(Enumerable.Select({cname}, x => (byte)x))")
-                init = (f"value is null ? null : Enumerable.ToArray(Enumerable.Select(value, x => (long)x))" if nullable
-                        else "Enumerable.ToArray(Enumerable.Select(value, x => (long)x))")
-            elif kind == "kv_map":
-                if not ct.startswith("IReadOnlyList<"):
-                    continue
-                elem = ct[len("IReadOnlyList<"):-1]
-                if not req:
-                    continue
-                rows.append(f"    /// <summary>Sets {cname} from a string map.</summary>\n    [JsonIgnore]\n"
-                            f"    public IReadOnlyDictionary<string, string>{q} {member} {{ init => {cname} = "
-                            + (f"value is null ? null : " if nullable else "")
-                            + f"Enumerable.ToArray(Enumerable.Select(value, kv => new {elem} {{ Key = kv.Key, Value = kv.Value }})); }}")
-                continue
-            else:
-                unit, number = item["unit"], item["number"]
-                typ = f"TimeSpan{q}"
-                doc = f"{cname} as a TimeSpan ({'milliseconds' if unit == 'ms' else 'seconds' + ('' if number else ', rounded up')} on the wire)."
-                if unit == "ms":
-                    frm = "TimeSpan.FromMilliseconds(v)"
-                    to = "t.TotalMilliseconds" if number else "(long)t.TotalMilliseconds"
-                else:
-                    frm = "TimeSpan.FromSeconds(v)"
-                    to = "t.TotalSeconds" if number else "(long)Math.Ceiling(t.TotalSeconds)"
-                if nullable:
-                    get = f"{cname} is {{ }} v ? {frm} : null"
-                    init = f"value is {{ }} t ? {to} : null"
-                else:
-                    get = frm.replace("(v)", f"({cname})")
-                    init = to.replace("t.", "value.")
-            if req:
-                rows.append(f"    /// <summary>{doc}</summary>\n    [JsonIgnore]\n    public {typ} {member}\n    {{\n        get => {get};\n        init => {cname} = {init};\n    }}")
-            else:
-                rows.append(f"    /// <summary>{doc}</summary>\n    [JsonIgnore]\n    public {typ} {member} => {get};")
-        return rows
-
     def element(self, schema, hint):
         """Type of a list item or map value, nullable when its schema admits null."""
         inner, cat = self.cs_type(schema, hint)
@@ -339,6 +277,12 @@ class Types:
 
     def enum(self, name, values):
         name = self.unique(name)
+        derived = name
+        name = canonical_enum_names().get(derived, derived)
+        if name != derived:
+            if name in self.names:
+                raise SystemExit(f"canonical surface enum {name} (of {derived}) collides with another generated type")
+            self.names.add(name)
         rows, seen = [], set()
         for v in values:
             member = pascal(re.sub(r"[^0-9A-Za-z_]+", "_", v) or "Empty")
@@ -357,6 +301,12 @@ class Types:
     def record(self, name, schema, reserved=False):
         if not reserved:
             name = self.unique(name)
+        derived = name  # nested type names derive from the schema-derived name; the record takes its canonical surface name
+        name = canonical_struct_names().get(derived, derived)
+        if name != derived:
+            if name in self.names or name in getattr(self, "reserved", ()):
+                raise SystemExit(f"canonical surface type {name} (of {derived}) collides with another generated type")
+            self.names.add(name)
         props = schema.get("properties", {})
         required = set(schema.get("required", []))
         open_ = schema.get("additionalProperties", True) is not False
@@ -369,7 +319,7 @@ class Types:
             while cname in used:
                 cname += "_"
             used.add(cname)
-            ct, cat = self.cs_type(ps, name + pascal(pname))
+            ct, cat = self.cs_type(ps, derived + pascal(pname))
             t = ps.get("type") if isinstance(ps, dict) else None
             nullable = isinstance(t, list) and "null" in t
             is_req = pname in required
@@ -391,8 +341,15 @@ class Types:
             attrs = f'[JsonPropertyName("{pname}")' + ("" if is_req else ", JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)") + "]"
             rows.append(f"    {attrs}\n    public {declared} {cname} {{ get; init; }}{default}")
             self.fields[name][pname] = (cname, ct, declared)
-        rows += self.conveniences(name, schema, used)
         L = [summary("Generated from the Rust JSON Schema.")]
+        shorthand = schema.get("x-ish-string-shorthand")
+        if shorthand:  # a bare string is the value naming only that member (Rust resolves the rest)
+            member, _, _ = self.fields[name][shorthand]
+            arg = camel(shorthand)
+            rows.append(f"    /// <summary>The value naming only its {shorthand} (the schema's string shorthand): Rust resolves the rest.</summary>\n"
+                        f"    public static {name} From{pascal(shorthand)}(string {arg}) => new() {{ {member} = {arg} }};\n\n"
+                        f"    /// <summary>A bare string is <see cref=\"From{pascal(shorthand)}\"/>.</summary>\n"
+                        f"    public static implicit operator {name}(string {arg}) => From{pascal(shorthand)}({arg});")
         if open_:
             rows.append("    /// <summary>Members the schema does not name (the schema is open).</summary>\n"
                         "    [JsonExtensionData]\n    public Dictionary<string, object?>? Extra { get; init; }")
@@ -415,7 +372,7 @@ using System.Text.Json.Serialization.Metadata;
 namespace {ns};
 
 /// <summary>JSON encoding shared by every generated type.</summary>
-public static class IshJson
+internal static class IshJson
 {{
     /// <summary>Unset optional members are omitted per property, enums travel as their schema strings (an unset or
     /// unknown enum value is refused), and a member Rust omits decodes to its default.</summary>
@@ -441,7 +398,7 @@ public static class IshJson
 
 /// <summary>Writes a non-finite double as the bare JSON token NaN, Infinity or -Infinity, so Rust (not the SDK) rejects the
 /// payload (invalid_argument). Integers travel as their exact JSON text (JsonElement keeps it).</summary>
-public sealed class NonFiniteDouble : JsonConverter<double>
+internal sealed class NonFiniteDouble : JsonConverter<double>
 {{
     /// <inheritdoc/>
     public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDouble();
@@ -480,8 +437,15 @@ public partial class IshException : Exception
         type = error.GetType().Name, message = error.Message, code = (error as IshException)?.Code, details = (error as IshException)?.Details,
     }}, Compact);
 
-    /// <summary>Creates a failure; innerException is a host-callback or decoding failure, when that is what stopped the call.</summary>
-    public IshException(string message, string? responseJson = null, Exception? innerException = null) : base(message, innerException) =>
+    /// <summary>Creates the error a host raises: message, code, details (any JSON value, serialized) and the exception
+    /// that caused it (InnerException). The kernel reports code and details to Rust.</summary>
+    public IshException(string message, string? code = null, object? details = null, Exception? cause = null)
+        : this(message, null, cause, code!, details)
+    {{
+    }}
+
+    // A failure; innerException is a host-callback or decoding failure, when that is what stopped the call.
+    internal IshException(string message, string? responseJson, Exception? innerException) : base(message, innerException) =>
         ResponseJson = responseJson;
 
     // A failed envelope's error: Rust's error text verbatim (no SDK text), code and details.
@@ -492,7 +456,7 @@ public partial class IshException : Exception
     }}
 
     // A typed error a host constructs: its type's code and the details (serialized to JSON).
-    private protected IshException(string message, string? responseJson, Exception? innerException, string code, object? details) : base(message, innerException)
+    private protected IshException(string message, string? responseJson, Exception? innerException, string? code, object? details) : base(message, innerException)
     {{
         ResponseJson = responseJson;
         Code = code;
@@ -501,8 +465,8 @@ public partial class IshException : Exception
 
 {error_props}
 
-    /// <summary>The raw envelope, when there was one.</summary>
-    public string? ResponseJson {{ get; }}
+    // The raw envelope, when there was one (diagnostics).
+    internal string? ResponseJson {{ get; }}
 
 {callback_props}
 
@@ -543,10 +507,10 @@ public sealed partial class IshClient : IDisposable
     /// lookup, the same in every ISH SDK: the explicit path (loaded as given); else ISH_NATIVE_LIBRARY, which must name an
     /// existing file; else the library bundled next to the application; else the platform file name for the system
     /// loader. One library is loaded per process: a later path naming another file fails.</summary>
-    public IshClient(string? nativeLibraryPath = null) => K = new KernelClient(nativeLibraryPath);
+    public IshClient(string? libraryPath = null) => K = new KernelClient(libraryPath);
 
     /// <summary>The lowest ABI minor version this SDK was generated against; older libraries lack operations it calls.</summary>
-    public const uint MinAbiMinor = {abi_minor};
+    internal const uint MinAbiMinor = {abi_minor};
 
     /// <summary>The loaded library's encoded ABI version.</summary>
     public uint AbiVersion => K.Lib.AbiVersion();
@@ -592,7 +556,7 @@ public sealed partial class IshClient : IDisposable
             throw IshException.FromEnvelope(envelope, Encoding.UTF8.GetString(raw), IshException.CauseOf(envelope, failures));
         }}
         if (!envelope.TryGetProperty("data", out var data))
-            throw new IshException("successful envelope without data", Encoding.UTF8.GetString(raw));
+            throw new IshException("successful envelope without data", Encoding.UTF8.GetString(raw), null);
         return data;
     }}
 
@@ -628,7 +592,7 @@ public sealed partial class IshClient : IDisposable
     }}
 
     /// <summary>Releases a Rust handle ({close_op!r}).</summary>
-    public void CloseHandle(string id) => Invoke(Ops.{close_pn}, new Dictionary<string, object?> {{ ["handle"] = id }});
+    internal void CloseHandle(string id) => Invoke(Ops.{close_pn}, new Dictionary<string, object?> {{ ["handle"] = id }});
 }}
 """
 
@@ -646,7 +610,7 @@ CSPROJ = """\
     <RootNamespace>Ish.Harness</RootNamespace>
     <AssemblyName>Ish.Harness</AssemblyName>
     <PackageId>Ish.Harness</PackageId>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
     <Description>Native .NET bindings for the ISH agent runtime, generated from the Rust core's published specs.</Description>
     <Authors>ISH Contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
@@ -662,6 +626,7 @@ CSPROJ = """\
     <Compile Remove="examples/**/*.cs" />
     <Compile Remove="**/bin/**;**/obj/**" />
     <InternalsVisibleTo Include="Ish.Harness.Tests" />
+    <InternalsVisibleTo Include="Conformance" />
     <None Include="README.md" Pack="true" PackagePath="\\" />
     <None Include="../../LICENSE" Pack="true" PackagePath="\\" />
     <!-- NuGet selects the matching Rust runtime library for the consumer's RID. -->
@@ -669,10 +634,6 @@ CSPROJ = """\
   </ItemGroup>
 </Project>
 """
-
-
-# The wire record of `agent.run` gives its name to the typed host request (csharp_agent.py).
-WIRE_RENAMES = {"AgentRunRequest": "AgentRunWireRequest"}
 
 
 def gen_ops(spec, T):
@@ -689,7 +650,7 @@ def gen_ops(spec, T):
     for op in spec.ops:
         pn = pascal(op)
         sch = spec.schemas[op]
-        rq = T.root(WIRE_RENAMES.get(pn + "Request", pn + "Request"), sch["request_schema"], "request")
+        rq = T.root(pn + "Request", sch["request_schema"], "request")
         rs = T.root(pn + "Response", sch["response_schema"], "response")
         typed[op] = (rq, rs)
         optional = not sch["request_schema"].get("required")
@@ -697,8 +658,8 @@ def gen_ops(spec, T):
             continue
         if op in spec.host_ops:  # emitted by csharp_host: these take the host handler table
             continue
-        param = f"{rq}? req = null" if optional else f"{rq} req"
-        arg = f"req ?? new {rq}()" if optional else "req"
+        param = f"{rq}? request = null" if optional else f"{rq} request"
+        arg = f"request ?? new {rq}()" if optional else "request"
         methods += [
             f"    /// <summary>Calls Rust operation {op!r}.</summary>",
             f"    public {rs} {pn}({param}) => Call<{rs}>(Ops.{pn}, {arg});", ""]
@@ -706,13 +667,13 @@ def gen_ops(spec, T):
         if token:  # Rust ends the call with stream_cancelled when the token it names fires: the CancellationToken maps to it
             methods += [
                 f"    /// <summary>Calls Rust operation {op!r} on the thread pool. Cancelling cancellationToken cancels the native token sent as"
-                " cancellation_token (unless req sets one), so Rust ends the call with stream_cancelled.</summary>",
-                f"    public Task<{rs}> {pn}Async({rq} req, CancellationToken cancellationToken = default) => Task.Run(() => req.{token[0]} is not null ? {pn}(req)",
-                f"        : WithTokenId(cancellationToken, id => {pn}(id == 0 ? req : req with {{ {token[0]} = ({token[1].rstrip('?')})id }})), CancellationToken.None);", ""]
+                " cancellation_token (unless request sets one), so Rust ends the call with stream_cancelled.</summary>",
+                f"    public Task<{rs}> {pn}Async({rq} request, CancellationToken cancellationToken = default) => Task.Run(() => request.{token[0]} is not null ? {pn}(request)",
+                f"        : WithTokenId(cancellationToken, id => {pn}(id == 0 ? request : request with {{ {token[0]} = ({token[1].rstrip('?')})id }})), CancellationToken.None);", ""]
         else:  # Rust cannot cancel the call once it runs, so no token is taken
             methods += [
                 f"    /// <summary>Calls Rust operation {op!r} on the thread pool.</summary>",
-                f"    public Task<{rs}> {pn}Async({rq} req) => CallAsync<{rs}>(Ops.{pn}, req);", ""]
+                f"    public Task<{rs}> {pn}Async({param}) => CallAsync<{rs}>(Ops.{pn}, {arg});", ""]
     return methods, consts, typed
 
 
@@ -741,7 +702,7 @@ def gen_handles(spec, typed, T):
     for prefix in sorted(creators):
         tname = T.unique(pascal(prefix) + "Handle")
         L += [summary(f"A Rust-owned {prefix} handle; Dispose releases it in Rust (operation {HANDLE_CLOSE_OP!r})."),
-              f"public sealed class {tname}(IshClient client, string id) : IDisposable", "{", "    private int _disposed;", "",
+              f"internal sealed class {tname}(IshClient client, string id) : IDisposable", "{", "    private int _disposed;", "",
               "    /// <summary>The handle id Rust issued.</summary>", "    public string Id { get; } = id;", "",
               "    /// <summary>Releases the handle in Rust; later calls are no-ops.</summary>", "    public void Dispose()", "    {",
               "        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.CloseHandle(Id);", "    }"]
@@ -770,7 +731,7 @@ def gen_handles(spec, typed, T):
             value = (f'{pascal(op)}(req).Handle ?? throw new IshException("{op} returned no handle")' if handle_optional
                      else f"{pascal(op)}(req).Handle")
             L += [f"    /// <summary>Calls {op!r} and wraps the returned handle.</summary>",
-                  f"    public {tname} {pascal(op)}Handle({param}) => new(this, {value});", ""]
+                  f"    internal {tname} {pascal(op)}Handle({param}) => new(this, {value});", ""]
     return "\n".join(L).rstrip("\n") + "\n}\n"
 
 
@@ -824,6 +785,8 @@ def fill_unset(T, record, var, cprops):
             out[p] = f"{var}.{cname} ?? {prop}"
         elif declared == "string":
             out[p] = f"string.IsNullOrEmpty({var}.{cname}) ? {prop} : {var}.{cname}"
+        elif declared in T.enum_members:  # an enum request member is unset at its default (zero) value
+            out[p] = f"EqualityComparer<{declared}>.Default.Equals({var}.{cname}, default) ? {prop} : {var}.{cname}"
         else:
             raise SystemExit(f"constructor field {p}: cannot tell when {record}.{cname} ({declared}) is unset")
     return out
@@ -856,7 +819,7 @@ def facade_uses_head(T, typed, schemas, cls, doc, uses, uk, owner_cls, cfields, 
               f"    public {cls}({', '.join(['IshClient client'] + req_p + [f'{owner_cls} {own}'] + opt_p)})",
               f"        : this(client, ({own} ?? throw new ArgumentNullException(nameof({own}))).Handle, false{tail})", "    {", "    }", ""]
     else:
-        L += [f"    /// <summary>Uses the handle {own} owns; Dispose leaves it open.</summary>",
+        L += [f"    /// <summary>Uses the handle owner owns; Dispose leaves it open.</summary>",
               f"    public {cls}({', '.join([f'{owner_cls} {own}'] + req_p + opt_p)})",
               f"        : this(({own} ?? throw new ArgumentNullException(nameof({own}))).Client, {own}.Handle, false{tail})", "    {", "    }", ""]
     private_params = ["IshClient client", "string handle", "bool owned"] + [c["type"] + " " + c["param"] for c in cfields.values()]
@@ -898,7 +861,10 @@ def facade_callback_method(T, hc, c, hk, cprops, taken):
             f"        client.{base}Handler({filled}, execute, cancellationToken){tail};", "",
             summary(f"{name} with an asynchronous execute, on the thread pool; cancellationToken cancels the run in Rust.", "    "),
             f"    public async Task<{ret}> {name}Async({req} req, {asyncf} execute, CancellationToken cancellationToken = default) =>",
-            f"        (await client.{base}HandlerAsync({filled}, execute, cancellationToken).ConfigureAwait(false)){tail};"]
+            f"        (await client.{base}HandlerAsync({filled}, execute, cancellationToken).ConfigureAwait(false)){tail};", "",
+            summary(f"{name}Async with a synchronous execute, on the thread pool; cancellationToken cancels the run in Rust.", "    "),
+            f"    public Task<{ret}> {name}Async({req} req, Func<JsonElement, object?> execute, CancellationToken cancellationToken = default) =>",
+            f"        {name}Async(req, (input, _) => ValueTask.FromResult(execute(input)), cancellationToken);"]
 
 
 def facade_reserved_callback_method(T, e, c, name, filled, tail, ret, asyncf):
@@ -912,10 +878,11 @@ def facade_reserved_callback_method(T, e, c, name, filled, tail, ret, asyncf):
     names = ", ".join(n for _, n in params)
     lift = lambda n: f"{n} is null ? null : new {asyncf}((input, _) => ValueTask.FromResult({n}(input)))"
     body = ["    {", "        ArgumentNullException.ThrowIfNull(execute);", "        var handlers = new Dictionary<string, AsyncStepHandler>();",
-            f"        var registered = new List<string> {{ req.{by} }};"]
+            f"        var listed = req.{reg} is not null;",
+            f"        var registered = listed ? new List<string>(req.{reg}!) : new List<string> {{ req.{by} }};"]
     for r, n in params:
         body += [f"        if ({n} is not null)", "        {", f"            handlers[{json.dumps(r)}] = (_, input, token) => {n}(input, token);",
-                 f"            registered.Add({json.dumps(r)});", "        }"]
+                 f"            if (!listed) registered.Add({json.dumps(r)});", "        }"]
     body += [f"        var payload = IshJson.Bytes(({filled}) with {{ {reg} = registered.ToArray() }});",
              f"        return IshClient.Decode<{resp}>(client.Complete(IshClient.Steps(handlers, (_, input, token) => execute(input, token)), cancellationToken,",
              f"            (user, token) => client.K.Lib.{base}Completion(payload, user, token, 0))){tail};", "    }"]
@@ -928,7 +895,10 @@ def facade_reserved_callback_method(T, e, c, name, filled, tail, ret, asyncf):
             *body, "",
             summary(f"{name} with asynchronous callbacks, on the thread pool.", "    "),
             f"    public Task<{ret}> {name}Async({req} req, {asyncf} execute, {async_params}, CancellationToken cancellationToken = default) =>",
-            f"        Task.Run(() => {name}(req, execute, {names}, cancellationToken), CancellationToken.None);"]
+            f"        Task.Run(() => {name}(req, execute, {names}, cancellationToken), CancellationToken.None);", "",
+            summary(f"{name}Async with synchronous callbacks, on the thread pool; cancellationToken cancels the run in Rust.", "    "),
+            f"    public Task<{ret}> {name}Async({req} req, Func<JsonElement, object?> execute, {sync_params}, CancellationToken cancellationToken = default) =>",
+            f"        {name}Async(req, (input, _) => ValueTask.FromResult(execute(input)), " + ", ".join(lift(n) for _, n in params) + ", cancellationToken);"]
 
 
 def _inner(declared, prefix):
@@ -959,52 +929,41 @@ def facade_graph(T, typed, hc, cls, g, hk, cprops, taken):
     sets = ({hk["request_field"]: "Handle"} if hk and hk["request_field"] in T.fields[rq] else {}) | {p: cvalue(T, rq, p, prop) for p, prop in cprops.items() if p in T.fields[rq]}
     status_t = T.fields[rs]["status"][2].rstrip("?")
     pending = g.get("pending_approval")
-    names = ["Entry", "AddStep", "AddJoinStep", "AddMapStep", "AddEdge", "AddParallelEdges", "AddConditionalEdges", "SetReducer", "MaxSteps",
+    names = ["Entry", "AddStep", "AddJoinStep", "AddMapStep", "AddEdge", "AddParallel", "AddConditional", "SetReducer", "MaxSteps",
              "CompensateOnFailure", "Validate", "Run", "RunAsync", "Graph", "RaiseOnPendingApproval"]
     if taken & set(names):
         raise SystemExit(f"facade {cls}: graph builder names collide with {sorted(taken & set(names))}")
     taken |= set(names)
     sync_cb, async_cb = "Func<JsonElement, object?>", "Func<JsonElement, CancellationToken, ValueTask<object?>>"
-    cfg = f"Func<{node}, {node}>? configure = null"
-    join = f"{nf['join'][0]} = true"
+    opt = "WorkflowStepOptions? options = null"
+    F = {p: nf[p][0] for p in ("id", "kind", "handler", "join", "items_path", "output_key", "max_concurrency", "max_visits",
+                                "requires_approval", "compensate")}
     L = ["", f"    private readonly {builder} _graph = new();",
          "    private readonly Dictionary<string, AsyncStepHandler> _steps = new(StringComparer.Ordinal);", "",
-         "    private string Register(string id, AsyncStepHandler handler)", "    {", "        ArgumentNullException.ThrowIfNull(handler);",
-         "        lock (_steps) _steps[id] = handler;", "        return id;", "    }", "",
+         f"    private {cls} Node(string id, {kind_type} kind, AsyncStepHandler handler, WorkflowStepOptions? options, Func<{node}, {node}> fields)", "    {",
+         "        ArgumentNullException.ThrowIfNull(handler);", "        lock (_steps) _steps[id] = handler;",
+         f"        var node = new {node} {{ {F['id']} = id, {F['kind']} = kind, {F['handler']} = id, {F['max_visits']} = options?.MaxVisits,",
+         f"            {F['requires_approval']} = options?.RequiresApproval, {F['compensate']} = options?.Compensate, {F['output_key']} = options?.OutputKey }};",
+         "        _graph.AddNode(fields(node));", "        return this;", "    }", "",
          f"    private static AsyncStepHandler Inline({sync_cb} handler) =>", "        handler is null ? null! : (_, input, _) => ValueTask.FromResult(handler(input));", "",
          f"    private static AsyncStepHandler Inline({async_cb} handler) =>", "        handler is null ? null! : (_, input, token) => handler(input, token);", "",
-         f"    private static Func<{node}, {node}> Join(Func<{node}, {node}>? configure) => node => configure is null ? node with {{ {join} }} : configure(node with {{ {join} }});", "",
          summary("The graph assembled so far.", "    "), f"    public {gtype} Graph => _graph.Build();", "",
-         summary("Sets the entry node.", "    "), f"    public {cls} Entry(string stepId) {{ _graph.Entry(stepId); return this; }}", "",
-         summary("Appends a step node served by the handler registered (or passed to Run) under handler.", "    "),
-         f"    public {cls} AddStep(string id, string handler, {cfg}) {{ _graph.{step_add}(id, handler, configure); return this; }}", "",
-         summary("Appends a step node served by an inline callback, registered under the node id.", "    "),
-         f"    public {cls} AddStep(string id, {sync_cb} handler, {cfg}) => AddStep(id, Register(id, Inline(handler)), configure);", "",
-         summary("Appends a step node served by an asynchronous inline callback, registered under the node id.", "    "),
-         f"    public {cls} AddStep(string id, {async_cb} handler, {cfg}) => AddStep(id, Register(id, Inline(handler)), configure);", "",
-         summary(f"Appends a join step node ({nf['join'][0]} = true).", "    "),
-         f"    public {cls} AddJoinStep(string id, string handler, {cfg}) => AddStep(id, handler, Join(configure));", "",
-         summary("Appends a join step node served by an inline callback.", "    "),
-         f"    public {cls} AddJoinStep(string id, {sync_cb} handler, {cfg}) => AddStep(id, handler, Join(configure));", "",
-         summary("Appends a join step node served by an asynchronous inline callback.", "    "),
-         f"    public {cls} AddJoinStep(string id, {async_cb} handler, {cfg}) => AddStep(id, handler, Join(configure));", "",
-         summary("Appends a map_fan_out node over the items at itemsPath, collecting results under outputKey.", "    "),
-         f"    public {cls} AddMapStep(string id, string handler, string itemsPath, string outputKey, long? maxConcurrency = null, {cfg})",
-         "    {",
-         f"        _graph.{map_add}(id, handler, node =>", "        {",
-         f"            node = node with {{ {nf['items_path'][0]} = itemsPath, {nf['output_key'][0]} = outputKey, {nf['max_concurrency'][0]} = maxConcurrency ?? node.{nf['max_concurrency'][0]} }};",
-         "            return configure is null ? node : configure(node);", "        });", "        return this;", "    }", "",
-         summary("AddMapStep with an inline callback, registered under the node id.", "    "),
-         f"    public {cls} AddMapStep(string id, {sync_cb} handler, string itemsPath, string outputKey, long? maxConcurrency = null, {cfg}) =>",
-         "        AddMapStep(id, Register(id, Inline(handler)), itemsPath, outputKey, maxConcurrency, configure);", "",
-         summary("AddMapStep with an asynchronous inline callback, registered under the node id.", "    "),
-         f"    public {cls} AddMapStep(string id, {async_cb} handler, string itemsPath, string outputKey, long? maxConcurrency = null, {cfg}) =>",
-         "        AddMapStep(id, Register(id, Inline(handler)), itemsPath, outputKey, maxConcurrency, configure);", "",
-         summary("Adds an edge.", "    "), f"    public {cls} AddEdge(string from, string to) {{ _graph.AddEdge(from, to); return this; }}", "",
+         summary("Sets the entry node.", "    "), f"    public {cls} Entry(string stepId) {{ _graph.Entry(stepId); return this; }}", ""]
+    step_kind, map_kind = f"{kind_type}.{members['step']}", f"{kind_type}.{members['map_fan_out']}"
+    for cb, how in ((sync_cb, "a callback"), (async_cb, "an asynchronous callback")):
+        L += [summary(f"Appends a step node served by {how}, registered under the node id.", "    "),
+              f"    public {cls} AddStep(string id, {cb} handler, {opt}) => Node(id, {step_kind}, Inline(handler), options, node => node);", "",
+              summary(f"Appends a join step node ({nf['join'][0]} = true) served by {how}.", "    "),
+              f"    public {cls} AddJoinStep(string id, {cb} handler, {opt}) =>",
+              f"        Node(id, {step_kind}, Inline(handler), options, node => node with {{ {F['join']} = true }});", "",
+              summary(f"Appends a map_fan_out node served by {how} over the items at itemsPath, collecting results under outputKey.", "    "),
+              f"    public {cls} AddMapStep(string id, {cb} handler, string itemsPath, string outputKey, long? maxConcurrency = null, {opt}) =>",
+              f"        Node(id, {map_kind}, Inline(handler), options, node => node with {{ {F['items_path']} = itemsPath, {F['output_key']} = options?.OutputKey ?? outputKey, {F['max_concurrency']} = maxConcurrency }});", ""]
+    L += [summary("Adds an edge.", "    "), f"    public {cls} AddEdge(string from, string to) {{ _graph.AddEdge(from, to); return this; }}", "",
          summary("Adds parallel edges from one node.", "    "),
-         f"    public {cls} AddParallelEdges(string from, params string[] targets) {{ _graph.AddParallelEdge(from, targets); return this; }}", "",
+         f"    public {cls} AddParallel(string from, params string[] targets) {{ _graph.AddParallelEdge(from, targets); return this; }}", "",
          summary("Sets the conditional edges of a node: Rust evaluates the branches in order and falls back to defaultTo.", "    "),
-         f"    public {cls} AddConditionalEdges(string from, IReadOnlyList<{branch}> branches, string defaultTo)",
+         f"    public {cls} AddConditional(string from, IReadOnlyList<{branch}> branches, string defaultTo)",
          f"    {{ _graph.SetConditionalEdge(from, new {cond} {{ {T.fields[cond]['branches'][0]} = branches, {T.fields[cond]['default'][0]} = defaultTo }}); return this; }}", "",
          summary("Sets the reducer of a state field.", "    "),
          f"    public {cls} SetReducer(string field, {reducer} reducer) {{ _graph.SetReducer(field, reducer); return this; }}", "",
@@ -1018,22 +977,54 @@ def facade_graph(T, typed, hc, cls, g, hk, cprops, taken):
         L += [summary("Sent as the run's raise_on_pending_approval (null: Rust's default). When true, a run Rust pauses for approval "
                       "fails with code approval_required (ApprovalRequiredException, Rust's text and details) instead of returning "
                       "status 'pending_approval'.", "    "),
-              "    public bool? RaiseOnPendingApproval { get; set; }", ""]
-        sets = sets | {"raise_on_pending_approval": "RaiseOnPendingApproval"}
+              f"    public {cls} RaiseOnPendingApproval(bool? enabled) {{ _raiseOnPendingApproval = enabled; return this; }}", "",
+              "    private bool? _raiseOnPendingApproval;", ""]
+        sets = sets | {"raise_on_pending_approval": "_raiseOnPendingApproval"}
     run_sets = ", ".join(f"{T.fields[rq][p][0]} = {v}" for p, v in sets.items())
-    L += ["    private " + rs + f" RunGraph({init_type} initialState, AsyncStepHandler? fallback, CancellationToken cancellationToken)", "    {",
+    L += ["    private " + rs + f" RunGraph({init_type} initialState, CancellationToken cancellationToken)", "    {",
           "        Dictionary<string, AsyncStepHandler> steps;", "        lock (_steps) steps = new(_steps, StringComparer.Ordinal);",
           f"        var response = client.{e['base']}Handlers(new {rq} {{ {gname} = _graph.Build(), {T.fields[rq]['initial_state'][0]} = initialState, {run_sets} }},",
-          "            steps, fallback, cancellationToken);"]
+          "            steps, null, cancellationToken);"]
     L += ["        return response;", "    }", "",
-          summary("Runs the graph: steps go to the inline callbacks, then to fallback. cancellationToken cancels the run in Rust before its next step.", "    "),
-          f"    public {rs} Run({init_type} initialState, StepHandler? fallback = null, CancellationToken cancellationToken = default) =>",
-          "        RunGraph(initialState, fallback is null ? null : (name, input, _) => ValueTask.FromResult(fallback(name, input)), cancellationToken);", "",
-          summary("Run with an asynchronous fallback, on the thread pool; cancellationToken reaches every step and cancels the run in Rust.", "    "),
-          f"    public Task<{rs}> RunAsync({init_type} initialState, AsyncStepHandler? fallback = null, CancellationToken cancellationToken = default) =>",
-          "        Task.Run(() => RunGraph(initialState, fallback, cancellationToken), CancellationToken.None);"]
+          summary("Runs the graph: each node's callback serves it. cancellationToken cancels the run in Rust before its next step.", "    "),
+          f"    public {rs} Run({init_type} initialState, CancellationToken cancellationToken = default) => RunGraph(initialState, cancellationToken);", "",
+          summary("Run on the thread pool; cancellationToken reaches every step and cancels the run in Rust.", "    "),
+          f"    public Task<{rs}> RunAsync({init_type} initialState, CancellationToken cancellationToken = default) =>",
+          "        Task.Run(() => RunGraph(initialState, cancellationToken), CancellationToken.None);"]
     return L
 
+
+
+def gen_functions(spec, typed, T):
+    """`ish/Functions.g.cs`: the stateless module functions of surface/functions.json, static methods of `Functions`, without a
+    client: they run on the process-wide native library (one client opened on first use)."""
+    if "Functions" in T.names:
+        raise SystemExit("Functions collides with a schema type")
+    T.names.add("Functions")
+    L = HEAD + ["using System.Text.Json;", "", f"namespace {NS};", "", summary("The stateless module functions: one Rust operation each, on the process-wide native library."),
+                "public static partial class Functions", "{",
+                "    private static readonly Lazy<IshClient> Shared = new(() => new IshClient());", "",
+                "    /// <summary>The client of the process-wide native library (opened on first use).</summary>", "    internal static IshClient ProcessClient => Shared.Value;", ""]
+    for fn in surface_functions():
+        op, res = fn["op"], fn["result"]
+        if op is None:  # the generic entry point
+            L += [summary("Calls any Rust operation by name on the process-wide native library and returns its data.", "    "),
+                  f"    public static JsonElement {pascal(fn['name'])}(string operation, object? payload = null) => Shared.Value.Invoke(operation, payload);", ""]
+            continue
+        rq, rs = typed[op]
+        required = bool(spec.schemas[op]["request_schema"].get("required"))
+        ret = rs if res == "*" else T.fields[rs][res][2]
+        tail = "" if res == "*" else f".{T.fields[rs][res][0]}"
+        param = f"{rq} request" if required else f"{rq}? request = null"
+        source = "request" if required else f"request ?? new {rq}()"
+        L += [summary(f"Calls Rust operation {op!r} on the process-wide native library." + facade_field_note(spec.schemas[op]["response_schema"], res), "    "),
+              f"    public static {ret} {pascal(fn['name'])}({param}) => Shared.Value.{pascal(op)}({source}){tail};", ""]
+    for c in surface_constants():
+        cs = f'"{c["value"]}"' if c["type"] == "string" else str(c["value"]).lower()
+        L += [summary(f"Module constant {c['name']!r} (sdks/generator/surface/functions.json).", "    "),
+              f"    public const {'string' if c['type'] == 'string' else 'bool'} {pascal(c['name'])} = {cs};", ""]
+    L += ["}"]
+    return "\n".join(L) + "\n"
 
 
 def gen_facades(spec, typed, T, hc):
@@ -1077,11 +1068,15 @@ def gen_facades(spec, typed, T, hc):
             L += facade_uses_head(T, typed, schemas, cls, doc, uses, uk, owner[uses["kind"]], cfields, f.get("graph"))
         elif not k:
             req_p, opt_p = ctor_params(cfields)
-            L += [summary(doc + " It holds no Rust handle."),
-                  f"public sealed partial class {cls}(" + ", ".join(["IshClient client"] + req_p + opt_p + ([f"{cls}Defaults? defaults = null"] if defaults else [])) + ")", "{"]
+            L += [summary(doc + " It holds no Rust handle."), f"public sealed partial class {cls}", "{",
+                  "    private readonly IshClient client;"] + ([f"    private readonly {cls}Defaults? defaults;"] if defaults else []) + [""]
+            L += ["    /// <summary>The facade over the client" + ("; defaults are request fields it fills in when a request leaves them unset" if defaults else "") + ".</summary>",
+                  f"    public {cls}(" + ", ".join(["IshClient client"] + req_p + opt_p + ([f"{cls}Defaults? defaults = null"] if defaults else [])) + ")", "    {",
+                  "        this.client = client;"] + (["        this.defaults = defaults;"] if defaults else []) \
+                 + [f"        {c['prop']} = {c['param']};" for c in cfields.values()] + ["    }", ""]
             for c in cfields.values():
                 L += [f"    /// <summary>The {c['field']!r} member every request gets unless it sets its own.</summary>",
-                      f"    public {c['type']} {c['prop']} {{ get; }} = {c['param']};", ""]
+                      f"    public {c['type']} {c['prop']} {{ get; }}", ""]
         else:
             op = k["creator"]
             rq, rs = typed[op]
@@ -1089,10 +1084,12 @@ def gen_facades(spec, typed, T, hc):
             cop = k["close"]
             crq, _ = typed[cop]
             needs_req = bool(schemas[op]["request_schema"].get("required"))
-            params = ["IshClient client", f"{rq} req" if needs_req else f"{rq}? req = null"] + [f"{owner[kd]}? {ident(kd)} = null" for kd in hfields.values()]
+            empty = not schemas[op]["request_schema"].get("properties")  # a request with no members is no parameter
+            params = ["IshClient client"] + ([] if empty else [f"{rq} req" if needs_req else f"{rq}? req = null"]) \
+                + [f"{owner[kd]}? {ident(kd)} = null" for kd in hfields.values()]
             q = "" if needs_req else "?"
             links = {prop: f"{ident(kd)}?.Handle ?? req{q}.{T.fields[rq][prop][0]}" for prop, kd in hfields.items()}
-            source = ("req" if needs_req else f"(req ?? new {rq}())") + (" " + with_fields(T, rq, links) if links else "")
+            source = (f"new {rq}()" if empty else "req" if needs_req else f"(req ?? new {rq}())") + (" " + with_fields(T, rq, links) if links else "")
             created = f"client.{pascal(op)}({source})"
             handle, created_handle = f"{created}.Handle", "created.Handle"
             if T.fields[rs]["handle"][2].endswith("?"):
@@ -1138,6 +1135,8 @@ def gen_facades(spec, typed, T, hc):
             fixed = m.get("fixed", {})
             hf = hk["request_field"] if hk and hk["request_field"] in rf and (uk or op.startswith(hk["owned_prefix"])) else None
             free = [p for p in rf if p != hf and p not in fixed and p not in cprops]
+            if not free and not f.get("request_defaults"):  # only constructor members remain: the call may override them, as every SDK's does
+                free = [p for p in rf if p in cprops]
             free_required = [p for p in free if p in required]
             res = m["result"]
             if res is None:
@@ -1181,7 +1180,7 @@ def gen_facades(spec, typed, T, hc):
                     L += [f"        var r = {'req' if free_required else f'req ?? new {rq}()'};"]
                 L += ["        var handlers = new HostHandlers();"]
                 for h in handlers:
-                    L += [f"        if ({ident(camel(h))} is not null) handlers[\"{h}\"] = {ident(camel(h))};"]
+                    L += [f"        if ({ident(camel(h))} is not null) handlers.Add(\"{h}\", {ident(camel(h))});"]
                 hcall = f"client.{pascal(op)}({source}, handlers, cancellationToken)"
                 L += [f"        {'' if res is None else 'return '}{hcall}" + ("" if res in (None, "*") else f".{T.fields[rs][res][0]}") + ";", "    }"]
                 # The asynchronous form: asynchronous handlers, the call on the thread pool.
@@ -1197,6 +1196,20 @@ def gen_facades(spec, typed, T, hc):
                     L += [f"        if ({ident(camel(h))} is not null) handlers.Add(\"{h}\", {ident(camel(h))});"]
                 acall = f"await client.{pascal(op)}Async({source}, handlers, cancellationToken).ConfigureAwait(false)"
                 L += [f"        {'' if res is None else 'return '}" + (f"({acall})" if res not in (None, "*") else acall) + ("" if res in (None, "*") else f".{T.fields[rs][res][0]}") + ";", "    }"]
+                # The other two handler forms: a blocking call with asynchronous handlers (the call waits for each task) and
+                # an asynchronous call with blocking handlers. The handlers are required here, so a call that omits them
+                # binds to the optional-handler forms above.
+                fparam = f"{rq} req" if free else ""
+                fargs = ", ".join((["req"] if free else []) + [ident(camel(h)) for h in handlers])
+                async_t = "Func<JsonElement, CancellationToken, ValueTask<object?>>"
+                bridged = ", ".join((["req"] if free else []) + [f"HostHandlers.Bridge({ident(camel(h))})" for h in handlers])
+                lifted = ", ".join((["req"] if free else []) + [f"(args, token) => ValueTask.FromResult({ident(camel(h))}(args, token))" for h in handlers])
+                bparams = ", ".join(([fparam] if fparam else []) + [f"{async_t} {ident(camel(h))}" for h in handlers] + ["CancellationToken cancellationToken = default"])
+                cparams = ", ".join(([fparam] if fparam else []) + [f"HostHandler {ident(camel(h))}" for h in handlers] + ["CancellationToken cancellationToken = default"])
+                L += ["", f"    /// <summary>{name} with asynchronous handlers: a handler task still pending ends this blocking call with async_handler_in_sync_call (see HostHandlers.Bridge).</summary>",
+                      f"    public {ret} {name}({bparams}) => {name}({bridged}, cancellationToken);",
+                      "", f"    /// <summary>{name}Async with blocking handlers.</summary>",
+                      f"    public {aret} {name}Async({cparams}) => {name}Async({lifted}, cancellationToken);"]
                 continue
             L += ["", f"    /// <summary>Calls Rust operation {op!r}." + (" The handle member of req is set by the facade." if hf and free else "")
                   + facade_field_note(spec.schemas[op]["response_schema"], res) + "</summary>"]
@@ -1266,7 +1279,7 @@ def gen_unions(T):
         L += [summary(f"One of the closed variants of the Rust schema definition {defname!r}. Build it with the static "
                       "constructors; Rust validates and evaluates it."),
               f"[JsonConverter(typeof({cname}JsonConverter))]", f"public sealed class {cname}", "{",
-              "    internal readonly object Value;", "", f"    internal {cname}(object value) => Value = value;"]
+              summary("The JSON value of the predicate.", "    "), "    public object Value { get; }", "", f"    internal {cname}(object value) => Value = value;"]
         for branch in definition["oneOf"]:
             ref = branch["$ref"].removeprefix("#/$defs/")
             variant = defs[ref]
@@ -1357,7 +1370,7 @@ def gen_graph_builder(T, entry):
             methods += [summary(f"Sets {prop}.", "    "), f"    public {builder} {pascal(prop)}({ct} value)", "    {", f"        {var} = value;", "        return this;", "    }", ""]
             build.append(f"{cprop} = {var}" + ("" if optional else (' ?? ""' if ct == "string" else " ?? default")))
     L = [summary(f"Assembles a {gtype}. Every method only records data; Rust validates, routes and runs the graph."),
-         f"public sealed class {builder}", "{"] + fields + [""] + methods
+         f"public sealed class {builder}", "{"] + fields + ["", summary("An empty graph definition.", "    "), f"    public {builder}() {{ }}", ""] + methods
     L += [summary("Returns the assembled graph.", "    "), f"    public {gtype} Build() => new()", "    {"]
     L += [f"        {line}," for line in build] + ["    };"]
     if node_ref:
@@ -1367,15 +1380,17 @@ def gen_graph_builder(T, entry):
         kind_prop = next(p for p, ps in props.items() if isinstance(ps.get("enum"), list))
         kind_field, kind_type, _ = T.fields[ntype][kind_prop]
         req_params = [p for p in required if p != kind_prop]
-        sig = ", ".join(f"string {ident(p)}" for p in req_params)
-        optional = ", ".join(T.fields[ntype][p][0] for p in props if p not in required and p != kind_prop)
         for value in props[kind_prop]["enum"]:
             member = T.enum_members[kind_type][value]
             init = ", ".join([f"{T.fields[ntype][p][0]} = {ident(p)}" for p in req_params] + [f"{kind_field} = {kind_type}.{member}"])
-            L += ["", summary(f"Appends a {value} node. configure sets optional members ({optional}), for example `node => node with {{ ... }}`.", "    "),
-                  f"    public {builder} Add{pascal(value)}({sig}, Func<{ntype}, {ntype}>? configure = null)", "    {",
-                  f"        var node = new {ntype} {{ {init} }};", "        return AddNode(configure is null ? node : configure(node));", "    }"]
-    L += ["}", ""]
+            L += ["", summary(f"Appends a {value} node (AddNode sets its optional members).", "    "),
+                  f"    public {builder} Add{pascal(value)}({', '.join(f'string {ident(p)}' for p in req_params)}) => AddNode(new {ntype} {{ {init} }});"]
+    L += ["}", "", summary("Options of a workflow step node (Rust's WorkflowStepOptions); an option left null is not sent."),
+          "public sealed record WorkflowStepOptions", "{",
+          summary("How often Rust may visit the node.", "    "), "    public long? MaxVisits { get; init; }", "",
+          summary("Whether the step waits for approval.", "    "), "    public bool? RequiresApproval { get; init; }", "",
+          summary("The node whose handler compensates this step.", "    "), "    public string? Compensate { get; init; }", "",
+          summary("The state key that receives the step result.", "    "), "    public string? OutputKey { get; init; }", "}", ""]
     return L
 
 
@@ -1448,6 +1463,7 @@ def gen_host_entries(T, hc):
         summary("WorkflowSequenceRunHandlers on the thread pool.", "    "),
         "    public Task<JsonElement> WorkflowSequenceRunHandlersAsync(object req, IReadOnlyDictionary<string, AsyncStepHandler>? handlers, AsyncStepHandler? fallback = null, CancellationToken cancellationToken = default) =>",
         "        Task.Run(() => WorkflowSequenceRunHandlers(req, handlers, fallback, cancellationToken), CancellationToken.None);", "}", ""]
+
 
 
 
@@ -1528,7 +1544,7 @@ def gen_storage(T, spec, hc):
                   f"public interface {iface(name, is_async)}", "{", signature(row, types, is_async, method), "}", ""]
         L += [summary(f'Serves durable workflow step persistence (requests with op "workflow_adapter"), {form} form; it supplies storage, never policy.'),
               f"public interface {iface('IWorkflowStepStore', is_async)}", "{"]
-        L += [f"    {result_type(row['result'], is_async)} {row['method'] + ('Async' if is_async else '')}(JsonElement arguments);" for row in adapter.values()] + ["}", ""]
+        L += [f"    {result_type(row['result'], is_async)} {row['method'] + ('Async' if is_async else '')}(JsonElement request);" for row in adapter.values()] + ["}", ""]
 
     entry = hc["ish_ffi_persistence_open_connector"]
     req, base = entry["req"], entry["base"]
@@ -1621,25 +1637,24 @@ def detail_property(name, schema):
 
 
 def gen_errors(spec, message_expr):
-    """One IshException subclass per catalogue error type, and the factory that picks it by the envelope's code."""
-    types = spec.error_types
+    """One IshException subclass per canonical SurfaceSpec error type, and the factory that picks it by the envelope's code."""
     L = HEAD + ["using System.Text.Json;", "", f"namespace {NS};", "",
-                "// Generated from crates/ish-core/schemas/error-codes.json: one exception per error type, chosen by the failed envelope's code.", ""]
+                "// Generated from sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json: one exception per error type, chosen by the failed envelope's code.", ""]
     arms = []
-    for tname, info in types.items():
-        cls = tname + "Exception"
-        codes = info["codes"]
-        doc = spec.error_codes["codes"][codes[0]].get("description") or f"The typed error of the code{'s' if len(codes) > 1 else ''} {', '.join(codes)}."
+    for rec in spec.surface.error_records:
+        cls = rec.native_name("csharp")
+        codes = list(rec.codes)
+        doc = rec.description or f"The typed error of the code{'s' if len(codes) > 1 else ''} {', '.join(codes)}."
         L += [summary(doc), f"public sealed class {cls} : IshException", "{",
-              summary("The envelope codes this type stands for; a host-constructed error carries the first.", "    "),
-              f"    public static readonly IReadOnlyList<string> Codes = [{', '.join(json.dumps(c) for c in codes)}];", "",
+              "    // The envelope codes this type stands for; a host-constructed error carries the first.",
+              f"    internal static readonly IReadOnlyList<string> Codes = [{', '.join(json.dumps(c) for c in codes)}];", "",
               f"    internal {cls}(string? message, string? responseJson, Exception? innerException, JsonElement envelope)",
               "        : base(message, responseJson, innerException, envelope)", "    {", "    }", "",
               summary(f"Creates the error a host raises (from a tool, step or handler): code {codes[0]}, details (any JSON value, "
                       "serialized), and the host exception that caused it. The kernel reports code and details to Rust.", "    "),
-              f"    public {cls}(string message, object? details = null, Exception? innerException = null)",
-              "        : base(message, null, innerException, Codes[0], details)", "    {", "    }", ""]
-        for name, schema in info["details"].items():
+              f"    public {cls}(string message, object? details = null, Exception? cause = null)",
+              "        : base(message, null, cause, Codes[0], details)", "    {", "    }", ""]
+        for name, schema in rec.details.items():
             L += [detail_property(name, schema), ""]
         L[-1:] = ["}", ""]
         arms.append(f"            {' or '.join(json.dumps(c) for c in codes)} => new {cls}(message, responseJson, innerException, envelope),")
@@ -1662,6 +1677,8 @@ def render(spec):
     methods, consts, typed = gen_ops(spec, T)
     files["ish/Handles.g.cs"] = gen_handles(spec, typed, T)
     hc = host_entry_types(T, spec)
+    for vname, vschema in surface_value_types().items():
+        T.root(vname, vschema, "response")
 
     files["ish/Runtime.g.cs"] = RUNTIME_CS.format(banner=BANNER, ns=NS, json_max_depth=spec.ops_doc["json_max_depth"])
     cs_types = {"string": "string?", "json.RawMessage": "JsonElement?"}
@@ -1678,22 +1695,28 @@ def render(spec):
         banner=BANNER, ns=NS, abi_minor=spec.ops_doc["abi_version"]["minor"], error_props="\n\n".join(error_props),
         envelope_init="; ".join(assigns), callback_props=callback_props, close_op=HANDLE_CLOSE_OP, close_pn=pascal(HANDLE_CLOSE_OP))
     files["ish/Errors.g.cs"] = gen_errors(spec, message_expr)
-    ops = HEAD + [f"namespace {NS};", "", summary("Operation names exposed by the Rust core ABI."), "public static class Ops", "{"]
+    ops = HEAD + [f"namespace {NS};", "", summary("Operation names exposed by the Rust core ABI."), "internal static class Ops", "{"]
     ops += [f'    public const string {n} = "{o}";' for n, o in consts]
     ops += ["", "    /// <summary>Every Rust ABI operation.</summary>", "    public static readonly IReadOnlyList<string> All =", "    ["]
     ops += [f"        {n}," for n, _ in consts] + ["    ];", "}", ""]
     files["ish/OpNames.g.cs"] = "\n".join(ops)
     files["ish/Ops.g.cs"] = "\n".join(HEAD + ["using System.Text.Json;", "", f"namespace {NS};", "", "public sealed partial class IshClient", "{"] + methods).rstrip("\n") + "\n}\n"
-    reg = HEAD + ["using System.Text.Json;", "", f"namespace {NS};", "", summary("The request and response type of every operation."),
+    reg = HEAD + ["using System.Text.Json;", "", f"namespace {NS};", "", summary("The request and response type of every operation an SDK exposes (rust_internal operations have none)."),
                   "public static class Registry", "{", "    /// <summary>Operation name to request record.</summary>",
                   "    public static readonly IReadOnlyDictionary<string, Type> RequestTypes = new Dictionary<string, Type>", "    {"]
-    reg += [f'        ["{op}"] = typeof({rq}),' for op, (rq, _) in sorted(typed.items())]
+    reg += [f'        ["{op}"] = typeof({rq}),' for op, (rq, _) in sorted(typed.items()) if op not in RUST_INTERNAL]
     reg += ["    };", "", "    /// <summary>Operation name to response type (JsonElement when the schema is not a JSON object).</summary>",
             "    public static readonly IReadOnlyDictionary<string, Type> ResponseTypes = new Dictionary<string, Type>", "    {"]
-    reg += [f'        ["{op}"] = typeof({rs}),' for op, (_, rs) in sorted(typed.items())] + ["    };", "}", ""]
+    reg += [f'        ["{op}"] = typeof({rs}),' for op, (_, rs) in sorted(typed.items()) if op not in RUST_INTERNAL] + ["    };", "}", ""]
     files["ish/Registry.g.cs"] = "\n".join(reg)
     files["ish/Facades.g.cs"] = gen_facades(spec, typed, T, hc)
-    files["ish/Host.g.cs"] = csharp_host.render(spec, T, typed).rstrip("\n") + "\n"
+    files["ish/Functions.g.cs"] = gen_functions(spec, typed, T)
+    files["ish/Sandboxes.g.cs"] = sandboxes.csharp(spec, BANNER)
+    files["ish/ModuleItems.g.cs"] = module_items.csharp(spec, BANNER, NS)
+    files["ish/Runner.g.cs"] = runner.csharp(spec, BANNER)
+    files["ish/Streams.g.cs"] = streams.csharp(BANNER)
+    files["ish/HostEntries.g.cs"] = csharp_host.render_entries(T, hc)
+    files["ish/Host.g.cs"] = csharp_host.render(spec, T, typed, hc).rstrip("\n") + "\n"
     files["ish/Workflow.g.cs"] = gen_workflow_file(T, spec, hc)
     files.update(csharp_agent.render(spec, spec.schemas["agent.run"]["request_schema"], spec.host))
     files.update(csharp_fleet.render(spec))

@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param description the description member
+ * @param name the name member
+ * @param parameters the parameters member
+ * @param requiresApproval the requires_approval member
+ * @param returnDirect the return_direct member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SubagentTaskSchemaResponseTool(
     @JsonProperty("description") @JsonInclude(JsonInclude.Include.ALWAYS) String description,
@@ -14,12 +22,20 @@ public record SubagentTaskSchemaResponseTool(
     @JsonProperty("requires_approval") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean requiresApproval,
     @JsonProperty("return_direct") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean returnDirect
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.description = description;
@@ -38,31 +54,68 @@ public record SubagentTaskSchemaResponseTool(
     private Boolean requiresApproval;
     private Boolean returnDirect;
 
+    private Builder() {}
+
+    /**
+     * Sets description.
+     *
+     * @param value the description member
+     * @return this builder
+     */
     public Builder description(String value) {
       this.description = value;
       return this;
     }
 
+    /**
+     * Sets name.
+     *
+     * @param value the name member
+     * @return this builder
+     */
     public Builder name(String value) {
       this.name = value;
       return this;
     }
 
+    /**
+     * Sets parameters.
+     *
+     * @param value the parameters member
+     * @return this builder
+     */
     public Builder parameters(Map<String, Object> value) {
       this.parameters = value;
       return this;
     }
 
+    /**
+     * Sets requiresApproval.
+     *
+     * @param value the requires_approval member
+     * @return this builder
+     */
     public Builder requiresApproval(Boolean value) {
       this.requiresApproval = value;
       return this;
     }
 
+    /**
+     * Sets returnDirect.
+     *
+     * @param value the return_direct member
+     * @return this builder
+     */
     public Builder returnDirect(Boolean value) {
       this.returnDirect = value;
       return this;
     }
 
+    /**
+     * Builds the SubagentTaskSchemaResponseTool.
+     *
+     * @return the value
+     */
     public SubagentTaskSchemaResponseTool build() {
       return new SubagentTaskSchemaResponseTool(description, name, parameters, requiresApproval, returnDirect);
     }

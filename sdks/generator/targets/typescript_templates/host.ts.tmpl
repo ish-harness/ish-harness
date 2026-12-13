@@ -4,20 +4,18 @@ import { Buffer } from "node:buffer";
 import { readSync, writeSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
 import { nativeAddon } from "../generated/native.js";
-import type { JsonObject } from "../index.js";
+import type { HostHandler, HostHandlers, JsonObject } from "../index.js";
 import { jsonAnswer, parseJson, stringifyJson } from "./storage.js";
-
-/** Serves one named host handler: receives the JSON object Rust passes and returns a JSON value (or a Promise of one). */
-export type HostHandler = (args: JsonObject, signal?: AbortSignal) => unknown;
-/** The handler table of one host-handler call, keyed by the handler names Rust dispatches to. */
-export type HostHandlers = Record<string, HostHandler>;
 
 /** The ish_ffi_call_with_handlers request of `operation` (the handler names are its registered_handlers) and the
  * callback serving `handlers`: each answers with a JSON value or a promise of one. */
 function hostCall(operation: string, payload: JsonObject, handlers: HostHandlers): [string, (json: string, abandoned?: AbortSignal) => string | Promise<string>] {
-  const request = stringifyJson({ operation, payload: { ...payload, registered_handlers: Object.keys(handlers) } });
-  return [request, (json, abandoned) => ((call) => jsonAnswer(handlers[call.name]!(call.arguments, abandoned)))(parseJson(json) as { name: string; arguments: JsonObject })];
+  const request = stringifyJson({ operation, payload: { ...payload, registered_handlers: [...handlers.names] } });
+  return [request, (json, abandoned) => ((call) => jsonAnswer(handlers["served"].get(call.name)!(call.arguments, abandoned)))(parseJson(json) as { name: string; arguments: JsonObject })];
 }
+
+/** Registers `handler` as host handler `name` kept by Rust handle `owner` until it closes (ish_ffi_host_callback_open). */
+export const keepHostHandler = (owner: string, name: string, handler: HostHandler): void => void nativeAddon.openHostCallback(stringifyJson({ owner, handler: name }), (json, abandoned) => jsonAnswer(handler((parseJson(json) as { arguments: JsonObject }).arguments, abandoned)), owner);
 
 /** Runs `operation` with `handlers`; resolves to the response data JSON. A handler's signal aborts when Rust abandons its
  * request (as it does for every pending request of a cancelled call). */
@@ -26,9 +24,9 @@ export function callHostOperation(operation: string, payload: JsonObject, handle
 }
 
 /** Runs `operation` with `handlers`, blocking: the handlers run on this thread (one returning a pending promise ends the
- * call with async_handler_in_sync_call); `token` cancels it. The response data JSON. */
-export function callHostOperationSync(operation: string, payload: JsonObject, handlers: HostHandlers, token?: bigint): string {
-  return nativeAddon.callWithHandlersSync(...hostCall(operation, payload, handlers), token);
+ * call with async_handler_in_sync_call), as do those `owner` keeps; `token` cancels it. The response data JSON. */
+export function callHostOperationSync(operation: string, payload: JsonObject, handlers: HostHandlers, token?: bigint, owner?: string): string {
+  return nativeAddon.callWithHandlersSync(...hostCall(operation, payload, handlers), token, { handle: owner });
 }
 
 /** Bytes as the binary resource result Rust encodes. */
@@ -41,12 +39,14 @@ export function binaryResult(handler: HostHandler): HostHandler {
   return async (args, signal) => ((value) => (value instanceof Uint8Array ? binaryContent(value) : value))(await handler(args, signal));
 }
 
-/** The reserved stdio read handler over `input` (none: Rust reads the process's standard input). A file descriptor is
- * read synchronously, so it serves blocking and asynchronous calls; a stream is read asynchronously (in a blocking call
- * its pending read ends the call with Rust's async_handler_in_sync_call, as every asynchronous handler does). */
-export function stdioReader(name: string, input?: Readable | number): HostHandlers {
+/** The reserved stdio read handler over `input` (none: Rust reads the process's standard input). A file descriptor, or a
+ * stream over one, is read synchronously; another stream serves what it holds synchronously (an in-memory stream), and
+ * waits for more only in an asynchronous call (in a blocking call that wait ends the call with Rust's
+ * async_handler_in_sync_call, as every pending handler does). */
+export function stdioReader(name: string, input?: Readable | number): Record<string, HostHandler> {
   if (input === undefined) return {};
-  return { [name]: typeof input === "number" ? fdChunks(input, Buffer.alloc(65536)) : streamChunks(input) };
+  const fd = typeof input === "number" ? input : (input as { fd?: unknown }).fd;
+  return { [name]: typeof fd === "number" ? fdChunks(fd, Buffer.alloc(65536)) : streamChunks(input as Readable) };
 }
 
 /** A read handler over file descriptor `fd`'s chunks, read into `buffer`, base64-encoded (empty at end of input). */
@@ -54,22 +54,31 @@ function fdChunks(fd: number, buffer: Buffer): () => string {
   return () => buffer.subarray(0, readSync(fd, buffer)).toString("base64");
 }
 
-/** A read handler over a stream's chunks, base64-encoded (empty at end of input). */
-function streamChunks(input: Readable): () => Promise<string> {
-  const chunks = input[Symbol.asyncIterator]();
-  return async () => ((next) => (next.done ? "" : Buffer.from(next.value as Uint8Array | string).toString("base64")))(await chunks.next());
+/** A read handler over a stream's chunks, base64-encoded (empty at end of input): the buffered chunk at once, else the
+ * next one when the stream has more. */
+function streamChunks(input: Readable): () => string | Promise<string> {
+  const take = (): string | undefined => ((chunk: Uint8Array | string | null) => chunk !== null ? Buffer.from(chunk).toString("base64")
+    : input.readableEnded || (input as unknown as { _readableState?: { ended?: boolean } })._readableState?.ended ? "" : undefined)(input.read());
+  const next = (): Promise<string> => new Promise((resolve, reject) => {
+    const ready = () => (input.off("readable", ready).off("end", ready).off("error", reject), resolve(take() ?? next()));
+    input.once("readable", ready).once("end", ready).once("error", reject);
+  });
+  return () => take() ?? next();
 }
 
-/** The reserved stdio write handler over `output` (none: Rust writes the process's standard output): a file descriptor
- * is written synchronously, a stream asynchronously (see stdioReader). */
-export function stdioWriter(name: string, output?: Writable | number): HostHandlers {
+/** The reserved stdio write handler over `output` (none: Rust writes the process's standard output): a file descriptor,
+ * or a stream over one, is written synchronously; another stream is written at once in a blocking call and awaited in
+ * an asynchronous one. */
+export function stdioWriter(name: string, output: Writable | number | undefined, blocking: boolean): Record<string, HostHandler> {
   if (output === undefined) return {};
-  return { [name]: typeof output === "number" ? (args) => (writeSync(output, String(args["data"])), null) : streamWrite(output) };
+  const fd = typeof output === "number" ? output : (output as { fd?: unknown }).fd;
+  return { [name]: typeof fd === "number" ? (args) => (writeSync(fd, String(args["data"])), null) : streamWrite(output as Writable, blocking) };
 }
 
 /** A write handler over a stream. */
-function streamWrite(output: Writable): HostHandler {
-  return (args) => new Promise((resolve, reject) => output.write(String(args["data"]), (error) => (error ? reject(error) : resolve(null))));
+function streamWrite(output: Writable, blocking: boolean): HostHandler {
+  return (args) => blocking ? (output.write(String(args["data"])), null)
+    : new Promise((resolve, reject) => output.write(String(args["data"]), (error) => (error ? reject(error) : resolve(null))));
 }
 
 /** `{ [name]: value }`, or nothing for an omitted optional value (which is then not sent). */

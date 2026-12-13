@@ -3,7 +3,7 @@ package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-/** The failure of error code(s) host_handle_access_denied, data_plane_policy_violation (crates/ish-core/schemas/error-codes.json). agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did. */
+/** The failure of error code(s) host_handle_access_denied, data_plane_policy_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did. */
 public final class DataPlanePolicyViolationException extends IshException {
   private static final long serialVersionUID = 1L;
 
@@ -58,7 +58,7 @@ public final class DataPlanePolicyViolationException extends IshException {
   }
 
   /** The details member 'message', or null when the envelope has none. */
-  public String message() {
+  public String detailMessage() {
     return detailText("message");
   }
 }

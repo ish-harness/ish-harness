@@ -5,7 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param anthropicPromptCaching Optional provider option; must be a boolean or null (anything else is a TypeError).
+ * @param apiKey the api_key member (optional)
+ * @param baseUrl the base_url member (optional)
+ * @param cacheWriteCostPerMillionTokens the cache_write_cost_per_million_tokens member (optional)
+ * @param cachedPromptCostPerMillionTokens the cached_prompt_cost_per_million_tokens member (optional)
+ * @param completionCostPerMillionTokens the completion_cost_per_million_tokens member (optional)
+ * @param connectTimeout TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+ * @param deferRuntimeValidation the defer_runtime_validation member (optional)
+ * @param maxOutputTokens the max_output_tokens member (optional)
+ * @param model the model member (optional)
+ * @param promptCostPerMillionTokens the prompt_cost_per_million_tokens member (optional)
+ * @param provider the provider member
+ * @param retryAttempts the retry_attempts member (optional)
+ * @param retryBackoffBase First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+ * @param retryBackoffMax Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+ * @param sseMaxLineBytes Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+ * @param store Optional provider option; must be a boolean or null (anything else is a TypeError).
+ * @param streamOptionsIncludeUsage Optional provider option; must be a boolean or null (anything else is a TypeError).
+ * @param temperature Optional; must be a finite number (a host sends a non-finite float as its text).
+ */
 public record ModelProviderNormalizeRequest(
     @JsonProperty("anthropic_prompt_caching") @JsonInclude(JsonInclude.Include.NON_NULL) Object anthropicPromptCaching,
     @JsonProperty("api_key") @JsonInclude(JsonInclude.Include.NON_NULL) String apiKey,
@@ -27,18 +49,20 @@ public record ModelProviderNormalizeRequest(
     @JsonProperty("stream_options_include_usage") @JsonInclude(JsonInclude.Include.NON_NULL) Object streamOptionsIncludeUsage,
     @JsonProperty("temperature") @JsonInclude(JsonInclude.Include.NON_NULL) Object temperature
 ) {
-  /** {@code connectTimeout} as a Duration (seconds on the wire). */
-  @JsonIgnore
-  public java.time.Duration connectTimeoutDuration() {
-    return connectTimeout == null ? null : java.time.Duration.ofNanos((long) (connectTimeout * 1e9));
-  }
-
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.anthropicPromptCaching = anthropicPromptCaching;
@@ -85,107 +109,222 @@ public record ModelProviderNormalizeRequest(
     private Object streamOptionsIncludeUsage;
     private Object temperature;
 
+    private Builder() {}
+
+    /**
+     * Sets anthropicPromptCaching.
+     *
+     * @param value Optional provider option; must be a boolean or null (anything else is a TypeError).
+     * @return this builder
+     */
     public Builder anthropicPromptCaching(Object value) {
       this.anthropicPromptCaching = value;
       return this;
     }
 
+    /**
+     * Sets apiKey.
+     *
+     * @param value the api_key member (optional)
+     * @return this builder
+     */
     public Builder apiKey(String value) {
       this.apiKey = value;
       return this;
     }
 
+    /**
+     * Sets baseUrl.
+     *
+     * @param value the base_url member (optional)
+     * @return this builder
+     */
     public Builder baseUrl(String value) {
       this.baseUrl = value;
       return this;
     }
 
+    /**
+     * Sets cacheWriteCostPerMillionTokens.
+     *
+     * @param value the cache_write_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder cacheWriteCostPerMillionTokens(Double value) {
       this.cacheWriteCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets cachedPromptCostPerMillionTokens.
+     *
+     * @param value the cached_prompt_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder cachedPromptCostPerMillionTokens(Double value) {
       this.cachedPromptCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets completionCostPerMillionTokens.
+     *
+     * @param value the completion_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder completionCostPerMillionTokens(Double value) {
       this.completionCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets connectTimeout.
+     *
+     * @param value TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+     * @return this builder
+     */
     public Builder connectTimeout(Double value) {
       this.connectTimeout = value;
       return this;
     }
 
+    /**
+     * Sets deferRuntimeValidation.
+     *
+     * @param value the defer_runtime_validation member (optional)
+     * @return this builder
+     */
     public Builder deferRuntimeValidation(Boolean value) {
       this.deferRuntimeValidation = value;
       return this;
     }
 
+    /**
+     * Sets maxOutputTokens.
+     *
+     * @param value the max_output_tokens member (optional)
+     * @return this builder
+     */
     public Builder maxOutputTokens(Long value) {
       this.maxOutputTokens = value;
       return this;
     }
 
+    /**
+     * Sets model.
+     *
+     * @param value the model member (optional)
+     * @return this builder
+     */
     public Builder model(String value) {
       this.model = value;
       return this;
     }
 
+    /**
+     * Sets promptCostPerMillionTokens.
+     *
+     * @param value the prompt_cost_per_million_tokens member (optional)
+     * @return this builder
+     */
     public Builder promptCostPerMillionTokens(Double value) {
       this.promptCostPerMillionTokens = value;
       return this;
     }
 
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member
+     * @return this builder
+     */
     public Builder provider(String value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Sets retryAttempts.
+     *
+     * @param value the retry_attempts member (optional)
+     * @return this builder
+     */
     public Builder retryAttempts(Long value) {
       this.retryAttempts = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffBase.
+     *
+     * @param value First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+     * @return this builder
+     */
     public Builder retryBackoffBase(Double value) {
       this.retryBackoffBase = value;
       return this;
     }
 
+    /**
+     * Sets retryBackoffMax.
+     *
+     * @param value Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+     * @return this builder
+     */
     public Builder retryBackoffMax(Double value) {
       this.retryBackoffMax = value;
       return this;
     }
 
+    /**
+     * Sets sseMaxLineBytes.
+     *
+     * @param value Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+     * @return this builder
+     */
     public Builder sseMaxLineBytes(Long value) {
       this.sseMaxLineBytes = value;
       return this;
     }
 
+    /**
+     * Sets store.
+     *
+     * @param value Optional provider option; must be a boolean or null (anything else is a TypeError).
+     * @return this builder
+     */
     public Builder store(Object value) {
       this.store = value;
       return this;
     }
 
+    /**
+     * Sets streamOptionsIncludeUsage.
+     *
+     * @param value Optional provider option; must be a boolean or null (anything else is a TypeError).
+     * @return this builder
+     */
     public Builder streamOptionsIncludeUsage(Object value) {
       this.streamOptionsIncludeUsage = value;
       return this;
     }
 
+    /**
+     * Sets temperature.
+     *
+     * @param value Optional; must be a finite number (a host sends a non-finite float as its text).
+     * @return this builder
+     */
     public Builder temperature(Object value) {
       this.temperature = value;
       return this;
     }
 
-    /** Sets {@code connectTimeout} from a Duration. */
-    public Builder connectTimeoutDuration(java.time.Duration value) {
-      this.connectTimeout = value == null ? null : value.toNanos() / 1e9;
-      return this;
-    }
-
+    /**
+     * Builds the ModelProviderNormalizeRequest.
+     *
+     * @return the value
+     */
     public ModelProviderNormalizeRequest build() {
       return new ModelProviderNormalizeRequest(anthropicPromptCaching, apiKey, baseUrl, cacheWriteCostPerMillionTokens, cachedPromptCostPerMillionTokens, completionCostPerMillionTokens, connectTimeout, deferRuntimeValidation, maxOutputTokens, model, promptCostPerMillionTokens, provider, retryAttempts, retryBackoffBase, retryBackoffMax, sseMaxLineBytes, store, streamOptionsIncludeUsage, temperature);
     }

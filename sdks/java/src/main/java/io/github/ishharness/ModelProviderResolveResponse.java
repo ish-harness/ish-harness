@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param provider the provider member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ModelProviderResolveResponse(
     @JsonProperty("provider") @JsonInclude(JsonInclude.Include.ALWAYS) String provider
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.provider = provider;
@@ -26,11 +38,24 @@ public record ModelProviderResolveResponse(
   public static final class Builder {
     private String provider = "";
 
+    private Builder() {}
+
+    /**
+     * Sets provider.
+     *
+     * @param value the provider member
+     * @return this builder
+     */
     public Builder provider(String value) {
       this.provider = value;
       return this;
     }
 
+    /**
+     * Builds the ModelProviderResolveResponse.
+     *
+     * @return the value
+     */
     public ModelProviderResolveResponse build() {
       return new ModelProviderResolveResponse(provider);
     }

@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param response The JSON-RPC response to write, or null when the message needs none (a notification).
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record McpServerHandleResponse(
     @JsonProperty("response") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> response
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.response = response;
@@ -26,11 +38,24 @@ public record McpServerHandleResponse(
   public static final class Builder {
     private Map<String, Object> response = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets response.
+     *
+     * @param value The JSON-RPC response to write, or null when the message needs none (a notification).
+     * @return this builder
+     */
     public Builder response(Map<String, Object> value) {
       this.response = value;
       return this;
     }
 
+    /**
+     * Builds the McpServerHandleResponse.
+     *
+     * @return the value
+     */
     public McpServerHandleResponse build() {
       return new McpServerHandleResponse(response);
     }

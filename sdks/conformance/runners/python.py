@@ -1,18 +1,26 @@
 import asyncio
+import base64
 import io
 import json
 import math
 import os
 import tempfile
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
-from ish import Agent, DecisionsClient, AgentsMdMemory, ApprovalRequiredError, BlobTable, BoundedMailbox, ChatMessage, ContextOffloader, DataPlanePolicy, DurableWorkflow, EventBus, KernelSandbox, LocalSandbox, MemoryStore, ModelCascade, OTelInterceptor, MetricsInterceptor, PermissionsManager, Plan, ProcessSandbox, RunnerCheckpointStore, SecretMasker, Scratchpad, Skill, SkillCatalog, Subagent, SubagentDefinition, aggregate_eval_artifact_by_tag, PromptAssembler, build_eval_artifact, capture_environment_fingerprint, diff_eval_artifacts, evaluate_eval_quality_gate, WebTools, filesystem_tools, mark_prompt_cacheable, replay_eval_artifact, run_wasi_module, tool, verify_environment_integrity, ApprovalResumeSession, ContextStore, PersistenceStore, EvaluationClient, open_storage_connector, open_workflow_adapter
-from ish import AgentRequest, IshClient, workflow
+from ish import Agent, DecisionsClient, DecisionsClientDefaults, AgentsMdMemory, ApprovalRequiredError, BlobTable, BoundedMailbox, ChatMessage, ContextOffloader, DataPlanePolicy, DurableWorkflow, EventBus, KernelSandbox, LocalSandbox, MemoryStore, ModelCascade, OTelInterceptor
+from ish import AgentRequest, IshClient, workflow, WorkflowStepOptions, Condition
+from ish import (
+    ApprovalResumeSession, ContextStore, PersistenceStore, Plan, PromptAssembler, Scratchpad, SecretMasker, WebTools, EvaluationClient, MetricsInterceptor, PermissionsManager, ProcessSandbox,
+    RunnerCheckpointStore, SkillCatalog, Subagent, SubagentDefinition,
+    capture_environment_fingerprint, filesystem_tools, mark_prompt_cacheable,
+    run_wasi_module, tool, verify_environment_integrity,
+)
 from ish import _ish_core
 from ish import HostModelProvider, HostModelRequest, ModelResponse, ToolCall
-from ish.skills import parse_skill_markdown
-from ish.abi import abi_invoke, abi_schema
+from ish import parse_skill_markdown, abi_invoke, abi_schema
 from ish.errors import IshError
 from ish import ACPServer, A2ARouter, AGUIEvent, McpClient, McpServer, McpToolSet, ModelProviders, Tool
 from ish.context import BM25Index
@@ -71,7 +79,7 @@ async def http_socket_results(spec):
 
     defaults_server = AgentHttpServer(IshClient(), HttpAgentAdapter(run=run))
     defaults = defaults_server.settings
-    await defaults_server.stop()
+    await defaults_server.stop_async()
     server = AgentHttpServer(IshClient(), HttpAgentAdapter(run=run, stream=stream), spec["options"])
     before = server.address()
     started = server.start()
@@ -82,8 +90,8 @@ async def http_socket_results(spec):
         await asyncio.wait_for(cancelled.wait(), 5)
     except asyncio.TimeoutError:
         pass
-    stopped = await server.stop()
-    stopped_again = await server.stop()
+    stopped = await server.stop_async()
+    stopped_again = await server.stop_async()
     return {
         "default_host": defaults["host"],
         "default_port": defaults["port"],
@@ -133,7 +141,7 @@ class _ConformanceStorageConnector:
 @tool(
     name="echo",
     description="Echo the supplied value",
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"value": {"type": "string"}},
         "required": ["value"],
@@ -155,7 +163,7 @@ async def echo(value: str, worker_id: Optional[int] = None) -> str:
     name="echo",
     description="Execute an approved action.",
     requires_approval=True,
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"value": {"type": "string"}},
         "required": ["value"],
@@ -169,7 +177,7 @@ async def approved_echo(value: str) -> str:
 @tool(
     name="flaky_query",
     description="Look up a record.",
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"query": {"type": "string"}},
         "required": ["query"],
@@ -184,7 +192,7 @@ async def flaky_query(query: str) -> str:
     name="batch_lookup",
     description="Look up each supplied record.",
     unfoldable=True,
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"items": {"type": "array", "items": {"type": "string"}}},
         "required": ["items"],
@@ -201,7 +209,7 @@ TOOL_ERROR = []
 @tool(
     name="failing_lookup",
     description="Look up a record; this one always fails.",
-    parameters_schema={"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
+    parameters={"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
 )
 async def failing_lookup(value: str) -> str:
     TOOL_ARGUMENTS.append(value)
@@ -235,15 +243,15 @@ _pair_parameters_schema = {
     },
     "required": ["left", "right"],
 }
-zip_pairs.parameters_schema = _pair_parameters_schema
-cartesian_pairs.parameters_schema = _pair_parameters_schema
-invalid_pairs.parameters_schema = _pair_parameters_schema
+zip_pairs.parameters = _pair_parameters_schema
+cartesian_pairs.parameters = _pair_parameters_schema
+invalid_pairs.parameters = _pair_parameters_schema
 
 
 @tool(
     name="large_output",
     description="Return a long record body.",
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"value": {"type": "string"}},
         "required": ["value"],
@@ -257,7 +265,7 @@ async def large_output(value: str) -> str:
 @tool(
     name="lookup",
     description="Look up a host model callback fixture.",
-    parameters_schema={
+    parameters={
         "type": "object",
         "properties": {"key": {"type": "string"}},
         "required": ["key"],
@@ -267,6 +275,11 @@ async def host_model_lookup(key: str) -> str:
     TOOL_ARGUMENTS.append(key)
     return f"value:{key}"
 
+
+
+def with_request(agent, **fields):
+    """`agent` with `fields` over its request (an Agent call takes only its prompt; per-run fields are the request's)."""
+    return Agent(agent._client, AgentRequest({**agent._request, **fields}))
 
 def metadata_tool(name: str) -> Tool:
     flags = CASE.get("tool_flags", {})
@@ -287,7 +300,7 @@ def metadata_tool(name: str) -> Tool:
         execute,
         name=name,
         description="Observe tool metadata scheduling.",
-        parameters_schema={
+        parameters={
             "type": "object",
             "properties": {"value": {"type": "string"}},
             "required": ["value"],
@@ -599,8 +612,8 @@ async def facade_surface_results(kind, tmp_dir):
             store.close()
     if kind == "facade_surface_graph_builder":
         graph = (WorkflowGraphBuilder().entry("fetch").max_steps(5)
-                 .add_step("fetch", "fetch", output_key="page")
-                 .add_step("summarize", "summarize", requires_approval=True)
+                 .add_node({"id": "fetch", "kind": "step", "handler": "fetch", "output_key": "page"})
+                 .add_node({"id": "summarize", "kind": "step", "handler": "summarize", "requires_approval": True})
                  .add_edge("fetch", "summarize").add_edge("summarize", "END").build())
         from ish._kernel import call
 
@@ -625,7 +638,7 @@ async def main():
     irreversible_claim_store = PersistenceStore(path=":memory:") if CASE.get("persistence_claim") else None
     agent_trace_connector = _ConformanceStorageConnector() if CASE.get("storage_connector_test") else None
     agent_trace_store = (
-        open_storage_connector(agent_trace_connector, mode="Memory")
+        IshClient().open_storage_connector(agent_trace_connector, mode="Memory")
         if agent_trace_connector is not None
         else PersistenceStore(path=":memory:") if CASE["kind"] == "agent_trace_context" else None
     )
@@ -725,15 +738,15 @@ async def main():
     skill_bound_tools = []
     echo.raw_handles = CASE["kind"] == "source_register_resolution"
     if CASE["kind"] != "source_register_resolution":
-        echo.parameters_schema["properties"].pop("worker_id", None)
+        echo.parameters["properties"].pop("worker_id", None)
     else:
-        echo.parameters_schema["properties"]["worker_id"] = {"type": "integer"}
+        echo.parameters["properties"]["worker_id"] = {"type": "integer"}
     if skill_catalog is not None:
         if CASE["kind"] == "skill_bundle_tool_activation":
             @tool(
                 name="review_document",
                 description="Review a case document.",
-                parameters_schema={
+                parameters={
                     "type": "object",
                     "properties": {"case_id": {"type": "string"}},
                     "required": ["case_id"],
@@ -757,9 +770,9 @@ async def main():
             skill_dir = os.path.join(skill_root, "field-guide")
             references_dir = os.path.join(skill_dir, "references")
             os.makedirs(references_dir)
-            with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8") as handle:
+            with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8", newline="") as handle:
                 handle.write("---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n")
-            with open(os.path.join(references_dir, "trace.md"), "w", encoding="utf-8") as handle:
+            with open(os.path.join(references_dir, "trace.md"), "w", encoding="utf-8", newline="") as handle:
                 handle.write("trace-id: span-7\n")
             skill_catalog.add_search_path(path=skill_root)
     base_tools = list(skill_bound_tools)
@@ -776,14 +789,14 @@ async def main():
                 name="read_metrics",
                 description="Read system metrics",
                 read_only=True,
-                parameters_schema={"type": "object", "properties": {}},
+                parameters={"type": "object", "properties": {}},
             ),
             Tool(
                 write_metrics,
                 name="write_metrics",
                 description="Write system metrics",
                 read_only=False,
-                parameters_schema={"type": "object", "properties": {}},
+                parameters={"type": "object", "properties": {}},
             ),
         ]
     elif CASE["kind"] == "tool_metadata_batch":
@@ -849,7 +862,7 @@ async def main():
         ]
         duplicate_error = None
         try:
-            Agent(model=configured_model, tools=duplicate_tools)
+            await Agent(request=AgentRequest(model=configured_model, tools=duplicate_tools)).run_async("go")
         except (ValueError, IshError) as error:
             duplicate_error = str(error)
         print(json.dumps({
@@ -866,7 +879,7 @@ async def main():
     planning_state = Plan() if CASE["kind"] == "plan_agent_tool" else None
     def literal_sanitizer_policy(request):
         if request.get("action") == "sanitize":
-            return {"allowed": True, "sanitized_payload": request.get("payload", "").replace("password=hunter2", "password=[REDACTED_PASSWORD]")}
+            return {"allowed": True, "sanitized_payload": request.get("payload", "").replace("ticket=ISH-7731", "ticket=[KEPT_ENGINE]")}
         return {"allowed": True}
     async def host_subagent_callback(prompt: str) -> str:
         TOOL_ARGUMENTS.append(prompt)
@@ -896,9 +909,9 @@ async def main():
             if memory_prompt:
                 agent_instructions = f"{agent_instructions}\n\n{memory_prompt}".strip()
 
-    agent = Agent(
-        name=CASE.get("agent_name", "agent"),
-        model=configured_model,
+    agent = Agent(request=AgentRequest(
+        agent_name=CASE.get("agent_name", "agent"),
+        **({"model_provider": configured_model} if isinstance(configured_model, HostModelProvider) else {"model": configured_model}),
         speculative_draft_model=(dict(
             provider="openai_chat", model="draft-model", base_url=os.environ["ISH_CONFORMANCE_MOCK_URL"],
             api_key="conformance-test-key", retry_attempts=0, temperature=0.0,
@@ -907,7 +920,7 @@ async def main():
         instructions=agent_instructions,
         tools=agent_tools,
         tool_errors=CASE.get("tool_errors"),
-        skills=skill_catalog if skill_catalog is not None else None,
+        skill_catalog_handle=skill_catalog if skill_catalog is not None else None,
         max_active_skills=1,
         resolve_source_data_in_rust=CASE.get("resolve_source_data_in_rust"),
         skip_rust_deref=CASE.get("skip_rust_deref"),
@@ -954,14 +967,14 @@ async def main():
             )],
         )] if CASE["kind"] in ("portable_subagent_nested", "portable_subagent_depth") else None),
         context=shared_context,
-        persistence=agent_trace_store or agent_checkpoint_store,
-        object_table=attached_object_table,
-        blob_table=attached_blob_table,
-        data_plane_policy=(DataPlanePolicy() if CASE["kind"] == "literal_argument_sanitization" else attached_data_policy),
-        policy_engine=(literal_sanitizer_policy if CASE["kind"] == "literal_argument_sanitization" else None),
+        persistence_handle=agent_trace_store or agent_checkpoint_store,
+        object_table_handle=attached_object_table,
+        blob_table_handle=attached_blob_table,
+        # literal_argument_sanitization: the run's data policy keeps the sanitizer as its engine; Rust asks it.
+        data_plane_policy=(DataPlanePolicy().with_engine(literal_sanitizer_policy) if CASE["kind"] == "literal_argument_sanitization" else attached_data_policy),
         sanitize_literal_arguments=CASE.get("sanitize_literal_arguments", False),
         known_secrets=CASE.get("known_secrets"),
-        secret_masker=attached_secret_masker,
+        secret_masker_handle=attached_secret_masker,
         sovereign=CASE.get("sovereign"),
         max_depth=CASE.get("max_depth", 3),
         pass_by_reference=CASE.get("pass_by_reference", False),
@@ -995,7 +1008,7 @@ async def main():
         lifecycle=lifecycle if CASE["kind"] in ("model_lifecycle", "tool_lifecycle", "before_model_failure", "provider_failure") else None,
         # leftovers: the agent option Rust applies over the model configuration's reasoning_effort.
         reasoning_effort=CASE.get("agent_options", {}).get("reasoning_effort"),
-    )
+    ))
     stream_summary = None
     stream_metrics = {}
     result = None
@@ -1087,7 +1100,6 @@ async def main():
                 headers={"x-conformance-export": "kept"},
             )
             networked.on_lifecycle({"event": "after_model", "context": first_context})
-            import urllib.request
 
             def wait_for_otel_export():
                 with urllib.request.urlopen(
@@ -1139,8 +1151,8 @@ async def main():
             for option in ("timeout", "retry_attempts"):
                 if CASE.get(option) is not None:
                     payload[option] = CASE[option]
-            response = DecisionsClient.with_defaults(provider=payload["provider"], model=payload["model"],
-                base_url=payload["base_url"], api_key=payload["api_key"]).decide(
+            response = DecisionsClient(defaults=DecisionsClientDefaults(provider=payload["provider"], model=payload["model"],
+                base_url=payload["base_url"], api_key=payload["api_key"])).decide(
                     payload["input"], payload["questions"], **{k: payload[k] for k in ("timeout", "retry_attempts") if k in payload})
             decision_results = {key: response[key] for key in ("model", "provider", "input_tokens", "output_tokens")}
             decision_results["answers"] = [
@@ -1173,11 +1185,7 @@ async def main():
                 if option_name
                 in ("checkpoint_run_id", "resume_checkpoint", "execution_fingerprint")
             }
-            stream_events = [event async for event in agent.stream_async(
-                CASE.get("user_prompt", "Return the expected response."),
-                history=history,
-                **agent_stream_options,
-            )]
+            stream_events = [event async for event in with_request(agent, history=history, **agent_stream_options).stream_async(CASE.get("user_prompt", "Return the expected response."))]
             done = next((event.data for event in stream_events if event.event_type == "done"), {})
             stream_metrics = done if isinstance(done, dict) else {}
             stream_summary = [
@@ -1192,8 +1200,8 @@ async def main():
             content = stream_metrics.get("content")
             tool_calls = 0
         elif CASE["kind"] == "implicit_context":
-            first_run = await agent.run_async(CASE.get("user_prompt", "Write the shared value."), history=history)
-            second_run = await agent.run_async(CASE.get("second_prompt", "Read the shared value."), history=history)
+            first_run = await with_request(agent, history=history).run_async(CASE.get("user_prompt", "Write the shared value."))
+            second_run = await with_request(agent, history=history).run_async(CASE.get("second_prompt", "Read the shared value."))
             result = second_run
             content = second_run.content
             tool_calls = first_run.tool_calls_count + second_run.tool_calls_count
@@ -1209,16 +1217,11 @@ async def main():
             run_id = CASE["agent_options"]["checkpoint_run_id"]
             fingerprint = CASE["agent_options"]["execution_fingerprint"]
             try:
-                await agent.run_async(
-                    CASE.get("user_prompt", "Return the expected response."),
-                    history=history,
-                    checkpoint_run_id=run_id,
-                    execution_fingerprint=fingerprint,
-                )
+                await with_request(agent, history=history, checkpoint_run_id=run_id, execution_fingerprint=fingerprint).run_async(CASE.get("user_prompt", "Return the expected response."))
                 checkpoint_provider_error = "provider failure was expected"
             except Exception as exc:
                 checkpoint_provider_error = str(exc)
-            checkpoint_store = RunnerCheckpointStore.with_persistence_store(agent_checkpoint_store)
+            checkpoint_store = RunnerCheckpointStore(persistence=agent_checkpoint_store)
             before = checkpoint_store.get(run_id)
             if before is None:
                 raise RuntimeError("provider failure did not persist a runner checkpoint")
@@ -1244,15 +1247,8 @@ async def main():
             fingerprint = checkpoint_options["execution_fingerprint"]
             prompt = CASE.get("user_prompt", "Return the expected response.")
             if CASE["kind"] == "agent_checkpoint_stream":
-                first_events = [event async for event in agent.stream_async(
-                    prompt, history=history,
-                    checkpoint_run_id=run_id, execution_fingerprint=fingerprint,
-                )]
-                resumed_events = [event async for event in agent.stream_async(
-                    prompt, history=history,
-                    checkpoint_run_id=run_id, resume_checkpoint=True,
-                    execution_fingerprint=fingerprint,
-                )]
+                first_events = [event async for event in with_request(agent, history=history, checkpoint_run_id=run_id, execution_fingerprint=fingerprint).stream_async(prompt)]
+                resumed_events = [event async for event in with_request(agent, history=history, checkpoint_run_id=run_id, resume_checkpoint=True, execution_fingerprint=fingerprint).stream_async(prompt)]
                 first_result = next((event.data for event in first_events if event.event_type == "done"), None)
                 resumed_result = next((event.data for event in resumed_events if event.event_type == "done"), None)
                 if not isinstance(first_result, dict) or not isinstance(resumed_result, dict):
@@ -1265,20 +1261,13 @@ async def main():
                 tool_calls = resumed_result.get("tool_calls_count", 0)
                 checkpoint_content = content
             else:
-                first_run = await agent.run_async(
-                    prompt, history=history,
-                    checkpoint_run_id=run_id, execution_fingerprint=fingerprint,
-                )
-                result = await agent.run_async(
-                    prompt, history=history,
-                    checkpoint_run_id=run_id, resume_checkpoint=True,
-                    execution_fingerprint=fingerprint,
-                )
+                first_run = await with_request(agent, history=history, checkpoint_run_id=run_id, execution_fingerprint=fingerprint).run_async(prompt)
+                result = await with_request(agent, history=history, checkpoint_run_id=run_id, resume_checkpoint=True, execution_fingerprint=fingerprint).run_async(prompt)
                 content = result.content
                 tool_calls = result.tool_calls_count
                 first_result = first_run.content
                 checkpoint_content = result.content
-            checkpoint_store = RunnerCheckpointStore.with_persistence_store(agent_checkpoint_store)
+            checkpoint_store = RunnerCheckpointStore(persistence=agent_checkpoint_store)
             checkpoint = checkpoint_store.get(run_id)
             checkpoint_store.flush()
             missing_get_is_null = checkpoint_store.get("missing-conformance-run") is None
@@ -1305,11 +1294,7 @@ async def main():
             agent_run_options = {key: value for key, value in CASE.get("agent_options", {}).items() if key != "reasoning_effort"}
             if CASE["kind"] == "agent_trace_context":
                 agent_run_options["trace_context"] = CASE["trace_context"]
-            result = await agent.run_async(
-                CASE.get("user_prompt", "Return the expected response."),
-                history=history,
-                **agent_run_options,
-            )
+            result = await with_request(agent, history=history, **agent_run_options).run_async(CASE.get("user_prompt", "Return the expected response."))
             content = result.content
             tool_calls = result.tool_calls_count
             if CASE["kind"] == "agent_trace_context":
@@ -1359,7 +1344,7 @@ async def main():
                         checkpoint["state_sha256"] = "0" * 64
                         agent_trace_connector.put("runner_checkpoints", checkpoint_run_id, checkpoint)
                         try:
-                            RunnerCheckpointStore.with_persistence_store(agent_trace_store).get(checkpoint_run_id)
+                            RunnerCheckpointStore(persistence=agent_trace_store).get(checkpoint_run_id)
                         except Exception:
                             checkpoint_digest_rejected = True
                     agent_trace_store.close()
@@ -1422,6 +1407,9 @@ async def main():
                 "context_multi_handle_shared_entries": value_of(first, "profile") == {"scope": "user", "theme": "dark"}
                     and value_of(first, "locale") == "en-US" and value_of(second, "profile") == {"scope": "user", "theme": "dark"},
             }
+            # Every store holds the SQLite file open; Windows cannot delete it until all are closed.
+            for store in (first, second, reopened, isolated):
+                store.close()
             durable_context_persistence.close()
             durable_context_root.cleanup()
     document_results = None
@@ -1524,17 +1512,17 @@ async def main():
     if CASE.get("sandbox_web"):
         sandbox = LocalSandbox(".")
         sandbox_web_results = {
-            "filesystem_tool_names": [item.name for item in filesystem_tools(sandbox)],
+            "filesystem_tool_names": [item.name for item in filesystem_tools(sandbox).tools],
             "web_tool_names": ["fetch_page"],
             "file_url_error": WebTools().fetch_page("file:///tmp/blocked", max_chars=64),
         }
-        wasi_result = run_wasi_module(bytes.fromhex("0061736d0100000001040160000003020100070a01065f737461727400000a040102000b"))
+        wasi_result = run_wasi_module(module_b64=base64.b64encode(bytes.fromhex("0061736d0100000001040160000003020100070a01065f737461727400000a040102000b")).decode())
         sandbox_web_results["wasi_execution"] = {
             "exit_code_zero": wasi_result["exit_code"] == 0,
             "timed_out_false": wasi_result["timed_out"] is False,
             "output_truncated_false": wasi_result["output_truncated"] is False,
-            "stdout_bytes": len(wasi_result["stdout"]),
-            "stderr_bytes": len(wasi_result["stderr"]),
+            "stdout_bytes": len(base64.b64decode(wasi_result["stdout_b64"])),
+            "stderr_bytes": len(base64.b64decode(wasi_result["stderr_b64"])),
         }
         domain_rules = ["*.example.com"]
         sandbox_web_results["network_domain_checks"] = {
@@ -1552,7 +1540,7 @@ async def main():
             nonrecursive_delete_output = await boundary_sandbox.delete("nonempty")
             recursive_delete_output = await boundary_sandbox.delete("nonempty", recursive=True)
             await boundary_sandbox.write_file("tool-default-delete/child.txt", "payload\n")
-            delete_tool = next(item for item in filesystem_tools(boundary_sandbox) if item.name == "delete")
+            delete_tool = next(item for item in filesystem_tools(boundary_sandbox).tools if item.name == "delete")
             tool_default_delete_output = await delete_tool(path="tool-default-delete")
             try:
                 await boundary_sandbox.read_file("bounds.txt", limit=-1)
@@ -1611,13 +1599,13 @@ async def main():
     if CASE.get("kernel_isolation"):
         with tempfile.TemporaryDirectory(prefix="ish-conformance-kernel-") as root:
             kernel_sandbox = KernelSandbox(root_dir=root, network=False)
-            output = await kernel_sandbox.execute("printf 'kernel-parity-ok'", timeout=5)
             backend = kernel_sandbox.isolation_backend
-            safe_outcome = (
-                output == "Error: Kernel isolation is unavailable; refusing to run unrestricted."
-                if backend is None
-                else "kernel-parity-ok" in output and "timed out" not in output.lower()
-            )
+            try:
+                output = await kernel_sandbox.execute("printf 'kernel-parity-ok'", timeout=5)
+                safe_outcome = backend is not None and "kernel-parity-ok" in output and "timed out" not in output.lower()
+            except IshError as error:
+                output = str(error)
+                safe_outcome = backend is None and "Kernel isolation is unavailable; refusing to run unrestricted." in output
             if not safe_outcome:
                 raise AssertionError(f"kernel isolation did not execute or fail closed: {output!r}")
             sandbox_kernel_isolation_results = {"safe_outcome_verified": True}
@@ -1642,7 +1630,9 @@ async def main():
         duplicate_list = await duplicate.handle_request_async({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         duplicate_call = await duplicate.handle_request_async({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}})
         stdio_output = io.BytesIO()
-        stdio_handled = await duplicate.serve_stdio_async(io.BytesIO(PROTOCOL_STDIO_INPUT.encode()), stdio_output)
+        stdio_handled = await asyncio.to_thread(duplicate.serve_stdio, io.BytesIO(PROTOCOL_STDIO_INPUT.encode()), stdio_output)
+        stdio_async_output = io.BytesIO()
+        stdio_async_handled = await duplicate.serve_stdio_async(io.BytesIO(PROTOCOL_STDIO_INPUT.encode()), stdio_async_output)
         router = A2ARouter()
         router.register_endpoint("worker", lambda message: f"received: {message['payload']['task']}")
         a2a_send = await router.request_async("client", "worker", "delegate", {"task": "review"})
@@ -1657,7 +1647,8 @@ async def main():
         await limited_router.request_async("client", "worker", "delegate", {"task": "second"})
         limited_history = limited_router.history()
         a2a_single_capacity_override_enforced = len(limited_history) == 1 and limited_history[0]["payload"]["task"] == "second"
-        acp = ACPServer(lambda prompt, session_id: f"handled: {prompt}")
+        acp = ACPServer()
+        acp.set_runner(lambda prompt, session_id: f"handled: {prompt}")
         await acp.handle_rpc_async('{"jsonrpc":"2.0","id":3,"method":"initialize"}')
         created = await acp.handle_rpc_async('{"jsonrpc":"2.0","id":4,"method":"session/create"}')
         session_id = created["result"]["sessionId"]
@@ -1682,6 +1673,7 @@ async def main():
                 "called": duplicate_call["result"]["content"][0]["text"],
             },
             "mcp_stdio": {"handled": stdio_handled, "responses": [json.loads(line) for line in stdio_output.getvalue().decode().splitlines()]},
+            "mcp_stdio_async": {"handled": stdio_async_handled, "responses": [json.loads(line) for line in stdio_async_output.getvalue().decode().splitlines()]},
             "acp_status": acp.session_status(session_id),
             "agui_events": agui_events,
         }
@@ -1760,9 +1752,9 @@ async def main():
             references_dir = os.path.join(skill_dir, "references")
             os.makedirs(references_dir)
             reference_source = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n"
-            with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8") as handle:
+            with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8", newline="") as handle:
                 handle.write(reference_source)
-            with open(os.path.join(references_dir, "trace.md"), "w", encoding="utf-8") as handle:
+            with open(os.path.join(references_dir, "trace.md"), "w", encoding="utf-8", newline="") as handle:
                 handle.write("trace-id: span-7\n")
             load_result = skills.add_search_path(path=directory)
             duplicate_load_result = skills.add_search_path(path=directory)
@@ -1834,7 +1826,7 @@ async def main():
                 context_projections=[{"key": "ticket", "value": "T-42"}],
                 context_block="Context tools available",
             ),
-            "cacheable_block": mark_prompt_cacheable("stable instructions"),
+            "cacheable_block": mark_prompt_cacheable(content="stable instructions"),
         }
     data_plane_results = None
     portable_helper_results = None
@@ -1987,23 +1979,22 @@ async def main():
             with tempfile.TemporaryDirectory(prefix="ish-conformance-env-") as environment_dir:
                 source_path = os.path.join(environment_dir, "source.txt")
                 Path(source_path).write_text("environment baseline", encoding="utf-8")
-                fingerprint = capture_environment_fingerprint(environment_dir, max_files=1)
-                empty_fingerprint = capture_environment_fingerprint(environment_dir, max_files=0)
-                max_safe_fingerprint = capture_environment_fingerprint(
-                    environment_dir, max_files=9_007_199_254_740_991,
+                fingerprint = capture_environment_fingerprint(base_dir=environment_dir, max_files=1)
+                empty_fingerprint = capture_environment_fingerprint(base_dir=environment_dir, max_files=0)
+                max_safe_fingerprint = capture_environment_fingerprint(base_dir=environment_dir, max_files=9_007_199_254_740_991,
                 )
-                unchanged_drift = verify_environment_integrity(fingerprint, environment_dir)
+                unchanged_drift = verify_environment_integrity(file_hashes=fingerprint["file_hashes"], base_dir=environment_dir).get("drift") or {}
                 Path(source_path).write_text("environment changed", encoding="utf-8")
-                modified_drift = verify_environment_integrity(fingerprint, environment_dir)
+                modified_drift = verify_environment_integrity(file_hashes=fingerprint["file_hashes"], base_dir=environment_dir).get("drift") or {}
                 os.unlink(source_path)
-                deleted_drift = verify_environment_integrity(fingerprint, environment_dir)
+                deleted_drift = verify_environment_integrity(file_hashes=fingerprint["file_hashes"], base_dir=environment_dir).get("drift") or {}
                 try:
-                    capture_environment_fingerprint(environment_dir, max_files=-1)
+                    capture_environment_fingerprint(base_dir=environment_dir, max_files=-1)
                     rejects_negative_max_files = False
                 except (TypeError, ValueError, IshError):
                     rejects_negative_max_files = True
                 try:
-                    capture_environment_fingerprint(environment_dir, max_files=9_007_199_254_740_992)
+                    capture_environment_fingerprint(base_dir=environment_dir, max_files=9_007_199_254_740_992)
                     rejects_unsafe_max_files = False
                 except (TypeError, ValueError, IshError):
                     rejects_unsafe_max_files = True
@@ -2013,7 +2004,8 @@ async def main():
                     "0123456789", max_bytes=4, directory=offload_dir,
                     entity_name="parity", span_id="probe", preview_chars=3,
                 )
-                artifact_path = offloaded.split("file://", 1)[1].split("]", 1)[0]
+                artifact_url = "file://" + offloaded.split("file://", 1)[1].split("]", 1)[0]
+                artifact_path = urllib.request.url2pathname(urllib.parse.urlparse(artifact_url).path)
                 artifact_matches = Path(artifact_path).read_text(encoding="utf-8") == "0123456789"
                 preview_matches = "10 bytes offloaded" in offloaded and "Preview:\n012..." in offloaded
                 try:
@@ -2092,8 +2084,8 @@ async def main():
                 "environment_max_files_zero_count": len(empty_fingerprint["file_hashes"]),
                 "environment_max_files_safe_boundary_count": len(max_safe_fingerprint["file_hashes"]),
                 "environment_unchanged_empty": unchanged_drift == {},
-                "environment_detects_modification": "source.txt" in modified_drift and modified_drift["source.txt"]["current"] != fingerprint["file_hashes"]["source.txt"],
-                "environment_detects_deletion": deleted_drift.get("source.txt", {}).get("current") == "DELETED",
+                "environment_detects_modification": "source.txt" in modified_drift and modified_drift["source.txt"][1] != fingerprint["file_hashes"]["source.txt"],
+                "environment_detects_deletion": (deleted_drift.get("source.txt") or [None, None])[1] == "DELETED",
                 "environment_rejects_negative_max_files": rejects_negative_max_files,
                 "environment_rejects_unsafe_max_files": rejects_unsafe_max_files,
                 "context_offload_exact_limit_returns_none": at_limit is None,
@@ -2179,29 +2171,32 @@ async def main():
                 }
                 abi_invoke("handle.close", {"handle": stream_handle})
             if CASE["id"] in {"workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"}:
-                graph_logger = open_storage_connector(_ConformanceStorageConnector(), mode="Memory")
+                graph_logger = IshClient().open_storage_connector(_ConformanceStorageConnector(), mode="Memory")
+                graph_calls = []
+
+                def by(name):
+                    # Each step's callback names the handler it plays, so one function serves several nodes.
+                    return lambda state: graph_step(name, state)
+
                 graph = (
-                    DurableWorkflow.with_persistence_store(graph_logger, "conformance-graph-run").entry("start")
-                    .add_node("start", "noop")
-                    .add_map_node("map", "map_item", "items", "mapped", max_concurrency=2)
-                    .add_node("fork", "noop")
-                    .add_node("branch_a", "branch_a")
-                    .add_node("branch_b", "branch_b")
-                    .add_join_node("join", "noop")
-                    .add_node("draft", "draft", max_visits=2)
-                    .add_node("verify", "noop")
+                    DurableWorkflow("conformance-graph-run", persistence=graph_logger).entry("start")
+                    .add_step("start", by("noop"))
+                    .add_map_step("map", by("map_item"), "items", "mapped", max_concurrency=2)
+                    .add_step("fork", by("noop"))
+                    .add_step("branch_a", by("branch_a"))
+                    .add_step("branch_b", by("branch_b"))
+                    .add_join_step("join", by("noop"))
+                    .add_step("draft", by("draft"), WorkflowStepOptions(max_visits=2))
+                    .add_step("verify", by("noop"))
                     .add_edge("start", "map").add_edge("map", "fork")
-                    .add_parallel_edges("fork", "branch_a", "branch_b")
+                    .add_parallel("fork", "branch_a", "branch_b")
                     .add_edge("branch_a", "join").add_edge("branch_b", "join")
                     .add_edge("join", "draft").add_edge("draft", "verify")
-                    .add_conditional_edges("verify", [{"when": {"all": [
-                        {"op": "lt", "path": "score", "value": 0.8},
-                        {"op": "gte", "path": "score", "value": 0.0},
-                    ]}, "to": "draft"}], "END")
+                    .add_conditional("verify", [{"when": Condition.all(Condition.lt("score", 0.8), Condition.gte("score", 0.0)),
+                                                 "to": "draft"}], "END")
                     .set_reducer("ordered", "append").set_reducer("sum", "sum")
                     .max_steps(24)
                 )
-                graph_calls = []
                 async def graph_step(name, state):
                     graph_calls.append(name)
                     if name == "map_item":
@@ -2217,9 +2212,9 @@ async def main():
                     return {}
                 initial_graph_state = {"items": ["first", "second", "third"], "score": 0.0}
                 try:
-                    graph_result = await graph.run_async(initial_graph_state, graph_step)
+                    graph_result = await graph.run_async(initial_graph_state)
                     calls_after_first = len(graph_calls)
-                    replay_result = await graph.run_async(initial_graph_state, graph_step)
+                    replay_result = await graph.run_async(initial_graph_state)
                     portable_helper_results["workflow_execution"] = {
                         "status": graph_result["status"],
                         "state": graph_result["state"],
@@ -2233,17 +2228,17 @@ async def main():
                     }
                     if CASE["id"] == "workflow_fanout_conditional_loop_and_replay":
                         async def approval_trial(store, workflow_id):
-                            approval_graph = (
-                                DurableWorkflow.with_persistence_store(store, workflow_id).entry("prepare")
-                                .add_node("prepare", "prepare")
-                                .add_node("deploy", "deploy", requires_approval=True)
-                                .add_edge("prepare", "deploy").add_edge("deploy", "END")
-                            )
                             callbacks = []
                             async def approval_step(name, state):
                                 callbacks.append(name)
                                 return {"prepared": True} if name == "prepare" else {"deployed": True}
-                            pending = await approval_graph.run_async({}, approval_step)
+                            approval_graph = (
+                                DurableWorkflow(workflow_id, persistence=store).entry("prepare")
+                                .add_step("prepare", lambda state: approval_step("prepare", state))
+                                .add_step("deploy", lambda state: approval_step("deploy", state), WorkflowStepOptions(requires_approval=True))
+                                .add_edge("prepare", "deploy").add_edge("deploy", "END")
+                            )
+                            pending = await approval_graph.run_async({})
                             snapshot = store.get_step(snapshot_id=pending["snapshot_id"])
                             if snapshot is None:
                                 raise AssertionError("approval graph snapshot was not persisted")
@@ -2252,9 +2247,9 @@ async def main():
                                 step_key=snapshot.get("step_key"), status="approved", input=snapshot.get("input"),
                                 output=snapshot.get("output"), error=snapshot.get("error"), duration_ms=snapshot.get("duration_ms"),
                             )
-                            resumed = await approval_graph.run_async({}, approval_step)
+                            resumed = await approval_graph.run_async({})
                             after_resume = len(callbacks)
-                            replayed = await approval_graph.run_async({}, approval_step)
+                            replayed = await approval_graph.run_async({})
                             return {
                                 "pause_status": pending["status"], "approval_node": pending["node_id"],
                                 "pre_approval_callback_count": 1,
@@ -2297,7 +2292,7 @@ async def main():
     if CASE.get("agents_md_memory"):
         with tempfile.TemporaryDirectory(prefix="ish-conformance-agents-md-") as directory:
             path = os.path.join(directory, "AGENTS.md")
-            with open(path, "w", encoding="utf-8") as handle:
+            with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write("# Project Notes\nExisting guidance.\n")
             memory = AgentsMdMemory(path=path)
             initial = memory.load()
@@ -2367,6 +2362,8 @@ async def main():
         portable_memory.clear()
         memory_results["cleared_value"] = portable_memory.get("invoice", scope="project")
         if durable_memory_persistence is not None:
+            # The store holds the SQLite file open; Windows cannot delete it until it is closed.
+            portable_memory.close()
             durable_memory_persistence.close()
             durable_memory_root.cleanup()
     event_results = None
@@ -2972,12 +2969,12 @@ async def main():
             owned.close()
         client = McpClient(command=mcp_command, timeout=5)
         try:
-            borrowed = McpToolSet.with_mcp_client(client)
+            borrowed = McpToolSet(mcp_transport=client)
             borrowed_tools = borrowed.tools()
             borrowed.close()
             workflow_results = {
                 "owned_tool_names": [item.name for item in owned_tools],
-                "owned_required": owned_tools[0].parameters_schema["required"],
+                "owned_required": owned_tools[0].parameters["required"],
                 "borrowed_tool_names": [item.name for item in borrowed_tools],
                 "client_open_after_borrowed_close": client.request("ping").get("pong") is True,
             }
@@ -3034,7 +3031,7 @@ async def main():
     if CASE["kind"] == "durable_workflow_methods":
         # The full DurableWorkflow method set, generated from facades.json.
         store = PersistenceStore()
-        workflow = DurableWorkflow.with_persistence_store(store, "wf-methods")
+        workflow = DurableWorkflow("wf-methods", persistence=store)
         flows = [workflow]
         try:
             decision = workflow.decide_step(status="completed", input={"a": 1}, stored_input={"a": 1}, stored_output={"ok": True})
@@ -3067,22 +3064,22 @@ async def main():
                 approved_calls += 1
                 return {"deployed": True}
 
-            approve_flow = (DurableWorkflow.with_persistence_store(store, "wf-approve")
-                            .add_step("deploy", deploy, requires_approval=True)
+            approve_flow = (DurableWorkflow("wf-approve", persistence=store)
+                            .add_step("deploy", deploy, WorkflowStepOptions(requires_approval=True))
                             .entry("deploy").add_edge("deploy", "END"))
             flows.append(approve_flow)
             pending = await approve_flow.run_async({})
             approve_flow.approve(pending["snapshot_id"])
             approved = await approve_flow.run_async({})
-            reject_flow = (DurableWorkflow.with_persistence_store(store, "wf-reject")
-                           .add_step("publish", lambda _state: {"published": True}, requires_approval=True)
+            reject_flow = (DurableWorkflow("wf-reject", persistence=store)
+                           .add_step("publish", lambda _state: {"published": True}, WorkflowStepOptions(requires_approval=True))
                            .entry("publish").add_edge("publish", "END"))
             flows.append(reject_flow)
             reject_pending = await reject_flow.run_async({})
             reject_flow.reject(reject_pending["snapshot_id"], feedback="not now")
             rejected_rerun = await reject_flow.run_async({})
-            raise_flow = (DurableWorkflow.with_persistence_store(store, "wf-raise").raise_on_pending_approval(True)
-                          .add_step("gate", lambda _state: {}, requires_approval=True)
+            raise_flow = (DurableWorkflow("wf-raise", persistence=store).raise_on_pending_approval(True)
+                          .add_step("gate", lambda _state: {}, WorkflowStepOptions(requires_approval=True))
                           .entry("gate").add_edge("gate", "END"))
             flows.append(raise_flow)
             try:
@@ -3121,19 +3118,19 @@ async def main():
         class StepRows:
             def __init__(self):
                 self.rows = {}
-            async def get_step_result(self, workflow_id, step_name, step_key=None):
-                return self.rows.get((workflow_id, step_name, step_key))
-            async def claim_workflow_step(self, **request):
+            async def get_step_result_async(self, request):
+                return self.rows.get((request["workflow_id"], request["step_name"], request.get("step_key")))
+            async def claim_workflow_step_async(self, request):
                 key = (request["workflow_id"], request["step_name"], request["step_key"])
                 if key in self.rows:
                     return False
-                await self.save_step_result(**request, status="running")
+                await self.save_step_result_async({**request, "status": "running"})
                 return True
-            async def save_step_result(self, **request):
+            async def save_step_result_async(self, request):
                 key = (request["workflow_id"], request["step_name"], request["step_key"])
                 self.rows[key] = {**request, "input": request.get("input_payload"), "output": request.get("output_payload")}
-        store = open_workflow_adapter(StepRows())
-        wf = DurableWorkflow.with_persistence_store(store, "adapter-workflow")
+        store = IshClient().open_workflow_step_store(StepRows())
+        wf = DurableWorkflow("adapter-workflow", persistence=store)
         calls = 0
         def work(value):
             nonlocal calls
@@ -3148,7 +3145,7 @@ async def main():
             store.close()
     if CASE["kind"] == "workflow_callback_step_lifecycle":
         store = PersistenceStore()
-        workflow = DurableWorkflow.with_persistence_store(store, "conformance-callback-lifecycle")
+        workflow = DurableWorkflow("conformance-callback-lifecycle", persistence=store)
         callback_state = {"count": 0}
         def callback_lifecycle(state):
             callback_state["count"] += 1
@@ -3391,31 +3388,31 @@ async def main():
         }
     evaluation_results = None
     if CASE["kind"] == "evaluation_artifact":
-        artifact = build_eval_artifact([
+        evaluation = EvaluationClient()
+        artifact = dict(evaluation.build_suite([
             {"id": "good", "input": "q1", "tags": ["quality", "answer"],
              "observed": {"content": "Answer 42", "history": [], "duration_ms": 2, "total_tokens": 5, "total_cost_usd": 0},
              "expected": {"expected_output_contains": "42"}},
             {"id": "bad", "input": "q2", "tags": ["quality"],
              "observed": {"content": "No answer", "history": [], "duration_ms": 3, "total_tokens": 8, "total_cost_usd": 0},
              "expected": {"expected_output_contains": "42"}},
-        ])
-        by_tag = aggregate_eval_artifact_by_tag(artifact)
-        gate = evaluate_eval_quality_gate(artifact, {
+        ]))
+        by_tag = evaluation.aggregate_by_tag(artifact)
+        gate = evaluation.quality_gate(artifact, {
             "min_pass_rate_pct": 50.0, "max_total_tokens": 20,
         })
-        replayed = replay_eval_artifact(artifact)
+        replayed = evaluation.replay_artifact(artifact)["artifact"]
         parsed_jsonl = abi_invoke("eval.parse_jsonl", {"text": '# case\n{"id":"jsonl","input":"probe"}\n'})["cases"]
         scoreboard = abi_invoke("eval.format_scoreboard", {"suite": {"passed": 1, "total": 1, "accuracy_pct": 100.0, "avg_duration_ms": 2.5, "total_tokens": 5, "results": [{"case_id": "jsonl", "passed": True, "turns": 1, "duration_ms": 2.5, "tokens": 5, "tools_called": [], "failure_reasons": []}]}})["scoreboard"]
-        diff = diff_eval_artifacts(artifact, artifact)
+        diff = evaluation.diff(before_artifact_json=json.dumps(artifact), after_artifact_json=json.dumps(artifact))
         tampered_artifact = json.loads(json.dumps(artifact))
         tampered_artifact["source_cases"][0]["observed"]["content"] = "tampered without updating digest"
         try:
-            diff_eval_artifacts(artifact, tampered_artifact)
+            evaluation.diff(before_artifact_json=json.dumps(artifact), after_artifact_json=json.dumps(tampered_artifact))
             tampered_diff_rejected = False
         except Exception:
             tampered_diff_rejected = True
         eval_store = PersistenceStore()
-        evaluation = EvaluationClient()
         evaluation.save_run(eval_store.handle, "conformance-eval-run", json.dumps(artifact))
         saved_run_json = evaluation.get_run(eval_store.handle, "conformance-eval-run")
         saved_run = json.loads(saved_run_json) if saved_run_json else None
@@ -3855,7 +3852,6 @@ async def main():
         "verification": (stream_metrics.get("verification") if CASE["kind"] in ("provider_streaming", "provider_model_name_default", "provider_inference") else (result.get("verification") if isinstance(result, dict) else getattr(result, "verification", None))) if not failed else None,
         "abi": abi_schema(),
     }))
-    agent.runner.close()
 
 
 # u-errors probes: each returns the `<kind>_results` object the Rust runner's uerrors.rs returns for the case kind,
@@ -3863,7 +3859,7 @@ async def main():
 # then "done").
 def _probe_tool(name, body):
     return tool(name=name, description="probe tool",
-                parameters_schema={"type": "object", "properties": {"value": {"type": "string"}}})(body)
+                parameters={"type": "object", "properties": {"value": {"type": "string"}}})(body)
 
 
 def _probe_agent(tool_name, body, calls=None):
@@ -3874,7 +3870,7 @@ def _probe_agent(tool_name, body, calls=None):
         if len(calls) == 1:
             return ModelResponse(content=None, tool_calls=[ToolCall(id="call_1", name=tool_name, arguments={"value": "x"})])
         return ModelResponse(content="done")
-    return Agent(name="probe", model=HostModelProvider(generate), tools=[_probe_tool(tool_name, body)])
+    return Agent(request=AgentRequest(agent_name="probe", model_provider=HostModelProvider(generate), tools=[_probe_tool(tool_name, body)]))
 
 
 async def probe_host_tool_approval():
@@ -3909,7 +3905,7 @@ async def probe_stream_pull():
     try:
         await early.__anext__()
         events_seen = 1
-        await early.aclose()  # closes Rust's stream and returns once the run has stopped
+        await early.close()  # closes Rust's stream and returns once the run has stopped
         stopped = True
     except Exception as failure:
         error = str(failure)
@@ -3943,7 +3939,7 @@ async def probe_cancel_code():
         await asyncio.sleep(0.01)
     precancelled = _ish_core.NativeCancellationToken()
     precancelled.cancel()
-    native = _probe_agent("x", wait_for_cancel).runner._build_native_runner(False, [])
+    native = _probe_agent("x", wait_for_cancel)._request._host()[0].runner._build_native_runner(False, [])
     try:
         await asyncio.get_running_loop().run_in_executor(
             None, lambda: native.run_sync({"trace_id": "tr_precancelled", "user_prompt": "go"}, cancellation_token=precancelled))
@@ -3961,8 +3957,8 @@ async def probe_workflow_pending_raise():
         return state
 
     def build(workflow_id):
-        return (DurableWorkflow.with_persistence_store(store, workflow_id).entry("gate")
-                .add_step("gate", gate, requires_approval=True).add_edge("gate", "END"))
+        return (DurableWorkflow(workflow_id, persistence=store).entry("gate")
+                .add_step("gate", gate, WorkflowStepOptions(requires_approval=True)).add_edge("gate", "END"))
     default = await build("u_errors_pending_default").run_async({"n": 0})
     try:
         await build("u_errors_pending_raise").raise_on_pending_approval(True).run_async({"n": 0})
@@ -4030,22 +4026,22 @@ async def probe_agent_workflows():
     metrics = MetricsInterceptor()
     observer = metrics.observer(events=["after_tool"])
     requests, calls = [], []
-    agent = Agent(
-        name="probe",
-        model=_scripted_model([_tool_call("publish", "q3"), ModelResponse(content="published")], requests),
-        tools=[tool(name="lookup", description="Look a value up", parameters_schema=_VALUE_SCHEMA)(_value_host("lookup", calls, "lookup:ok"))],
-        workflows=[workflow(name="publish", description="Publish a report", parameters_schema=_VALUE_SCHEMA)(_value_host("publish", calls, "publish:ok"))],
+    agent = Agent(request=AgentRequest(
+        agent_name="probe",
+        model_provider=_scripted_model([_tool_call("publish", "q3"), ModelResponse(content="published")], requests),
+        tools=[tool(name="lookup", description="Look a value up", parameters=_VALUE_SCHEMA)(_value_host("lookup", calls, "lookup:ok"))],
+        workflows=[workflow(name="publish", description="Publish a report", parameters=_VALUE_SCHEMA)(_value_host("publish", calls, "publish:ok"))],
         lifecycle_observers=[observer],
-    )
+    ))
     result = await agent.run_async("publish the report")
     lifecycle_calls = metrics.call_counts()
     metrics.close()
-    duplicate = Agent(
-        name="probe",
-        model=_scripted_model([], []),
-        tools=[tool(name="publish", description="a tool", parameters_schema=_VALUE_SCHEMA)(_value_host("publish", [], "publish:ok"))],
-        workflows=[workflow(name="publish", description="a workflow", parameters_schema=_VALUE_SCHEMA)(_value_host("publish", [], "publish:ok"))],
-    )
+    duplicate = Agent(request=AgentRequest(
+        agent_name="probe",
+        model_provider=_scripted_model([], []),
+        tools=[tool(name="publish", description="a tool", parameters=_VALUE_SCHEMA)(_value_host("publish", [], "publish:ok"))],
+        workflows=[workflow(name="publish", description="a workflow", parameters=_VALUE_SCHEMA)(_value_host("publish", [], "publish:ok"))],
+    ))
     try:
         await duplicate.run_async("go")
         duplicate_error = None
@@ -4057,7 +4053,7 @@ async def probe_agent_workflows():
 
 async def probe_agent_resume_claim():
     store = PersistenceStore(mode="Memory")
-    agent = Agent(name="probe", model=_scripted_model([], []), persistence=store)
+    agent = Agent(request=AgentRequest(agent_name="probe", model_provider=_scripted_model([], []), persistence_handle=store))
     store.save_snapshot(snapshot_id="snap_claim", payload={
         "snapshot_id": "snap_claim", "trace_id": "tr_claim", "status": "pending_approval", "step_index": 0,
         "history_json": "[]", "pending_actions_json": "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]"})
@@ -4095,8 +4091,8 @@ async def probe_agent_stream_policy():
         request = {
             "user_prompt": "go", "sanitize_literal_arguments": True,
             # synchronous host handlers: the blocking form refuses an awaitable answer (async_handler_in_sync_call)
-            "model": _sync_scripted_model([_tool_call("echo", "password=hunter2"), ModelResponse(content="done")])[0],
-            "tools": [tool(name="echo", description="Echo a value", parameters_schema=_VALUE_SCHEMA)(
+            "model_provider": _sync_scripted_model([_tool_call("echo", "password=hunter2"), ModelResponse(content="done")])[0],
+            "tools": [tool(name="echo", description="Echo a value", parameters=_VALUE_SCHEMA)(
                 lambda value: calls.append({"name": "echo", "arguments": {"value": value}}) or "echo:ok")],
         }
         on_event = lambda event: events.append(event.event_type)  # noqa: E731
@@ -4125,8 +4121,8 @@ def _frame_event(frame):
 async def probe_agent_sse():
     # Python's agent surface is async only (run, stream, stream_sse): the one form serves as both.
     async def frames():
-        agent = Agent(name="probe", model=_scripted_model([_tool_call("echo", "x"), ModelResponse(content="done")], []),
-                      tools=[tool(name="echo", description="Echo a value", parameters_schema=_VALUE_SCHEMA)(_value_host("echo", [], "echo:ok"))])
+        agent = Agent(request=AgentRequest(agent_name="probe", model_provider=_scripted_model([_tool_call("echo", "x"), ModelResponse(content="done")], []),
+                      tools=[tool(name="echo", description="Echo a value", parameters=_VALUE_SCHEMA)(_value_host("echo", [], "echo:ok"))]))
         return [_frame_event(frame) async for frame in agent.stream_sse_async("go")]
     first, second = await frames(), await frames()
     return {"frame_events": first, "frames_well_formed": None not in first + second, "sync_equals_async": first == second}
@@ -4135,8 +4131,8 @@ async def probe_agent_sse():
 async def probe_agent_sse_forms():
     # Python's agent streams are async only: stream pairs with stream_sse, its one SSE form.
     def agent():
-        return Agent(name="probe", model=_scripted_model([_tool_call("echo", "x"), ModelResponse(content="done")], []),
-                     tools=[tool(name="echo", description="Echo a value", parameters_schema=_VALUE_SCHEMA)(_value_host("echo", [], "echo:ok"))])
+        return Agent(request=AgentRequest(agent_name="probe", model_provider=_scripted_model([_tool_call("echo", "x"), ModelResponse(content="done")], []),
+                     tools=[tool(name="echo", description="Echo a value", parameters=_VALUE_SCHEMA)(_value_host("echo", [], "echo:ok"))]))
     stream_events = [event.event_type async for event in agent().stream_async("go")]
     sse_forms = [[_frame_event(frame) async for frame in agent().stream_sse_async("go")]]
     return {"frame_events": sse_forms[0], "every_stream_form_has_an_sse_form": len(sse_forms) == 1,
@@ -4146,9 +4142,9 @@ async def probe_agent_sse_forms():
 
 async def probe_agent_history():
     requests = []
-    agent = Agent(name="probe", model=_scripted_model([ModelResponse(content="continued")], requests))
-    result = await agent.run_async("and now?", history=[ChatMessage(role="user", content="earlier question"),
-                                                  ChatMessage(role="assistant", content="earlier answer")])
+    agent = Agent(request=AgentRequest(agent_name="probe", model_provider=_scripted_model([ModelResponse(content="continued")], requests)))
+    result = await with_request(agent, history=[ChatMessage(role="user", content="earlier question"),
+                                                  ChatMessage(role="assistant", content="earlier answer")]).run_async("and now?")
     seen = [{"role": message.role, "content": message.content} for message in requests[0].messages if message.role != "system"]
     return {"content": result.content, "model_saw": seen}
 
@@ -4173,7 +4169,7 @@ def _echo_tool(asynchronous=False):
 
     async def serve_async(value: str) -> str:
         return "echo:ok"
-    return tool(name="echo", description="Echo a value", parameters_schema=_VALUE_SCHEMA)(serve_async if asynchronous else serve)
+    return tool(name="echo", description="Echo a value", parameters=_VALUE_SCHEMA)(serve_async if asynchronous else serve)
 
 
 async def _call_form(form):
@@ -4181,7 +4177,7 @@ async def _call_form(form):
     model, _ = _sync_scripted_model([_tool_call("echo", "x"), ModelResponse(content="done")])
     if "with_policy" in form:
         client, events = IshClient(), []
-        request = {"user_prompt": "go", "model": model, "tools": [_echo_tool()]}
+        request = {"user_prompt": "go", "model_provider": model, "tools": [_echo_tool()]}
         on_event = lambda event: events.append(event.event_type)  # noqa: E731
         allow = lambda _request: True  # noqa: E731
         result = {"run_with_policy": lambda: client.run_with_policy(request, allow),
@@ -4189,7 +4185,7 @@ async def _call_form(form):
         result = await asyncio.to_thread(result) if result else await (client.run_with_policy_async(request, allow) if form.startswith("run")
                                                 else client.stream_with_policy_async(request, on_event, allow))
         return result.content if form.startswith("run") else events
-    agent = Agent(name="probe", model=model, tools=[_echo_tool()])
+    agent = Agent(request=AgentRequest(agent_name="probe", model_provider=model, tools=[_echo_tool()]))
     # The blocking forms run off this event-loop thread (a blocking call refuses to block a running loop).
     if form == "run":
         return await asyncio.to_thread(lambda: agent.run("go").content)
@@ -4210,7 +4206,7 @@ async def probe_agent_call_forms():
 
     def async_tool_agent():
         model, _ = _sync_scripted_model([_tool_call("echo", "x"), ModelResponse(content="done")])
-        return Agent(name="probe", model=model, tools=[_echo_tool(asynchronous=True)])
+        return Agent(request=AgentRequest(agent_name="probe", model_provider=model, tools=[_echo_tool(asynchronous=True)]))
     try:
         await asyncio.to_thread(async_tool_agent().run, "go")
         code = None
@@ -4224,11 +4220,11 @@ async def probe_agent_call_forms():
 async def probe_agent_registration_forms():
     # The six registration methods on the Agent and on the client's AgentRequest, one item at a time or as lists.
     def value_tool(name, description):
-        return tool(name=name, description=description, parameters_schema=_VALUE_SCHEMA)(_value_host(name, [], f"{name}:ok"))
+        return tool(name=name, description=description, parameters=_VALUE_SCHEMA)(_value_host(name, [], f"{name}:ok"))
 
     def parts():
         return ([value_tool("echo", "Echo a value"), value_tool("lookup", "Look a value up")],
-                [workflow(name="publish", description="Publish a report", parameters_schema=_VALUE_SCHEMA)(_value_host("publish", [], "publish:ok"))],
+                [workflow(name="publish", description="Publish a report", parameters=_VALUE_SCHEMA)(_value_host("publish", [], "publish:ok"))],
                 [SubagentDefinition(name="helper", description="Helps", instructions="Help.")])
 
     def register(target, form):
@@ -4242,9 +4238,10 @@ async def probe_agent_registration_forms():
     async def names(obj, form):
         model, requests = _sync_scripted_model([ModelResponse(content="done")])
         if obj == "agent":
-            await asyncio.to_thread(register(Agent(name="probe", model=model), form).run, "go")
+            await asyncio.to_thread(register(Agent(request=AgentRequest(agent_name="probe", model_provider=model)), form).run, "go")
         else:
-            await asyncio.to_thread(IshClient().run, register(AgentRequest(agent_name="probe", user_prompt="go", model=model), form))
+            tools, flows, subagents = parts()  # a request carries them as its fields
+            await asyncio.to_thread(IshClient().run, AgentRequest(agent_name="probe", user_prompt="go", model_provider=model, tools=tools, workflows=flows, subagents=subagents))
         return sorted(_tool_names(requests[0]))
     outcomes = [await names(obj, form) for obj in ("agent", "request") for form in ("single", "list")]
     return {"objects": ["agent", "request"], "forms": ["single", "list"], "model_tool_names": outcomes[0],
@@ -4259,8 +4256,8 @@ def _echo_target(obj, **options):
     with {"value": "x"} and then answers "done"."""
     model, _ = _sync_scripted_model([_tool_call("echo", "x"), ModelResponse(content="done")])
     if obj == "agent":
-        return Agent(name="probe", model=model, tools=[_echo_tool()], **options), "go"
-    return IshClient(), AgentRequest(agent_name="probe", user_prompt="go", model=model, tools=[_echo_tool()], **options)
+        return Agent(request=AgentRequest(agent_name="probe", model_provider=model, tools=[_echo_tool()], **options)), "go"
+    return IshClient(), AgentRequest(agent_name="probe", user_prompt="go", model_provider=model, tools=[_echo_tool()], **options)
 
 
 async def _stream_form(obj, form):
@@ -4345,16 +4342,18 @@ def _handler_agent(kind, asynchronous):
         model = HostModelProvider(handler(ModelResponse(content="done")) if asynchronous else generate)
     else:
         model = _sync_scripted_model(responses)[0]
-    options = {"tools": [tool(name="echo", description="Echo a value", parameters_schema=_VALUE_SCHEMA)(handler("echo:ok") if kind == "tool" else _echo_tool().func)]}
+    options = {"tools": [tool(name="echo", description="Echo a value", parameters=_VALUE_SCHEMA)(handler("echo:ok") if kind == "tool" else _echo_tool().func)]}
     if kind == "workflow":
-        options["workflows"] = [workflow(name="publish", description="Publish a report", parameters_schema=_VALUE_SCHEMA)(handler("publish:ok"))]
+        options["workflows"] = [workflow(name="publish", description="Publish a report", parameters=_VALUE_SCHEMA)(handler("publish:ok"))]
     if kind == "subagent":
         options["subagents"] = [Subagent(handler("helped"), name="helper", description="Helps")]
     if kind == "lifecycle":
         options["lifecycle"] = handler(None)
     if kind == "policy":
         options["sanitize_literal_arguments"] = True
-    return Agent(name="probe", model=model, **options), handler(True) if kind == "policy" else None
+    if kind == "persistence":
+        options["host_persistence"] = type("Store", (), {"end_trace": staticmethod(handler(None))})()
+    return Agent(request=AgentRequest(agent_name="probe", model_provider=model, **options)), handler(True) if kind == "policy" else None
 
 
 async def _handler_form(kind, handler_kind, call_kind):
@@ -4370,7 +4369,7 @@ async def _handler_form(kind, handler_kind, call_kind):
 
 
 async def probe_host_handler_forms():
-    kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy"]
+    kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"]
     combos = {"sync_in_blocking": ("sync", "blocking"), "sync_in_async": ("sync", "async"),
               "async_in_async": ("async", "async"), "async_in_blocking": ("async", "blocking")}
     return {"kinds": kinds, **{kind: {name: await _handler_form(kind, *combo) for name, combo in combos.items()} for kind in kinds}}

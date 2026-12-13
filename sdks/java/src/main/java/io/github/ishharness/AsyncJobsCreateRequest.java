@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param dbPath File path for durable SQLite state; omitted for in-memory storage.
+ * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+ */
 public record AsyncJobsCreateRequest(
     @JsonProperty("db_path") @JsonInclude(JsonInclude.Include.NON_NULL) String dbPath,
     @JsonProperty("sqlite_synchronous") @JsonInclude(JsonInclude.Include.NON_NULL) String sqliteSynchronous
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.dbPath = dbPath;
@@ -28,16 +41,35 @@ public record AsyncJobsCreateRequest(
     private String dbPath;
     private String sqliteSynchronous;
 
+    private Builder() {}
+
+    /**
+     * Sets dbPath.
+     *
+     * @param value File path for durable SQLite state; omitted for in-memory storage.
+     * @return this builder
+     */
     public Builder dbPath(String value) {
       this.dbPath = value;
       return this;
     }
 
+    /**
+     * Sets sqliteSynchronous.
+     *
+     * @param value SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+     * @return this builder
+     */
     public Builder sqliteSynchronous(String value) {
       this.sqliteSynchronous = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsCreateRequest.
+     *
+     * @return the value
+     */
     public AsyncJobsCreateRequest build() {
       return new AsyncJobsCreateRequest(dbPath, sqliteSynchronous);
     }

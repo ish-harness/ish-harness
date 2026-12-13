@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param dbPath File path for a durable SQLite job store; omitted for an in-memory store.
+ * @param maxConcurrency Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default (unbounded).
+ * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null keeps the Rust default (FULL).
+ * @param subagents The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for any other name is answered with the unknown-subagent text.
+ */
 public record AsyncJobsOpenFleetRequest(
     @JsonProperty("db_path") @JsonInclude(JsonInclude.Include.NON_NULL) String dbPath,
     @JsonProperty("max_concurrency") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxConcurrency,
     @JsonProperty("sqlite_synchronous") @JsonInclude(JsonInclude.Include.NON_NULL) String sqliteSynchronous,
     @JsonProperty("subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> subagents
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.dbPath = dbPath;
@@ -34,26 +49,57 @@ public record AsyncJobsOpenFleetRequest(
     private String sqliteSynchronous;
     private List<String> subagents;
 
+    private Builder() {}
+
+    /**
+     * Sets dbPath.
+     *
+     * @param value File path for a durable SQLite job store; omitted for an in-memory store.
+     * @return this builder
+     */
     public Builder dbPath(String value) {
       this.dbPath = value;
       return this;
     }
 
+    /**
+     * Sets maxConcurrency.
+     *
+     * @param value Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default (unbounded).
+     * @return this builder
+     */
     public Builder maxConcurrency(Long value) {
       this.maxConcurrency = value;
       return this;
     }
 
+    /**
+     * Sets sqliteSynchronous.
+     *
+     * @param value SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null keeps the Rust default (FULL).
+     * @return this builder
+     */
     public Builder sqliteSynchronous(String value) {
       this.sqliteSynchronous = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for any other name is answered with the unknown-subagent text.
+     * @return this builder
+     */
     public Builder subagents(List<String> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Builds the AsyncJobsOpenFleetRequest.
+     *
+     * @return the value
+     */
     public AsyncJobsOpenFleetRequest build() {
       return new AsyncJobsOpenFleetRequest(dbPath, maxConcurrency, sqliteSynchronous, subagents);
     }

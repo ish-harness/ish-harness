@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /** The generated workflow graph builder, Condition constructors, step dispatch and storage connector. Hand-written test. */
 class WorkflowStorageTest {
-  private static class MemoryConnector implements IStorageConnector, IWorkflowStepStore {
+  private static class MemoryConnector implements StorageConnector, WorkflowStepStore {
     final Map<String, JsonNode> rows = new ConcurrentHashMap<>();
     final AtomicInteger scans = new AtomicInteger();
 
@@ -68,11 +68,11 @@ class WorkflowStorageTest {
 
   @Test
   void graphBuilderAndConditionsRunThroughRust() {
-    try (Ops client = new Ops(); PersistenceStore store = new PersistenceStore(client)) {
+    try (IshClient client = new IshClient(); PersistenceStore store = new PersistenceStore(client)) {
       WorkflowGraph graph = new WorkflowGraphBuilder().entry("start")
           .addStep("start", "noop")
-          .addMapFanOut("map", "map_item", node -> node.toBuilder().itemsPath("items").outputKey("mapped").maxConcurrency(2L).build())
-          .addStep("draft", "draft", node -> node.toBuilder().maxVisits(3L).build())
+          .addNode(GraphNode.builder().id("map").kind(GraphNodeKind.MAP_FAN_OUT).handler("map_item").itemsPath("items").outputKey("mapped").maxConcurrency(2L).build())
+          .addNode(GraphNode.builder().id("draft").kind(GraphNodeKind.STEP).handler("draft").maxVisits(3L).build())
           .addStep("verify", "noop")
           .addEdge("start", "map").addEdge("map", "draft").addEdge("draft", "verify")
           .setConditionalEdge("verify", new ConditionalEdges(
@@ -103,7 +103,7 @@ class WorkflowStorageTest {
 
   @Test
   void rustRejectsAStepNobodyRegistered() {
-    try (Ops client = new Ops(); PersistenceStore store = new PersistenceStore(client)) {
+    try (IshClient client = new IshClient(); PersistenceStore store = new PersistenceStore(client)) {
       WorkflowGraph graph = new WorkflowGraphBuilder().entry("a").addStep("a", "missing").addEdge("a", "END").build();
       WorkflowGraphRunRequest request = WorkflowGraphRunRequest.builder().handle(store.handle()).workflowId("java-missing").graph(graph).initialState(Map.of()).build();
       AtomicInteger ran = new AtomicInteger();
@@ -118,7 +118,7 @@ class WorkflowStorageTest {
 
   @Test
   void storageConnectorServesARustPersistenceHandle() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       MemoryConnector connector = new MemoryConnector();
       try (PersistenceStore store = client.openStorageConnector(PersistenceOpenConnectorRequest.builder().scanMode(true).build(), connector)) {
         store.startTrace(PersistenceTraceStartRequest.builder().traceId("t1").agentName("a").inputPrompt("p").build());
@@ -131,7 +131,7 @@ class WorkflowStorageTest {
   }
 
   /** A connector that also serves query pushdown; it records every query Rust sends. */
-  private static final class QueryingConnector extends MemoryConnector implements IStorageQuerier {
+  private static final class QueryingConnector extends MemoryConnector implements StorageQuerier {
     final List<JsonNode> queries = new CopyOnWriteArrayList<>();
 
     public List<JsonNode> query(String collection, JsonNode filters, String orderBy, boolean descending, BigInteger limit) {
@@ -157,7 +157,7 @@ class WorkflowStorageTest {
     }
   }
 
-  private static JsonNode listings(Ops client, IStorageConnector connector) {
+  private static JsonNode listings(IshClient client, StorageConnector connector) {
     try (PersistenceStore store = client.openStorageConnector(connector)) {
       for (int i = 0; i < 3; i++) {
         store.startTrace(PersistenceTraceStartRequest.builder().traceId("t" + i).agentName("a").inputPrompt("p").startTime(100.0 + i).build());
@@ -171,7 +171,7 @@ class WorkflowStorageTest {
 
   @Test
   void storageQuerierReceivesPushdownAndMatchesScanMode() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       MemoryConnector scanning = new MemoryConnector();
       QueryingConnector querying = new QueryingConnector();
       JsonNode scanned = listings(client, scanning);
@@ -190,7 +190,7 @@ class WorkflowStorageTest {
 
   @Test
   void workflowStepStoreRunsADurableCallbackStepOnce() {
-    try (Ops client = new Ops()) {
+    try (IshClient client = new IshClient()) {
       MemoryConnector steps = new MemoryConnector();
       try (PersistenceStore store = client.openWorkflowStepStore(steps)) {
         AtomicInteger executions = new AtomicInteger();

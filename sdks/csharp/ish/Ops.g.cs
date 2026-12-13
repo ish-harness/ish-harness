@@ -8,2619 +8,2655 @@ namespace Ish.Harness;
 public sealed partial class IshClient
 {
     /// <summary>Calls Rust operation 'a2a.clear'.</summary>
-    public A2aClearResponse A2aClear(A2aClearRequest req) => Call<A2aClearResponse>(Ops.A2aClear, req);
+    public A2aClearResponse A2aClear(A2aClearRequest request) => Call<A2aClearResponse>(Ops.A2aClear, request);
 
     /// <summary>Calls Rust operation 'a2a.clear' on the thread pool.</summary>
-    public Task<A2aClearResponse> A2aClearAsync(A2aClearRequest req) => CallAsync<A2aClearResponse>(Ops.A2aClear, req);
+    public Task<A2aClearResponse> A2aClearAsync(A2aClearRequest request) => CallAsync<A2aClearResponse>(Ops.A2aClear, request);
 
     /// <summary>Calls Rust operation 'a2a.create'.</summary>
-    public A2aCreateResponse A2aCreate(A2aCreateRequest? req = null) => Call<A2aCreateResponse>(Ops.A2aCreate, req ?? new A2aCreateRequest());
+    public A2aCreateResponse A2aCreate(A2aCreateRequest? request = null) => Call<A2aCreateResponse>(Ops.A2aCreate, request ?? new A2aCreateRequest());
 
     /// <summary>Calls Rust operation 'a2a.create' on the thread pool.</summary>
-    public Task<A2aCreateResponse> A2aCreateAsync(A2aCreateRequest req) => CallAsync<A2aCreateResponse>(Ops.A2aCreate, req);
+    public Task<A2aCreateResponse> A2aCreateAsync(A2aCreateRequest? request = null) => CallAsync<A2aCreateResponse>(Ops.A2aCreate, request ?? new A2aCreateRequest());
 
     /// <summary>Calls Rust operation 'a2a.endpoint.register'.</summary>
-    public A2aEndpointRegisterResponse A2aEndpointRegister(A2aEndpointRegisterRequest req) => Call<A2aEndpointRegisterResponse>(Ops.A2aEndpointRegister, req);
+    public A2aEndpointRegisterResponse A2aEndpointRegister(A2aEndpointRegisterRequest request) => Call<A2aEndpointRegisterResponse>(Ops.A2aEndpointRegister, request);
 
     /// <summary>Calls Rust operation 'a2a.endpoint.register' on the thread pool.</summary>
-    public Task<A2aEndpointRegisterResponse> A2aEndpointRegisterAsync(A2aEndpointRegisterRequest req) => CallAsync<A2aEndpointRegisterResponse>(Ops.A2aEndpointRegister, req);
+    public Task<A2aEndpointRegisterResponse> A2aEndpointRegisterAsync(A2aEndpointRegisterRequest request) => CallAsync<A2aEndpointRegisterResponse>(Ops.A2aEndpointRegister, request);
 
     /// <summary>Calls Rust operation 'a2a.endpoint.unregister'.</summary>
-    public A2aEndpointUnregisterResponse A2aEndpointUnregister(A2aEndpointUnregisterRequest req) => Call<A2aEndpointUnregisterResponse>(Ops.A2aEndpointUnregister, req);
+    public A2aEndpointUnregisterResponse A2aEndpointUnregister(A2aEndpointUnregisterRequest request) => Call<A2aEndpointUnregisterResponse>(Ops.A2aEndpointUnregister, request);
 
     /// <summary>Calls Rust operation 'a2a.endpoint.unregister' on the thread pool.</summary>
-    public Task<A2aEndpointUnregisterResponse> A2aEndpointUnregisterAsync(A2aEndpointUnregisterRequest req) => CallAsync<A2aEndpointUnregisterResponse>(Ops.A2aEndpointUnregister, req);
+    public Task<A2aEndpointUnregisterResponse> A2aEndpointUnregisterAsync(A2aEndpointUnregisterRequest request) => CallAsync<A2aEndpointUnregisterResponse>(Ops.A2aEndpointUnregister, request);
 
     /// <summary>Calls Rust operation 'a2a.history'.</summary>
-    public A2aHistoryResponse A2aHistory(A2aHistoryRequest req) => Call<A2aHistoryResponse>(Ops.A2aHistory, req);
+    public A2aHistoryResponse A2aHistory(A2aHistoryRequest request) => Call<A2aHistoryResponse>(Ops.A2aHistory, request);
 
     /// <summary>Calls Rust operation 'a2a.history' on the thread pool.</summary>
-    public Task<A2aHistoryResponse> A2aHistoryAsync(A2aHistoryRequest req) => CallAsync<A2aHistoryResponse>(Ops.A2aHistory, req);
+    public Task<A2aHistoryResponse> A2aHistoryAsync(A2aHistoryRequest request) => CallAsync<A2aHistoryResponse>(Ops.A2aHistory, request);
 
     /// <summary>Calls Rust operation 'a2a.limits'.</summary>
-    public A2aLimitsResponse A2aLimits(A2aLimitsRequest? req = null) => Call<A2aLimitsResponse>(Ops.A2aLimits, req ?? new A2aLimitsRequest());
+    public A2aLimitsResponse A2aLimits(A2aLimitsRequest? request = null) => Call<A2aLimitsResponse>(Ops.A2aLimits, request ?? new A2aLimitsRequest());
 
     /// <summary>Calls Rust operation 'a2a.limits' on the thread pool.</summary>
-    public Task<A2aLimitsResponse> A2aLimitsAsync(A2aLimitsRequest req) => CallAsync<A2aLimitsResponse>(Ops.A2aLimits, req);
+    public Task<A2aLimitsResponse> A2aLimitsAsync(A2aLimitsRequest? request = null) => CallAsync<A2aLimitsResponse>(Ops.A2aLimits, request ?? new A2aLimitsRequest());
 
     /// <summary>Calls Rust operation 'a2a.message.append'.</summary>
-    public A2aMessageAppendResponse A2aMessageAppend(A2aMessageAppendRequest req) => Call<A2aMessageAppendResponse>(Ops.A2aMessageAppend, req);
+    public A2aMessageAppendResponse A2aMessageAppend(A2aMessageAppendRequest request) => Call<A2aMessageAppendResponse>(Ops.A2aMessageAppend, request);
 
     /// <summary>Calls Rust operation 'a2a.message.append' on the thread pool.</summary>
-    public Task<A2aMessageAppendResponse> A2aMessageAppendAsync(A2aMessageAppendRequest req) => CallAsync<A2aMessageAppendResponse>(Ops.A2aMessageAppend, req);
+    public Task<A2aMessageAppendResponse> A2aMessageAppendAsync(A2aMessageAppendRequest request) => CallAsync<A2aMessageAppendResponse>(Ops.A2aMessageAppend, request);
 
     /// <summary>Calls Rust operation 'a2a.message.create'.</summary>
-    public A2aMessageCreateResponse A2aMessageCreate(A2aMessageCreateRequest req) => Call<A2aMessageCreateResponse>(Ops.A2aMessageCreate, req);
+    public A2aMessageCreateResponse A2aMessageCreate(A2aMessageCreateRequest request) => Call<A2aMessageCreateResponse>(Ops.A2aMessageCreate, request);
 
     /// <summary>Calls Rust operation 'a2a.message.create' on the thread pool.</summary>
-    public Task<A2aMessageCreateResponse> A2aMessageCreateAsync(A2aMessageCreateRequest req) => CallAsync<A2aMessageCreateResponse>(Ops.A2aMessageCreate, req);
+    public Task<A2aMessageCreateResponse> A2aMessageCreateAsync(A2aMessageCreateRequest request) => CallAsync<A2aMessageCreateResponse>(Ops.A2aMessageCreate, request);
 
     /// <summary>Calls Rust operation 'a2a.message.route'.</summary>
-    public A2aMessageRouteResponse A2aMessageRoute(A2aMessageRouteRequest req) => Call<A2aMessageRouteResponse>(Ops.A2aMessageRoute, req);
+    public A2aMessageRouteResponse A2aMessageRoute(A2aMessageRouteRequest request) => Call<A2aMessageRouteResponse>(Ops.A2aMessageRoute, request);
 
     /// <summary>Calls Rust operation 'a2a.message.route' on the thread pool.</summary>
-    public Task<A2aMessageRouteResponse> A2aMessageRouteAsync(A2aMessageRouteRequest req) => CallAsync<A2aMessageRouteResponse>(Ops.A2aMessageRoute, req);
+    public Task<A2aMessageRouteResponse> A2aMessageRouteAsync(A2aMessageRouteRequest request) => CallAsync<A2aMessageRouteResponse>(Ops.A2aMessageRoute, request);
 
     /// <summary>Calls Rust operation 'a2a.stats'.</summary>
-    public A2aStatsResponse A2aStats(A2aStatsRequest req) => Call<A2aStatsResponse>(Ops.A2aStats, req);
+    public A2aStatsResponse A2aStats(A2aStatsRequest request) => Call<A2aStatsResponse>(Ops.A2aStats, request);
 
     /// <summary>Calls Rust operation 'a2a.stats' on the thread pool.</summary>
-    public Task<A2aStatsResponse> A2aStatsAsync(A2aStatsRequest req) => CallAsync<A2aStatsResponse>(Ops.A2aStats, req);
+    public Task<A2aStatsResponse> A2aStatsAsync(A2aStatsRequest request) => CallAsync<A2aStatsResponse>(Ops.A2aStats, request);
 
     /// <summary>Calls Rust operation 'abi.schema'.</summary>
-    public AbiSchemaResponse AbiSchema(AbiSchemaRequest? req = null) => Call<AbiSchemaResponse>(Ops.AbiSchema, req ?? new AbiSchemaRequest());
+    public AbiSchemaResponse AbiSchema(AbiSchemaRequest? request = null) => Call<AbiSchemaResponse>(Ops.AbiSchema, request ?? new AbiSchemaRequest());
 
     /// <summary>Calls Rust operation 'abi.schema' on the thread pool.</summary>
-    public Task<AbiSchemaResponse> AbiSchemaAsync(AbiSchemaRequest req) => CallAsync<AbiSchemaResponse>(Ops.AbiSchema, req);
+    public Task<AbiSchemaResponse> AbiSchemaAsync(AbiSchemaRequest? request = null) => CallAsync<AbiSchemaResponse>(Ops.AbiSchema, request ?? new AbiSchemaRequest());
 
     /// <summary>Calls Rust operation 'abi.validate'.</summary>
-    public AbiValidateResponse AbiValidate(AbiValidateRequest req) => Call<AbiValidateResponse>(Ops.AbiValidate, req);
+    public AbiValidation AbiValidate(AbiValidateRequest request) => Call<AbiValidation>(Ops.AbiValidate, request);
 
     /// <summary>Calls Rust operation 'abi.validate' on the thread pool.</summary>
-    public Task<AbiValidateResponse> AbiValidateAsync(AbiValidateRequest req) => CallAsync<AbiValidateResponse>(Ops.AbiValidate, req);
+    public Task<AbiValidation> AbiValidateAsync(AbiValidateRequest request) => CallAsync<AbiValidation>(Ops.AbiValidate, request);
 
     /// <summary>Calls Rust operation 'acp.complete_turn'.</summary>
-    public AcpCompleteTurnResponse AcpCompleteTurn(AcpCompleteTurnRequest req) => Call<AcpCompleteTurnResponse>(Ops.AcpCompleteTurn, req);
+    public AcpCompleteTurnResponse AcpCompleteTurn(AcpCompleteTurnRequest request) => Call<AcpCompleteTurnResponse>(Ops.AcpCompleteTurn, request);
 
     /// <summary>Calls Rust operation 'acp.complete_turn' on the thread pool.</summary>
-    public Task<AcpCompleteTurnResponse> AcpCompleteTurnAsync(AcpCompleteTurnRequest req) => CallAsync<AcpCompleteTurnResponse>(Ops.AcpCompleteTurn, req);
+    public Task<AcpCompleteTurnResponse> AcpCompleteTurnAsync(AcpCompleteTurnRequest request) => CallAsync<AcpCompleteTurnResponse>(Ops.AcpCompleteTurn, request);
 
     /// <summary>Calls Rust operation 'acp.create'.</summary>
-    public AcpCreateResponse AcpCreate(AcpCreateRequest? req = null) => Call<AcpCreateResponse>(Ops.AcpCreate, req ?? new AcpCreateRequest());
+    public AcpCreateResponse AcpCreate(AcpCreateRequest? request = null) => Call<AcpCreateResponse>(Ops.AcpCreate, request ?? new AcpCreateRequest());
 
     /// <summary>Calls Rust operation 'acp.create' on the thread pool.</summary>
-    public Task<AcpCreateResponse> AcpCreateAsync(AcpCreateRequest req) => CallAsync<AcpCreateResponse>(Ops.AcpCreate, req);
+    public Task<AcpCreateResponse> AcpCreateAsync(AcpCreateRequest? request = null) => CallAsync<AcpCreateResponse>(Ops.AcpCreate, request ?? new AcpCreateRequest());
 
     /// <summary>Calls Rust operation 'acp.handle_rpc'.</summary>
-    public AcpHandleRpcResponse AcpHandleRpc(AcpHandleRpcRequest req) => Call<AcpHandleRpcResponse>(Ops.AcpHandleRpc, req);
+    public AcpHandleRpcResponse AcpHandleRpc(AcpHandleRpcRequest request) => Call<AcpHandleRpcResponse>(Ops.AcpHandleRpc, request);
 
     /// <summary>Calls Rust operation 'acp.handle_rpc' on the thread pool.</summary>
-    public Task<AcpHandleRpcResponse> AcpHandleRpcAsync(AcpHandleRpcRequest req) => CallAsync<AcpHandleRpcResponse>(Ops.AcpHandleRpc, req);
+    public Task<AcpHandleRpcResponse> AcpHandleRpcAsync(AcpHandleRpcRequest request) => CallAsync<AcpHandleRpcResponse>(Ops.AcpHandleRpc, request);
 
     /// <summary>Calls Rust operation 'acp.session_status'.</summary>
-    public AcpSessionStatusResponse AcpSessionStatus(AcpSessionStatusRequest req) => Call<AcpSessionStatusResponse>(Ops.AcpSessionStatus, req);
+    public AcpSessionStatusResponse AcpSessionStatus(AcpSessionStatusRequest request) => Call<AcpSessionStatusResponse>(Ops.AcpSessionStatus, request);
 
     /// <summary>Calls Rust operation 'acp.session_status' on the thread pool.</summary>
-    public Task<AcpSessionStatusResponse> AcpSessionStatusAsync(AcpSessionStatusRequest req) => CallAsync<AcpSessionStatusResponse>(Ops.AcpSessionStatus, req);
+    public Task<AcpSessionStatusResponse> AcpSessionStatusAsync(AcpSessionStatusRequest request) => CallAsync<AcpSessionStatusResponse>(Ops.AcpSessionStatus, request);
 
     /// <summary>Calls Rust operation 'agent.host_runner.prepare'.</summary>
-    public AgentHostRunnerPrepareResponse AgentHostRunnerPrepare(AgentHostRunnerPrepareRequest? req = null) => Call<AgentHostRunnerPrepareResponse>(Ops.AgentHostRunnerPrepare, req ?? new AgentHostRunnerPrepareRequest());
+    public AgentHostRunnerPrepareResponse AgentHostRunnerPrepare(AgentHostRunnerPrepareRequest? request = null) => Call<AgentHostRunnerPrepareResponse>(Ops.AgentHostRunnerPrepare, request ?? new AgentHostRunnerPrepareRequest());
 
     /// <summary>Calls Rust operation 'agent.host_runner.prepare' on the thread pool.</summary>
-    public Task<AgentHostRunnerPrepareResponse> AgentHostRunnerPrepareAsync(AgentHostRunnerPrepareRequest req) => CallAsync<AgentHostRunnerPrepareResponse>(Ops.AgentHostRunnerPrepare, req);
+    public Task<AgentHostRunnerPrepareResponse> AgentHostRunnerPrepareAsync(AgentHostRunnerPrepareRequest? request = null) => CallAsync<AgentHostRunnerPrepareResponse>(Ops.AgentHostRunnerPrepare, request ?? new AgentHostRunnerPrepareRequest());
 
     /// <summary>Calls Rust operation 'agent.options.validate'.</summary>
-    public AgentOptionsValidateResponse AgentOptionsValidate(AgentOptionsValidateRequest req) => Call<AgentOptionsValidateResponse>(Ops.AgentOptionsValidate, req);
+    public AgentOptionsValidateResponse AgentOptionsValidate(AgentOptionsValidateRequest request) => Call<AgentOptionsValidateResponse>(Ops.AgentOptionsValidate, request);
 
     /// <summary>Calls Rust operation 'agent.options.validate' on the thread pool.</summary>
-    public Task<AgentOptionsValidateResponse> AgentOptionsValidateAsync(AgentOptionsValidateRequest req) => CallAsync<AgentOptionsValidateResponse>(Ops.AgentOptionsValidate, req);
+    public Task<AgentOptionsValidateResponse> AgentOptionsValidateAsync(AgentOptionsValidateRequest request) => CallAsync<AgentOptionsValidateResponse>(Ops.AgentOptionsValidate, request);
+
+    /// <summary>Calls Rust operation 'agent.request.compose'.</summary>
+    public AgentRequestComposeResponse AgentRequestCompose(AgentRequestComposeRequest request) => Call<AgentRequestComposeResponse>(Ops.AgentRequestCompose, request);
+
+    /// <summary>Calls Rust operation 'agent.request.compose' on the thread pool.</summary>
+    public Task<AgentRequestComposeResponse> AgentRequestComposeAsync(AgentRequestComposeRequest request) => CallAsync<AgentRequestComposeResponse>(Ops.AgentRequestCompose, request);
 
     /// <summary>Calls Rust operation 'agent.request.plan'.</summary>
-    public AgentRequestPlanResponse AgentRequestPlan(AgentRequestPlanRequest? req = null) => Call<AgentRequestPlanResponse>(Ops.AgentRequestPlan, req ?? new AgentRequestPlanRequest());
+    public AgentRequestPlanResponse AgentRequestPlan(AgentRequestPlanRequest? request = null) => Call<AgentRequestPlanResponse>(Ops.AgentRequestPlan, request ?? new AgentRequestPlanRequest());
 
     /// <summary>Calls Rust operation 'agent.request.plan' on the thread pool.</summary>
-    public Task<AgentRequestPlanResponse> AgentRequestPlanAsync(AgentRequestPlanRequest req) => CallAsync<AgentRequestPlanResponse>(Ops.AgentRequestPlan, req);
+    public Task<AgentRequestPlanResponse> AgentRequestPlanAsync(AgentRequestPlanRequest? request = null) => CallAsync<AgentRequestPlanResponse>(Ops.AgentRequestPlan, request ?? new AgentRequestPlanRequest());
 
     /// <summary>Calls Rust operation 'agent.resume.plan'.</summary>
-    public AgentResumePlanResponse AgentResumePlan(AgentResumePlanRequest req) => Call<AgentResumePlanResponse>(Ops.AgentResumePlan, req);
+    public AgentResumePlanResponse AgentResumePlan(AgentResumePlanRequest request) => Call<AgentResumePlanResponse>(Ops.AgentResumePlan, request);
 
     /// <summary>Calls Rust operation 'agent.resume.plan' on the thread pool.</summary>
-    public Task<AgentResumePlanResponse> AgentResumePlanAsync(AgentResumePlanRequest req) => CallAsync<AgentResumePlanResponse>(Ops.AgentResumePlan, req);
+    public Task<AgentResumePlanResponse> AgentResumePlanAsync(AgentResumePlanRequest request) => CallAsync<AgentResumePlanResponse>(Ops.AgentResumePlan, request);
 
     /// <summary>Calls Rust operation 'agent.run'.</summary>
-    public AgentRunResponse AgentRun(AgentRunWireRequest? req = null) => Call<AgentRunResponse>(Ops.AgentRun, req ?? new AgentRunWireRequest());
+    public AgentRunResponse AgentRun(AgentRunRequest? request = null) => Call<AgentRunResponse>(Ops.AgentRun, request ?? new AgentRunRequest());
 
     /// <summary>Calls Rust operation 'agent.run' on the thread pool.</summary>
-    public Task<AgentRunResponse> AgentRunAsync(AgentRunWireRequest req) => CallAsync<AgentRunResponse>(Ops.AgentRun, req);
+    public Task<AgentRunResponse> AgentRunAsync(AgentRunRequest? request = null) => CallAsync<AgentRunResponse>(Ops.AgentRun, request ?? new AgentRunRequest());
+
+    /// <summary>Calls Rust operation 'agent.stream.advance'.</summary>
+    public AgentStreamAdvanceResponse AgentStreamAdvance(AgentStreamAdvanceRequest request) => Call<AgentStreamAdvanceResponse>(Ops.AgentStreamAdvance, request);
+
+    /// <summary>Calls Rust operation 'agent.stream.advance' on the thread pool.</summary>
+    public Task<AgentStreamAdvanceResponse> AgentStreamAdvanceAsync(AgentStreamAdvanceRequest request) => CallAsync<AgentStreamAdvanceResponse>(Ops.AgentStreamAdvance, request);
 
     /// <summary>Calls Rust operation 'agent.stream.close'.</summary>
-    public AgentStreamCloseResponse AgentStreamClose(AgentStreamCloseRequest req) => Call<AgentStreamCloseResponse>(Ops.AgentStreamClose, req);
+    public AgentStreamCloseResponse AgentStreamClose(AgentStreamCloseRequest request) => Call<AgentStreamCloseResponse>(Ops.AgentStreamClose, request);
 
     /// <summary>Calls Rust operation 'agent.stream.close' on the thread pool.</summary>
-    public Task<AgentStreamCloseResponse> AgentStreamCloseAsync(AgentStreamCloseRequest req) => CallAsync<AgentStreamCloseResponse>(Ops.AgentStreamClose, req);
+    public Task<AgentStreamCloseResponse> AgentStreamCloseAsync(AgentStreamCloseRequest request) => CallAsync<AgentStreamCloseResponse>(Ops.AgentStreamClose, request);
 
-    /// <summary>Calls Rust operation 'agent.stream.next'.</summary>
-    public AgentStreamNextResponse AgentStreamNext(AgentStreamNextRequest req) => Call<AgentStreamNextResponse>(Ops.AgentStreamNext, req);
+    /// <summary>Calls Rust operation 'agent.stream.event'.</summary>
+    public AgentStreamEventResponse AgentStreamEvent(AgentStreamEventRequest request) => Call<AgentStreamEventResponse>(Ops.AgentStreamEvent, request);
 
-    /// <summary>Calls Rust operation 'agent.stream.next' on the thread pool.</summary>
-    public Task<AgentStreamNextResponse> AgentStreamNextAsync(AgentStreamNextRequest req) => CallAsync<AgentStreamNextResponse>(Ops.AgentStreamNext, req);
+    /// <summary>Calls Rust operation 'agent.stream.event' on the thread pool.</summary>
+    public Task<AgentStreamEventResponse> AgentStreamEventAsync(AgentStreamEventRequest request) => CallAsync<AgentStreamEventResponse>(Ops.AgentStreamEvent, request);
 
     /// <summary>Calls Rust operation 'agent.stream.open'.</summary>
-    public AgentStreamOpenResponse AgentStreamOpen(AgentStreamOpenRequest? req = null) => Call<AgentStreamOpenResponse>(Ops.AgentStreamOpen, req ?? new AgentStreamOpenRequest());
+    public AgentStreamOpenResponse AgentStreamOpen(AgentStreamOpenRequest? request = null) => Call<AgentStreamOpenResponse>(Ops.AgentStreamOpen, request ?? new AgentStreamOpenRequest());
 
     /// <summary>Calls Rust operation 'agent.stream.open' on the thread pool.</summary>
-    public Task<AgentStreamOpenResponse> AgentStreamOpenAsync(AgentStreamOpenRequest req) => CallAsync<AgentStreamOpenResponse>(Ops.AgentStreamOpen, req);
+    public Task<AgentStreamOpenResponse> AgentStreamOpenAsync(AgentStreamOpenRequest? request = null) => CallAsync<AgentStreamOpenResponse>(Ops.AgentStreamOpen, request ?? new AgentStreamOpenRequest());
+
+    /// <summary>Calls Rust operation 'agent.stream.result'.</summary>
+    public AgentStreamResultResponse AgentStreamResult(AgentStreamResultRequest request) => Call<AgentStreamResultResponse>(Ops.AgentStreamResult, request);
+
+    /// <summary>Calls Rust operation 'agent.stream.result' on the thread pool.</summary>
+    public Task<AgentStreamResultResponse> AgentStreamResultAsync(AgentStreamResultRequest request) => CallAsync<AgentStreamResultResponse>(Ops.AgentStreamResult, request);
 
     /// <summary>Calls Rust operation 'agents_md.append'.</summary>
-    public AgentsMdAppendResponse AgentsMdAppend(AgentsMdAppendRequest req) => Call<AgentsMdAppendResponse>(Ops.AgentsMdAppend, req);
+    public AgentsMdAppendResponse AgentsMdAppend(AgentsMdAppendRequest request) => Call<AgentsMdAppendResponse>(Ops.AgentsMdAppend, request);
 
     /// <summary>Calls Rust operation 'agents_md.append' on the thread pool.</summary>
-    public Task<AgentsMdAppendResponse> AgentsMdAppendAsync(AgentsMdAppendRequest req) => CallAsync<AgentsMdAppendResponse>(Ops.AgentsMdAppend, req);
+    public Task<AgentsMdAppendResponse> AgentsMdAppendAsync(AgentsMdAppendRequest request) => CallAsync<AgentsMdAppendResponse>(Ops.AgentsMdAppend, request);
 
     /// <summary>Calls Rust operation 'agents_md.append_pitfall'.</summary>
-    public AgentsMdAppendPitfallResponse AgentsMdAppendPitfall(AgentsMdAppendPitfallRequest req) => Call<AgentsMdAppendPitfallResponse>(Ops.AgentsMdAppendPitfall, req);
+    public AgentsMdAppendPitfallResponse AgentsMdAppendPitfall(AgentsMdAppendPitfallRequest request) => Call<AgentsMdAppendPitfallResponse>(Ops.AgentsMdAppendPitfall, request);
 
     /// <summary>Calls Rust operation 'agents_md.append_pitfall' on the thread pool.</summary>
-    public Task<AgentsMdAppendPitfallResponse> AgentsMdAppendPitfallAsync(AgentsMdAppendPitfallRequest req) => CallAsync<AgentsMdAppendPitfallResponse>(Ops.AgentsMdAppendPitfall, req);
+    public Task<AgentsMdAppendPitfallResponse> AgentsMdAppendPitfallAsync(AgentsMdAppendPitfallRequest request) => CallAsync<AgentsMdAppendPitfallResponse>(Ops.AgentsMdAppendPitfall, request);
 
     /// <summary>Calls Rust operation 'agents_md.create'.</summary>
-    public AgentsMdCreateResponse AgentsMdCreate(AgentsMdCreateRequest? req = null) => Call<AgentsMdCreateResponse>(Ops.AgentsMdCreate, req ?? new AgentsMdCreateRequest());
+    public AgentsMdCreateResponse AgentsMdCreate(AgentsMdCreateRequest? request = null) => Call<AgentsMdCreateResponse>(Ops.AgentsMdCreate, request ?? new AgentsMdCreateRequest());
 
     /// <summary>Calls Rust operation 'agents_md.create' on the thread pool.</summary>
-    public Task<AgentsMdCreateResponse> AgentsMdCreateAsync(AgentsMdCreateRequest req) => CallAsync<AgentsMdCreateResponse>(Ops.AgentsMdCreate, req);
+    public Task<AgentsMdCreateResponse> AgentsMdCreateAsync(AgentsMdCreateRequest? request = null) => CallAsync<AgentsMdCreateResponse>(Ops.AgentsMdCreate, request ?? new AgentsMdCreateRequest());
 
     /// <summary>Calls Rust operation 'agents_md.load'.</summary>
-    public AgentsMdLoadResponse AgentsMdLoad(AgentsMdLoadRequest req) => Call<AgentsMdLoadResponse>(Ops.AgentsMdLoad, req);
+    public AgentsMdLoadResponse AgentsMdLoad(AgentsMdLoadRequest request) => Call<AgentsMdLoadResponse>(Ops.AgentsMdLoad, request);
 
     /// <summary>Calls Rust operation 'agents_md.load' on the thread pool.</summary>
-    public Task<AgentsMdLoadResponse> AgentsMdLoadAsync(AgentsMdLoadRequest req) => CallAsync<AgentsMdLoadResponse>(Ops.AgentsMdLoad, req);
+    public Task<AgentsMdLoadResponse> AgentsMdLoadAsync(AgentsMdLoadRequest request) => CallAsync<AgentsMdLoadResponse>(Ops.AgentsMdLoad, request);
 
     /// <summary>Calls Rust operation 'agui.event.sse'.</summary>
-    public AguiEventSseResponse AguiEventSse(AguiEventSseRequest req) => Call<AguiEventSseResponse>(Ops.AguiEventSse, req);
+    public AguiEventSseResponse AguiEventSse(AguiEventSseRequest request) => Call<AguiEventSseResponse>(Ops.AguiEventSse, request);
 
     /// <summary>Calls Rust operation 'agui.event.sse' on the thread pool.</summary>
-    public Task<AguiEventSseResponse> AguiEventSseAsync(AguiEventSseRequest req) => CallAsync<AguiEventSseResponse>(Ops.AguiEventSse, req);
+    public Task<AguiEventSseResponse> AguiEventSseAsync(AguiEventSseRequest request) => CallAsync<AguiEventSseResponse>(Ops.AguiEventSse, request);
 
     /// <summary>Calls Rust operation 'agui.event.validate'.</summary>
-    public AguiEventValidateResponse AguiEventValidate(AguiEventValidateRequest req) => Call<AguiEventValidateResponse>(Ops.AguiEventValidate, req);
+    public AguiEventValidateResponse AguiEventValidate(AguiEventValidateRequest request) => Call<AguiEventValidateResponse>(Ops.AguiEventValidate, request);
 
     /// <summary>Calls Rust operation 'agui.event.validate' on the thread pool.</summary>
-    public Task<AguiEventValidateResponse> AguiEventValidateAsync(AguiEventValidateRequest req) => CallAsync<AguiEventValidateResponse>(Ops.AguiEventValidate, req);
+    public Task<AguiEventValidateResponse> AguiEventValidateAsync(AguiEventValidateRequest request) => CallAsync<AguiEventValidateResponse>(Ops.AguiEventValidate, request);
 
     /// <summary>Calls Rust operation 'agui.stream.close'.</summary>
-    public AguiStreamCloseResponse AguiStreamClose(AguiStreamCloseRequest req) => Call<AguiStreamCloseResponse>(Ops.AguiStreamClose, req);
+    public AguiStreamCloseResponse AguiStreamClose(AguiStreamCloseRequest request) => Call<AguiStreamCloseResponse>(Ops.AguiStreamClose, request);
 
     /// <summary>Calls Rust operation 'agui.stream.close' on the thread pool.</summary>
-    public Task<AguiStreamCloseResponse> AguiStreamCloseAsync(AguiStreamCloseRequest req) => CallAsync<AguiStreamCloseResponse>(Ops.AguiStreamClose, req);
+    public Task<AguiStreamCloseResponse> AguiStreamCloseAsync(AguiStreamCloseRequest request) => CallAsync<AguiStreamCloseResponse>(Ops.AguiStreamClose, request);
 
     /// <summary>Calls Rust operation 'agui.stream.create'.</summary>
-    public AguiStreamCreateResponse AguiStreamCreate(AguiStreamCreateRequest? req = null) => Call<AguiStreamCreateResponse>(Ops.AguiStreamCreate, req ?? new AguiStreamCreateRequest());
+    public AguiStreamCreateResponse AguiStreamCreate(AguiStreamCreateRequest? request = null) => Call<AguiStreamCreateResponse>(Ops.AguiStreamCreate, request ?? new AguiStreamCreateRequest());
 
     /// <summary>Calls Rust operation 'agui.stream.create' on the thread pool.</summary>
-    public Task<AguiStreamCreateResponse> AguiStreamCreateAsync(AguiStreamCreateRequest req) => CallAsync<AguiStreamCreateResponse>(Ops.AguiStreamCreate, req);
+    public Task<AguiStreamCreateResponse> AguiStreamCreateAsync(AguiStreamCreateRequest? request = null) => CallAsync<AguiStreamCreateResponse>(Ops.AguiStreamCreate, request ?? new AguiStreamCreateRequest());
 
     /// <summary>Calls Rust operation 'agui.stream.emit'.</summary>
-    public AguiStreamEmitResponse AguiStreamEmit(AguiStreamEmitRequest req) => Call<AguiStreamEmitResponse>(Ops.AguiStreamEmit, req);
+    public AguiStreamEmitResponse AguiStreamEmit(AguiStreamEmitRequest request) => Call<AguiStreamEmitResponse>(Ops.AguiStreamEmit, request);
 
     /// <summary>Calls Rust operation 'agui.stream.emit' on the thread pool.</summary>
-    public Task<AguiStreamEmitResponse> AguiStreamEmitAsync(AguiStreamEmitRequest req) => CallAsync<AguiStreamEmitResponse>(Ops.AguiStreamEmit, req);
+    public Task<AguiStreamEmitResponse> AguiStreamEmitAsync(AguiStreamEmitRequest request) => CallAsync<AguiStreamEmitResponse>(Ops.AguiStreamEmit, request);
 
     /// <summary>Calls Rust operation 'agui.stream.receive'.</summary>
-    public AguiStreamReceiveResponse AguiStreamReceive(AguiStreamReceiveRequest req) => Call<AguiStreamReceiveResponse>(Ops.AguiStreamReceive, req);
+    public AguiStreamReceiveResponse AguiStreamReceive(AguiStreamReceiveRequest request) => Call<AguiStreamReceiveResponse>(Ops.AguiStreamReceive, request);
 
     /// <summary>Calls Rust operation 'agui.stream.receive' on the thread pool.</summary>
-    public Task<AguiStreamReceiveResponse> AguiStreamReceiveAsync(AguiStreamReceiveRequest req) => CallAsync<AguiStreamReceiveResponse>(Ops.AguiStreamReceive, req);
+    public Task<AguiStreamReceiveResponse> AguiStreamReceiveAsync(AguiStreamReceiveRequest request) => CallAsync<AguiStreamReceiveResponse>(Ops.AguiStreamReceive, request);
 
     /// <summary>Calls Rust operation 'approval.actions.index'.</summary>
-    public ApprovalActionsIndexResponse ApprovalActionsIndex(ApprovalActionsIndexRequest req) => Call<ApprovalActionsIndexResponse>(Ops.ApprovalActionsIndex, req);
+    public ApprovalActionsIndexResponse ApprovalActionsIndex(ApprovalActionsIndexRequest request) => Call<ApprovalActionsIndexResponse>(Ops.ApprovalActionsIndex, request);
 
     /// <summary>Calls Rust operation 'approval.actions.index' on the thread pool.</summary>
-    public Task<ApprovalActionsIndexResponse> ApprovalActionsIndexAsync(ApprovalActionsIndexRequest req) => CallAsync<ApprovalActionsIndexResponse>(Ops.ApprovalActionsIndex, req);
+    public Task<ApprovalActionsIndexResponse> ApprovalActionsIndexAsync(ApprovalActionsIndexRequest request) => CallAsync<ApprovalActionsIndexResponse>(Ops.ApprovalActionsIndex, request);
 
     /// <summary>Calls Rust operation 'approval.actions.validate'.</summary>
-    public ApprovalActionsValidateResponse ApprovalActionsValidate(ApprovalActionsValidateRequest req) => Call<ApprovalActionsValidateResponse>(Ops.ApprovalActionsValidate, req);
+    public ApprovalActionsValidateResponse ApprovalActionsValidate(ApprovalActionsValidateRequest request) => Call<ApprovalActionsValidateResponse>(Ops.ApprovalActionsValidate, request);
 
     /// <summary>Calls Rust operation 'approval.actions.validate' on the thread pool.</summary>
-    public Task<ApprovalActionsValidateResponse> ApprovalActionsValidateAsync(ApprovalActionsValidateRequest req) => CallAsync<ApprovalActionsValidateResponse>(Ops.ApprovalActionsValidate, req);
+    public Task<ApprovalActionsValidateResponse> ApprovalActionsValidateAsync(ApprovalActionsValidateRequest request) => CallAsync<ApprovalActionsValidateResponse>(Ops.ApprovalActionsValidate, request);
 
     /// <summary>Calls Rust operation 'approval.resume.begin'.</summary>
-    public ApprovalResumeBeginResponse ApprovalResumeBegin(ApprovalResumeBeginRequest req) => Call<ApprovalResumeBeginResponse>(Ops.ApprovalResumeBegin, req);
+    public ApprovalResumeBeginResponse ApprovalResumeBegin(ApprovalResumeBeginRequest request) => Call<ApprovalResumeBeginResponse>(Ops.ApprovalResumeBegin, request);
 
     /// <summary>Calls Rust operation 'approval.resume.begin' on the thread pool.</summary>
-    public Task<ApprovalResumeBeginResponse> ApprovalResumeBeginAsync(ApprovalResumeBeginRequest req) => CallAsync<ApprovalResumeBeginResponse>(Ops.ApprovalResumeBegin, req);
+    public Task<ApprovalResumeBeginResponse> ApprovalResumeBeginAsync(ApprovalResumeBeginRequest request) => CallAsync<ApprovalResumeBeginResponse>(Ops.ApprovalResumeBegin, request);
 
     /// <summary>Calls Rust operation 'approval.resume.finish'.</summary>
-    public ApprovalResumeFinishResponse ApprovalResumeFinish(ApprovalResumeFinishRequest req) => Call<ApprovalResumeFinishResponse>(Ops.ApprovalResumeFinish, req);
+    public ApprovalResumeFinishResponse ApprovalResumeFinish(ApprovalResumeFinishRequest request) => Call<ApprovalResumeFinishResponse>(Ops.ApprovalResumeFinish, request);
 
     /// <summary>Calls Rust operation 'approval.resume.finish' on the thread pool.</summary>
-    public Task<ApprovalResumeFinishResponse> ApprovalResumeFinishAsync(ApprovalResumeFinishRequest req) => CallAsync<ApprovalResumeFinishResponse>(Ops.ApprovalResumeFinish, req);
+    public Task<ApprovalResumeFinishResponse> ApprovalResumeFinishAsync(ApprovalResumeFinishRequest request) => CallAsync<ApprovalResumeFinishResponse>(Ops.ApprovalResumeFinish, request);
 
     /// <summary>Calls Rust operation 'approval.resume.history'.</summary>
-    public ApprovalResumeHistoryResponse ApprovalResumeHistory(ApprovalResumeHistoryRequest req) => Call<ApprovalResumeHistoryResponse>(Ops.ApprovalResumeHistory, req);
+    public ApprovalResumeHistoryResponse ApprovalResumeHistory(ApprovalResumeHistoryRequest request) => Call<ApprovalResumeHistoryResponse>(Ops.ApprovalResumeHistory, request);
 
     /// <summary>Calls Rust operation 'approval.resume.history' on the thread pool.</summary>
-    public Task<ApprovalResumeHistoryResponse> ApprovalResumeHistoryAsync(ApprovalResumeHistoryRequest req) => CallAsync<ApprovalResumeHistoryResponse>(Ops.ApprovalResumeHistory, req);
+    public Task<ApprovalResumeHistoryResponse> ApprovalResumeHistoryAsync(ApprovalResumeHistoryRequest request) => CallAsync<ApprovalResumeHistoryResponse>(Ops.ApprovalResumeHistory, request);
 
     /// <summary>Calls Rust operation 'approval.resume.inspect'.</summary>
-    public ApprovalResumeInspectResponse ApprovalResumeInspect(ApprovalResumeInspectRequest req) => Call<ApprovalResumeInspectResponse>(Ops.ApprovalResumeInspect, req);
+    public ApprovalResumeInspectResponse ApprovalResumeInspect(ApprovalResumeInspectRequest request) => Call<ApprovalResumeInspectResponse>(Ops.ApprovalResumeInspect, request);
 
     /// <summary>Calls Rust operation 'approval.resume.inspect' on the thread pool.</summary>
-    public Task<ApprovalResumeInspectResponse> ApprovalResumeInspectAsync(ApprovalResumeInspectRequest req) => CallAsync<ApprovalResumeInspectResponse>(Ops.ApprovalResumeInspect, req);
+    public Task<ApprovalResumeInspectResponse> ApprovalResumeInspectAsync(ApprovalResumeInspectRequest request) => CallAsync<ApprovalResumeInspectResponse>(Ops.ApprovalResumeInspect, request);
 
     /// <summary>Calls Rust operation 'approval.resume.persist_reapproval'.</summary>
-    public ApprovalResumePersistReapprovalResponse ApprovalResumePersistReapproval(ApprovalResumePersistReapprovalRequest req) => Call<ApprovalResumePersistReapprovalResponse>(Ops.ApprovalResumePersistReapproval, req);
+    public ApprovalResumePersistReapprovalResponse ApprovalResumePersistReapproval(ApprovalResumePersistReapprovalRequest request) => Call<ApprovalResumePersistReapprovalResponse>(Ops.ApprovalResumePersistReapproval, request);
 
     /// <summary>Calls Rust operation 'approval.resume.persist_reapproval' on the thread pool.</summary>
-    public Task<ApprovalResumePersistReapprovalResponse> ApprovalResumePersistReapprovalAsync(ApprovalResumePersistReapprovalRequest req) => CallAsync<ApprovalResumePersistReapprovalResponse>(Ops.ApprovalResumePersistReapproval, req);
+    public Task<ApprovalResumePersistReapprovalResponse> ApprovalResumePersistReapprovalAsync(ApprovalResumePersistReapprovalRequest request) => CallAsync<ApprovalResumePersistReapprovalResponse>(Ops.ApprovalResumePersistReapproval, request);
 
     /// <summary>Calls Rust operation 'approval.resume.save_progress'.</summary>
-    public ApprovalResumeSaveProgressResponse ApprovalResumeSaveProgress(ApprovalResumeSaveProgressRequest req) => Call<ApprovalResumeSaveProgressResponse>(Ops.ApprovalResumeSaveProgress, req);
+    public ApprovalResumeSaveProgressResponse ApprovalResumeSaveProgress(ApprovalResumeSaveProgressRequest request) => Call<ApprovalResumeSaveProgressResponse>(Ops.ApprovalResumeSaveProgress, request);
 
     /// <summary>Calls Rust operation 'approval.resume.save_progress' on the thread pool.</summary>
-    public Task<ApprovalResumeSaveProgressResponse> ApprovalResumeSaveProgressAsync(ApprovalResumeSaveProgressRequest req) => CallAsync<ApprovalResumeSaveProgressResponse>(Ops.ApprovalResumeSaveProgress, req);
+    public Task<ApprovalResumeSaveProgressResponse> ApprovalResumeSaveProgressAsync(ApprovalResumeSaveProgressRequest request) => CallAsync<ApprovalResumeSaveProgressResponse>(Ops.ApprovalResumeSaveProgress, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.begin'.</summary>
-    public ApprovalResumeSessionBeginResponse ApprovalResumeSessionBegin(ApprovalResumeSessionBeginRequest req) => Call<ApprovalResumeSessionBeginResponse>(Ops.ApprovalResumeSessionBegin, req);
+    public ApprovalResumeSessionBeginResponse ApprovalResumeSessionBegin(ApprovalResumeSessionBeginRequest request) => Call<ApprovalResumeSessionBeginResponse>(Ops.ApprovalResumeSessionBegin, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.begin' on the thread pool.</summary>
-    public Task<ApprovalResumeSessionBeginResponse> ApprovalResumeSessionBeginAsync(ApprovalResumeSessionBeginRequest req) => CallAsync<ApprovalResumeSessionBeginResponse>(Ops.ApprovalResumeSessionBegin, req);
+    public Task<ApprovalResumeSessionBeginResponse> ApprovalResumeSessionBeginAsync(ApprovalResumeSessionBeginRequest request) => CallAsync<ApprovalResumeSessionBeginResponse>(Ops.ApprovalResumeSessionBegin, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.finish'.</summary>
-    public ApprovalResumeSessionFinishResponse ApprovalResumeSessionFinish(ApprovalResumeSessionFinishRequest req) => Call<ApprovalResumeSessionFinishResponse>(Ops.ApprovalResumeSessionFinish, req);
+    public ApprovalResumeSessionFinishResponse ApprovalResumeSessionFinish(ApprovalResumeSessionFinishRequest request) => Call<ApprovalResumeSessionFinishResponse>(Ops.ApprovalResumeSessionFinish, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.finish' on the thread pool.</summary>
-    public Task<ApprovalResumeSessionFinishResponse> ApprovalResumeSessionFinishAsync(ApprovalResumeSessionFinishRequest req) => CallAsync<ApprovalResumeSessionFinishResponse>(Ops.ApprovalResumeSessionFinish, req);
+    public Task<ApprovalResumeSessionFinishResponse> ApprovalResumeSessionFinishAsync(ApprovalResumeSessionFinishRequest request) => CallAsync<ApprovalResumeSessionFinishResponse>(Ops.ApprovalResumeSessionFinish, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.inspect'.</summary>
-    public ApprovalResumeSessionInspectResponse ApprovalResumeSessionInspect(ApprovalResumeSessionInspectRequest req) => Call<ApprovalResumeSessionInspectResponse>(Ops.ApprovalResumeSessionInspect, req);
+    public ApprovalResumeSessionInspectResponse ApprovalResumeSessionInspect(ApprovalResumeSessionInspectRequest request) => Call<ApprovalResumeSessionInspectResponse>(Ops.ApprovalResumeSessionInspect, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.inspect' on the thread pool.</summary>
-    public Task<ApprovalResumeSessionInspectResponse> ApprovalResumeSessionInspectAsync(ApprovalResumeSessionInspectRequest req) => CallAsync<ApprovalResumeSessionInspectResponse>(Ops.ApprovalResumeSessionInspect, req);
+    public Task<ApprovalResumeSessionInspectResponse> ApprovalResumeSessionInspectAsync(ApprovalResumeSessionInspectRequest request) => CallAsync<ApprovalResumeSessionInspectResponse>(Ops.ApprovalResumeSessionInspect, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.save_progress'.</summary>
-    public ApprovalResumeSessionSaveProgressResponse ApprovalResumeSessionSaveProgress(ApprovalResumeSessionSaveProgressRequest req) => Call<ApprovalResumeSessionSaveProgressResponse>(Ops.ApprovalResumeSessionSaveProgress, req);
+    public ApprovalResumeSessionSaveProgressResponse ApprovalResumeSessionSaveProgress(ApprovalResumeSessionSaveProgressRequest request) => Call<ApprovalResumeSessionSaveProgressResponse>(Ops.ApprovalResumeSessionSaveProgress, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.save_progress' on the thread pool.</summary>
-    public Task<ApprovalResumeSessionSaveProgressResponse> ApprovalResumeSessionSaveProgressAsync(ApprovalResumeSessionSaveProgressRequest req) => CallAsync<ApprovalResumeSessionSaveProgressResponse>(Ops.ApprovalResumeSessionSaveProgress, req);
+    public Task<ApprovalResumeSessionSaveProgressResponse> ApprovalResumeSessionSaveProgressAsync(ApprovalResumeSessionSaveProgressRequest request) => CallAsync<ApprovalResumeSessionSaveProgressResponse>(Ops.ApprovalResumeSessionSaveProgress, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.settle'.</summary>
-    public ApprovalResumeSessionSettleResponse ApprovalResumeSessionSettle(ApprovalResumeSessionSettleRequest req) => Call<ApprovalResumeSessionSettleResponse>(Ops.ApprovalResumeSessionSettle, req);
+    public ApprovalResumeSessionSettleResponse ApprovalResumeSessionSettle(ApprovalResumeSessionSettleRequest request) => Call<ApprovalResumeSessionSettleResponse>(Ops.ApprovalResumeSessionSettle, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.settle' on the thread pool.</summary>
-    public Task<ApprovalResumeSessionSettleResponse> ApprovalResumeSessionSettleAsync(ApprovalResumeSessionSettleRequest req) => CallAsync<ApprovalResumeSessionSettleResponse>(Ops.ApprovalResumeSessionSettle, req);
+    public Task<ApprovalResumeSessionSettleResponse> ApprovalResumeSessionSettleAsync(ApprovalResumeSessionSettleRequest request) => CallAsync<ApprovalResumeSessionSettleResponse>(Ops.ApprovalResumeSessionSettle, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.state'.</summary>
-    public ApprovalResumeSessionStateResponse ApprovalResumeSessionState(ApprovalResumeSessionStateRequest req) => Call<ApprovalResumeSessionStateResponse>(Ops.ApprovalResumeSessionState, req);
+    public ApprovalResumeSessionStateResponse ApprovalResumeSessionState(ApprovalResumeSessionStateRequest request) => Call<ApprovalResumeSessionStateResponse>(Ops.ApprovalResumeSessionState, request);
 
     /// <summary>Calls Rust operation 'approval.resume.session.state' on the thread pool.</summary>
-    public Task<ApprovalResumeSessionStateResponse> ApprovalResumeSessionStateAsync(ApprovalResumeSessionStateRequest req) => CallAsync<ApprovalResumeSessionStateResponse>(Ops.ApprovalResumeSessionState, req);
+    public Task<ApprovalResumeSessionStateResponse> ApprovalResumeSessionStateAsync(ApprovalResumeSessionStateRequest request) => CallAsync<ApprovalResumeSessionStateResponse>(Ops.ApprovalResumeSessionState, request);
 
     /// <summary>Calls Rust operation 'approval.resume.settle'.</summary>
-    public ApprovalResumeSettleResponse ApprovalResumeSettle(ApprovalResumeSettleRequest req) => Call<ApprovalResumeSettleResponse>(Ops.ApprovalResumeSettle, req);
+    public ApprovalResumeSettleResponse ApprovalResumeSettle(ApprovalResumeSettleRequest request) => Call<ApprovalResumeSettleResponse>(Ops.ApprovalResumeSettle, request);
 
     /// <summary>Calls Rust operation 'approval.resume.settle' on the thread pool.</summary>
-    public Task<ApprovalResumeSettleResponse> ApprovalResumeSettleAsync(ApprovalResumeSettleRequest req) => CallAsync<ApprovalResumeSettleResponse>(Ops.ApprovalResumeSettle, req);
+    public Task<ApprovalResumeSettleResponse> ApprovalResumeSettleAsync(ApprovalResumeSettleRequest request) => CallAsync<ApprovalResumeSettleResponse>(Ops.ApprovalResumeSettle, request);
 
     /// <summary>Calls Rust operation 'async_fleet.cancel'.</summary>
-    public AsyncFleetCancelResponse AsyncFleetCancel(AsyncFleetCancelRequest req) => Call<AsyncFleetCancelResponse>(Ops.AsyncFleetCancel, req);
+    public AsyncFleetCancelResponse AsyncFleetCancel(AsyncFleetCancelRequest request) => Call<AsyncFleetCancelResponse>(Ops.AsyncFleetCancel, request);
 
     /// <summary>Calls Rust operation 'async_fleet.cancel' on the thread pool.</summary>
-    public Task<AsyncFleetCancelResponse> AsyncFleetCancelAsync(AsyncFleetCancelRequest req) => CallAsync<AsyncFleetCancelResponse>(Ops.AsyncFleetCancel, req);
+    public Task<AsyncFleetCancelResponse> AsyncFleetCancelAsync(AsyncFleetCancelRequest request) => CallAsync<AsyncFleetCancelResponse>(Ops.AsyncFleetCancel, request);
 
     /// <summary>Calls Rust operation 'async_fleet.close'.</summary>
-    public AsyncFleetCloseResponse AsyncFleetClose(AsyncFleetCloseRequest req) => Call<AsyncFleetCloseResponse>(Ops.AsyncFleetClose, req);
+    public AsyncFleetCloseResponse AsyncFleetClose(AsyncFleetCloseRequest request) => Call<AsyncFleetCloseResponse>(Ops.AsyncFleetClose, request);
 
     /// <summary>Calls Rust operation 'async_fleet.close' on the thread pool.</summary>
-    public Task<AsyncFleetCloseResponse> AsyncFleetCloseAsync(AsyncFleetCloseRequest req) => CallAsync<AsyncFleetCloseResponse>(Ops.AsyncFleetClose, req);
+    public Task<AsyncFleetCloseResponse> AsyncFleetCloseAsync(AsyncFleetCloseRequest request) => CallAsync<AsyncFleetCloseResponse>(Ops.AsyncFleetClose, request);
 
     /// <summary>Calls Rust operation 'async_fleet.drain'.</summary>
-    public AsyncFleetDrainResponse AsyncFleetDrain(AsyncFleetDrainRequest req) => Call<AsyncFleetDrainResponse>(Ops.AsyncFleetDrain, req);
+    public AsyncFleetDrainResponse AsyncFleetDrain(AsyncFleetDrainRequest request) => Call<AsyncFleetDrainResponse>(Ops.AsyncFleetDrain, request);
 
     /// <summary>Calls Rust operation 'async_fleet.drain' on the thread pool.</summary>
-    public Task<AsyncFleetDrainResponse> AsyncFleetDrainAsync(AsyncFleetDrainRequest req) => CallAsync<AsyncFleetDrainResponse>(Ops.AsyncFleetDrain, req);
+    public Task<AsyncFleetDrainResponse> AsyncFleetDrainAsync(AsyncFleetDrainRequest request) => CallAsync<AsyncFleetDrainResponse>(Ops.AsyncFleetDrain, request);
 
     /// <summary>Calls Rust operation 'async_fleet.get'.</summary>
-    public AsyncFleetGetResponse AsyncFleetGet(AsyncFleetGetRequest req) => Call<AsyncFleetGetResponse>(Ops.AsyncFleetGet, req);
+    public AsyncFleetGetResponse AsyncFleetGet(AsyncFleetGetRequest request) => Call<AsyncFleetGetResponse>(Ops.AsyncFleetGet, request);
 
     /// <summary>Calls Rust operation 'async_fleet.get' on the thread pool.</summary>
-    public Task<AsyncFleetGetResponse> AsyncFleetGetAsync(AsyncFleetGetRequest req) => CallAsync<AsyncFleetGetResponse>(Ops.AsyncFleetGet, req);
+    public Task<AsyncFleetGetResponse> AsyncFleetGetAsync(AsyncFleetGetRequest request) => CallAsync<AsyncFleetGetResponse>(Ops.AsyncFleetGet, request);
 
     /// <summary>Calls Rust operation 'async_fleet.launch'.</summary>
-    public AsyncFleetLaunchResponse AsyncFleetLaunch(AsyncFleetLaunchRequest req) => Call<AsyncFleetLaunchResponse>(Ops.AsyncFleetLaunch, req);
+    public AsyncFleetLaunchResponse AsyncFleetLaunch(AsyncFleetLaunchRequest request) => Call<AsyncFleetLaunchResponse>(Ops.AsyncFleetLaunch, request);
 
     /// <summary>Calls Rust operation 'async_fleet.launch' on the thread pool.</summary>
-    public Task<AsyncFleetLaunchResponse> AsyncFleetLaunchAsync(AsyncFleetLaunchRequest req) => CallAsync<AsyncFleetLaunchResponse>(Ops.AsyncFleetLaunch, req);
+    public Task<AsyncFleetLaunchResponse> AsyncFleetLaunchAsync(AsyncFleetLaunchRequest request) => CallAsync<AsyncFleetLaunchResponse>(Ops.AsyncFleetLaunch, request);
 
     /// <summary>Calls Rust operation 'async_fleet.list'.</summary>
-    public AsyncFleetListResponse AsyncFleetList(AsyncFleetListRequest req) => Call<AsyncFleetListResponse>(Ops.AsyncFleetList, req);
+    public AsyncFleetListResponse AsyncFleetList(AsyncFleetListRequest request) => Call<AsyncFleetListResponse>(Ops.AsyncFleetList, request);
 
     /// <summary>Calls Rust operation 'async_fleet.list' on the thread pool.</summary>
-    public Task<AsyncFleetListResponse> AsyncFleetListAsync(AsyncFleetListRequest req) => CallAsync<AsyncFleetListResponse>(Ops.AsyncFleetList, req);
+    public Task<AsyncFleetListResponse> AsyncFleetListAsync(AsyncFleetListRequest request) => CallAsync<AsyncFleetListResponse>(Ops.AsyncFleetList, request);
 
     /// <summary>Calls Rust operation 'async_fleet.register_subagent'.</summary>
-    public AsyncFleetRegisterSubagentResponse AsyncFleetRegisterSubagent(AsyncFleetRegisterSubagentRequest req) => Call<AsyncFleetRegisterSubagentResponse>(Ops.AsyncFleetRegisterSubagent, req);
+    public AsyncFleetRegisterSubagentResponse AsyncFleetRegisterSubagent(AsyncFleetRegisterSubagentRequest request) => Call<AsyncFleetRegisterSubagentResponse>(Ops.AsyncFleetRegisterSubagent, request);
 
     /// <summary>Calls Rust operation 'async_fleet.register_subagent' on the thread pool.</summary>
-    public Task<AsyncFleetRegisterSubagentResponse> AsyncFleetRegisterSubagentAsync(AsyncFleetRegisterSubagentRequest req) => CallAsync<AsyncFleetRegisterSubagentResponse>(Ops.AsyncFleetRegisterSubagent, req);
+    public Task<AsyncFleetRegisterSubagentResponse> AsyncFleetRegisterSubagentAsync(AsyncFleetRegisterSubagentRequest request) => CallAsync<AsyncFleetRegisterSubagentResponse>(Ops.AsyncFleetRegisterSubagent, request);
 
     /// <summary>Calls Rust operation 'async_fleet.tool_action'.</summary>
-    public AsyncFleetToolActionResponse AsyncFleetToolAction(AsyncFleetToolActionRequest req) => Call<AsyncFleetToolActionResponse>(Ops.AsyncFleetToolAction, req);
+    public AsyncFleetToolActionResponse AsyncFleetToolAction(AsyncFleetToolActionRequest request) => Call<AsyncFleetToolActionResponse>(Ops.AsyncFleetToolAction, request);
 
     /// <summary>Calls Rust operation 'async_fleet.tool_action' on the thread pool.</summary>
-    public Task<AsyncFleetToolActionResponse> AsyncFleetToolActionAsync(AsyncFleetToolActionRequest req) => CallAsync<AsyncFleetToolActionResponse>(Ops.AsyncFleetToolAction, req);
+    public Task<AsyncFleetToolActionResponse> AsyncFleetToolActionAsync(AsyncFleetToolActionRequest request) => CallAsync<AsyncFleetToolActionResponse>(Ops.AsyncFleetToolAction, request);
 
     /// <summary>Calls Rust operation 'async_fleet.tool_definitions'.</summary>
-    public AsyncFleetToolDefinitionsResponse AsyncFleetToolDefinitions(AsyncFleetToolDefinitionsRequest req) => Call<AsyncFleetToolDefinitionsResponse>(Ops.AsyncFleetToolDefinitions, req);
+    public AsyncFleetToolDefinitionsResponse AsyncFleetToolDefinitions(AsyncFleetToolDefinitionsRequest request) => Call<AsyncFleetToolDefinitionsResponse>(Ops.AsyncFleetToolDefinitions, request);
 
     /// <summary>Calls Rust operation 'async_fleet.tool_definitions' on the thread pool.</summary>
-    public Task<AsyncFleetToolDefinitionsResponse> AsyncFleetToolDefinitionsAsync(AsyncFleetToolDefinitionsRequest req) => CallAsync<AsyncFleetToolDefinitionsResponse>(Ops.AsyncFleetToolDefinitions, req);
+    public Task<AsyncFleetToolDefinitionsResponse> AsyncFleetToolDefinitionsAsync(AsyncFleetToolDefinitionsRequest request) => CallAsync<AsyncFleetToolDefinitionsResponse>(Ops.AsyncFleetToolDefinitions, request);
 
     /// <summary>Calls Rust operation 'async_job.format'.</summary>
-    public AsyncJobFormatResponse AsyncJobFormat(AsyncJobFormatRequest req) => Call<AsyncJobFormatResponse>(Ops.AsyncJobFormat, req);
+    public AsyncJobFormatResponse AsyncJobFormat(AsyncJobFormatRequest request) => Call<AsyncJobFormatResponse>(Ops.AsyncJobFormat, request);
 
     /// <summary>Calls Rust operation 'async_job.format' on the thread pool.</summary>
-    public Task<AsyncJobFormatResponse> AsyncJobFormatAsync(AsyncJobFormatRequest req) => CallAsync<AsyncJobFormatResponse>(Ops.AsyncJobFormat, req);
+    public Task<AsyncJobFormatResponse> AsyncJobFormatAsync(AsyncJobFormatRequest request) => CallAsync<AsyncJobFormatResponse>(Ops.AsyncJobFormat, request);
 
     /// <summary>Calls Rust operation 'async_job.tool_definitions'.</summary>
-    public AsyncJobToolDefinitionsResponse AsyncJobToolDefinitions(AsyncJobToolDefinitionsRequest? req = null) => Call<AsyncJobToolDefinitionsResponse>(Ops.AsyncJobToolDefinitions, req ?? new AsyncJobToolDefinitionsRequest());
+    public AsyncJobToolDefinitionsResponse AsyncJobToolDefinitions(AsyncJobToolDefinitionsRequest? request = null) => Call<AsyncJobToolDefinitionsResponse>(Ops.AsyncJobToolDefinitions, request ?? new AsyncJobToolDefinitionsRequest());
 
     /// <summary>Calls Rust operation 'async_job.tool_definitions' on the thread pool.</summary>
-    public Task<AsyncJobToolDefinitionsResponse> AsyncJobToolDefinitionsAsync(AsyncJobToolDefinitionsRequest req) => CallAsync<AsyncJobToolDefinitionsResponse>(Ops.AsyncJobToolDefinitions, req);
+    public Task<AsyncJobToolDefinitionsResponse> AsyncJobToolDefinitionsAsync(AsyncJobToolDefinitionsRequest? request = null) => CallAsync<AsyncJobToolDefinitionsResponse>(Ops.AsyncJobToolDefinitions, request ?? new AsyncJobToolDefinitionsRequest());
 
     /// <summary>Calls Rust operation 'async_jobs.callback_result'.</summary>
-    public AsyncJobsCallbackResultResponse AsyncJobsCallbackResult(AsyncJobsCallbackResultRequest req) => Call<AsyncJobsCallbackResultResponse>(Ops.AsyncJobsCallbackResult, req);
+    public AsyncJobsCallbackResultResponse AsyncJobsCallbackResult(AsyncJobsCallbackResultRequest request) => Call<AsyncJobsCallbackResultResponse>(Ops.AsyncJobsCallbackResult, request);
 
     /// <summary>Calls Rust operation 'async_jobs.callback_result' on the thread pool.</summary>
-    public Task<AsyncJobsCallbackResultResponse> AsyncJobsCallbackResultAsync(AsyncJobsCallbackResultRequest req) => CallAsync<AsyncJobsCallbackResultResponse>(Ops.AsyncJobsCallbackResult, req);
+    public Task<AsyncJobsCallbackResultResponse> AsyncJobsCallbackResultAsync(AsyncJobsCallbackResultRequest request) => CallAsync<AsyncJobsCallbackResultResponse>(Ops.AsyncJobsCallbackResult, request);
 
     /// <summary>Calls Rust operation 'async_jobs.cancel'.</summary>
-    public AsyncJobsCancelResponse AsyncJobsCancel(AsyncJobsCancelRequest req) => Call<AsyncJobsCancelResponse>(Ops.AsyncJobsCancel, req);
+    public AsyncJobsCancelResponse AsyncJobsCancel(AsyncJobsCancelRequest request) => Call<AsyncJobsCancelResponse>(Ops.AsyncJobsCancel, request);
 
     /// <summary>Calls Rust operation 'async_jobs.cancel' on the thread pool.</summary>
-    public Task<AsyncJobsCancelResponse> AsyncJobsCancelAsync(AsyncJobsCancelRequest req) => CallAsync<AsyncJobsCancelResponse>(Ops.AsyncJobsCancel, req);
+    public Task<AsyncJobsCancelResponse> AsyncJobsCancelAsync(AsyncJobsCancelRequest request) => CallAsync<AsyncJobsCancelResponse>(Ops.AsyncJobsCancel, request);
 
     /// <summary>Calls Rust operation 'async_jobs.cancel_claimed'.</summary>
-    public AsyncJobsCancelClaimedResponse AsyncJobsCancelClaimed(AsyncJobsCancelClaimedRequest req) => Call<AsyncJobsCancelClaimedResponse>(Ops.AsyncJobsCancelClaimed, req);
+    public AsyncJobsCancelClaimedResponse AsyncJobsCancelClaimed(AsyncJobsCancelClaimedRequest request) => Call<AsyncJobsCancelClaimedResponse>(Ops.AsyncJobsCancelClaimed, request);
 
     /// <summary>Calls Rust operation 'async_jobs.cancel_claimed' on the thread pool.</summary>
-    public Task<AsyncJobsCancelClaimedResponse> AsyncJobsCancelClaimedAsync(AsyncJobsCancelClaimedRequest req) => CallAsync<AsyncJobsCancelClaimedResponse>(Ops.AsyncJobsCancelClaimed, req);
+    public Task<AsyncJobsCancelClaimedResponse> AsyncJobsCancelClaimedAsync(AsyncJobsCancelClaimedRequest request) => CallAsync<AsyncJobsCancelClaimedResponse>(Ops.AsyncJobsCancelClaimed, request);
 
     /// <summary>Calls Rust operation 'async_jobs.claim'.</summary>
-    public AsyncJobsClaimResponse AsyncJobsClaim(AsyncJobsClaimRequest req) => Call<AsyncJobsClaimResponse>(Ops.AsyncJobsClaim, req);
+    public AsyncJobsClaimResponse AsyncJobsClaim(AsyncJobsClaimRequest request) => Call<AsyncJobsClaimResponse>(Ops.AsyncJobsClaim, request);
 
     /// <summary>Calls Rust operation 'async_jobs.claim' on the thread pool.</summary>
-    public Task<AsyncJobsClaimResponse> AsyncJobsClaimAsync(AsyncJobsClaimRequest req) => CallAsync<AsyncJobsClaimResponse>(Ops.AsyncJobsClaim, req);
+    public Task<AsyncJobsClaimResponse> AsyncJobsClaimAsync(AsyncJobsClaimRequest request) => CallAsync<AsyncJobsClaimResponse>(Ops.AsyncJobsClaim, request);
 
     /// <summary>Calls Rust operation 'async_jobs.complete'.</summary>
-    public AsyncJobsCompleteResponse AsyncJobsComplete(AsyncJobsCompleteRequest req) => Call<AsyncJobsCompleteResponse>(Ops.AsyncJobsComplete, req);
+    public AsyncJobsCompleteResponse AsyncJobsComplete(AsyncJobsCompleteRequest request) => Call<AsyncJobsCompleteResponse>(Ops.AsyncJobsComplete, request);
 
     /// <summary>Calls Rust operation 'async_jobs.complete' on the thread pool.</summary>
-    public Task<AsyncJobsCompleteResponse> AsyncJobsCompleteAsync(AsyncJobsCompleteRequest req) => CallAsync<AsyncJobsCompleteResponse>(Ops.AsyncJobsComplete, req);
+    public Task<AsyncJobsCompleteResponse> AsyncJobsCompleteAsync(AsyncJobsCompleteRequest request) => CallAsync<AsyncJobsCompleteResponse>(Ops.AsyncJobsComplete, request);
 
     /// <summary>Calls Rust operation 'async_jobs.complete_claimed'.</summary>
-    public AsyncJobsCompleteClaimedResponse AsyncJobsCompleteClaimed(AsyncJobsCompleteClaimedRequest req) => Call<AsyncJobsCompleteClaimedResponse>(Ops.AsyncJobsCompleteClaimed, req);
+    public AsyncJobsCompleteClaimedResponse AsyncJobsCompleteClaimed(AsyncJobsCompleteClaimedRequest request) => Call<AsyncJobsCompleteClaimedResponse>(Ops.AsyncJobsCompleteClaimed, request);
 
     /// <summary>Calls Rust operation 'async_jobs.complete_claimed' on the thread pool.</summary>
-    public Task<AsyncJobsCompleteClaimedResponse> AsyncJobsCompleteClaimedAsync(AsyncJobsCompleteClaimedRequest req) => CallAsync<AsyncJobsCompleteClaimedResponse>(Ops.AsyncJobsCompleteClaimed, req);
+    public Task<AsyncJobsCompleteClaimedResponse> AsyncJobsCompleteClaimedAsync(AsyncJobsCompleteClaimedRequest request) => CallAsync<AsyncJobsCompleteClaimedResponse>(Ops.AsyncJobsCompleteClaimed, request);
 
     /// <summary>Calls Rust operation 'async_jobs.create'.</summary>
-    public AsyncJobsCreateResponse AsyncJobsCreate(AsyncJobsCreateRequest? req = null) => Call<AsyncJobsCreateResponse>(Ops.AsyncJobsCreate, req ?? new AsyncJobsCreateRequest());
+    public AsyncJobsCreateResponse AsyncJobsCreate(AsyncJobsCreateRequest? request = null) => Call<AsyncJobsCreateResponse>(Ops.AsyncJobsCreate, request ?? new AsyncJobsCreateRequest());
 
     /// <summary>Calls Rust operation 'async_jobs.create' on the thread pool.</summary>
-    public Task<AsyncJobsCreateResponse> AsyncJobsCreateAsync(AsyncJobsCreateRequest req) => CallAsync<AsyncJobsCreateResponse>(Ops.AsyncJobsCreate, req);
+    public Task<AsyncJobsCreateResponse> AsyncJobsCreateAsync(AsyncJobsCreateRequest? request = null) => CallAsync<AsyncJobsCreateResponse>(Ops.AsyncJobsCreate, request ?? new AsyncJobsCreateRequest());
 
     /// <summary>Calls Rust operation 'async_jobs.fail'.</summary>
-    public AsyncJobsFailResponse AsyncJobsFail(AsyncJobsFailRequest req) => Call<AsyncJobsFailResponse>(Ops.AsyncJobsFail, req);
+    public AsyncJobsFailResponse AsyncJobsFail(AsyncJobsFailRequest request) => Call<AsyncJobsFailResponse>(Ops.AsyncJobsFail, request);
 
     /// <summary>Calls Rust operation 'async_jobs.fail' on the thread pool.</summary>
-    public Task<AsyncJobsFailResponse> AsyncJobsFailAsync(AsyncJobsFailRequest req) => CallAsync<AsyncJobsFailResponse>(Ops.AsyncJobsFail, req);
+    public Task<AsyncJobsFailResponse> AsyncJobsFailAsync(AsyncJobsFailRequest request) => CallAsync<AsyncJobsFailResponse>(Ops.AsyncJobsFail, request);
 
     /// <summary>Calls Rust operation 'async_jobs.fail_claimed'.</summary>
-    public AsyncJobsFailClaimedResponse AsyncJobsFailClaimed(AsyncJobsFailClaimedRequest req) => Call<AsyncJobsFailClaimedResponse>(Ops.AsyncJobsFailClaimed, req);
+    public AsyncJobsFailClaimedResponse AsyncJobsFailClaimed(AsyncJobsFailClaimedRequest request) => Call<AsyncJobsFailClaimedResponse>(Ops.AsyncJobsFailClaimed, request);
 
     /// <summary>Calls Rust operation 'async_jobs.fail_claimed' on the thread pool.</summary>
-    public Task<AsyncJobsFailClaimedResponse> AsyncJobsFailClaimedAsync(AsyncJobsFailClaimedRequest req) => CallAsync<AsyncJobsFailClaimedResponse>(Ops.AsyncJobsFailClaimed, req);
+    public Task<AsyncJobsFailClaimedResponse> AsyncJobsFailClaimedAsync(AsyncJobsFailClaimedRequest request) => CallAsync<AsyncJobsFailClaimedResponse>(Ops.AsyncJobsFailClaimed, request);
 
     /// <summary>Calls Rust operation 'async_jobs.get'.</summary>
-    public AsyncJobsGetResponse AsyncJobsGet(AsyncJobsGetRequest req) => Call<AsyncJobsGetResponse>(Ops.AsyncJobsGet, req);
+    public AsyncJobsGetResponse AsyncJobsGet(AsyncJobsGetRequest request) => Call<AsyncJobsGetResponse>(Ops.AsyncJobsGet, request);
 
     /// <summary>Calls Rust operation 'async_jobs.get' on the thread pool.</summary>
-    public Task<AsyncJobsGetResponse> AsyncJobsGetAsync(AsyncJobsGetRequest req) => CallAsync<AsyncJobsGetResponse>(Ops.AsyncJobsGet, req);
+    public Task<AsyncJobsGetResponse> AsyncJobsGetAsync(AsyncJobsGetRequest request) => CallAsync<AsyncJobsGetResponse>(Ops.AsyncJobsGet, request);
 
     /// <summary>Calls Rust operation 'async_jobs.launch'.</summary>
-    public AsyncJobsLaunchResponse AsyncJobsLaunch(AsyncJobsLaunchRequest req) => Call<AsyncJobsLaunchResponse>(Ops.AsyncJobsLaunch, req);
+    public AsyncJobsLaunchResponse AsyncJobsLaunch(AsyncJobsLaunchRequest request) => Call<AsyncJobsLaunchResponse>(Ops.AsyncJobsLaunch, request);
 
     /// <summary>Calls Rust operation 'async_jobs.launch' on the thread pool.</summary>
-    public Task<AsyncJobsLaunchResponse> AsyncJobsLaunchAsync(AsyncJobsLaunchRequest req) => CallAsync<AsyncJobsLaunchResponse>(Ops.AsyncJobsLaunch, req);
+    public Task<AsyncJobsLaunchResponse> AsyncJobsLaunchAsync(AsyncJobsLaunchRequest request) => CallAsync<AsyncJobsLaunchResponse>(Ops.AsyncJobsLaunch, request);
 
     /// <summary>Calls Rust operation 'async_jobs.list'.</summary>
-    public AsyncJobsListResponse AsyncJobsList(AsyncJobsListRequest req) => Call<AsyncJobsListResponse>(Ops.AsyncJobsList, req);
+    public AsyncJobsListResponse AsyncJobsList(AsyncJobsListRequest request) => Call<AsyncJobsListResponse>(Ops.AsyncJobsList, request);
 
     /// <summary>Calls Rust operation 'async_jobs.list' on the thread pool.</summary>
-    public Task<AsyncJobsListResponse> AsyncJobsListAsync(AsyncJobsListRequest req) => CallAsync<AsyncJobsListResponse>(Ops.AsyncJobsList, req);
+    public Task<AsyncJobsListResponse> AsyncJobsListAsync(AsyncJobsListRequest request) => CallAsync<AsyncJobsListResponse>(Ops.AsyncJobsList, request);
 
     /// <summary>Calls Rust operation 'async_jobs.reconcile'.</summary>
-    public AsyncJobsReconcileResponse AsyncJobsReconcile(AsyncJobsReconcileRequest req) => Call<AsyncJobsReconcileResponse>(Ops.AsyncJobsReconcile, req);
+    public AsyncJobsReconcileResponse AsyncJobsReconcile(AsyncJobsReconcileRequest request) => Call<AsyncJobsReconcileResponse>(Ops.AsyncJobsReconcile, request);
 
     /// <summary>Calls Rust operation 'async_jobs.reconcile' on the thread pool.</summary>
-    public Task<AsyncJobsReconcileResponse> AsyncJobsReconcileAsync(AsyncJobsReconcileRequest req) => CallAsync<AsyncJobsReconcileResponse>(Ops.AsyncJobsReconcile, req);
+    public Task<AsyncJobsReconcileResponse> AsyncJobsReconcileAsync(AsyncJobsReconcileRequest request) => CallAsync<AsyncJobsReconcileResponse>(Ops.AsyncJobsReconcile, request);
 
     /// <summary>Calls Rust operation 'async_jobs.release'.</summary>
-    public AsyncJobsReleaseResponse AsyncJobsRelease(AsyncJobsReleaseRequest req) => Call<AsyncJobsReleaseResponse>(Ops.AsyncJobsRelease, req);
+    public AsyncJobsReleaseResponse AsyncJobsRelease(AsyncJobsReleaseRequest request) => Call<AsyncJobsReleaseResponse>(Ops.AsyncJobsRelease, request);
 
     /// <summary>Calls Rust operation 'async_jobs.release' on the thread pool.</summary>
-    public Task<AsyncJobsReleaseResponse> AsyncJobsReleaseAsync(AsyncJobsReleaseRequest req) => CallAsync<AsyncJobsReleaseResponse>(Ops.AsyncJobsRelease, req);
+    public Task<AsyncJobsReleaseResponse> AsyncJobsReleaseAsync(AsyncJobsReleaseRequest request) => CallAsync<AsyncJobsReleaseResponse>(Ops.AsyncJobsRelease, request);
 
     /// <summary>Calls Rust operation 'async_jobs.renew'.</summary>
-    public AsyncJobsRenewResponse AsyncJobsRenew(AsyncJobsRenewRequest req) => Call<AsyncJobsRenewResponse>(Ops.AsyncJobsRenew, req);
+    public AsyncJobsRenewResponse AsyncJobsRenew(AsyncJobsRenewRequest request) => Call<AsyncJobsRenewResponse>(Ops.AsyncJobsRenew, request);
 
     /// <summary>Calls Rust operation 'async_jobs.renew' on the thread pool.</summary>
-    public Task<AsyncJobsRenewResponse> AsyncJobsRenewAsync(AsyncJobsRenewRequest req) => CallAsync<AsyncJobsRenewResponse>(Ops.AsyncJobsRenew, req);
+    public Task<AsyncJobsRenewResponse> AsyncJobsRenewAsync(AsyncJobsRenewRequest request) => CallAsync<AsyncJobsRenewResponse>(Ops.AsyncJobsRenew, request);
 
     /// <summary>Calls Rust operation 'async_jobs.tool_action'.</summary>
-    public AsyncJobsToolActionResponse AsyncJobsToolAction(AsyncJobsToolActionRequest req) => Call<AsyncJobsToolActionResponse>(Ops.AsyncJobsToolAction, req);
+    public AsyncJobsToolActionResponse AsyncJobsToolAction(AsyncJobsToolActionRequest request) => Call<AsyncJobsToolActionResponse>(Ops.AsyncJobsToolAction, request);
 
     /// <summary>Calls Rust operation 'async_jobs.tool_action' on the thread pool.</summary>
-    public Task<AsyncJobsToolActionResponse> AsyncJobsToolActionAsync(AsyncJobsToolActionRequest req) => CallAsync<AsyncJobsToolActionResponse>(Ops.AsyncJobsToolAction, req);
+    public Task<AsyncJobsToolActionResponse> AsyncJobsToolActionAsync(AsyncJobsToolActionRequest request) => CallAsync<AsyncJobsToolActionResponse>(Ops.AsyncJobsToolAction, request);
 
     /// <summary>Calls Rust operation 'async_jobs.update'.</summary>
-    public AsyncJobsUpdateResponse AsyncJobsUpdate(AsyncJobsUpdateRequest req) => Call<AsyncJobsUpdateResponse>(Ops.AsyncJobsUpdate, req);
+    public AsyncJobsUpdateResponse AsyncJobsUpdate(AsyncJobsUpdateRequest request) => Call<AsyncJobsUpdateResponse>(Ops.AsyncJobsUpdate, request);
 
     /// <summary>Calls Rust operation 'async_jobs.update' on the thread pool.</summary>
-    public Task<AsyncJobsUpdateResponse> AsyncJobsUpdateAsync(AsyncJobsUpdateRequest req) => CallAsync<AsyncJobsUpdateResponse>(Ops.AsyncJobsUpdate, req);
+    public Task<AsyncJobsUpdateResponse> AsyncJobsUpdateAsync(AsyncJobsUpdateRequest request) => CallAsync<AsyncJobsUpdateResponse>(Ops.AsyncJobsUpdate, request);
 
     /// <summary>Calls Rust operation 'async_jobs.update_claimed'.</summary>
-    public AsyncJobsUpdateClaimedResponse AsyncJobsUpdateClaimed(AsyncJobsUpdateClaimedRequest req) => Call<AsyncJobsUpdateClaimedResponse>(Ops.AsyncJobsUpdateClaimed, req);
+    public AsyncJobsUpdateClaimedResponse AsyncJobsUpdateClaimed(AsyncJobsUpdateClaimedRequest request) => Call<AsyncJobsUpdateClaimedResponse>(Ops.AsyncJobsUpdateClaimed, request);
 
     /// <summary>Calls Rust operation 'async_jobs.update_claimed' on the thread pool.</summary>
-    public Task<AsyncJobsUpdateClaimedResponse> AsyncJobsUpdateClaimedAsync(AsyncJobsUpdateClaimedRequest req) => CallAsync<AsyncJobsUpdateClaimedResponse>(Ops.AsyncJobsUpdateClaimed, req);
+    public Task<AsyncJobsUpdateClaimedResponse> AsyncJobsUpdateClaimedAsync(AsyncJobsUpdateClaimedRequest request) => CallAsync<AsyncJobsUpdateClaimedResponse>(Ops.AsyncJobsUpdateClaimed, request);
 
     /// <summary>Calls Rust operation 'bm25.add'.</summary>
-    public Bm25AddResponse Bm25Add(Bm25AddRequest req) => Call<Bm25AddResponse>(Ops.Bm25Add, req);
+    public Bm25AddResponse Bm25Add(Bm25AddRequest request) => Call<Bm25AddResponse>(Ops.Bm25Add, request);
 
     /// <summary>Calls Rust operation 'bm25.add' on the thread pool.</summary>
-    public Task<Bm25AddResponse> Bm25AddAsync(Bm25AddRequest req) => CallAsync<Bm25AddResponse>(Ops.Bm25Add, req);
+    public Task<Bm25AddResponse> Bm25AddAsync(Bm25AddRequest request) => CallAsync<Bm25AddResponse>(Ops.Bm25Add, request);
 
     /// <summary>Calls Rust operation 'bm25.create'.</summary>
-    public Bm25CreateResponse Bm25Create(Bm25CreateRequest? req = null) => Call<Bm25CreateResponse>(Ops.Bm25Create, req ?? new Bm25CreateRequest());
+    public Bm25CreateResponse Bm25Create(Bm25CreateRequest? request = null) => Call<Bm25CreateResponse>(Ops.Bm25Create, request ?? new Bm25CreateRequest());
 
     /// <summary>Calls Rust operation 'bm25.create' on the thread pool.</summary>
-    public Task<Bm25CreateResponse> Bm25CreateAsync(Bm25CreateRequest req) => CallAsync<Bm25CreateResponse>(Ops.Bm25Create, req);
+    public Task<Bm25CreateResponse> Bm25CreateAsync(Bm25CreateRequest? request = null) => CallAsync<Bm25CreateResponse>(Ops.Bm25Create, request ?? new Bm25CreateRequest());
 
     /// <summary>Calls Rust operation 'bm25.num_docs'.</summary>
-    public Bm25NumDocsResponse Bm25NumDocs(Bm25NumDocsRequest req) => Call<Bm25NumDocsResponse>(Ops.Bm25NumDocs, req);
+    public Bm25NumDocsResponse Bm25NumDocs(Bm25NumDocsRequest request) => Call<Bm25NumDocsResponse>(Ops.Bm25NumDocs, request);
 
     /// <summary>Calls Rust operation 'bm25.num_docs' on the thread pool.</summary>
-    public Task<Bm25NumDocsResponse> Bm25NumDocsAsync(Bm25NumDocsRequest req) => CallAsync<Bm25NumDocsResponse>(Ops.Bm25NumDocs, req);
+    public Task<Bm25NumDocsResponse> Bm25NumDocsAsync(Bm25NumDocsRequest request) => CallAsync<Bm25NumDocsResponse>(Ops.Bm25NumDocs, request);
 
     /// <summary>Calls Rust operation 'bm25.search'.</summary>
-    public Bm25SearchResponse Bm25Search(Bm25SearchRequest req) => Call<Bm25SearchResponse>(Ops.Bm25Search, req);
+    public Bm25SearchResponse Bm25Search(Bm25SearchRequest request) => Call<Bm25SearchResponse>(Ops.Bm25Search, request);
 
     /// <summary>Calls Rust operation 'bm25.search' on the thread pool.</summary>
-    public Task<Bm25SearchResponse> Bm25SearchAsync(Bm25SearchRequest req) => CallAsync<Bm25SearchResponse>(Ops.Bm25Search, req);
+    public Task<Bm25SearchResponse> Bm25SearchAsync(Bm25SearchRequest request) => CallAsync<Bm25SearchResponse>(Ops.Bm25Search, request);
 
     /// <summary>Calls Rust operation 'bm25.tokenize'.</summary>
-    public Bm25TokenizeResponse Bm25Tokenize(Bm25TokenizeRequest req) => Call<Bm25TokenizeResponse>(Ops.Bm25Tokenize, req);
+    public Bm25TokenizeResponse Bm25Tokenize(Bm25TokenizeRequest request) => Call<Bm25TokenizeResponse>(Ops.Bm25Tokenize, request);
 
     /// <summary>Calls Rust operation 'bm25.tokenize' on the thread pool.</summary>
-    public Task<Bm25TokenizeResponse> Bm25TokenizeAsync(Bm25TokenizeRequest req) => CallAsync<Bm25TokenizeResponse>(Ops.Bm25Tokenize, req);
+    public Task<Bm25TokenizeResponse> Bm25TokenizeAsync(Bm25TokenizeRequest request) => CallAsync<Bm25TokenizeResponse>(Ops.Bm25Tokenize, request);
 
     /// <summary>Calls Rust operation 'context.agent_tools'.</summary>
-    public ContextAgentToolsResponse ContextAgentTools(ContextAgentToolsRequest req) => Call<ContextAgentToolsResponse>(Ops.ContextAgentTools, req);
+    public ContextAgentToolsResponse ContextAgentTools(ContextAgentToolsRequest request) => Call<ContextAgentToolsResponse>(Ops.ContextAgentTools, request);
 
     /// <summary>Calls Rust operation 'context.agent_tools' on the thread pool.</summary>
-    public Task<ContextAgentToolsResponse> ContextAgentToolsAsync(ContextAgentToolsRequest req) => CallAsync<ContextAgentToolsResponse>(Ops.ContextAgentTools, req);
+    public Task<ContextAgentToolsResponse> ContextAgentToolsAsync(ContextAgentToolsRequest request) => CallAsync<ContextAgentToolsResponse>(Ops.ContextAgentTools, request);
 
     /// <summary>Calls Rust operation 'context.append'.</summary>
-    public ContextAppendResponse ContextAppend(ContextAppendRequest req) => Call<ContextAppendResponse>(Ops.ContextAppend, req);
+    public ContextAppendResponse ContextAppend(ContextAppendRequest request) => Call<ContextAppendResponse>(Ops.ContextAppend, request);
 
     /// <summary>Calls Rust operation 'context.append' on the thread pool.</summary>
-    public Task<ContextAppendResponse> ContextAppendAsync(ContextAppendRequest req) => CallAsync<ContextAppendResponse>(Ops.ContextAppend, req);
+    public Task<ContextAppendResponse> ContextAppendAsync(ContextAppendRequest request) => CallAsync<ContextAppendResponse>(Ops.ContextAppend, request);
 
     /// <summary>Calls Rust operation 'context.blackboard.action'.</summary>
-    public ContextBlackboardActionResponse ContextBlackboardAction(ContextBlackboardActionRequest req) => Call<ContextBlackboardActionResponse>(Ops.ContextBlackboardAction, req);
+    public ContextBlackboardActionResponse ContextBlackboardAction(ContextBlackboardActionRequest request) => Call<ContextBlackboardActionResponse>(Ops.ContextBlackboardAction, request);
 
     /// <summary>Calls Rust operation 'context.blackboard.action' on the thread pool.</summary>
-    public Task<ContextBlackboardActionResponse> ContextBlackboardActionAsync(ContextBlackboardActionRequest req) => CallAsync<ContextBlackboardActionResponse>(Ops.ContextBlackboardAction, req);
+    public Task<ContextBlackboardActionResponse> ContextBlackboardActionAsync(ContextBlackboardActionRequest request) => CallAsync<ContextBlackboardActionResponse>(Ops.ContextBlackboardAction, request);
 
     /// <summary>Calls Rust operation 'context.check_storage_path'.</summary>
-    public ContextCheckStoragePathResponse ContextCheckStoragePath(ContextCheckStoragePathRequest req) => Call<ContextCheckStoragePathResponse>(Ops.ContextCheckStoragePath, req);
+    public ContextCheckStoragePathResponse ContextCheckStoragePath(ContextCheckStoragePathRequest request) => Call<ContextCheckStoragePathResponse>(Ops.ContextCheckStoragePath, request);
 
     /// <summary>Calls Rust operation 'context.check_storage_path' on the thread pool.</summary>
-    public Task<ContextCheckStoragePathResponse> ContextCheckStoragePathAsync(ContextCheckStoragePathRequest req) => CallAsync<ContextCheckStoragePathResponse>(Ops.ContextCheckStoragePath, req);
+    public Task<ContextCheckStoragePathResponse> ContextCheckStoragePathAsync(ContextCheckStoragePathRequest request) => CallAsync<ContextCheckStoragePathResponse>(Ops.ContextCheckStoragePath, request);
 
     /// <summary>Calls Rust operation 'context.clear'.</summary>
-    public ContextClearResponse ContextClear(ContextClearRequest req) => Call<ContextClearResponse>(Ops.ContextClear, req);
+    public ContextClearResponse ContextClear(ContextClearRequest request) => Call<ContextClearResponse>(Ops.ContextClear, request);
 
     /// <summary>Calls Rust operation 'context.clear' on the thread pool.</summary>
-    public Task<ContextClearResponse> ContextClearAsync(ContextClearRequest req) => CallAsync<ContextClearResponse>(Ops.ContextClear, req);
+    public Task<ContextClearResponse> ContextClearAsync(ContextClearRequest request) => CallAsync<ContextClearResponse>(Ops.ContextClear, request);
 
     /// <summary>Calls Rust operation 'context.compact_messages'.</summary>
-    public JsonElement ContextCompactMessages(ContextCompactMessagesRequest? req = null) => Call<JsonElement>(Ops.ContextCompactMessages, req ?? new ContextCompactMessagesRequest());
+    public JsonElement ContextCompactMessages(ContextCompactMessagesRequest? request = null) => Call<JsonElement>(Ops.ContextCompactMessages, request ?? new ContextCompactMessagesRequest());
 
     /// <summary>Calls Rust operation 'context.compact_messages' on the thread pool.</summary>
-    public Task<JsonElement> ContextCompactMessagesAsync(ContextCompactMessagesRequest req) => CallAsync<JsonElement>(Ops.ContextCompactMessages, req);
+    public Task<JsonElement> ContextCompactMessagesAsync(ContextCompactMessagesRequest? request = null) => CallAsync<JsonElement>(Ops.ContextCompactMessages, request ?? new ContextCompactMessagesRequest());
 
     /// <summary>Calls Rust operation 'context.create'.</summary>
-    public ContextCreateResponse ContextCreate(ContextCreateRequest? req = null) => Call<ContextCreateResponse>(Ops.ContextCreate, req ?? new ContextCreateRequest());
+    public ContextCreateResponse ContextCreate(ContextCreateRequest? request = null) => Call<ContextCreateResponse>(Ops.ContextCreate, request ?? new ContextCreateRequest());
 
     /// <summary>Calls Rust operation 'context.create' on the thread pool.</summary>
-    public Task<ContextCreateResponse> ContextCreateAsync(ContextCreateRequest req) => CallAsync<ContextCreateResponse>(Ops.ContextCreate, req);
+    public Task<ContextCreateResponse> ContextCreateAsync(ContextCreateRequest? request = null) => CallAsync<ContextCreateResponse>(Ops.ContextCreate, request ?? new ContextCreateRequest());
 
     /// <summary>Calls Rust operation 'context.delete'.</summary>
-    public ContextDeleteResponse ContextDelete(ContextDeleteRequest req) => Call<ContextDeleteResponse>(Ops.ContextDelete, req);
+    public ContextDeleteResponse ContextDelete(ContextDeleteRequest request) => Call<ContextDeleteResponse>(Ops.ContextDelete, request);
 
     /// <summary>Calls Rust operation 'context.delete' on the thread pool.</summary>
-    public Task<ContextDeleteResponse> ContextDeleteAsync(ContextDeleteRequest req) => CallAsync<ContextDeleteResponse>(Ops.ContextDelete, req);
+    public Task<ContextDeleteResponse> ContextDeleteAsync(ContextDeleteRequest request) => CallAsync<ContextDeleteResponse>(Ops.ContextDelete, request);
 
     /// <summary>Calls Rust operation 'context.document.compare'.</summary>
-    public ContextDocumentCompareResponse ContextDocumentCompare(ContextDocumentCompareRequest req) => Call<ContextDocumentCompareResponse>(Ops.ContextDocumentCompare, req);
+    public ContextDocumentCompareResponse ContextDocumentCompare(ContextDocumentCompareRequest request) => Call<ContextDocumentCompareResponse>(Ops.ContextDocumentCompare, request);
 
     /// <summary>Calls Rust operation 'context.document.compare' on the thread pool.</summary>
-    public Task<ContextDocumentCompareResponse> ContextDocumentCompareAsync(ContextDocumentCompareRequest req) => CallAsync<ContextDocumentCompareResponse>(Ops.ContextDocumentCompare, req);
+    public Task<ContextDocumentCompareResponse> ContextDocumentCompareAsync(ContextDocumentCompareRequest request) => CallAsync<ContextDocumentCompareResponse>(Ops.ContextDocumentCompare, request);
 
     /// <summary>Calls Rust operation 'context.document.inspect'.</summary>
-    public ContextDocumentInspectResponse ContextDocumentInspect(ContextDocumentInspectRequest req) => Call<ContextDocumentInspectResponse>(Ops.ContextDocumentInspect, req);
+    public ContextDocumentInspectResponse ContextDocumentInspect(ContextDocumentInspectRequest request) => Call<ContextDocumentInspectResponse>(Ops.ContextDocumentInspect, request);
 
     /// <summary>Calls Rust operation 'context.document.inspect' on the thread pool.</summary>
-    public Task<ContextDocumentInspectResponse> ContextDocumentInspectAsync(ContextDocumentInspectRequest req) => CallAsync<ContextDocumentInspectResponse>(Ops.ContextDocumentInspect, req);
+    public Task<ContextDocumentInspectResponse> ContextDocumentInspectAsync(ContextDocumentInspectRequest request) => CallAsync<ContextDocumentInspectResponse>(Ops.ContextDocumentInspect, request);
 
     /// <summary>Calls Rust operation 'context.document.read'.</summary>
-    public ContextDocumentReadResponse ContextDocumentRead(ContextDocumentReadRequest req) => Call<ContextDocumentReadResponse>(Ops.ContextDocumentRead, req);
+    public ContextDocumentReadResponse ContextDocumentRead(ContextDocumentReadRequest request) => Call<ContextDocumentReadResponse>(Ops.ContextDocumentRead, request);
 
     /// <summary>Calls Rust operation 'context.document.read' on the thread pool.</summary>
-    public Task<ContextDocumentReadResponse> ContextDocumentReadAsync(ContextDocumentReadRequest req) => CallAsync<ContextDocumentReadResponse>(Ops.ContextDocumentRead, req);
+    public Task<ContextDocumentReadResponse> ContextDocumentReadAsync(ContextDocumentReadRequest request) => CallAsync<ContextDocumentReadResponse>(Ops.ContextDocumentRead, request);
 
     /// <summary>Calls Rust operation 'context.document.search'.</summary>
-    public ContextDocumentSearchResponse ContextDocumentSearch(ContextDocumentSearchRequest req) => Call<ContextDocumentSearchResponse>(Ops.ContextDocumentSearch, req);
+    public ContextDocumentSearchResponse ContextDocumentSearch(ContextDocumentSearchRequest request) => Call<ContextDocumentSearchResponse>(Ops.ContextDocumentSearch, request);
 
     /// <summary>Calls Rust operation 'context.document.search' on the thread pool.</summary>
-    public Task<ContextDocumentSearchResponse> ContextDocumentSearchAsync(ContextDocumentSearchRequest req) => CallAsync<ContextDocumentSearchResponse>(Ops.ContextDocumentSearch, req);
+    public Task<ContextDocumentSearchResponse> ContextDocumentSearchAsync(ContextDocumentSearchRequest request) => CallAsync<ContextDocumentSearchResponse>(Ops.ContextDocumentSearch, request);
 
     /// <summary>Calls Rust operation 'context.document.stats'.</summary>
-    public ContextDocumentStatsResponse ContextDocumentStats(ContextDocumentStatsRequest req) => Call<ContextDocumentStatsResponse>(Ops.ContextDocumentStats, req);
+    public ContextDocumentStatsResponse ContextDocumentStats(ContextDocumentStatsRequest request) => Call<ContextDocumentStatsResponse>(Ops.ContextDocumentStats, request);
 
     /// <summary>Calls Rust operation 'context.document.stats' on the thread pool.</summary>
-    public Task<ContextDocumentStatsResponse> ContextDocumentStatsAsync(ContextDocumentStatsRequest req) => CallAsync<ContextDocumentStatsResponse>(Ops.ContextDocumentStats, req);
+    public Task<ContextDocumentStatsResponse> ContextDocumentStatsAsync(ContextDocumentStatsRequest request) => CallAsync<ContextDocumentStatsResponse>(Ops.ContextDocumentStats, request);
 
     /// <summary>Calls Rust operation 'context.file.read'.</summary>
-    public ContextFileReadResponse ContextFileRead(ContextFileReadRequest req) => Call<ContextFileReadResponse>(Ops.ContextFileRead, req);
+    public ContextFileReadResponse ContextFileRead(ContextFileReadRequest request) => Call<ContextFileReadResponse>(Ops.ContextFileRead, request);
 
     /// <summary>Calls Rust operation 'context.file.read' on the thread pool.</summary>
-    public Task<ContextFileReadResponse> ContextFileReadAsync(ContextFileReadRequest req) => CallAsync<ContextFileReadResponse>(Ops.ContextFileRead, req);
+    public Task<ContextFileReadResponse> ContextFileReadAsync(ContextFileReadRequest request) => CallAsync<ContextFileReadResponse>(Ops.ContextFileRead, request);
 
     /// <summary>Calls Rust operation 'context.file.write'.</summary>
-    public ContextFileWriteResponse ContextFileWrite(ContextFileWriteRequest req) => Call<ContextFileWriteResponse>(Ops.ContextFileWrite, req);
+    public ContextFileWriteResponse ContextFileWrite(ContextFileWriteRequest request) => Call<ContextFileWriteResponse>(Ops.ContextFileWrite, request);
 
     /// <summary>Calls Rust operation 'context.file.write' on the thread pool.</summary>
-    public Task<ContextFileWriteResponse> ContextFileWriteAsync(ContextFileWriteRequest req) => CallAsync<ContextFileWriteResponse>(Ops.ContextFileWrite, req);
+    public Task<ContextFileWriteResponse> ContextFileWriteAsync(ContextFileWriteRequest request) => CallAsync<ContextFileWriteResponse>(Ops.ContextFileWrite, request);
 
     /// <summary>Calls Rust operation 'context.get'.</summary>
-    public ContextGetResponse ContextGet(ContextGetRequest req) => Call<ContextGetResponse>(Ops.ContextGet, req);
+    public ContextGetResponse ContextGet(ContextGetRequest request) => Call<ContextGetResponse>(Ops.ContextGet, request);
 
     /// <summary>Calls Rust operation 'context.get' on the thread pool.</summary>
-    public Task<ContextGetResponse> ContextGetAsync(ContextGetRequest req) => CallAsync<ContextGetResponse>(Ops.ContextGet, req);
+    public Task<ContextGetResponse> ContextGetAsync(ContextGetRequest request) => CallAsync<ContextGetResponse>(Ops.ContextGet, request);
 
     /// <summary>Calls Rust operation 'context.grep'.</summary>
-    public ContextGrepResponse ContextGrep(ContextGrepRequest req) => Call<ContextGrepResponse>(Ops.ContextGrep, req);
+    public ContextGrepResponse ContextGrep(ContextGrepRequest request) => Call<ContextGrepResponse>(Ops.ContextGrep, request);
 
     /// <summary>Calls Rust operation 'context.grep' on the thread pool.</summary>
-    public Task<ContextGrepResponse> ContextGrepAsync(ContextGrepRequest req) => CallAsync<ContextGrepResponse>(Ops.ContextGrep, req);
+    public Task<ContextGrepResponse> ContextGrepAsync(ContextGrepRequest request) => CallAsync<ContextGrepResponse>(Ops.ContextGrep, request);
 
     /// <summary>Calls Rust operation 'context.has'.</summary>
-    public ContextHasResponse ContextHas(ContextHasRequest req) => Call<ContextHasResponse>(Ops.ContextHas, req);
+    public ContextHasResponse ContextHas(ContextHasRequest request) => Call<ContextHasResponse>(Ops.ContextHas, request);
 
     /// <summary>Calls Rust operation 'context.has' on the thread pool.</summary>
-    public Task<ContextHasResponse> ContextHasAsync(ContextHasRequest req) => CallAsync<ContextHasResponse>(Ops.ContextHas, req);
+    public Task<ContextHasResponse> ContextHasAsync(ContextHasRequest request) => CallAsync<ContextHasResponse>(Ops.ContextHas, request);
 
     /// <summary>Calls Rust operation 'context.list'.</summary>
-    public ContextListResponse ContextList(ContextListRequest req) => Call<ContextListResponse>(Ops.ContextList, req);
+    public ContextListResponse ContextList(ContextListRequest request) => Call<ContextListResponse>(Ops.ContextList, request);
 
     /// <summary>Calls Rust operation 'context.list' on the thread pool.</summary>
-    public Task<ContextListResponse> ContextListAsync(ContextListRequest req) => CallAsync<ContextListResponse>(Ops.ContextList, req);
+    public Task<ContextListResponse> ContextListAsync(ContextListRequest request) => CallAsync<ContextListResponse>(Ops.ContextList, request);
 
     /// <summary>Calls Rust operation 'context.list_formatted'.</summary>
-    public ContextListFormattedResponse ContextListFormatted(ContextListFormattedRequest req) => Call<ContextListFormattedResponse>(Ops.ContextListFormatted, req);
+    public ContextListFormattedResponse ContextListFormatted(ContextListFormattedRequest request) => Call<ContextListFormattedResponse>(Ops.ContextListFormatted, request);
 
     /// <summary>Calls Rust operation 'context.list_formatted' on the thread pool.</summary>
-    public Task<ContextListFormattedResponse> ContextListFormattedAsync(ContextListFormattedRequest req) => CallAsync<ContextListFormattedResponse>(Ops.ContextListFormatted, req);
+    public Task<ContextListFormattedResponse> ContextListFormattedAsync(ContextListFormattedRequest request) => CallAsync<ContextListFormattedResponse>(Ops.ContextListFormatted, request);
 
     /// <summary>Calls Rust operation 'context.offload_output'.</summary>
-    public ContextOffloadOutputResponse ContextOffloadOutput(ContextOffloadOutputRequest req) => Call<ContextOffloadOutputResponse>(Ops.ContextOffloadOutput, req);
+    public ContextOffloadOutputResponse ContextOffloadOutput(ContextOffloadOutputRequest request) => Call<ContextOffloadOutputResponse>(Ops.ContextOffloadOutput, request);
 
     /// <summary>Calls Rust operation 'context.offload_output' on the thread pool.</summary>
-    public Task<ContextOffloadOutputResponse> ContextOffloadOutputAsync(ContextOffloadOutputRequest req) => CallAsync<ContextOffloadOutputResponse>(Ops.ContextOffloadOutput, req);
+    public Task<ContextOffloadOutputResponse> ContextOffloadOutputAsync(ContextOffloadOutputRequest request) => CallAsync<ContextOffloadOutputResponse>(Ops.ContextOffloadOutput, request);
 
     /// <summary>Calls Rust operation 'context.patch'.</summary>
-    public ContextPatchResponse ContextPatch(ContextPatchRequest req) => Call<ContextPatchResponse>(Ops.ContextPatch, req);
+    public ContextPatchResponse ContextPatch(ContextPatchRequest request) => Call<ContextPatchResponse>(Ops.ContextPatch, request);
 
     /// <summary>Calls Rust operation 'context.patch' on the thread pool.</summary>
-    public Task<ContextPatchResponse> ContextPatchAsync(ContextPatchRequest req) => CallAsync<ContextPatchResponse>(Ops.ContextPatch, req);
+    public Task<ContextPatchResponse> ContextPatchAsync(ContextPatchRequest request) => CallAsync<ContextPatchResponse>(Ops.ContextPatch, request);
 
     /// <summary>Calls Rust operation 'context.project'.</summary>
-    public ContextProjectResponse ContextProject(ContextProjectRequest req) => Call<ContextProjectResponse>(Ops.ContextProject, req);
+    public ContextProjectResponse ContextProject(ContextProjectRequest request) => Call<ContextProjectResponse>(Ops.ContextProject, request);
 
     /// <summary>Calls Rust operation 'context.project' on the thread pool.</summary>
-    public Task<ContextProjectResponse> ContextProjectAsync(ContextProjectRequest req) => CallAsync<ContextProjectResponse>(Ops.ContextProject, req);
+    public Task<ContextProjectResponse> ContextProjectAsync(ContextProjectRequest request) => CallAsync<ContextProjectResponse>(Ops.ContextProject, request);
 
     /// <summary>Calls Rust operation 'context.prompt'.</summary>
-    public ContextPromptResponse ContextPrompt(ContextPromptRequest req) => Call<ContextPromptResponse>(Ops.ContextPrompt, req);
+    public ContextPromptResponse ContextPrompt(ContextPromptRequest request) => Call<ContextPromptResponse>(Ops.ContextPrompt, request);
 
     /// <summary>Calls Rust operation 'context.prompt' on the thread pool.</summary>
-    public Task<ContextPromptResponse> ContextPromptAsync(ContextPromptRequest req) => CallAsync<ContextPromptResponse>(Ops.ContextPrompt, req);
+    public Task<ContextPromptResponse> ContextPromptAsync(ContextPromptRequest request) => CallAsync<ContextPromptResponse>(Ops.ContextPrompt, request);
 
     /// <summary>Calls Rust operation 'context.prompt_projection'.</summary>
-    public ContextPromptProjectionResponse ContextPromptProjection(ContextPromptProjectionRequest req) => Call<ContextPromptProjectionResponse>(Ops.ContextPromptProjection, req);
+    public ContextPromptProjectionResponse ContextPromptProjection(ContextPromptProjectionRequest request) => Call<ContextPromptProjectionResponse>(Ops.ContextPromptProjection, request);
 
     /// <summary>Calls Rust operation 'context.prompt_projection' on the thread pool.</summary>
-    public Task<ContextPromptProjectionResponse> ContextPromptProjectionAsync(ContextPromptProjectionRequest req) => CallAsync<ContextPromptProjectionResponse>(Ops.ContextPromptProjection, req);
+    public Task<ContextPromptProjectionResponse> ContextPromptProjectionAsync(ContextPromptProjectionRequest request) => CallAsync<ContextPromptProjectionResponse>(Ops.ContextPromptProjection, request);
 
     /// <summary>Calls Rust operation 'context.read_bytes'.</summary>
-    public ContextReadBytesResponse ContextReadBytes(ContextReadBytesRequest req) => Call<ContextReadBytesResponse>(Ops.ContextReadBytes, req);
+    public ContextReadBytesResponse ContextReadBytes(ContextReadBytesRequest request) => Call<ContextReadBytesResponse>(Ops.ContextReadBytes, request);
 
     /// <summary>Calls Rust operation 'context.read_bytes' on the thread pool.</summary>
-    public Task<ContextReadBytesResponse> ContextReadBytesAsync(ContextReadBytesRequest req) => CallAsync<ContextReadBytesResponse>(Ops.ContextReadBytes, req);
+    public Task<ContextReadBytesResponse> ContextReadBytesAsync(ContextReadBytesRequest request) => CallAsync<ContextReadBytesResponse>(Ops.ContextReadBytes, request);
 
     /// <summary>Calls Rust operation 'context.read_formatted'.</summary>
-    public ContextReadFormattedResponse ContextReadFormatted(ContextReadFormattedRequest req) => Call<ContextReadFormattedResponse>(Ops.ContextReadFormatted, req);
+    public ContextReadFormattedResponse ContextReadFormatted(ContextReadFormattedRequest request) => Call<ContextReadFormattedResponse>(Ops.ContextReadFormatted, request);
 
     /// <summary>Calls Rust operation 'context.read_formatted' on the thread pool.</summary>
-    public Task<ContextReadFormattedResponse> ContextReadFormattedAsync(ContextReadFormattedRequest req) => CallAsync<ContextReadFormattedResponse>(Ops.ContextReadFormatted, req);
+    public Task<ContextReadFormattedResponse> ContextReadFormattedAsync(ContextReadFormattedRequest request) => CallAsync<ContextReadFormattedResponse>(Ops.ContextReadFormatted, request);
 
     /// <summary>Calls Rust operation 'context.read_lines'.</summary>
-    public ContextReadLinesResponse ContextReadLines(ContextReadLinesRequest req) => Call<ContextReadLinesResponse>(Ops.ContextReadLines, req);
+    public ContextReadLinesResponse ContextReadLines(ContextReadLinesRequest request) => Call<ContextReadLinesResponse>(Ops.ContextReadLines, request);
 
     /// <summary>Calls Rust operation 'context.read_lines' on the thread pool.</summary>
-    public Task<ContextReadLinesResponse> ContextReadLinesAsync(ContextReadLinesRequest req) => CallAsync<ContextReadLinesResponse>(Ops.ContextReadLines, req);
+    public Task<ContextReadLinesResponse> ContextReadLinesAsync(ContextReadLinesRequest request) => CallAsync<ContextReadLinesResponse>(Ops.ContextReadLines, request);
 
     /// <summary>Calls Rust operation 'context.replace_lines'.</summary>
-    public ContextReplaceLinesResponse ContextReplaceLines(ContextReplaceLinesRequest req) => Call<ContextReplaceLinesResponse>(Ops.ContextReplaceLines, req);
+    public ContextReplaceLinesResponse ContextReplaceLines(ContextReplaceLinesRequest request) => Call<ContextReplaceLinesResponse>(Ops.ContextReplaceLines, request);
 
     /// <summary>Calls Rust operation 'context.replace_lines' on the thread pool.</summary>
-    public Task<ContextReplaceLinesResponse> ContextReplaceLinesAsync(ContextReplaceLinesRequest req) => CallAsync<ContextReplaceLinesResponse>(Ops.ContextReplaceLines, req);
+    public Task<ContextReplaceLinesResponse> ContextReplaceLinesAsync(ContextReplaceLinesRequest request) => CallAsync<ContextReplaceLinesResponse>(Ops.ContextReplaceLines, request);
 
     /// <summary>Calls Rust operation 'context.search_formatted'.</summary>
-    public ContextSearchFormattedResponse ContextSearchFormatted(ContextSearchFormattedRequest req) => Call<ContextSearchFormattedResponse>(Ops.ContextSearchFormatted, req);
+    public ContextSearchFormattedResponse ContextSearchFormatted(ContextSearchFormattedRequest request) => Call<ContextSearchFormattedResponse>(Ops.ContextSearchFormatted, request);
 
     /// <summary>Calls Rust operation 'context.search_formatted' on the thread pool.</summary>
-    public Task<ContextSearchFormattedResponse> ContextSearchFormattedAsync(ContextSearchFormattedRequest req) => CallAsync<ContextSearchFormattedResponse>(Ops.ContextSearchFormatted, req);
+    public Task<ContextSearchFormattedResponse> ContextSearchFormattedAsync(ContextSearchFormattedRequest request) => CallAsync<ContextSearchFormattedResponse>(Ops.ContextSearchFormatted, request);
 
     /// <summary>Calls Rust operation 'context.section'.</summary>
-    public ContextSectionResponse ContextSection(ContextSectionRequest req) => Call<ContextSectionResponse>(Ops.ContextSection, req);
+    public ContextSectionResponse ContextSection(ContextSectionRequest request) => Call<ContextSectionResponse>(Ops.ContextSection, request);
 
     /// <summary>Calls Rust operation 'context.section' on the thread pool.</summary>
-    public Task<ContextSectionResponse> ContextSectionAsync(ContextSectionRequest req) => CallAsync<ContextSectionResponse>(Ops.ContextSection, req);
+    public Task<ContextSectionResponse> ContextSectionAsync(ContextSectionRequest request) => CallAsync<ContextSectionResponse>(Ops.ContextSection, request);
 
     /// <summary>Calls Rust operation 'context.sections'.</summary>
-    public ContextSectionsResponse ContextSections(ContextSectionsRequest req) => Call<ContextSectionsResponse>(Ops.ContextSections, req);
+    public ContextSectionsResponse ContextSections(ContextSectionsRequest request) => Call<ContextSectionsResponse>(Ops.ContextSections, request);
 
     /// <summary>Calls Rust operation 'context.sections' on the thread pool.</summary>
-    public Task<ContextSectionsResponse> ContextSectionsAsync(ContextSectionsRequest req) => CallAsync<ContextSectionsResponse>(Ops.ContextSections, req);
+    public Task<ContextSectionsResponse> ContextSectionsAsync(ContextSectionsRequest request) => CallAsync<ContextSectionsResponse>(Ops.ContextSections, request);
 
     /// <summary>Calls Rust operation 'context.set'.</summary>
-    public ContextSetResponse ContextSet(ContextSetRequest req) => Call<ContextSetResponse>(Ops.ContextSet, req);
+    public ContextSetResponse ContextSet(ContextSetRequest request) => Call<ContextSetResponse>(Ops.ContextSet, request);
 
     /// <summary>Calls Rust operation 'context.set' on the thread pool.</summary>
-    public Task<ContextSetResponse> ContextSetAsync(ContextSetRequest req) => CallAsync<ContextSetResponse>(Ops.ContextSet, req);
+    public Task<ContextSetResponse> ContextSetAsync(ContextSetRequest request) => CallAsync<ContextSetResponse>(Ops.ContextSet, request);
 
     /// <summary>Calls Rust operation 'context.storage.create'.</summary>
-    public ContextStorageCreateResponse ContextStorageCreate(ContextStorageCreateRequest req) => Call<ContextStorageCreateResponse>(Ops.ContextStorageCreate, req);
+    public ContextStorageCreateResponse ContextStorageCreate(ContextStorageCreateRequest request) => Call<ContextStorageCreateResponse>(Ops.ContextStorageCreate, request);
 
     /// <summary>Calls Rust operation 'context.storage.create' on the thread pool.</summary>
-    public Task<ContextStorageCreateResponse> ContextStorageCreateAsync(ContextStorageCreateRequest req) => CallAsync<ContextStorageCreateResponse>(Ops.ContextStorageCreate, req);
+    public Task<ContextStorageCreateResponse> ContextStorageCreateAsync(ContextStorageCreateRequest request) => CallAsync<ContextStorageCreateResponse>(Ops.ContextStorageCreate, request);
 
     /// <summary>Calls Rust operation 'context.tool_action'.</summary>
-    public ContextToolActionResponse ContextToolAction(ContextToolActionRequest req) => Call<ContextToolActionResponse>(Ops.ContextToolAction, req);
+    public ContextToolActionResponse ContextToolAction(ContextToolActionRequest request) => Call<ContextToolActionResponse>(Ops.ContextToolAction, request);
 
     /// <summary>Calls Rust operation 'context.tool_action' on the thread pool.</summary>
-    public Task<ContextToolActionResponse> ContextToolActionAsync(ContextToolActionRequest req) => CallAsync<ContextToolActionResponse>(Ops.ContextToolAction, req);
+    public Task<ContextToolActionResponse> ContextToolActionAsync(ContextToolActionRequest request) => CallAsync<ContextToolActionResponse>(Ops.ContextToolAction, request);
 
     /// <summary>Calls Rust operation 'control_plane.start'.</summary>
-    public ControlPlaneStartResponse ControlPlaneStart(ControlPlaneStartRequest? req = null) => Call<ControlPlaneStartResponse>(Ops.ControlPlaneStart, req ?? new ControlPlaneStartRequest());
+    public ControlPlaneStartResult ControlPlaneStart(ControlPlaneStartRequest? request = null) => Call<ControlPlaneStartResult>(Ops.ControlPlaneStart, request ?? new ControlPlaneStartRequest());
 
     /// <summary>Calls Rust operation 'control_plane.start' on the thread pool.</summary>
-    public Task<ControlPlaneStartResponse> ControlPlaneStartAsync(ControlPlaneStartRequest req) => CallAsync<ControlPlaneStartResponse>(Ops.ControlPlaneStart, req);
+    public Task<ControlPlaneStartResult> ControlPlaneStartAsync(ControlPlaneStartRequest? request = null) => CallAsync<ControlPlaneStartResult>(Ops.ControlPlaneStart, request ?? new ControlPlaneStartRequest());
 
     /// <summary>Calls Rust operation 'control_plane.status'.</summary>
-    public ControlPlaneStatusResponse ControlPlaneStatus(ControlPlaneStatusRequest req) => Call<ControlPlaneStatusResponse>(Ops.ControlPlaneStatus, req);
+    public ControlPlaneStatus ControlPlaneStatus(ControlPlaneStatusRequest request) => Call<ControlPlaneStatus>(Ops.ControlPlaneStatus, request);
 
     /// <summary>Calls Rust operation 'control_plane.status' on the thread pool.</summary>
-    public Task<ControlPlaneStatusResponse> ControlPlaneStatusAsync(ControlPlaneStatusRequest req) => CallAsync<ControlPlaneStatusResponse>(Ops.ControlPlaneStatus, req);
+    public Task<ControlPlaneStatus> ControlPlaneStatusAsync(ControlPlaneStatusRequest request) => CallAsync<ControlPlaneStatus>(Ops.ControlPlaneStatus, request);
 
     /// <summary>Calls Rust operation 'control_plane.stop'.</summary>
-    public ControlPlaneStopResponse ControlPlaneStop(ControlPlaneStopRequest req) => Call<ControlPlaneStopResponse>(Ops.ControlPlaneStop, req);
+    public ControlPlaneStopResult ControlPlaneStop(ControlPlaneStopRequest request) => Call<ControlPlaneStopResult>(Ops.ControlPlaneStop, request);
 
     /// <summary>Calls Rust operation 'control_plane.stop' on the thread pool.</summary>
-    public Task<ControlPlaneStopResponse> ControlPlaneStopAsync(ControlPlaneStopRequest req) => CallAsync<ControlPlaneStopResponse>(Ops.ControlPlaneStop, req);
+    public Task<ControlPlaneStopResult> ControlPlaneStopAsync(ControlPlaneStopRequest request) => CallAsync<ControlPlaneStopResult>(Ops.ControlPlaneStop, request);
 
     /// <summary>Calls Rust operation 'crypto.info'.</summary>
-    public CryptoInfoResponse CryptoInfo(CryptoInfoRequest? req = null) => Call<CryptoInfoResponse>(Ops.CryptoInfo, req ?? new CryptoInfoRequest());
+    public CryptoInfoResponse CryptoInfo(CryptoInfoRequest? request = null) => Call<CryptoInfoResponse>(Ops.CryptoInfo, request ?? new CryptoInfoRequest());
 
     /// <summary>Calls Rust operation 'crypto.info' on the thread pool.</summary>
-    public Task<CryptoInfoResponse> CryptoInfoAsync(CryptoInfoRequest req) => CallAsync<CryptoInfoResponse>(Ops.CryptoInfo, req);
+    public Task<CryptoInfoResponse> CryptoInfoAsync(CryptoInfoRequest? request = null) => CallAsync<CryptoInfoResponse>(Ops.CryptoInfo, request ?? new CryptoInfoRequest());
 
     /// <summary>Calls Rust operation 'crypto.sha256'.</summary>
-    public CryptoSha256Response CryptoSha256(CryptoSha256Request? req = null) => Call<CryptoSha256Response>(Ops.CryptoSha256, req ?? new CryptoSha256Request());
+    public CryptoSha256Response CryptoSha256(CryptoSha256Request? request = null) => Call<CryptoSha256Response>(Ops.CryptoSha256, request ?? new CryptoSha256Request());
 
     /// <summary>Calls Rust operation 'crypto.sha256' on the thread pool.</summary>
-    public Task<CryptoSha256Response> CryptoSha256Async(CryptoSha256Request req) => CallAsync<CryptoSha256Response>(Ops.CryptoSha256, req);
+    public Task<CryptoSha256Response> CryptoSha256Async(CryptoSha256Request? request = null) => CallAsync<CryptoSha256Response>(Ops.CryptoSha256, request ?? new CryptoSha256Request());
 
     /// <summary>Calls Rust operation 'cycle_detector.before_tool'.</summary>
-    public CycleDetectorBeforeToolResponse CycleDetectorBeforeTool(CycleDetectorBeforeToolRequest? req = null) => Call<CycleDetectorBeforeToolResponse>(Ops.CycleDetectorBeforeTool, req ?? new CycleDetectorBeforeToolRequest());
+    public CycleDetectorBeforeToolResponse CycleDetectorBeforeTool(CycleDetectorBeforeToolRequest? request = null) => Call<CycleDetectorBeforeToolResponse>(Ops.CycleDetectorBeforeTool, request ?? new CycleDetectorBeforeToolRequest());
 
     /// <summary>Calls Rust operation 'cycle_detector.before_tool' on the thread pool.</summary>
-    public Task<CycleDetectorBeforeToolResponse> CycleDetectorBeforeToolAsync(CycleDetectorBeforeToolRequest req) => CallAsync<CycleDetectorBeforeToolResponse>(Ops.CycleDetectorBeforeTool, req);
+    public Task<CycleDetectorBeforeToolResponse> CycleDetectorBeforeToolAsync(CycleDetectorBeforeToolRequest? request = null) => CallAsync<CycleDetectorBeforeToolResponse>(Ops.CycleDetectorBeforeTool, request ?? new CycleDetectorBeforeToolRequest());
 
     /// <summary>Calls Rust operation 'cycle_detector.create'.</summary>
-    public CycleDetectorCreateResponse CycleDetectorCreate(CycleDetectorCreateRequest? req = null) => Call<CycleDetectorCreateResponse>(Ops.CycleDetectorCreate, req ?? new CycleDetectorCreateRequest());
+    public CycleDetectorCreateResponse CycleDetectorCreate(CycleDetectorCreateRequest? request = null) => Call<CycleDetectorCreateResponse>(Ops.CycleDetectorCreate, request ?? new CycleDetectorCreateRequest());
 
     /// <summary>Calls Rust operation 'cycle_detector.create' on the thread pool.</summary>
-    public Task<CycleDetectorCreateResponse> CycleDetectorCreateAsync(CycleDetectorCreateRequest req) => CallAsync<CycleDetectorCreateResponse>(Ops.CycleDetectorCreate, req);
+    public Task<CycleDetectorCreateResponse> CycleDetectorCreateAsync(CycleDetectorCreateRequest? request = null) => CallAsync<CycleDetectorCreateResponse>(Ops.CycleDetectorCreate, request ?? new CycleDetectorCreateRequest());
 
     /// <summary>Calls Rust operation 'cycle_detector.history'.</summary>
-    public CycleDetectorHistoryResponse CycleDetectorHistory(CycleDetectorHistoryRequest req) => Call<CycleDetectorHistoryResponse>(Ops.CycleDetectorHistory, req);
+    public CycleDetectorHistoryResponse CycleDetectorHistory(CycleDetectorHistoryRequest request) => Call<CycleDetectorHistoryResponse>(Ops.CycleDetectorHistory, request);
 
     /// <summary>Calls Rust operation 'cycle_detector.history' on the thread pool.</summary>
-    public Task<CycleDetectorHistoryResponse> CycleDetectorHistoryAsync(CycleDetectorHistoryRequest req) => CallAsync<CycleDetectorHistoryResponse>(Ops.CycleDetectorHistory, req);
+    public Task<CycleDetectorHistoryResponse> CycleDetectorHistoryAsync(CycleDetectorHistoryRequest request) => CallAsync<CycleDetectorHistoryResponse>(Ops.CycleDetectorHistory, request);
 
     /// <summary>Calls Rust operation 'cycle_detector.record'.</summary>
-    public CycleDetectorRecordResponse CycleDetectorRecord(CycleDetectorRecordRequest req) => Call<CycleDetectorRecordResponse>(Ops.CycleDetectorRecord, req);
+    public CycleDetectorRecordResponse CycleDetectorRecord(CycleDetectorRecordRequest request) => Call<CycleDetectorRecordResponse>(Ops.CycleDetectorRecord, request);
 
     /// <summary>Calls Rust operation 'cycle_detector.record' on the thread pool.</summary>
-    public Task<CycleDetectorRecordResponse> CycleDetectorRecordAsync(CycleDetectorRecordRequest req) => CallAsync<CycleDetectorRecordResponse>(Ops.CycleDetectorRecord, req);
+    public Task<CycleDetectorRecordResponse> CycleDetectorRecordAsync(CycleDetectorRecordRequest request) => CallAsync<CycleDetectorRecordResponse>(Ops.CycleDetectorRecord, request);
 
     /// <summary>Calls Rust operation 'cycle_detector.record_event'.</summary>
-    public CycleDetectorRecordEventResponse CycleDetectorRecordEvent(CycleDetectorRecordEventRequest req) => Call<CycleDetectorRecordEventResponse>(Ops.CycleDetectorRecordEvent, req);
+    public CycleDetectorRecordEventResponse CycleDetectorRecordEvent(CycleDetectorRecordEventRequest request) => Call<CycleDetectorRecordEventResponse>(Ops.CycleDetectorRecordEvent, request);
 
     /// <summary>Calls Rust operation 'cycle_detector.record_event' on the thread pool.</summary>
-    public Task<CycleDetectorRecordEventResponse> CycleDetectorRecordEventAsync(CycleDetectorRecordEventRequest req) => CallAsync<CycleDetectorRecordEventResponse>(Ops.CycleDetectorRecordEvent, req);
+    public Task<CycleDetectorRecordEventResponse> CycleDetectorRecordEventAsync(CycleDetectorRecordEventRequest request) => CallAsync<CycleDetectorRecordEventResponse>(Ops.CycleDetectorRecordEvent, request);
 
     /// <summary>Calls Rust operation 'data.blob.cache_stats'.</summary>
-    public DataBlobCacheStatsResponse DataBlobCacheStats(DataBlobCacheStatsRequest req) => Call<DataBlobCacheStatsResponse>(Ops.DataBlobCacheStats, req);
+    public DataBlobCacheStatsResponse DataBlobCacheStats(DataBlobCacheStatsRequest request) => Call<DataBlobCacheStatsResponse>(Ops.DataBlobCacheStats, request);
 
     /// <summary>Calls Rust operation 'data.blob.cache_stats' on the thread pool.</summary>
-    public Task<DataBlobCacheStatsResponse> DataBlobCacheStatsAsync(DataBlobCacheStatsRequest req) => CallAsync<DataBlobCacheStatsResponse>(Ops.DataBlobCacheStats, req);
+    public Task<DataBlobCacheStatsResponse> DataBlobCacheStatsAsync(DataBlobCacheStatsRequest request) => CallAsync<DataBlobCacheStatsResponse>(Ops.DataBlobCacheStats, request);
 
     /// <summary>Calls Rust operation 'data.blob.clear'.</summary>
-    public DataBlobClearResponse DataBlobClear(DataBlobClearRequest req) => Call<DataBlobClearResponse>(Ops.DataBlobClear, req);
+    public DataBlobClearResponse DataBlobClear(DataBlobClearRequest request) => Call<DataBlobClearResponse>(Ops.DataBlobClear, request);
 
     /// <summary>Calls Rust operation 'data.blob.clear' on the thread pool.</summary>
-    public Task<DataBlobClearResponse> DataBlobClearAsync(DataBlobClearRequest req) => CallAsync<DataBlobClearResponse>(Ops.DataBlobClear, req);
+    public Task<DataBlobClearResponse> DataBlobClearAsync(DataBlobClearRequest request) => CallAsync<DataBlobClearResponse>(Ops.DataBlobClear, request);
 
     /// <summary>Calls Rust operation 'data.blob.clear_cache'.</summary>
-    public DataBlobClearCacheResponse DataBlobClearCache(DataBlobClearCacheRequest req) => Call<DataBlobClearCacheResponse>(Ops.DataBlobClearCache, req);
+    public DataBlobClearCacheResponse DataBlobClearCache(DataBlobClearCacheRequest request) => Call<DataBlobClearCacheResponse>(Ops.DataBlobClearCache, request);
 
     /// <summary>Calls Rust operation 'data.blob.clear_cache' on the thread pool.</summary>
-    public Task<DataBlobClearCacheResponse> DataBlobClearCacheAsync(DataBlobClearCacheRequest req) => CallAsync<DataBlobClearCacheResponse>(Ops.DataBlobClearCache, req);
+    public Task<DataBlobClearCacheResponse> DataBlobClearCacheAsync(DataBlobClearCacheRequest request) => CallAsync<DataBlobClearCacheResponse>(Ops.DataBlobClearCache, request);
 
     /// <summary>Calls Rust operation 'data.blob.contains'.</summary>
-    public DataBlobContainsResponse DataBlobContains(DataBlobContainsRequest req) => Call<DataBlobContainsResponse>(Ops.DataBlobContains, req);
+    public DataBlobContainsResponse DataBlobContains(DataBlobContainsRequest request) => Call<DataBlobContainsResponse>(Ops.DataBlobContains, request);
 
     /// <summary>Calls Rust operation 'data.blob.contains' on the thread pool.</summary>
-    public Task<DataBlobContainsResponse> DataBlobContainsAsync(DataBlobContainsRequest req) => CallAsync<DataBlobContainsResponse>(Ops.DataBlobContains, req);
+    public Task<DataBlobContainsResponse> DataBlobContainsAsync(DataBlobContainsRequest request) => CallAsync<DataBlobContainsResponse>(Ops.DataBlobContains, request);
 
     /// <summary>Calls Rust operation 'data.blob.create'.</summary>
-    public DataBlobCreateResponse DataBlobCreate(DataBlobCreateRequest? req = null) => Call<DataBlobCreateResponse>(Ops.DataBlobCreate, req ?? new DataBlobCreateRequest());
+    public DataBlobCreateResponse DataBlobCreate(DataBlobCreateRequest? request = null) => Call<DataBlobCreateResponse>(Ops.DataBlobCreate, request ?? new DataBlobCreateRequest());
 
     /// <summary>Calls Rust operation 'data.blob.create' on the thread pool.</summary>
-    public Task<DataBlobCreateResponse> DataBlobCreateAsync(DataBlobCreateRequest req) => CallAsync<DataBlobCreateResponse>(Ops.DataBlobCreate, req);
+    public Task<DataBlobCreateResponse> DataBlobCreateAsync(DataBlobCreateRequest? request = null) => CallAsync<DataBlobCreateResponse>(Ops.DataBlobCreate, request ?? new DataBlobCreateRequest());
 
     /// <summary>Calls Rust operation 'data.blob.delete'.</summary>
-    public DataBlobDeleteResponse DataBlobDelete(DataBlobDeleteRequest req) => Call<DataBlobDeleteResponse>(Ops.DataBlobDelete, req);
+    public DataBlobDeleteResponse DataBlobDelete(DataBlobDeleteRequest request) => Call<DataBlobDeleteResponse>(Ops.DataBlobDelete, request);
 
     /// <summary>Calls Rust operation 'data.blob.delete' on the thread pool.</summary>
-    public Task<DataBlobDeleteResponse> DataBlobDeleteAsync(DataBlobDeleteRequest req) => CallAsync<DataBlobDeleteResponse>(Ops.DataBlobDelete, req);
+    public Task<DataBlobDeleteResponse> DataBlobDeleteAsync(DataBlobDeleteRequest request) => CallAsync<DataBlobDeleteResponse>(Ops.DataBlobDelete, request);
 
     /// <summary>Calls Rust operation 'data.blob.get'.</summary>
-    public DataBlobGetResponse DataBlobGet(DataBlobGetRequest req) => Call<DataBlobGetResponse>(Ops.DataBlobGet, req);
+    public DataBlobGetResponse DataBlobGet(DataBlobGetRequest request) => Call<DataBlobGetResponse>(Ops.DataBlobGet, request);
 
     /// <summary>Calls Rust operation 'data.blob.get' on the thread pool.</summary>
-    public Task<DataBlobGetResponse> DataBlobGetAsync(DataBlobGetRequest req) => CallAsync<DataBlobGetResponse>(Ops.DataBlobGet, req);
+    public Task<DataBlobGetResponse> DataBlobGetAsync(DataBlobGetRequest request) => CallAsync<DataBlobGetResponse>(Ops.DataBlobGet, request);
 
     /// <summary>Calls Rust operation 'data.blob.len'.</summary>
-    public DataBlobLenResponse DataBlobLen(DataBlobLenRequest req) => Call<DataBlobLenResponse>(Ops.DataBlobLen, req);
+    public DataBlobLenResponse DataBlobLen(DataBlobLenRequest request) => Call<DataBlobLenResponse>(Ops.DataBlobLen, request);
 
     /// <summary>Calls Rust operation 'data.blob.len' on the thread pool.</summary>
-    public Task<DataBlobLenResponse> DataBlobLenAsync(DataBlobLenRequest req) => CallAsync<DataBlobLenResponse>(Ops.DataBlobLen, req);
+    public Task<DataBlobLenResponse> DataBlobLenAsync(DataBlobLenRequest request) => CallAsync<DataBlobLenResponse>(Ops.DataBlobLen, request);
 
     /// <summary>Calls Rust operation 'data.blob.metadata'.</summary>
-    public DataBlobMetadataResponse DataBlobMetadata(DataBlobMetadataRequest req) => Call<DataBlobMetadataResponse>(Ops.DataBlobMetadata, req);
+    public DataBlobMetadataResponse DataBlobMetadata(DataBlobMetadataRequest request) => Call<DataBlobMetadataResponse>(Ops.DataBlobMetadata, request);
 
     /// <summary>Calls Rust operation 'data.blob.metadata' on the thread pool.</summary>
-    public Task<DataBlobMetadataResponse> DataBlobMetadataAsync(DataBlobMetadataRequest req) => CallAsync<DataBlobMetadataResponse>(Ops.DataBlobMetadata, req);
+    public Task<DataBlobMetadataResponse> DataBlobMetadataAsync(DataBlobMetadataRequest request) => CallAsync<DataBlobMetadataResponse>(Ops.DataBlobMetadata, request);
 
     /// <summary>Calls Rust operation 'data.blob.path'.</summary>
-    public DataBlobPathResponse DataBlobPath(DataBlobPathRequest req) => Call<DataBlobPathResponse>(Ops.DataBlobPath, req);
+    public DataBlobPathResponse DataBlobPath(DataBlobPathRequest request) => Call<DataBlobPathResponse>(Ops.DataBlobPath, request);
 
     /// <summary>Calls Rust operation 'data.blob.path' on the thread pool.</summary>
-    public Task<DataBlobPathResponse> DataBlobPathAsync(DataBlobPathRequest req) => CallAsync<DataBlobPathResponse>(Ops.DataBlobPath, req);
+    public Task<DataBlobPathResponse> DataBlobPathAsync(DataBlobPathRequest request) => CallAsync<DataBlobPathResponse>(Ops.DataBlobPath, request);
 
     /// <summary>Calls Rust operation 'data.blob.purge'.</summary>
-    public DataBlobPurgeResponse DataBlobPurge(DataBlobPurgeRequest req) => Call<DataBlobPurgeResponse>(Ops.DataBlobPurge, req);
+    public DataBlobPurgeResponse DataBlobPurge(DataBlobPurgeRequest request) => Call<DataBlobPurgeResponse>(Ops.DataBlobPurge, request);
 
     /// <summary>Calls Rust operation 'data.blob.purge' on the thread pool.</summary>
-    public Task<DataBlobPurgeResponse> DataBlobPurgeAsync(DataBlobPurgeRequest req) => CallAsync<DataBlobPurgeResponse>(Ops.DataBlobPurge, req);
+    public Task<DataBlobPurgeResponse> DataBlobPurgeAsync(DataBlobPurgeRequest request) => CallAsync<DataBlobPurgeResponse>(Ops.DataBlobPurge, request);
 
     /// <summary>Calls Rust operation 'data.blob.store'.</summary>
-    public DataBlobStoreResponse DataBlobStore(DataBlobStoreRequest req) => Call<DataBlobStoreResponse>(Ops.DataBlobStore, req);
+    public DataBlobStoreResponse DataBlobStore(DataBlobStoreRequest request) => Call<DataBlobStoreResponse>(Ops.DataBlobStore, request);
 
     /// <summary>Calls Rust operation 'data.blob.store' on the thread pool.</summary>
-    public Task<DataBlobStoreResponse> DataBlobStoreAsync(DataBlobStoreRequest req) => CallAsync<DataBlobStoreResponse>(Ops.DataBlobStore, req);
+    public Task<DataBlobStoreResponse> DataBlobStoreAsync(DataBlobStoreRequest request) => CallAsync<DataBlobStoreResponse>(Ops.DataBlobStore, request);
 
     /// <summary>Calls Rust operation 'data.object.clear'.</summary>
-    public DataObjectClearResponse DataObjectClear(DataObjectClearRequest req) => Call<DataObjectClearResponse>(Ops.DataObjectClear, req);
+    public DataObjectClearResponse DataObjectClear(DataObjectClearRequest request) => Call<DataObjectClearResponse>(Ops.DataObjectClear, request);
 
     /// <summary>Calls Rust operation 'data.object.clear' on the thread pool.</summary>
-    public Task<DataObjectClearResponse> DataObjectClearAsync(DataObjectClearRequest req) => CallAsync<DataObjectClearResponse>(Ops.DataObjectClear, req);
+    public Task<DataObjectClearResponse> DataObjectClearAsync(DataObjectClearRequest request) => CallAsync<DataObjectClearResponse>(Ops.DataObjectClear, request);
 
     /// <summary>Calls Rust operation 'data.object.contains'.</summary>
-    public DataObjectContainsResponse DataObjectContains(DataObjectContainsRequest req) => Call<DataObjectContainsResponse>(Ops.DataObjectContains, req);
+    public DataObjectContainsResponse DataObjectContains(DataObjectContainsRequest request) => Call<DataObjectContainsResponse>(Ops.DataObjectContains, request);
 
     /// <summary>Calls Rust operation 'data.object.contains' on the thread pool.</summary>
-    public Task<DataObjectContainsResponse> DataObjectContainsAsync(DataObjectContainsRequest req) => CallAsync<DataObjectContainsResponse>(Ops.DataObjectContains, req);
+    public Task<DataObjectContainsResponse> DataObjectContainsAsync(DataObjectContainsRequest request) => CallAsync<DataObjectContainsResponse>(Ops.DataObjectContains, request);
 
     /// <summary>Calls Rust operation 'data.object.create'.</summary>
-    public DataObjectCreateResponse DataObjectCreate(DataObjectCreateRequest? req = null) => Call<DataObjectCreateResponse>(Ops.DataObjectCreate, req ?? new DataObjectCreateRequest());
+    public DataObjectCreateResponse DataObjectCreate(DataObjectCreateRequest? request = null) => Call<DataObjectCreateResponse>(Ops.DataObjectCreate, request ?? new DataObjectCreateRequest());
 
     /// <summary>Calls Rust operation 'data.object.create' on the thread pool.</summary>
-    public Task<DataObjectCreateResponse> DataObjectCreateAsync(DataObjectCreateRequest req) => CallAsync<DataObjectCreateResponse>(Ops.DataObjectCreate, req);
+    public Task<DataObjectCreateResponse> DataObjectCreateAsync(DataObjectCreateRequest? request = null) => CallAsync<DataObjectCreateResponse>(Ops.DataObjectCreate, request ?? new DataObjectCreateRequest());
 
     /// <summary>Calls Rust operation 'data.object.delete'.</summary>
-    public DataObjectDeleteResponse DataObjectDelete(DataObjectDeleteRequest req) => Call<DataObjectDeleteResponse>(Ops.DataObjectDelete, req);
+    public DataObjectDeleteResponse DataObjectDelete(DataObjectDeleteRequest request) => Call<DataObjectDeleteResponse>(Ops.DataObjectDelete, request);
 
     /// <summary>Calls Rust operation 'data.object.delete' on the thread pool.</summary>
-    public Task<DataObjectDeleteResponse> DataObjectDeleteAsync(DataObjectDeleteRequest req) => CallAsync<DataObjectDeleteResponse>(Ops.DataObjectDelete, req);
+    public Task<DataObjectDeleteResponse> DataObjectDeleteAsync(DataObjectDeleteRequest request) => CallAsync<DataObjectDeleteResponse>(Ops.DataObjectDelete, request);
 
     /// <summary>Calls Rust operation 'data.object.get'.</summary>
-    public DataObjectGetResponse DataObjectGet(DataObjectGetRequest req) => Call<DataObjectGetResponse>(Ops.DataObjectGet, req);
+    public DataObjectGetResponse DataObjectGet(DataObjectGetRequest request) => Call<DataObjectGetResponse>(Ops.DataObjectGet, request);
 
     /// <summary>Calls Rust operation 'data.object.get' on the thread pool.</summary>
-    public Task<DataObjectGetResponse> DataObjectGetAsync(DataObjectGetRequest req) => CallAsync<DataObjectGetResponse>(Ops.DataObjectGet, req);
+    public Task<DataObjectGetResponse> DataObjectGetAsync(DataObjectGetRequest request) => CallAsync<DataObjectGetResponse>(Ops.DataObjectGet, request);
 
     /// <summary>Calls Rust operation 'data.object.get_str'.</summary>
-    public DataObjectGetStrResponse DataObjectGetStr(DataObjectGetStrRequest req) => Call<DataObjectGetStrResponse>(Ops.DataObjectGetStr, req);
+    public DataObjectGetStrResponse DataObjectGetStr(DataObjectGetStrRequest request) => Call<DataObjectGetStrResponse>(Ops.DataObjectGetStr, request);
 
     /// <summary>Calls Rust operation 'data.object.get_str' on the thread pool.</summary>
-    public Task<DataObjectGetStrResponse> DataObjectGetStrAsync(DataObjectGetStrRequest req) => CallAsync<DataObjectGetStrResponse>(Ops.DataObjectGetStr, req);
+    public Task<DataObjectGetStrResponse> DataObjectGetStrAsync(DataObjectGetStrRequest request) => CallAsync<DataObjectGetStrResponse>(Ops.DataObjectGetStr, request);
 
     /// <summary>Calls Rust operation 'data.object.len'.</summary>
-    public DataObjectLenResponse DataObjectLen(DataObjectLenRequest req) => Call<DataObjectLenResponse>(Ops.DataObjectLen, req);
+    public DataObjectLenResponse DataObjectLen(DataObjectLenRequest request) => Call<DataObjectLenResponse>(Ops.DataObjectLen, request);
 
     /// <summary>Calls Rust operation 'data.object.len' on the thread pool.</summary>
-    public Task<DataObjectLenResponse> DataObjectLenAsync(DataObjectLenRequest req) => CallAsync<DataObjectLenResponse>(Ops.DataObjectLen, req);
+    public Task<DataObjectLenResponse> DataObjectLenAsync(DataObjectLenRequest request) => CallAsync<DataObjectLenResponse>(Ops.DataObjectLen, request);
 
     /// <summary>Calls Rust operation 'data.object.store'.</summary>
-    public DataObjectStoreResponse DataObjectStore(DataObjectStoreRequest req) => Call<DataObjectStoreResponse>(Ops.DataObjectStore, req);
+    public DataObjectStoreResponse DataObjectStore(DataObjectStoreRequest request) => Call<DataObjectStoreResponse>(Ops.DataObjectStore, request);
 
     /// <summary>Calls Rust operation 'data.object.store' on the thread pool.</summary>
-    public Task<DataObjectStoreResponse> DataObjectStoreAsync(DataObjectStoreRequest req) => CallAsync<DataObjectStoreResponse>(Ops.DataObjectStore, req);
+    public Task<DataObjectStoreResponse> DataObjectStoreAsync(DataObjectStoreRequest request) => CallAsync<DataObjectStoreResponse>(Ops.DataObjectStore, request);
 
     /// <summary>Calls Rust operation 'data_policy.check'.</summary>
-    public DataPolicyCheckResponse DataPolicyCheck(DataPolicyCheckRequest req) => Call<DataPolicyCheckResponse>(Ops.DataPolicyCheck, req);
+    public DataPolicyCheckResponse DataPolicyCheck(DataPolicyCheckRequest request) => Call<DataPolicyCheckResponse>(Ops.DataPolicyCheck, request);
 
     /// <summary>Calls Rust operation 'data_policy.check' on the thread pool.</summary>
-    public Task<DataPolicyCheckResponse> DataPolicyCheckAsync(DataPolicyCheckRequest req) => CallAsync<DataPolicyCheckResponse>(Ops.DataPolicyCheck, req);
+    public Task<DataPolicyCheckResponse> DataPolicyCheckAsync(DataPolicyCheckRequest request) => CallAsync<DataPolicyCheckResponse>(Ops.DataPolicyCheck, request);
 
     /// <summary>Calls Rust operation 'data_policy.create'.</summary>
-    public DataPolicyCreateResponse DataPolicyCreate(DataPolicyCreateRequest? req = null) => Call<DataPolicyCreateResponse>(Ops.DataPolicyCreate, req ?? new DataPolicyCreateRequest());
+    public DataPolicyCreateResponse DataPolicyCreate(DataPolicyCreateRequest? request = null) => Call<DataPolicyCreateResponse>(Ops.DataPolicyCreate, request ?? new DataPolicyCreateRequest());
 
     /// <summary>Calls Rust operation 'data_policy.create' on the thread pool.</summary>
-    public Task<DataPolicyCreateResponse> DataPolicyCreateAsync(DataPolicyCreateRequest req) => CallAsync<DataPolicyCreateResponse>(Ops.DataPolicyCreate, req);
+    public Task<DataPolicyCreateResponse> DataPolicyCreateAsync(DataPolicyCreateRequest? request = null) => CallAsync<DataPolicyCreateResponse>(Ops.DataPolicyCreate, request ?? new DataPolicyCreateRequest());
 
     /// <summary>Calls Rust operation 'data_policy.describe'.</summary>
-    public DataPolicyDescribeResponse DataPolicyDescribe(DataPolicyDescribeRequest req) => Call<DataPolicyDescribeResponse>(Ops.DataPolicyDescribe, req);
+    public DataPolicyDescribeResponse DataPolicyDescribe(DataPolicyDescribeRequest request) => Call<DataPolicyDescribeResponse>(Ops.DataPolicyDescribe, request);
 
     /// <summary>Calls Rust operation 'data_policy.describe' on the thread pool.</summary>
-    public Task<DataPolicyDescribeResponse> DataPolicyDescribeAsync(DataPolicyDescribeRequest req) => CallAsync<DataPolicyDescribeResponse>(Ops.DataPolicyDescribe, req);
+    public Task<DataPolicyDescribeResponse> DataPolicyDescribeAsync(DataPolicyDescribeRequest request) => CallAsync<DataPolicyDescribeResponse>(Ops.DataPolicyDescribe, request);
 
     /// <summary>Calls Rust operation 'data_policy.normalize_callback_result'.</summary>
-    public DataPolicyNormalizeCallbackResultResponse DataPolicyNormalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest req) => Call<DataPolicyNormalizeCallbackResultResponse>(Ops.DataPolicyNormalizeCallbackResult, req);
+    public PolicyDecision DataPolicyNormalizeCallbackResult(DataPolicyNormalizeCallbackResultRequest request) => Call<PolicyDecision>(Ops.DataPolicyNormalizeCallbackResult, request);
 
     /// <summary>Calls Rust operation 'data_policy.normalize_callback_result' on the thread pool.</summary>
-    public Task<DataPolicyNormalizeCallbackResultResponse> DataPolicyNormalizeCallbackResultAsync(DataPolicyNormalizeCallbackResultRequest req) => CallAsync<DataPolicyNormalizeCallbackResultResponse>(Ops.DataPolicyNormalizeCallbackResult, req);
+    public Task<PolicyDecision> DataPolicyNormalizeCallbackResultAsync(DataPolicyNormalizeCallbackResultRequest request) => CallAsync<PolicyDecision>(Ops.DataPolicyNormalizeCallbackResult, request);
 
     /// <summary>Calls Rust operation 'data_policy.payload_length'.</summary>
-    public DataPolicyPayloadLengthResponse DataPolicyPayloadLength(DataPolicyPayloadLengthRequest? req = null) => Call<DataPolicyPayloadLengthResponse>(Ops.DataPolicyPayloadLength, req ?? new DataPolicyPayloadLengthRequest());
+    public DataPolicyPayloadLengthResponse DataPolicyPayloadLength(DataPolicyPayloadLengthRequest? request = null) => Call<DataPolicyPayloadLengthResponse>(Ops.DataPolicyPayloadLength, request ?? new DataPolicyPayloadLengthRequest());
 
     /// <summary>Calls Rust operation 'data_policy.payload_length' on the thread pool.</summary>
-    public Task<DataPolicyPayloadLengthResponse> DataPolicyPayloadLengthAsync(DataPolicyPayloadLengthRequest req) => CallAsync<DataPolicyPayloadLengthResponse>(Ops.DataPolicyPayloadLength, req);
+    public Task<DataPolicyPayloadLengthResponse> DataPolicyPayloadLengthAsync(DataPolicyPayloadLengthRequest? request = null) => CallAsync<DataPolicyPayloadLengthResponse>(Ops.DataPolicyPayloadLength, request ?? new DataPolicyPayloadLengthRequest());
 
     /// <summary>Calls Rust operation 'data_policy.sanitize'.</summary>
-    public DataPolicySanitizeResponse DataPolicySanitize(DataPolicySanitizeRequest req) => Call<DataPolicySanitizeResponse>(Ops.DataPolicySanitize, req);
+    public DataPolicySanitizeResponse DataPolicySanitize(DataPolicySanitizeRequest request) => Call<DataPolicySanitizeResponse>(Ops.DataPolicySanitize, request);
 
     /// <summary>Calls Rust operation 'data_policy.sanitize' on the thread pool.</summary>
-    public Task<DataPolicySanitizeResponse> DataPolicySanitizeAsync(DataPolicySanitizeRequest req) => CallAsync<DataPolicySanitizeResponse>(Ops.DataPolicySanitize, req);
+    public Task<DataPolicySanitizeResponse> DataPolicySanitizeAsync(DataPolicySanitizeRequest request) => CallAsync<DataPolicySanitizeResponse>(Ops.DataPolicySanitize, request);
 
     /// <summary>Calls Rust operation 'data_policy.sanitize_nested'.</summary>
-    public DataPolicySanitizeNestedResponse DataPolicySanitizeNested(DataPolicySanitizeNestedRequest req) => Call<DataPolicySanitizeNestedResponse>(Ops.DataPolicySanitizeNested, req);
+    public DataPolicySanitizeNestedResponse DataPolicySanitizeNested(DataPolicySanitizeNestedRequest request) => Call<DataPolicySanitizeNestedResponse>(Ops.DataPolicySanitizeNested, request);
 
     /// <summary>Calls Rust operation 'data_policy.sanitize_nested' on the thread pool.</summary>
-    public Task<DataPolicySanitizeNestedResponse> DataPolicySanitizeNestedAsync(DataPolicySanitizeNestedRequest req) => CallAsync<DataPolicySanitizeNestedResponse>(Ops.DataPolicySanitizeNested, req);
+    public Task<DataPolicySanitizeNestedResponse> DataPolicySanitizeNestedAsync(DataPolicySanitizeNestedRequest request) => CallAsync<DataPolicySanitizeNestedResponse>(Ops.DataPolicySanitizeNested, request);
 
     /// <summary>Calls Rust operation 'document_index.compare'.</summary>
-    public DocumentIndexCompareResponse DocumentIndexCompare(DocumentIndexCompareRequest req) => Call<DocumentIndexCompareResponse>(Ops.DocumentIndexCompare, req);
+    public DocumentIndexCompareResponse DocumentIndexCompare(DocumentIndexCompareRequest request) => Call<DocumentIndexCompareResponse>(Ops.DocumentIndexCompare, request);
 
     /// <summary>Calls Rust operation 'document_index.compare' on the thread pool.</summary>
-    public Task<DocumentIndexCompareResponse> DocumentIndexCompareAsync(DocumentIndexCompareRequest req) => CallAsync<DocumentIndexCompareResponse>(Ops.DocumentIndexCompare, req);
+    public Task<DocumentIndexCompareResponse> DocumentIndexCompareAsync(DocumentIndexCompareRequest request) => CallAsync<DocumentIndexCompareResponse>(Ops.DocumentIndexCompare, request);
 
     /// <summary>Calls Rust operation 'document_index.create'.</summary>
-    public DocumentIndexCreateResponse DocumentIndexCreate(DocumentIndexCreateRequest req) => Call<DocumentIndexCreateResponse>(Ops.DocumentIndexCreate, req);
+    public DocumentIndexCreateResponse DocumentIndexCreate(DocumentIndexCreateRequest request) => Call<DocumentIndexCreateResponse>(Ops.DocumentIndexCreate, request);
 
     /// <summary>Calls Rust operation 'document_index.create' on the thread pool.</summary>
-    public Task<DocumentIndexCreateResponse> DocumentIndexCreateAsync(DocumentIndexCreateRequest req) => CallAsync<DocumentIndexCreateResponse>(Ops.DocumentIndexCreate, req);
+    public Task<DocumentIndexCreateResponse> DocumentIndexCreateAsync(DocumentIndexCreateRequest request) => CallAsync<DocumentIndexCreateResponse>(Ops.DocumentIndexCreate, request);
 
     /// <summary>Calls Rust operation 'document_index.inspect'.</summary>
-    public DocumentIndexInspectResponse DocumentIndexInspect(DocumentIndexInspectRequest req) => Call<DocumentIndexInspectResponse>(Ops.DocumentIndexInspect, req);
+    public DocumentIndexInspectResponse DocumentIndexInspect(DocumentIndexInspectRequest request) => Call<DocumentIndexInspectResponse>(Ops.DocumentIndexInspect, request);
 
     /// <summary>Calls Rust operation 'document_index.inspect' on the thread pool.</summary>
-    public Task<DocumentIndexInspectResponse> DocumentIndexInspectAsync(DocumentIndexInspectRequest req) => CallAsync<DocumentIndexInspectResponse>(Ops.DocumentIndexInspect, req);
+    public Task<DocumentIndexInspectResponse> DocumentIndexInspectAsync(DocumentIndexInspectRequest request) => CallAsync<DocumentIndexInspectResponse>(Ops.DocumentIndexInspect, request);
 
     /// <summary>Calls Rust operation 'document_index.read'.</summary>
-    public DocumentIndexReadResponse DocumentIndexRead(DocumentIndexReadRequest req) => Call<DocumentIndexReadResponse>(Ops.DocumentIndexRead, req);
+    public DocumentIndexReadResponse DocumentIndexRead(DocumentIndexReadRequest request) => Call<DocumentIndexReadResponse>(Ops.DocumentIndexRead, request);
 
     /// <summary>Calls Rust operation 'document_index.read' on the thread pool.</summary>
-    public Task<DocumentIndexReadResponse> DocumentIndexReadAsync(DocumentIndexReadRequest req) => CallAsync<DocumentIndexReadResponse>(Ops.DocumentIndexRead, req);
+    public Task<DocumentIndexReadResponse> DocumentIndexReadAsync(DocumentIndexReadRequest request) => CallAsync<DocumentIndexReadResponse>(Ops.DocumentIndexRead, request);
 
     /// <summary>Calls Rust operation 'document_index.search'.</summary>
-    public DocumentIndexSearchResponse DocumentIndexSearch(DocumentIndexSearchRequest req) => Call<DocumentIndexSearchResponse>(Ops.DocumentIndexSearch, req);
+    public DocumentIndexSearchResponse DocumentIndexSearch(DocumentIndexSearchRequest request) => Call<DocumentIndexSearchResponse>(Ops.DocumentIndexSearch, request);
 
     /// <summary>Calls Rust operation 'document_index.search' on the thread pool.</summary>
-    public Task<DocumentIndexSearchResponse> DocumentIndexSearchAsync(DocumentIndexSearchRequest req) => CallAsync<DocumentIndexSearchResponse>(Ops.DocumentIndexSearch, req);
+    public Task<DocumentIndexSearchResponse> DocumentIndexSearchAsync(DocumentIndexSearchRequest request) => CallAsync<DocumentIndexSearchResponse>(Ops.DocumentIndexSearch, request);
 
     /// <summary>Calls Rust operation 'document_index.stats'.</summary>
-    public DocumentIndexStatsResponse DocumentIndexStats(DocumentIndexStatsRequest req) => Call<DocumentIndexStatsResponse>(Ops.DocumentIndexStats, req);
+    public DocumentIndexStatsResponse DocumentIndexStats(DocumentIndexStatsRequest request) => Call<DocumentIndexStatsResponse>(Ops.DocumentIndexStats, request);
 
     /// <summary>Calls Rust operation 'document_index.stats' on the thread pool.</summary>
-    public Task<DocumentIndexStatsResponse> DocumentIndexStatsAsync(DocumentIndexStatsRequest req) => CallAsync<DocumentIndexStatsResponse>(Ops.DocumentIndexStats, req);
+    public Task<DocumentIndexStatsResponse> DocumentIndexStatsAsync(DocumentIndexStatsRequest request) => CallAsync<DocumentIndexStatsResponse>(Ops.DocumentIndexStats, request);
 
     /// <summary>Calls Rust operation 'env.fingerprint'.</summary>
-    public EnvFingerprintResponse EnvFingerprint(EnvFingerprintRequest? req = null) => Call<EnvFingerprintResponse>(Ops.EnvFingerprint, req ?? new EnvFingerprintRequest());
+    public EnvironmentFingerprint EnvFingerprint(EnvFingerprintRequest? request = null) => Call<EnvironmentFingerprint>(Ops.EnvFingerprint, request ?? new EnvFingerprintRequest());
 
     /// <summary>Calls Rust operation 'env.fingerprint' on the thread pool.</summary>
-    public Task<EnvFingerprintResponse> EnvFingerprintAsync(EnvFingerprintRequest req) => CallAsync<EnvFingerprintResponse>(Ops.EnvFingerprint, req);
+    public Task<EnvironmentFingerprint> EnvFingerprintAsync(EnvFingerprintRequest? request = null) => CallAsync<EnvironmentFingerprint>(Ops.EnvFingerprint, request ?? new EnvFingerprintRequest());
 
     /// <summary>Calls Rust operation 'env.verify'.</summary>
-    public EnvVerifyResponse EnvVerify(EnvVerifyRequest? req = null) => Call<EnvVerifyResponse>(Ops.EnvVerify, req ?? new EnvVerifyRequest());
+    public EnvVerifyResponse EnvVerify(EnvVerifyRequest? request = null) => Call<EnvVerifyResponse>(Ops.EnvVerify, request ?? new EnvVerifyRequest());
 
     /// <summary>Calls Rust operation 'env.verify' on the thread pool.</summary>
-    public Task<EnvVerifyResponse> EnvVerifyAsync(EnvVerifyRequest req) => CallAsync<EnvVerifyResponse>(Ops.EnvVerify, req);
+    public Task<EnvVerifyResponse> EnvVerifyAsync(EnvVerifyRequest? request = null) => CallAsync<EnvVerifyResponse>(Ops.EnvVerify, request ?? new EnvVerifyRequest());
 
     /// <summary>Calls Rust operation 'eval.aggregate'.</summary>
-    public EvalAggregateResponse EvalAggregate(EvalAggregateRequest? req = null) => Call<EvalAggregateResponse>(Ops.EvalAggregate, req ?? new EvalAggregateRequest());
+    public EvalAggregateResponse EvalAggregate(EvalAggregateRequest? request = null) => Call<EvalAggregateResponse>(Ops.EvalAggregate, request ?? new EvalAggregateRequest());
 
     /// <summary>Calls Rust operation 'eval.aggregate' on the thread pool.</summary>
-    public Task<EvalAggregateResponse> EvalAggregateAsync(EvalAggregateRequest req) => CallAsync<EvalAggregateResponse>(Ops.EvalAggregate, req);
+    public Task<EvalAggregateResponse> EvalAggregateAsync(EvalAggregateRequest? request = null) => CallAsync<EvalAggregateResponse>(Ops.EvalAggregate, request ?? new EvalAggregateRequest());
 
     /// <summary>Calls Rust operation 'eval.aggregate_by_tag'.</summary>
-    public EvalAggregateByTagResponse EvalAggregateByTag(EvalAggregateByTagRequest req) => Call<EvalAggregateByTagResponse>(Ops.EvalAggregateByTag, req);
+    public EvalAggregateByTagResponse EvalAggregateByTag(EvalAggregateByTagRequest request) => Call<EvalAggregateByTagResponse>(Ops.EvalAggregateByTag, request);
 
     /// <summary>Calls Rust operation 'eval.aggregate_by_tag' on the thread pool.</summary>
-    public Task<EvalAggregateByTagResponse> EvalAggregateByTagAsync(EvalAggregateByTagRequest req) => CallAsync<EvalAggregateByTagResponse>(Ops.EvalAggregateByTag, req);
+    public Task<EvalAggregateByTagResponse> EvalAggregateByTagAsync(EvalAggregateByTagRequest request) => CallAsync<EvalAggregateByTagResponse>(Ops.EvalAggregateByTag, request);
 
     /// <summary>Calls Rust operation 'eval.assert'.</summary>
-    public EvalAssertResponse EvalAssert(EvalAssertRequest? req = null) => Call<EvalAssertResponse>(Ops.EvalAssert, req ?? new EvalAssertRequest());
+    public EvalAssertResponse EvalAssert(EvalAssertRequest? request = null) => Call<EvalAssertResponse>(Ops.EvalAssert, request ?? new EvalAssertRequest());
 
     /// <summary>Calls Rust operation 'eval.assert' on the thread pool.</summary>
-    public Task<EvalAssertResponse> EvalAssertAsync(EvalAssertRequest req) => CallAsync<EvalAssertResponse>(Ops.EvalAssert, req);
+    public Task<EvalAssertResponse> EvalAssertAsync(EvalAssertRequest? request = null) => CallAsync<EvalAssertResponse>(Ops.EvalAssert, request ?? new EvalAssertRequest());
 
     /// <summary>Calls Rust operation 'eval.case'.</summary>
-    public EvalCaseResponse EvalCase(EvalCaseRequest? req = null) => Call<EvalCaseResponse>(Ops.EvalCase, req ?? new EvalCaseRequest());
+    public EvalCaseResponse EvalCase(EvalCaseRequest? request = null) => Call<EvalCaseResponse>(Ops.EvalCase, request ?? new EvalCaseRequest());
 
     /// <summary>Calls Rust operation 'eval.case' on the thread pool.</summary>
-    public Task<EvalCaseResponse> EvalCaseAsync(EvalCaseRequest req) => CallAsync<EvalCaseResponse>(Ops.EvalCase, req);
+    public Task<EvalCaseResponse> EvalCaseAsync(EvalCaseRequest? request = null) => CallAsync<EvalCaseResponse>(Ops.EvalCase, request ?? new EvalCaseRequest());
 
     /// <summary>Calls Rust operation 'eval.case_id'.</summary>
-    public EvalCaseIdResponse EvalCaseId(EvalCaseIdRequest? req = null) => Call<EvalCaseIdResponse>(Ops.EvalCaseId, req ?? new EvalCaseIdRequest());
+    public EvalCaseIdResponse EvalCaseId(EvalCaseIdRequest? request = null) => Call<EvalCaseIdResponse>(Ops.EvalCaseId, request ?? new EvalCaseIdRequest());
 
     /// <summary>Calls Rust operation 'eval.case_id' on the thread pool.</summary>
-    public Task<EvalCaseIdResponse> EvalCaseIdAsync(EvalCaseIdRequest req) => CallAsync<EvalCaseIdResponse>(Ops.EvalCaseId, req);
+    public Task<EvalCaseIdResponse> EvalCaseIdAsync(EvalCaseIdRequest? request = null) => CallAsync<EvalCaseIdResponse>(Ops.EvalCaseId, request ?? new EvalCaseIdRequest());
 
     /// <summary>Calls Rust operation 'eval.diff'.</summary>
-    public EvalDiffResponse EvalDiff(EvalDiffRequest? req = null) => Call<EvalDiffResponse>(Ops.EvalDiff, req ?? new EvalDiffRequest());
+    public EvalDiffResponse EvalDiff(EvalDiffRequest? request = null) => Call<EvalDiffResponse>(Ops.EvalDiff, request ?? new EvalDiffRequest());
 
     /// <summary>Calls Rust operation 'eval.diff' on the thread pool.</summary>
-    public Task<EvalDiffResponse> EvalDiffAsync(EvalDiffRequest req) => CallAsync<EvalDiffResponse>(Ops.EvalDiff, req);
+    public Task<EvalDiffResponse> EvalDiffAsync(EvalDiffRequest? request = null) => CallAsync<EvalDiffResponse>(Ops.EvalDiff, request ?? new EvalDiffRequest());
 
     /// <summary>Calls Rust operation 'eval.format_scoreboard'.</summary>
-    public EvalFormatScoreboardResponse EvalFormatScoreboard(EvalFormatScoreboardRequest req) => Call<EvalFormatScoreboardResponse>(Ops.EvalFormatScoreboard, req);
+    public EvalFormatScoreboardResponse EvalFormatScoreboard(EvalFormatScoreboardRequest request) => Call<EvalFormatScoreboardResponse>(Ops.EvalFormatScoreboard, request);
 
     /// <summary>Calls Rust operation 'eval.format_scoreboard' on the thread pool.</summary>
-    public Task<EvalFormatScoreboardResponse> EvalFormatScoreboardAsync(EvalFormatScoreboardRequest req) => CallAsync<EvalFormatScoreboardResponse>(Ops.EvalFormatScoreboard, req);
+    public Task<EvalFormatScoreboardResponse> EvalFormatScoreboardAsync(EvalFormatScoreboardRequest request) => CallAsync<EvalFormatScoreboardResponse>(Ops.EvalFormatScoreboard, request);
 
     /// <summary>Calls Rust operation 'eval.normalize_concurrency'.</summary>
-    public EvalNormalizeConcurrencyResponse EvalNormalizeConcurrency(EvalNormalizeConcurrencyRequest? req = null) => Call<EvalNormalizeConcurrencyResponse>(Ops.EvalNormalizeConcurrency, req ?? new EvalNormalizeConcurrencyRequest());
+    public EvalNormalizeConcurrencyResponse EvalNormalizeConcurrency(EvalNormalizeConcurrencyRequest? request = null) => Call<EvalNormalizeConcurrencyResponse>(Ops.EvalNormalizeConcurrency, request ?? new EvalNormalizeConcurrencyRequest());
 
     /// <summary>Calls Rust operation 'eval.normalize_concurrency' on the thread pool.</summary>
-    public Task<EvalNormalizeConcurrencyResponse> EvalNormalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest req) => CallAsync<EvalNormalizeConcurrencyResponse>(Ops.EvalNormalizeConcurrency, req);
+    public Task<EvalNormalizeConcurrencyResponse> EvalNormalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest? request = null) => CallAsync<EvalNormalizeConcurrencyResponse>(Ops.EvalNormalizeConcurrency, request ?? new EvalNormalizeConcurrencyRequest());
 
     /// <summary>Calls Rust operation 'eval.parse_jsonl'.</summary>
-    public EvalParseJsonlResponse EvalParseJsonl(EvalParseJsonlRequest req) => Call<EvalParseJsonlResponse>(Ops.EvalParseJsonl, req);
+    public EvalParseJsonlResponse EvalParseJsonl(EvalParseJsonlRequest request) => Call<EvalParseJsonlResponse>(Ops.EvalParseJsonl, request);
 
     /// <summary>Calls Rust operation 'eval.parse_jsonl' on the thread pool.</summary>
-    public Task<EvalParseJsonlResponse> EvalParseJsonlAsync(EvalParseJsonlRequest req) => CallAsync<EvalParseJsonlResponse>(Ops.EvalParseJsonl, req);
+    public Task<EvalParseJsonlResponse> EvalParseJsonlAsync(EvalParseJsonlRequest request) => CallAsync<EvalParseJsonlResponse>(Ops.EvalParseJsonl, request);
 
     /// <summary>Calls Rust operation 'eval.quality_gate'.</summary>
-    public EvalQualityGateResponse EvalQualityGate(EvalQualityGateRequest req) => Call<EvalQualityGateResponse>(Ops.EvalQualityGate, req);
+    public EvalQualityGateResponse EvalQualityGate(EvalQualityGateRequest request) => Call<EvalQualityGateResponse>(Ops.EvalQualityGate, request);
 
     /// <summary>Calls Rust operation 'eval.quality_gate' on the thread pool.</summary>
-    public Task<EvalQualityGateResponse> EvalQualityGateAsync(EvalQualityGateRequest req) => CallAsync<EvalQualityGateResponse>(Ops.EvalQualityGate, req);
+    public Task<EvalQualityGateResponse> EvalQualityGateAsync(EvalQualityGateRequest request) => CallAsync<EvalQualityGateResponse>(Ops.EvalQualityGate, request);
 
     /// <summary>Calls Rust operation 'eval.replay_artifact'.</summary>
-    public EvalReplayArtifactResponse EvalReplayArtifact(EvalReplayArtifactRequest req) => Call<EvalReplayArtifactResponse>(Ops.EvalReplayArtifact, req);
+    public EvalReplayArtifactResponse EvalReplayArtifact(EvalReplayArtifactRequest request) => Call<EvalReplayArtifactResponse>(Ops.EvalReplayArtifact, request);
 
     /// <summary>Calls Rust operation 'eval.replay_artifact' on the thread pool.</summary>
-    public Task<EvalReplayArtifactResponse> EvalReplayArtifactAsync(EvalReplayArtifactRequest req) => CallAsync<EvalReplayArtifactResponse>(Ops.EvalReplayArtifact, req);
+    public Task<EvalReplayArtifactResponse> EvalReplayArtifactAsync(EvalReplayArtifactRequest request) => CallAsync<EvalReplayArtifactResponse>(Ops.EvalReplayArtifact, request);
 
     /// <summary>Calls Rust operation 'eval.run.claim'.</summary>
-    public EvalRunClaimResponse EvalRunClaim(EvalRunClaimRequest req) => Call<EvalRunClaimResponse>(Ops.EvalRunClaim, req);
+    public EvalRunClaimResponse EvalRunClaim(EvalRunClaimRequest request) => Call<EvalRunClaimResponse>(Ops.EvalRunClaim, request);
 
     /// <summary>Calls Rust operation 'eval.run.claim' on the thread pool.</summary>
-    public Task<EvalRunClaimResponse> EvalRunClaimAsync(EvalRunClaimRequest req) => CallAsync<EvalRunClaimResponse>(Ops.EvalRunClaim, req);
+    public Task<EvalRunClaimResponse> EvalRunClaimAsync(EvalRunClaimRequest request) => CallAsync<EvalRunClaimResponse>(Ops.EvalRunClaim, request);
 
     /// <summary>Calls Rust operation 'eval.run.finish'.</summary>
-    public EvalRunFinishResponse EvalRunFinish(EvalRunFinishRequest? req = null) => Call<EvalRunFinishResponse>(Ops.EvalRunFinish, req ?? new EvalRunFinishRequest());
+    public EvalRunFinishResponse EvalRunFinish(EvalRunFinishRequest? request = null) => Call<EvalRunFinishResponse>(Ops.EvalRunFinish, request ?? new EvalRunFinishRequest());
 
     /// <summary>Calls Rust operation 'eval.run.finish' on the thread pool.</summary>
-    public Task<EvalRunFinishResponse> EvalRunFinishAsync(EvalRunFinishRequest req) => CallAsync<EvalRunFinishResponse>(Ops.EvalRunFinish, req);
+    public Task<EvalRunFinishResponse> EvalRunFinishAsync(EvalRunFinishRequest? request = null) => CallAsync<EvalRunFinishResponse>(Ops.EvalRunFinish, request ?? new EvalRunFinishRequest());
 
     /// <summary>Calls Rust operation 'eval.run.get'.</summary>
-    public EvalRunGetResponse EvalRunGet(EvalRunGetRequest req) => Call<EvalRunGetResponse>(Ops.EvalRunGet, req);
+    public EvalRunGetResponse EvalRunGet(EvalRunGetRequest request) => Call<EvalRunGetResponse>(Ops.EvalRunGet, request);
 
     /// <summary>Calls Rust operation 'eval.run.get' on the thread pool.</summary>
-    public Task<EvalRunGetResponse> EvalRunGetAsync(EvalRunGetRequest req) => CallAsync<EvalRunGetResponse>(Ops.EvalRunGet, req);
+    public Task<EvalRunGetResponse> EvalRunGetAsync(EvalRunGetRequest request) => CallAsync<EvalRunGetResponse>(Ops.EvalRunGet, request);
 
     /// <summary>Calls Rust operation 'eval.run.list'.</summary>
-    public EvalRunListResponse EvalRunList(EvalRunListRequest req) => Call<EvalRunListResponse>(Ops.EvalRunList, req);
+    public EvalRunListResponse EvalRunList(EvalRunListRequest request) => Call<EvalRunListResponse>(Ops.EvalRunList, request);
 
     /// <summary>Calls Rust operation 'eval.run.list' on the thread pool.</summary>
-    public Task<EvalRunListResponse> EvalRunListAsync(EvalRunListRequest req) => CallAsync<EvalRunListResponse>(Ops.EvalRunList, req);
+    public Task<EvalRunListResponse> EvalRunListAsync(EvalRunListRequest request) => CallAsync<EvalRunListResponse>(Ops.EvalRunList, request);
 
     /// <summary>Calls Rust operation 'eval.run.prepare'.</summary>
-    public EvalRunPrepareResponse EvalRunPrepare(EvalRunPrepareRequest req) => Call<EvalRunPrepareResponse>(Ops.EvalRunPrepare, req);
+    public EvalRunPrepareResponse EvalRunPrepare(EvalRunPrepareRequest request) => Call<EvalRunPrepareResponse>(Ops.EvalRunPrepare, request);
 
     /// <summary>Calls Rust operation 'eval.run.prepare' on the thread pool.</summary>
-    public Task<EvalRunPrepareResponse> EvalRunPrepareAsync(EvalRunPrepareRequest req) => CallAsync<EvalRunPrepareResponse>(Ops.EvalRunPrepare, req);
+    public Task<EvalRunPrepareResponse> EvalRunPrepareAsync(EvalRunPrepareRequest request) => CallAsync<EvalRunPrepareResponse>(Ops.EvalRunPrepare, request);
 
     /// <summary>Calls Rust operation 'eval.run.record_case'.</summary>
-    public EvalRunRecordCaseResponse EvalRunRecordCase(EvalRunRecordCaseRequest? req = null) => Call<EvalRunRecordCaseResponse>(Ops.EvalRunRecordCase, req ?? new EvalRunRecordCaseRequest());
+    public EvalRunRecordCaseResponse EvalRunRecordCase(EvalRunRecordCaseRequest? request = null) => Call<EvalRunRecordCaseResponse>(Ops.EvalRunRecordCase, request ?? new EvalRunRecordCaseRequest());
 
     /// <summary>Calls Rust operation 'eval.run.record_case' on the thread pool.</summary>
-    public Task<EvalRunRecordCaseResponse> EvalRunRecordCaseAsync(EvalRunRecordCaseRequest req) => CallAsync<EvalRunRecordCaseResponse>(Ops.EvalRunRecordCase, req);
+    public Task<EvalRunRecordCaseResponse> EvalRunRecordCaseAsync(EvalRunRecordCaseRequest? request = null) => CallAsync<EvalRunRecordCaseResponse>(Ops.EvalRunRecordCase, request ?? new EvalRunRecordCaseRequest());
 
     /// <summary>Calls Rust operation 'eval.run.release'.</summary>
-    public EvalRunReleaseResponse EvalRunRelease(EvalRunReleaseRequest req) => Call<EvalRunReleaseResponse>(Ops.EvalRunRelease, req);
+    public EvalRunReleaseResponse EvalRunRelease(EvalRunReleaseRequest request) => Call<EvalRunReleaseResponse>(Ops.EvalRunRelease, request);
 
     /// <summary>Calls Rust operation 'eval.run.release' on the thread pool.</summary>
-    public Task<EvalRunReleaseResponse> EvalRunReleaseAsync(EvalRunReleaseRequest req) => CallAsync<EvalRunReleaseResponse>(Ops.EvalRunRelease, req);
+    public Task<EvalRunReleaseResponse> EvalRunReleaseAsync(EvalRunReleaseRequest request) => CallAsync<EvalRunReleaseResponse>(Ops.EvalRunRelease, request);
 
     /// <summary>Calls Rust operation 'eval.run.save'.</summary>
-    public EvalRunSaveResponse EvalRunSave(EvalRunSaveRequest req) => Call<EvalRunSaveResponse>(Ops.EvalRunSave, req);
+    public EvalRunSaveResponse EvalRunSave(EvalRunSaveRequest request) => Call<EvalRunSaveResponse>(Ops.EvalRunSave, request);
 
     /// <summary>Calls Rust operation 'eval.run.save' on the thread pool.</summary>
-    public Task<EvalRunSaveResponse> EvalRunSaveAsync(EvalRunSaveRequest req) => CallAsync<EvalRunSaveResponse>(Ops.EvalRunSave, req);
+    public Task<EvalRunSaveResponse> EvalRunSaveAsync(EvalRunSaveRequest request) => CallAsync<EvalRunSaveResponse>(Ops.EvalRunSave, request);
 
     /// <summary>Calls Rust operation 'eval.run.save_claimed'.</summary>
-    public EvalRunSaveClaimedResponse EvalRunSaveClaimed(EvalRunSaveClaimedRequest req) => Call<EvalRunSaveClaimedResponse>(Ops.EvalRunSaveClaimed, req);
+    public EvalRunSaveClaimedResponse EvalRunSaveClaimed(EvalRunSaveClaimedRequest request) => Call<EvalRunSaveClaimedResponse>(Ops.EvalRunSaveClaimed, request);
 
     /// <summary>Calls Rust operation 'eval.run.save_claimed' on the thread pool.</summary>
-    public Task<EvalRunSaveClaimedResponse> EvalRunSaveClaimedAsync(EvalRunSaveClaimedRequest req) => CallAsync<EvalRunSaveClaimedResponse>(Ops.EvalRunSaveClaimed, req);
+    public Task<EvalRunSaveClaimedResponse> EvalRunSaveClaimedAsync(EvalRunSaveClaimedRequest request) => CallAsync<EvalRunSaveClaimedResponse>(Ops.EvalRunSaveClaimed, request);
 
     /// <summary>Calls Rust operation 'eval.suite'.</summary>
-    public EvalSuiteResponse EvalSuite(EvalSuiteRequest req) => Call<EvalSuiteResponse>(Ops.EvalSuite, req);
+    public EvalSuiteResponse EvalSuite(EvalSuiteRequest request) => Call<EvalSuiteResponse>(Ops.EvalSuite, request);
 
     /// <summary>Calls Rust operation 'eval.suite' on the thread pool.</summary>
-    public Task<EvalSuiteResponse> EvalSuiteAsync(EvalSuiteRequest req) => CallAsync<EvalSuiteResponse>(Ops.EvalSuite, req);
+    public Task<EvalSuiteResponse> EvalSuiteAsync(EvalSuiteRequest request) => CallAsync<EvalSuiteResponse>(Ops.EvalSuite, request);
 
     /// <summary>Calls Rust operation 'eval.validate_cases'.</summary>
-    public EvalValidateCasesResponse EvalValidateCases(EvalValidateCasesRequest req) => Call<EvalValidateCasesResponse>(Ops.EvalValidateCases, req);
+    public EvalValidateCasesResponse EvalValidateCases(EvalValidateCasesRequest request) => Call<EvalValidateCasesResponse>(Ops.EvalValidateCases, request);
 
     /// <summary>Calls Rust operation 'eval.validate_cases' on the thread pool.</summary>
-    public Task<EvalValidateCasesResponse> EvalValidateCasesAsync(EvalValidateCasesRequest req) => CallAsync<EvalValidateCasesResponse>(Ops.EvalValidateCases, req);
+    public Task<EvalValidateCasesResponse> EvalValidateCasesAsync(EvalValidateCasesRequest request) => CallAsync<EvalValidateCasesResponse>(Ops.EvalValidateCases, request);
 
     /// <summary>Calls Rust operation 'events.agent_tools'.</summary>
-    public EventsAgentToolsResponse EventsAgentTools(EventsAgentToolsRequest? req = null) => Call<EventsAgentToolsResponse>(Ops.EventsAgentTools, req ?? new EventsAgentToolsRequest());
+    public EventsAgentToolsResponse EventsAgentTools(EventsAgentToolsRequest? request = null) => Call<EventsAgentToolsResponse>(Ops.EventsAgentTools, request ?? new EventsAgentToolsRequest());
 
     /// <summary>Calls Rust operation 'events.agent_tools' on the thread pool.</summary>
-    public Task<EventsAgentToolsResponse> EventsAgentToolsAsync(EventsAgentToolsRequest req) => CallAsync<EventsAgentToolsResponse>(Ops.EventsAgentTools, req);
+    public Task<EventsAgentToolsResponse> EventsAgentToolsAsync(EventsAgentToolsRequest? request = null) => CallAsync<EventsAgentToolsResponse>(Ops.EventsAgentTools, request ?? new EventsAgentToolsRequest());
 
     /// <summary>Calls Rust operation 'events.clear_failures'.</summary>
-    public EventsClearFailuresResponse EventsClearFailures(EventsClearFailuresRequest req) => Call<EventsClearFailuresResponse>(Ops.EventsClearFailures, req);
+    public EventsClearFailuresResponse EventsClearFailures(EventsClearFailuresRequest request) => Call<EventsClearFailuresResponse>(Ops.EventsClearFailures, request);
 
     /// <summary>Calls Rust operation 'events.clear_failures' on the thread pool.</summary>
-    public Task<EventsClearFailuresResponse> EventsClearFailuresAsync(EventsClearFailuresRequest req) => CallAsync<EventsClearFailuresResponse>(Ops.EventsClearFailures, req);
+    public Task<EventsClearFailuresResponse> EventsClearFailuresAsync(EventsClearFailuresRequest request) => CallAsync<EventsClearFailuresResponse>(Ops.EventsClearFailures, request);
 
     /// <summary>Calls Rust operation 'events.clear_history'.</summary>
-    public EventsClearHistoryResponse EventsClearHistory(EventsClearHistoryRequest req) => Call<EventsClearHistoryResponse>(Ops.EventsClearHistory, req);
+    public EventsClearHistoryResponse EventsClearHistory(EventsClearHistoryRequest request) => Call<EventsClearHistoryResponse>(Ops.EventsClearHistory, request);
 
     /// <summary>Calls Rust operation 'events.clear_history' on the thread pool.</summary>
-    public Task<EventsClearHistoryResponse> EventsClearHistoryAsync(EventsClearHistoryRequest req) => CallAsync<EventsClearHistoryResponse>(Ops.EventsClearHistory, req);
+    public Task<EventsClearHistoryResponse> EventsClearHistoryAsync(EventsClearHistoryRequest request) => CallAsync<EventsClearHistoryResponse>(Ops.EventsClearHistory, request);
 
     /// <summary>Calls Rust operation 'events.create'.</summary>
-    public EventsCreateResponse EventsCreate(EventsCreateRequest? req = null) => Call<EventsCreateResponse>(Ops.EventsCreate, req ?? new EventsCreateRequest());
+    public EventsCreateResponse EventsCreate(EventsCreateRequest? request = null) => Call<EventsCreateResponse>(Ops.EventsCreate, request ?? new EventsCreateRequest());
 
     /// <summary>Calls Rust operation 'events.create' on the thread pool.</summary>
-    public Task<EventsCreateResponse> EventsCreateAsync(EventsCreateRequest req) => CallAsync<EventsCreateResponse>(Ops.EventsCreate, req);
+    public Task<EventsCreateResponse> EventsCreateAsync(EventsCreateRequest? request = null) => CallAsync<EventsCreateResponse>(Ops.EventsCreate, request ?? new EventsCreateRequest());
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.ack'.</summary>
-    public EventsDurableMailboxAckResponse EventsDurableMailboxAck(EventsDurableMailboxAckRequest req) => Call<EventsDurableMailboxAckResponse>(Ops.EventsDurableMailboxAck, req);
+    public EventsDurableMailboxAckResponse EventsDurableMailboxAck(EventsDurableMailboxAckRequest request) => Call<EventsDurableMailboxAckResponse>(Ops.EventsDurableMailboxAck, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.ack' on the thread pool.</summary>
-    public Task<EventsDurableMailboxAckResponse> EventsDurableMailboxAckAsync(EventsDurableMailboxAckRequest req) => CallAsync<EventsDurableMailboxAckResponse>(Ops.EventsDurableMailboxAck, req);
+    public Task<EventsDurableMailboxAckResponse> EventsDurableMailboxAckAsync(EventsDurableMailboxAckRequest request) => CallAsync<EventsDurableMailboxAckResponse>(Ops.EventsDurableMailboxAck, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.claim'.</summary>
-    public EventsDurableMailboxClaimResponse EventsDurableMailboxClaim(EventsDurableMailboxClaimRequest req) => Call<EventsDurableMailboxClaimResponse>(Ops.EventsDurableMailboxClaim, req);
+    public EventsDurableMailboxClaimResponse EventsDurableMailboxClaim(EventsDurableMailboxClaimRequest request) => Call<EventsDurableMailboxClaimResponse>(Ops.EventsDurableMailboxClaim, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.claim' on the thread pool.</summary>
-    public Task<EventsDurableMailboxClaimResponse> EventsDurableMailboxClaimAsync(EventsDurableMailboxClaimRequest req) => CallAsync<EventsDurableMailboxClaimResponse>(Ops.EventsDurableMailboxClaim, req);
+    public Task<EventsDurableMailboxClaimResponse> EventsDurableMailboxClaimAsync(EventsDurableMailboxClaimRequest request) => CallAsync<EventsDurableMailboxClaimResponse>(Ops.EventsDurableMailboxClaim, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.close'.</summary>
-    public EventsDurableMailboxCloseResponse EventsDurableMailboxClose(EventsDurableMailboxCloseRequest req) => Call<EventsDurableMailboxCloseResponse>(Ops.EventsDurableMailboxClose, req);
+    public EventsDurableMailboxCloseResponse EventsDurableMailboxClose(EventsDurableMailboxCloseRequest request) => Call<EventsDurableMailboxCloseResponse>(Ops.EventsDurableMailboxClose, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.close' on the thread pool.</summary>
-    public Task<EventsDurableMailboxCloseResponse> EventsDurableMailboxCloseAsync(EventsDurableMailboxCloseRequest req) => CallAsync<EventsDurableMailboxCloseResponse>(Ops.EventsDurableMailboxClose, req);
+    public Task<EventsDurableMailboxCloseResponse> EventsDurableMailboxCloseAsync(EventsDurableMailboxCloseRequest request) => CallAsync<EventsDurableMailboxCloseResponse>(Ops.EventsDurableMailboxClose, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.open'.</summary>
-    public EventsDurableMailboxOpenResponse EventsDurableMailboxOpen(EventsDurableMailboxOpenRequest req) => Call<EventsDurableMailboxOpenResponse>(Ops.EventsDurableMailboxOpen, req);
+    public EventsDurableMailboxOpenResponse EventsDurableMailboxOpen(EventsDurableMailboxOpenRequest request) => Call<EventsDurableMailboxOpenResponse>(Ops.EventsDurableMailboxOpen, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.open' on the thread pool.</summary>
-    public Task<EventsDurableMailboxOpenResponse> EventsDurableMailboxOpenAsync(EventsDurableMailboxOpenRequest req) => CallAsync<EventsDurableMailboxOpenResponse>(Ops.EventsDurableMailboxOpen, req);
+    public Task<EventsDurableMailboxOpenResponse> EventsDurableMailboxOpenAsync(EventsDurableMailboxOpenRequest request) => CallAsync<EventsDurableMailboxOpenResponse>(Ops.EventsDurableMailboxOpen, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.pop'.</summary>
-    public EventsDurableMailboxPopResponse EventsDurableMailboxPop(EventsDurableMailboxPopRequest req) => Call<EventsDurableMailboxPopResponse>(Ops.EventsDurableMailboxPop, req);
+    public EventsDurableMailboxPopResponse EventsDurableMailboxPop(EventsDurableMailboxPopRequest request) => Call<EventsDurableMailboxPopResponse>(Ops.EventsDurableMailboxPop, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.pop' on the thread pool.</summary>
-    public Task<EventsDurableMailboxPopResponse> EventsDurableMailboxPopAsync(EventsDurableMailboxPopRequest req) => CallAsync<EventsDurableMailboxPopResponse>(Ops.EventsDurableMailboxPop, req);
+    public Task<EventsDurableMailboxPopResponse> EventsDurableMailboxPopAsync(EventsDurableMailboxPopRequest request) => CallAsync<EventsDurableMailboxPopResponse>(Ops.EventsDurableMailboxPop, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.send'.</summary>
-    public EventsDurableMailboxSendResponse EventsDurableMailboxSend(EventsDurableMailboxSendRequest req) => Call<EventsDurableMailboxSendResponse>(Ops.EventsDurableMailboxSend, req);
+    public EventsDurableMailboxSendResponse EventsDurableMailboxSend(EventsDurableMailboxSendRequest request) => Call<EventsDurableMailboxSendResponse>(Ops.EventsDurableMailboxSend, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.send' on the thread pool.</summary>
-    public Task<EventsDurableMailboxSendResponse> EventsDurableMailboxSendAsync(EventsDurableMailboxSendRequest req) => CallAsync<EventsDurableMailboxSendResponse>(Ops.EventsDurableMailboxSend, req);
+    public Task<EventsDurableMailboxSendResponse> EventsDurableMailboxSendAsync(EventsDurableMailboxSendRequest request) => CallAsync<EventsDurableMailboxSendResponse>(Ops.EventsDurableMailboxSend, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.stats'.</summary>
-    public EventsDurableMailboxStatsResponse EventsDurableMailboxStats(EventsDurableMailboxStatsRequest req) => Call<EventsDurableMailboxStatsResponse>(Ops.EventsDurableMailboxStats, req);
+    public EventsDurableMailboxStatsResponse EventsDurableMailboxStats(EventsDurableMailboxStatsRequest request) => Call<EventsDurableMailboxStatsResponse>(Ops.EventsDurableMailboxStats, request);
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.stats' on the thread pool.</summary>
-    public Task<EventsDurableMailboxStatsResponse> EventsDurableMailboxStatsAsync(EventsDurableMailboxStatsRequest req) => CallAsync<EventsDurableMailboxStatsResponse>(Ops.EventsDurableMailboxStats, req);
+    public Task<EventsDurableMailboxStatsResponse> EventsDurableMailboxStatsAsync(EventsDurableMailboxStatsRequest request) => CallAsync<EventsDurableMailboxStatsResponse>(Ops.EventsDurableMailboxStats, request);
 
     /// <summary>Calls Rust operation 'events.failures'.</summary>
-    public EventsFailuresResponse EventsFailures(EventsFailuresRequest req) => Call<EventsFailuresResponse>(Ops.EventsFailures, req);
+    public EventsFailuresResponse EventsFailures(EventsFailuresRequest request) => Call<EventsFailuresResponse>(Ops.EventsFailures, request);
 
     /// <summary>Calls Rust operation 'events.failures' on the thread pool.</summary>
-    public Task<EventsFailuresResponse> EventsFailuresAsync(EventsFailuresRequest req) => CallAsync<EventsFailuresResponse>(Ops.EventsFailures, req);
+    public Task<EventsFailuresResponse> EventsFailuresAsync(EventsFailuresRequest request) => CallAsync<EventsFailuresResponse>(Ops.EventsFailures, request);
 
     /// <summary>Calls Rust operation 'events.history'.</summary>
-    public EventsHistoryResponse EventsHistory(EventsHistoryRequest req) => Call<EventsHistoryResponse>(Ops.EventsHistory, req);
+    public EventsHistoryResponse EventsHistory(EventsHistoryRequest request) => Call<EventsHistoryResponse>(Ops.EventsHistory, request);
 
     /// <summary>Calls Rust operation 'events.history' on the thread pool.</summary>
-    public Task<EventsHistoryResponse> EventsHistoryAsync(EventsHistoryRequest req) => CallAsync<EventsHistoryResponse>(Ops.EventsHistory, req);
+    public Task<EventsHistoryResponse> EventsHistoryAsync(EventsHistoryRequest request) => CallAsync<EventsHistoryResponse>(Ops.EventsHistory, request);
 
     /// <summary>Calls Rust operation 'events.inbox'.</summary>
-    public EventsInboxResponse EventsInbox(EventsInboxRequest req) => Call<EventsInboxResponse>(Ops.EventsInbox, req);
+    public EventsInboxResponse EventsInbox(EventsInboxRequest request) => Call<EventsInboxResponse>(Ops.EventsInbox, request);
 
     /// <summary>Calls Rust operation 'events.inbox' on the thread pool.</summary>
-    public Task<EventsInboxResponse> EventsInboxAsync(EventsInboxRequest req) => CallAsync<EventsInboxResponse>(Ops.EventsInbox, req);
+    public Task<EventsInboxResponse> EventsInboxAsync(EventsInboxRequest request) => CallAsync<EventsInboxResponse>(Ops.EventsInbox, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.create'.</summary>
-    public EventsMailboxCreateResponse EventsMailboxCreate(EventsMailboxCreateRequest? req = null) => Call<EventsMailboxCreateResponse>(Ops.EventsMailboxCreate, req ?? new EventsMailboxCreateRequest());
+    public EventsMailboxCreateResponse EventsMailboxCreate(EventsMailboxCreateRequest? request = null) => Call<EventsMailboxCreateResponse>(Ops.EventsMailboxCreate, request ?? new EventsMailboxCreateRequest());
 
     /// <summary>Calls Rust operation 'events.mailbox.create' on the thread pool.</summary>
-    public Task<EventsMailboxCreateResponse> EventsMailboxCreateAsync(EventsMailboxCreateRequest req) => CallAsync<EventsMailboxCreateResponse>(Ops.EventsMailboxCreate, req);
+    public Task<EventsMailboxCreateResponse> EventsMailboxCreateAsync(EventsMailboxCreateRequest? request = null) => CallAsync<EventsMailboxCreateResponse>(Ops.EventsMailboxCreate, request ?? new EventsMailboxCreateRequest());
 
     /// <summary>Calls Rust operation 'events.mailbox.delivery_gaps'.</summary>
-    public EventsMailboxDeliveryGapsResponse EventsMailboxDeliveryGaps(EventsMailboxDeliveryGapsRequest req) => Call<EventsMailboxDeliveryGapsResponse>(Ops.EventsMailboxDeliveryGaps, req);
+    public EventsMailboxDeliveryGapsResponse EventsMailboxDeliveryGaps(EventsMailboxDeliveryGapsRequest request) => Call<EventsMailboxDeliveryGapsResponse>(Ops.EventsMailboxDeliveryGaps, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.delivery_gaps' on the thread pool.</summary>
-    public Task<EventsMailboxDeliveryGapsResponse> EventsMailboxDeliveryGapsAsync(EventsMailboxDeliveryGapsRequest req) => CallAsync<EventsMailboxDeliveryGapsResponse>(Ops.EventsMailboxDeliveryGaps, req);
+    public Task<EventsMailboxDeliveryGapsResponse> EventsMailboxDeliveryGapsAsync(EventsMailboxDeliveryGapsRequest request) => CallAsync<EventsMailboxDeliveryGapsResponse>(Ops.EventsMailboxDeliveryGaps, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.pop'.</summary>
-    public EventsMailboxPopResponse EventsMailboxPop(EventsMailboxPopRequest req) => Call<EventsMailboxPopResponse>(Ops.EventsMailboxPop, req);
+    public EventsMailboxPopResponse EventsMailboxPop(EventsMailboxPopRequest request) => Call<EventsMailboxPopResponse>(Ops.EventsMailboxPop, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.pop' on the thread pool.</summary>
-    public Task<EventsMailboxPopResponse> EventsMailboxPopAsync(EventsMailboxPopRequest req) => CallAsync<EventsMailboxPopResponse>(Ops.EventsMailboxPop, req);
+    public Task<EventsMailboxPopResponse> EventsMailboxPopAsync(EventsMailboxPopRequest request) => CallAsync<EventsMailboxPopResponse>(Ops.EventsMailboxPop, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.send'.</summary>
-    public EventsMailboxSendResponse EventsMailboxSend(EventsMailboxSendRequest req) => Call<EventsMailboxSendResponse>(Ops.EventsMailboxSend, req);
+    public EventsMailboxSendResponse EventsMailboxSend(EventsMailboxSendRequest request) => Call<EventsMailboxSendResponse>(Ops.EventsMailboxSend, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.send' on the thread pool.</summary>
-    public Task<EventsMailboxSendResponse> EventsMailboxSendAsync(EventsMailboxSendRequest req) => CallAsync<EventsMailboxSendResponse>(Ops.EventsMailboxSend, req);
+    public Task<EventsMailboxSendResponse> EventsMailboxSendAsync(EventsMailboxSendRequest request) => CallAsync<EventsMailboxSendResponse>(Ops.EventsMailboxSend, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.stats'.</summary>
-    public EventsMailboxStatsResponse EventsMailboxStats(EventsMailboxStatsRequest req) => Call<EventsMailboxStatsResponse>(Ops.EventsMailboxStats, req);
+    public EventsMailboxStatsResponse EventsMailboxStats(EventsMailboxStatsRequest request) => Call<EventsMailboxStatsResponse>(Ops.EventsMailboxStats, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.stats' on the thread pool.</summary>
-    public Task<EventsMailboxStatsResponse> EventsMailboxStatsAsync(EventsMailboxStatsRequest req) => CallAsync<EventsMailboxStatsResponse>(Ops.EventsMailboxStats, req);
+    public Task<EventsMailboxStatsResponse> EventsMailboxStatsAsync(EventsMailboxStatsRequest request) => CallAsync<EventsMailboxStatsResponse>(Ops.EventsMailboxStats, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.telemetry_tags'.</summary>
-    public EventsMailboxTelemetryTagsResponse EventsMailboxTelemetryTags(EventsMailboxTelemetryTagsRequest req) => Call<EventsMailboxTelemetryTagsResponse>(Ops.EventsMailboxTelemetryTags, req);
+    public EventsMailboxTelemetryTagsResponse EventsMailboxTelemetryTags(EventsMailboxTelemetryTagsRequest request) => Call<EventsMailboxTelemetryTagsResponse>(Ops.EventsMailboxTelemetryTags, request);
 
     /// <summary>Calls Rust operation 'events.mailbox.telemetry_tags' on the thread pool.</summary>
-    public Task<EventsMailboxTelemetryTagsResponse> EventsMailboxTelemetryTagsAsync(EventsMailboxTelemetryTagsRequest req) => CallAsync<EventsMailboxTelemetryTagsResponse>(Ops.EventsMailboxTelemetryTags, req);
+    public Task<EventsMailboxTelemetryTagsResponse> EventsMailboxTelemetryTagsAsync(EventsMailboxTelemetryTagsRequest request) => CallAsync<EventsMailboxTelemetryTagsResponse>(Ops.EventsMailboxTelemetryTags, request);
 
     /// <summary>Calls Rust operation 'events.matches_topic'.</summary>
-    public EventsMatchesTopicResponse EventsMatchesTopic(EventsMatchesTopicRequest req) => Call<EventsMatchesTopicResponse>(Ops.EventsMatchesTopic, req);
+    public EventsMatchesTopicResponse EventsMatchesTopic(EventsMatchesTopicRequest request) => Call<EventsMatchesTopicResponse>(Ops.EventsMatchesTopic, request);
 
     /// <summary>Calls Rust operation 'events.matches_topic' on the thread pool.</summary>
-    public Task<EventsMatchesTopicResponse> EventsMatchesTopicAsync(EventsMatchesTopicRequest req) => CallAsync<EventsMatchesTopicResponse>(Ops.EventsMatchesTopic, req);
+    public Task<EventsMatchesTopicResponse> EventsMatchesTopicAsync(EventsMatchesTopicRequest request) => CallAsync<EventsMatchesTopicResponse>(Ops.EventsMatchesTopic, request);
 
     /// <summary>Calls Rust operation 'events.poll'.</summary>
-    public EventsPollResponse EventsPoll(EventsPollRequest req) => Call<EventsPollResponse>(Ops.EventsPoll, req);
+    public EventsPollResponse EventsPoll(EventsPollRequest request) => Call<EventsPollResponse>(Ops.EventsPoll, request);
 
-    /// <summary>Calls Rust operation 'events.poll' on the thread pool. Cancelling cancellationToken cancels the native token sent as cancellation_token (unless req sets one), so Rust ends the call with stream_cancelled.</summary>
-    public Task<EventsPollResponse> EventsPollAsync(EventsPollRequest req, CancellationToken cancellationToken = default) => Task.Run(() => req.CancellationToken is not null ? EventsPoll(req)
-        : WithTokenId(cancellationToken, id => EventsPoll(id == 0 ? req : req with { CancellationToken = (long)id })), CancellationToken.None);
+    /// <summary>Calls Rust operation 'events.poll' on the thread pool. Cancelling cancellationToken cancels the native token sent as cancellation_token (unless request sets one), so Rust ends the call with stream_cancelled.</summary>
+    public Task<EventsPollResponse> EventsPollAsync(EventsPollRequest request, CancellationToken cancellationToken = default) => Task.Run(() => request.CancellationToken is not null ? EventsPoll(request)
+        : WithTokenId(cancellationToken, id => EventsPoll(id == 0 ? request : request with { CancellationToken = (long)id })), CancellationToken.None);
 
     /// <summary>Calls Rust operation 'events.publish'.</summary>
-    public EventsPublishResponse EventsPublish(EventsPublishRequest req) => Call<EventsPublishResponse>(Ops.EventsPublish, req);
+    public EventsPublishResponse EventsPublish(EventsPublishRequest request) => Call<EventsPublishResponse>(Ops.EventsPublish, request);
 
     /// <summary>Calls Rust operation 'events.publish' on the thread pool.</summary>
-    public Task<EventsPublishResponse> EventsPublishAsync(EventsPublishRequest req) => CallAsync<EventsPublishResponse>(Ops.EventsPublish, req);
+    public Task<EventsPublishResponse> EventsPublishAsync(EventsPublishRequest request) => CallAsync<EventsPublishResponse>(Ops.EventsPublish, request);
 
     /// <summary>Calls Rust operation 'events.publish_batch'.</summary>
-    public EventsPublishBatchResponse EventsPublishBatch(EventsPublishBatchRequest req) => Call<EventsPublishBatchResponse>(Ops.EventsPublishBatch, req);
+    public EventsPublishBatchResponse EventsPublishBatch(EventsPublishBatchRequest request) => Call<EventsPublishBatchResponse>(Ops.EventsPublishBatch, request);
 
     /// <summary>Calls Rust operation 'events.publish_batch' on the thread pool.</summary>
-    public Task<EventsPublishBatchResponse> EventsPublishBatchAsync(EventsPublishBatchRequest req) => CallAsync<EventsPublishBatchResponse>(Ops.EventsPublishBatch, req);
+    public Task<EventsPublishBatchResponse> EventsPublishBatchAsync(EventsPublishBatchRequest request) => CallAsync<EventsPublishBatchResponse>(Ops.EventsPublishBatch, request);
 
     /// <summary>Calls Rust operation 'events.subscribe'.</summary>
-    public EventsSubscribeResponse EventsSubscribe(EventsSubscribeRequest req) => Call<EventsSubscribeResponse>(Ops.EventsSubscribe, req);
+    public EventsSubscribeResponse EventsSubscribe(EventsSubscribeRequest request) => Call<EventsSubscribeResponse>(Ops.EventsSubscribe, request);
 
     /// <summary>Calls Rust operation 'events.subscribe' on the thread pool.</summary>
-    public Task<EventsSubscribeResponse> EventsSubscribeAsync(EventsSubscribeRequest req) => CallAsync<EventsSubscribeResponse>(Ops.EventsSubscribe, req);
+    public Task<EventsSubscribeResponse> EventsSubscribeAsync(EventsSubscribeRequest request) => CallAsync<EventsSubscribeResponse>(Ops.EventsSubscribe, request);
 
     /// <summary>Calls Rust operation 'events.tool_action'.</summary>
-    public EventsToolActionResponse EventsToolAction(EventsToolActionRequest req) => Call<EventsToolActionResponse>(Ops.EventsToolAction, req);
+    public EventsToolActionResponse EventsToolAction(EventsToolActionRequest request) => Call<EventsToolActionResponse>(Ops.EventsToolAction, request);
 
     /// <summary>Calls Rust operation 'events.tool_action' on the thread pool.</summary>
-    public Task<EventsToolActionResponse> EventsToolActionAsync(EventsToolActionRequest req) => CallAsync<EventsToolActionResponse>(Ops.EventsToolAction, req);
+    public Task<EventsToolActionResponse> EventsToolActionAsync(EventsToolActionRequest request) => CallAsync<EventsToolActionResponse>(Ops.EventsToolAction, request);
 
     /// <summary>Calls Rust operation 'events.unsubscribe'.</summary>
-    public EventsUnsubscribeResponse EventsUnsubscribe(EventsUnsubscribeRequest req) => Call<EventsUnsubscribeResponse>(Ops.EventsUnsubscribe, req);
+    public EventsUnsubscribeResponse EventsUnsubscribe(EventsUnsubscribeRequest request) => Call<EventsUnsubscribeResponse>(Ops.EventsUnsubscribe, request);
 
     /// <summary>Calls Rust operation 'events.unsubscribe' on the thread pool.</summary>
-    public Task<EventsUnsubscribeResponse> EventsUnsubscribeAsync(EventsUnsubscribeRequest req) => CallAsync<EventsUnsubscribeResponse>(Ops.EventsUnsubscribe, req);
+    public Task<EventsUnsubscribeResponse> EventsUnsubscribeAsync(EventsUnsubscribeRequest request) => CallAsync<EventsUnsubscribeResponse>(Ops.EventsUnsubscribe, request);
 
     /// <summary>Calls Rust operation 'guardrail.check'.</summary>
-    public GuardrailCheckResponse GuardrailCheck(GuardrailCheckRequest req) => Call<GuardrailCheckResponse>(Ops.GuardrailCheck, req);
+    public GuardrailCheckResponse GuardrailCheck(GuardrailCheckRequest request) => Call<GuardrailCheckResponse>(Ops.GuardrailCheck, request);
 
     /// <summary>Calls Rust operation 'guardrail.check' on the thread pool.</summary>
-    public Task<GuardrailCheckResponse> GuardrailCheckAsync(GuardrailCheckRequest req) => CallAsync<GuardrailCheckResponse>(Ops.GuardrailCheck, req);
+    public Task<GuardrailCheckResponse> GuardrailCheckAsync(GuardrailCheckRequest request) => CallAsync<GuardrailCheckResponse>(Ops.GuardrailCheck, request);
 
     /// <summary>Calls Rust operation 'guardrail.check_all'.</summary>
-    public GuardrailCheckAllResponse GuardrailCheckAll(GuardrailCheckAllRequest req) => Call<GuardrailCheckAllResponse>(Ops.GuardrailCheckAll, req);
+    public GuardrailCheckAllResponse GuardrailCheckAll(GuardrailCheckAllRequest request) => Call<GuardrailCheckAllResponse>(Ops.GuardrailCheckAll, request);
 
     /// <summary>Calls Rust operation 'guardrail.check_all' on the thread pool.</summary>
-    public Task<GuardrailCheckAllResponse> GuardrailCheckAllAsync(GuardrailCheckAllRequest req) => CallAsync<GuardrailCheckAllResponse>(Ops.GuardrailCheckAll, req);
+    public Task<GuardrailCheckAllResponse> GuardrailCheckAllAsync(GuardrailCheckAllRequest request) => CallAsync<GuardrailCheckAllResponse>(Ops.GuardrailCheckAll, request);
 
     /// <summary>Calls Rust operation 'guardrail.create'.</summary>
-    public GuardrailCreateResponse GuardrailCreate(GuardrailCreateRequest? req = null) => Call<GuardrailCreateResponse>(Ops.GuardrailCreate, req ?? new GuardrailCreateRequest());
+    public GuardrailCreateResponse GuardrailCreate(GuardrailCreateRequest? request = null) => Call<GuardrailCreateResponse>(Ops.GuardrailCreate, request ?? new GuardrailCreateRequest());
 
     /// <summary>Calls Rust operation 'guardrail.create' on the thread pool.</summary>
-    public Task<GuardrailCreateResponse> GuardrailCreateAsync(GuardrailCreateRequest req) => CallAsync<GuardrailCreateResponse>(Ops.GuardrailCreate, req);
+    public Task<GuardrailCreateResponse> GuardrailCreateAsync(GuardrailCreateRequest? request = null) => CallAsync<GuardrailCreateResponse>(Ops.GuardrailCreate, request ?? new GuardrailCreateRequest());
 
     /// <summary>Calls Rust operation 'handle.close'.</summary>
-    public HandleCloseResponse HandleClose(HandleCloseRequest req) => Call<HandleCloseResponse>(Ops.HandleClose, req);
+    public HandleCloseResponse HandleClose(HandleCloseRequest request) => Call<HandleCloseResponse>(Ops.HandleClose, request);
 
     /// <summary>Calls Rust operation 'handle.close' on the thread pool.</summary>
-    public Task<HandleCloseResponse> HandleCloseAsync(HandleCloseRequest req) => CallAsync<HandleCloseResponse>(Ops.HandleClose, req);
+    public Task<HandleCloseResponse> HandleCloseAsync(HandleCloseRequest request) => CallAsync<HandleCloseResponse>(Ops.HandleClose, request);
 
     /// <summary>Calls Rust operation 'host.blocking_call_in_async_context'.</summary>
-    public HostBlockingCallInAsyncContextResponse HostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest req) => Call<HostBlockingCallInAsyncContextResponse>(Ops.HostBlockingCallInAsyncContext, req);
+    public HostBlockingCallInAsyncContextResponse HostBlockingCallInAsyncContext(HostBlockingCallInAsyncContextRequest request) => Call<HostBlockingCallInAsyncContextResponse>(Ops.HostBlockingCallInAsyncContext, request);
 
     /// <summary>Calls Rust operation 'host.blocking_call_in_async_context' on the thread pool.</summary>
-    public Task<HostBlockingCallInAsyncContextResponse> HostBlockingCallInAsyncContextAsync(HostBlockingCallInAsyncContextRequest req) => CallAsync<HostBlockingCallInAsyncContextResponse>(Ops.HostBlockingCallInAsyncContext, req);
+    public Task<HostBlockingCallInAsyncContextResponse> HostBlockingCallInAsyncContextAsync(HostBlockingCallInAsyncContextRequest request) => CallAsync<HostBlockingCallInAsyncContextResponse>(Ops.HostBlockingCallInAsyncContext, request);
+
+    /// <summary>Calls Rust operation 'host.handlers.add'.</summary>
+    public HostHandlersAddResponse HostHandlersAdd(HostHandlersAddRequest request) => Call<HostHandlersAddResponse>(Ops.HostHandlersAdd, request);
+
+    /// <summary>Calls Rust operation 'host.handlers.add' on the thread pool.</summary>
+    public Task<HostHandlersAddResponse> HostHandlersAddAsync(HostHandlersAddRequest request) => CallAsync<HostHandlersAddResponse>(Ops.HostHandlersAdd, request);
 
     /// <summary>Calls Rust operation 'http_server.address'.</summary>
-    public HttpServerAddressResponse HttpServerAddress(HttpServerAddressRequest req) => Call<HttpServerAddressResponse>(Ops.HttpServerAddress, req);
+    public HttpServerAddressResponse HttpServerAddress(HttpServerAddressRequest request) => Call<HttpServerAddressResponse>(Ops.HttpServerAddress, request);
 
     /// <summary>Calls Rust operation 'http_server.address' on the thread pool.</summary>
-    public Task<HttpServerAddressResponse> HttpServerAddressAsync(HttpServerAddressRequest req) => CallAsync<HttpServerAddressResponse>(Ops.HttpServerAddress, req);
+    public Task<HttpServerAddressResponse> HttpServerAddressAsync(HttpServerAddressRequest request) => CallAsync<HttpServerAddressResponse>(Ops.HttpServerAddress, request);
 
     /// <summary>Calls Rust operation 'http_server.start'.</summary>
-    public HttpServerStartResponse HttpServerStart(HttpServerStartRequest req) => Call<HttpServerStartResponse>(Ops.HttpServerStart, req);
+    public HttpServerStartResponse HttpServerStart(HttpServerStartRequest request) => Call<HttpServerStartResponse>(Ops.HttpServerStart, request);
 
     /// <summary>Calls Rust operation 'http_server.start' on the thread pool.</summary>
-    public Task<HttpServerStartResponse> HttpServerStartAsync(HttpServerStartRequest req) => CallAsync<HttpServerStartResponse>(Ops.HttpServerStart, req);
+    public Task<HttpServerStartResponse> HttpServerStartAsync(HttpServerStartRequest request) => CallAsync<HttpServerStartResponse>(Ops.HttpServerStart, request);
 
     /// <summary>Calls Rust operation 'http_server.stop'.</summary>
-    public HttpServerStopResponse HttpServerStop(HttpServerStopRequest req) => Call<HttpServerStopResponse>(Ops.HttpServerStop, req);
+    public HttpServerStopResponse HttpServerStop(HttpServerStopRequest request) => Call<HttpServerStopResponse>(Ops.HttpServerStop, request);
 
     /// <summary>Calls Rust operation 'http_server.stop' on the thread pool.</summary>
-    public Task<HttpServerStopResponse> HttpServerStopAsync(HttpServerStopRequest req) => CallAsync<HttpServerStopResponse>(Ops.HttpServerStop, req);
+    public Task<HttpServerStopResponse> HttpServerStopAsync(HttpServerStopRequest request) => CallAsync<HttpServerStopResponse>(Ops.HttpServerStop, request);
 
     /// <summary>Calls Rust operation 'id.generate'.</summary>
-    public IdGenerateResponse IdGenerate(IdGenerateRequest? req = null) => Call<IdGenerateResponse>(Ops.IdGenerate, req ?? new IdGenerateRequest());
+    public IdGenerateResponse IdGenerate(IdGenerateRequest? request = null) => Call<IdGenerateResponse>(Ops.IdGenerate, request ?? new IdGenerateRequest());
 
     /// <summary>Calls Rust operation 'id.generate' on the thread pool.</summary>
-    public Task<IdGenerateResponse> IdGenerateAsync(IdGenerateRequest req) => CallAsync<IdGenerateResponse>(Ops.IdGenerate, req);
+    public Task<IdGenerateResponse> IdGenerateAsync(IdGenerateRequest? request = null) => CallAsync<IdGenerateResponse>(Ops.IdGenerate, request ?? new IdGenerateRequest());
 
     /// <summary>Calls Rust operation 'mcp.client.catalog'.</summary>
-    public McpClientCatalogResponse McpClientCatalog(McpClientCatalogRequest req) => Call<McpClientCatalogResponse>(Ops.McpClientCatalog, req);
+    public McpClientCatalogResponse McpClientCatalog(McpClientCatalogRequest request) => Call<McpClientCatalogResponse>(Ops.McpClientCatalog, request);
 
     /// <summary>Calls Rust operation 'mcp.client.catalog' on the thread pool.</summary>
-    public Task<McpClientCatalogResponse> McpClientCatalogAsync(McpClientCatalogRequest req) => CallAsync<McpClientCatalogResponse>(Ops.McpClientCatalog, req);
+    public Task<McpClientCatalogResponse> McpClientCatalogAsync(McpClientCatalogRequest request) => CallAsync<McpClientCatalogResponse>(Ops.McpClientCatalog, request);
 
     /// <summary>Calls Rust operation 'mcp.client.catalog_continue'.</summary>
-    public McpClientCatalogContinueResponse McpClientCatalogContinue(McpClientCatalogContinueRequest req) => Call<McpClientCatalogContinueResponse>(Ops.McpClientCatalogContinue, req);
+    public McpClientCatalogContinueResponse McpClientCatalogContinue(McpClientCatalogContinueRequest request) => Call<McpClientCatalogContinueResponse>(Ops.McpClientCatalogContinue, request);
 
     /// <summary>Calls Rust operation 'mcp.client.catalog_continue' on the thread pool.</summary>
-    public Task<McpClientCatalogContinueResponse> McpClientCatalogContinueAsync(McpClientCatalogContinueRequest req) => CallAsync<McpClientCatalogContinueResponse>(Ops.McpClientCatalogContinue, req);
+    public Task<McpClientCatalogContinueResponse> McpClientCatalogContinueAsync(McpClientCatalogContinueRequest request) => CallAsync<McpClientCatalogContinueResponse>(Ops.McpClientCatalogContinue, request);
 
     /// <summary>Calls Rust operation 'mcp.client.catalog_page'.</summary>
-    public McpClientCatalogPageResponse McpClientCatalogPage(McpClientCatalogPageRequest req) => Call<McpClientCatalogPageResponse>(Ops.McpClientCatalogPage, req);
+    public McpClientCatalogPageResponse McpClientCatalogPage(McpClientCatalogPageRequest request) => Call<McpClientCatalogPageResponse>(Ops.McpClientCatalogPage, request);
 
     /// <summary>Calls Rust operation 'mcp.client.catalog_page' on the thread pool.</summary>
-    public Task<McpClientCatalogPageResponse> McpClientCatalogPageAsync(McpClientCatalogPageRequest req) => CallAsync<McpClientCatalogPageResponse>(Ops.McpClientCatalogPage, req);
+    public Task<McpClientCatalogPageResponse> McpClientCatalogPageAsync(McpClientCatalogPageRequest request) => CallAsync<McpClientCatalogPageResponse>(Ops.McpClientCatalogPage, request);
 
     /// <summary>Calls Rust operation 'mcp.client.notification'.</summary>
-    public McpClientNotificationResponse McpClientNotification(McpClientNotificationRequest req) => Call<McpClientNotificationResponse>(Ops.McpClientNotification, req);
+    public McpClientNotificationResponse McpClientNotification(McpClientNotificationRequest request) => Call<McpClientNotificationResponse>(Ops.McpClientNotification, request);
 
     /// <summary>Calls Rust operation 'mcp.client.notification' on the thread pool.</summary>
-    public Task<McpClientNotificationResponse> McpClientNotificationAsync(McpClientNotificationRequest req) => CallAsync<McpClientNotificationResponse>(Ops.McpClientNotification, req);
+    public Task<McpClientNotificationResponse> McpClientNotificationAsync(McpClientNotificationRequest request) => CallAsync<McpClientNotificationResponse>(Ops.McpClientNotification, request);
 
     /// <summary>Calls Rust operation 'mcp.client.request'.</summary>
-    public McpClientRequestResponse McpClientRequest(McpClientRequestRequest req) => Call<McpClientRequestResponse>(Ops.McpClientRequest, req);
+    public McpClientRequestResponse McpClientRequest(McpClientRequestRequest request) => Call<McpClientRequestResponse>(Ops.McpClientRequest, request);
 
     /// <summary>Calls Rust operation 'mcp.client.request' on the thread pool.</summary>
-    public Task<McpClientRequestResponse> McpClientRequestAsync(McpClientRequestRequest req) => CallAsync<McpClientRequestResponse>(Ops.McpClientRequest, req);
+    public Task<McpClientRequestResponse> McpClientRequestAsync(McpClientRequestRequest request) => CallAsync<McpClientRequestResponse>(Ops.McpClientRequest, request);
 
     /// <summary>Calls Rust operation 'mcp.client.result'.</summary>
-    public JsonElement McpClientResult(McpClientResultRequest req) => Call<JsonElement>(Ops.McpClientResult, req);
+    public JsonElement McpClientResult(McpClientResultRequest request) => Call<JsonElement>(Ops.McpClientResult, request);
 
     /// <summary>Calls Rust operation 'mcp.client.result' on the thread pool.</summary>
-    public Task<JsonElement> McpClientResultAsync(McpClientResultRequest req) => CallAsync<JsonElement>(Ops.McpClientResult, req);
+    public Task<JsonElement> McpClientResultAsync(McpClientResultRequest request) => CallAsync<JsonElement>(Ops.McpClientResult, request);
 
     /// <summary>Calls Rust operation 'mcp.client.route_response'.</summary>
-    public McpClientRouteResponseResponse McpClientRouteResponse(McpClientRouteResponseRequest req) => Call<McpClientRouteResponseResponse>(Ops.McpClientRouteResponse, req);
+    public McpClientRouteResponseResponse McpClientRouteResponse(McpClientRouteResponseRequest request) => Call<McpClientRouteResponseResponse>(Ops.McpClientRouteResponse, request);
 
     /// <summary>Calls Rust operation 'mcp.client.route_response' on the thread pool.</summary>
-    public Task<McpClientRouteResponseResponse> McpClientRouteResponseAsync(McpClientRouteResponseRequest req) => CallAsync<McpClientRouteResponseResponse>(Ops.McpClientRouteResponse, req);
+    public Task<McpClientRouteResponseResponse> McpClientRouteResponseAsync(McpClientRouteResponseRequest request) => CallAsync<McpClientRouteResponseResponse>(Ops.McpClientRouteResponse, request);
 
     /// <summary>Calls Rust operation 'mcp.client.tool_text'.</summary>
-    public McpClientToolTextResponse McpClientToolText(McpClientToolTextRequest req) => Call<McpClientToolTextResponse>(Ops.McpClientToolText, req);
+    public McpClientToolTextResponse McpClientToolText(McpClientToolTextRequest request) => Call<McpClientToolTextResponse>(Ops.McpClientToolText, request);
 
     /// <summary>Calls Rust operation 'mcp.client.tool_text' on the thread pool.</summary>
-    public Task<McpClientToolTextResponse> McpClientToolTextAsync(McpClientToolTextRequest req) => CallAsync<McpClientToolTextResponse>(Ops.McpClientToolText, req);
+    public Task<McpClientToolTextResponse> McpClientToolTextAsync(McpClientToolTextRequest request) => CallAsync<McpClientToolTextResponse>(Ops.McpClientToolText, request);
 
     /// <summary>Calls Rust operation 'mcp.client.tools'.</summary>
-    public McpClientToolsResponse McpClientTools(McpClientToolsRequest req) => Call<McpClientToolsResponse>(Ops.McpClientTools, req);
+    public McpClientToolsResponse McpClientTools(McpClientToolsRequest request) => Call<McpClientToolsResponse>(Ops.McpClientTools, request);
 
     /// <summary>Calls Rust operation 'mcp.client.tools' on the thread pool.</summary>
-    public Task<McpClientToolsResponse> McpClientToolsAsync(McpClientToolsRequest req) => CallAsync<McpClientToolsResponse>(Ops.McpClientTools, req);
+    public Task<McpClientToolsResponse> McpClientToolsAsync(McpClientToolsRequest request) => CallAsync<McpClientToolsResponse>(Ops.McpClientTools, request);
 
     /// <summary>Calls Rust operation 'mcp.server.complete_result'.</summary>
-    public McpServerCompleteResultResponse McpServerCompleteResult(McpServerCompleteResultRequest req) => Call<McpServerCompleteResultResponse>(Ops.McpServerCompleteResult, req);
+    public McpServerCompleteResultResponse McpServerCompleteResult(McpServerCompleteResultRequest request) => Call<McpServerCompleteResultResponse>(Ops.McpServerCompleteResult, request);
 
     /// <summary>Calls Rust operation 'mcp.server.complete_result' on the thread pool.</summary>
-    public Task<McpServerCompleteResultResponse> McpServerCompleteResultAsync(McpServerCompleteResultRequest req) => CallAsync<McpServerCompleteResultResponse>(Ops.McpServerCompleteResult, req);
+    public Task<McpServerCompleteResultResponse> McpServerCompleteResultAsync(McpServerCompleteResultRequest request) => CallAsync<McpServerCompleteResultResponse>(Ops.McpServerCompleteResult, request);
 
     /// <summary>Calls Rust operation 'mcp.server.complete_tool'.</summary>
-    public McpServerCompleteToolResponse McpServerCompleteTool(McpServerCompleteToolRequest req) => Call<McpServerCompleteToolResponse>(Ops.McpServerCompleteTool, req);
+    public McpServerCompleteToolResponse McpServerCompleteTool(McpServerCompleteToolRequest request) => Call<McpServerCompleteToolResponse>(Ops.McpServerCompleteTool, request);
 
     /// <summary>Calls Rust operation 'mcp.server.complete_tool' on the thread pool.</summary>
-    public Task<McpServerCompleteToolResponse> McpServerCompleteToolAsync(McpServerCompleteToolRequest req) => CallAsync<McpServerCompleteToolResponse>(Ops.McpServerCompleteTool, req);
+    public Task<McpServerCompleteToolResponse> McpServerCompleteToolAsync(McpServerCompleteToolRequest request) => CallAsync<McpServerCompleteToolResponse>(Ops.McpServerCompleteTool, request);
 
     /// <summary>Calls Rust operation 'mcp.server.dispatch'.</summary>
-    public McpServerDispatchResponse McpServerDispatch(McpServerDispatchRequest req) => Call<McpServerDispatchResponse>(Ops.McpServerDispatch, req);
+    public McpServerDispatchResponse McpServerDispatch(McpServerDispatchRequest request) => Call<McpServerDispatchResponse>(Ops.McpServerDispatch, request);
 
     /// <summary>Calls Rust operation 'mcp.server.dispatch' on the thread pool.</summary>
-    public Task<McpServerDispatchResponse> McpServerDispatchAsync(McpServerDispatchRequest req) => CallAsync<McpServerDispatchResponse>(Ops.McpServerDispatch, req);
+    public Task<McpServerDispatchResponse> McpServerDispatchAsync(McpServerDispatchRequest request) => CallAsync<McpServerDispatchResponse>(Ops.McpServerDispatch, request);
 
     /// <summary>Calls Rust operation 'mcp.server.error'.</summary>
-    public McpServerErrorResponse McpServerError(McpServerErrorRequest req) => Call<McpServerErrorResponse>(Ops.McpServerError, req);
+    public McpServerErrorResponse McpServerError(McpServerErrorRequest request) => Call<McpServerErrorResponse>(Ops.McpServerError, request);
 
     /// <summary>Calls Rust operation 'mcp.server.error' on the thread pool.</summary>
-    public Task<McpServerErrorResponse> McpServerErrorAsync(McpServerErrorRequest req) => CallAsync<McpServerErrorResponse>(Ops.McpServerError, req);
+    public Task<McpServerErrorResponse> McpServerErrorAsync(McpServerErrorRequest request) => CallAsync<McpServerErrorResponse>(Ops.McpServerError, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.agent_tools'.</summary>
-    public McpTransportAgentToolsResponse McpTransportAgentTools(McpTransportAgentToolsRequest req) => Call<McpTransportAgentToolsResponse>(Ops.McpTransportAgentTools, req);
+    public McpTransportAgentToolsResponse McpTransportAgentTools(McpTransportAgentToolsRequest request) => Call<McpTransportAgentToolsResponse>(Ops.McpTransportAgentTools, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.agent_tools' on the thread pool.</summary>
-    public Task<McpTransportAgentToolsResponse> McpTransportAgentToolsAsync(McpTransportAgentToolsRequest req) => CallAsync<McpTransportAgentToolsResponse>(Ops.McpTransportAgentTools, req);
+    public Task<McpTransportAgentToolsResponse> McpTransportAgentToolsAsync(McpTransportAgentToolsRequest request) => CallAsync<McpTransportAgentToolsResponse>(Ops.McpTransportAgentTools, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.call'.</summary>
-    public McpTransportCallResponse McpTransportCall(McpTransportCallRequest req) => Call<McpTransportCallResponse>(Ops.McpTransportCall, req);
+    public McpTransportCallResponse McpTransportCall(McpTransportCallRequest request) => Call<McpTransportCallResponse>(Ops.McpTransportCall, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.call' on the thread pool.</summary>
-    public Task<McpTransportCallResponse> McpTransportCallAsync(McpTransportCallRequest req) => CallAsync<McpTransportCallResponse>(Ops.McpTransportCall, req);
+    public Task<McpTransportCallResponse> McpTransportCallAsync(McpTransportCallRequest request) => CallAsync<McpTransportCallResponse>(Ops.McpTransportCall, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.call_tool'.</summary>
-    public McpTransportCallToolResponse McpTransportCallTool(McpTransportCallToolRequest req) => Call<McpTransportCallToolResponse>(Ops.McpTransportCallTool, req);
+    public McpTransportCallToolResponse McpTransportCallTool(McpTransportCallToolRequest request) => Call<McpTransportCallToolResponse>(Ops.McpTransportCallTool, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.call_tool' on the thread pool.</summary>
-    public Task<McpTransportCallToolResponse> McpTransportCallToolAsync(McpTransportCallToolRequest req) => CallAsync<McpTransportCallToolResponse>(Ops.McpTransportCallTool, req);
+    public Task<McpTransportCallToolResponse> McpTransportCallToolAsync(McpTransportCallToolRequest request) => CallAsync<McpTransportCallToolResponse>(Ops.McpTransportCallTool, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.close'.</summary>
-    public McpTransportCloseResponse McpTransportClose(McpTransportCloseRequest req) => Call<McpTransportCloseResponse>(Ops.McpTransportClose, req);
+    public McpTransportCloseResponse McpTransportClose(McpTransportCloseRequest request) => Call<McpTransportCloseResponse>(Ops.McpTransportClose, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.close' on the thread pool.</summary>
-    public Task<McpTransportCloseResponse> McpTransportCloseAsync(McpTransportCloseRequest req) => CallAsync<McpTransportCloseResponse>(Ops.McpTransportClose, req);
+    public Task<McpTransportCloseResponse> McpTransportCloseAsync(McpTransportCloseRequest request) => CallAsync<McpTransportCloseResponse>(Ops.McpTransportClose, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.get_prompt'.</summary>
-    public McpTransportGetPromptResponse McpTransportGetPrompt(McpTransportGetPromptRequest req) => Call<McpTransportGetPromptResponse>(Ops.McpTransportGetPrompt, req);
+    public McpTransportGetPromptResponse McpTransportGetPrompt(McpTransportGetPromptRequest request) => Call<McpTransportGetPromptResponse>(Ops.McpTransportGetPrompt, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.get_prompt' on the thread pool.</summary>
-    public Task<McpTransportGetPromptResponse> McpTransportGetPromptAsync(McpTransportGetPromptRequest req) => CallAsync<McpTransportGetPromptResponse>(Ops.McpTransportGetPrompt, req);
+    public Task<McpTransportGetPromptResponse> McpTransportGetPromptAsync(McpTransportGetPromptRequest request) => CallAsync<McpTransportGetPromptResponse>(Ops.McpTransportGetPrompt, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.list_prompts'.</summary>
-    public McpTransportListPromptsResponse McpTransportListPrompts(McpTransportListPromptsRequest req) => Call<McpTransportListPromptsResponse>(Ops.McpTransportListPrompts, req);
+    public McpTransportListPromptsResponse McpTransportListPrompts(McpTransportListPromptsRequest request) => Call<McpTransportListPromptsResponse>(Ops.McpTransportListPrompts, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.list_prompts' on the thread pool.</summary>
-    public Task<McpTransportListPromptsResponse> McpTransportListPromptsAsync(McpTransportListPromptsRequest req) => CallAsync<McpTransportListPromptsResponse>(Ops.McpTransportListPrompts, req);
+    public Task<McpTransportListPromptsResponse> McpTransportListPromptsAsync(McpTransportListPromptsRequest request) => CallAsync<McpTransportListPromptsResponse>(Ops.McpTransportListPrompts, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.list_resources'.</summary>
-    public McpTransportListResourcesResponse McpTransportListResources(McpTransportListResourcesRequest req) => Call<McpTransportListResourcesResponse>(Ops.McpTransportListResources, req);
+    public McpTransportListResourcesResponse McpTransportListResources(McpTransportListResourcesRequest request) => Call<McpTransportListResourcesResponse>(Ops.McpTransportListResources, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.list_resources' on the thread pool.</summary>
-    public Task<McpTransportListResourcesResponse> McpTransportListResourcesAsync(McpTransportListResourcesRequest req) => CallAsync<McpTransportListResourcesResponse>(Ops.McpTransportListResources, req);
+    public Task<McpTransportListResourcesResponse> McpTransportListResourcesAsync(McpTransportListResourcesRequest request) => CallAsync<McpTransportListResourcesResponse>(Ops.McpTransportListResources, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.list_tools'.</summary>
-    public McpTransportListToolsResponse McpTransportListTools(McpTransportListToolsRequest req) => Call<McpTransportListToolsResponse>(Ops.McpTransportListTools, req);
+    public McpTransportListToolsResponse McpTransportListTools(McpTransportListToolsRequest request) => Call<McpTransportListToolsResponse>(Ops.McpTransportListTools, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.list_tools' on the thread pool.</summary>
-    public Task<McpTransportListToolsResponse> McpTransportListToolsAsync(McpTransportListToolsRequest req) => CallAsync<McpTransportListToolsResponse>(Ops.McpTransportListTools, req);
+    public Task<McpTransportListToolsResponse> McpTransportListToolsAsync(McpTransportListToolsRequest request) => CallAsync<McpTransportListToolsResponse>(Ops.McpTransportListTools, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.notify'.</summary>
-    public McpTransportNotifyResponse McpTransportNotify(McpTransportNotifyRequest req) => Call<McpTransportNotifyResponse>(Ops.McpTransportNotify, req);
+    public McpTransportNotifyResponse McpTransportNotify(McpTransportNotifyRequest request) => Call<McpTransportNotifyResponse>(Ops.McpTransportNotify, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.notify' on the thread pool.</summary>
-    public Task<McpTransportNotifyResponse> McpTransportNotifyAsync(McpTransportNotifyRequest req) => CallAsync<McpTransportNotifyResponse>(Ops.McpTransportNotify, req);
+    public Task<McpTransportNotifyResponse> McpTransportNotifyAsync(McpTransportNotifyRequest request) => CallAsync<McpTransportNotifyResponse>(Ops.McpTransportNotify, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.read_resource'.</summary>
-    public McpTransportReadResourceResponse McpTransportReadResource(McpTransportReadResourceRequest req) => Call<McpTransportReadResourceResponse>(Ops.McpTransportReadResource, req);
+    public McpTransportReadResourceResponse McpTransportReadResource(McpTransportReadResourceRequest request) => Call<McpTransportReadResourceResponse>(Ops.McpTransportReadResource, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.read_resource' on the thread pool.</summary>
-    public Task<McpTransportReadResourceResponse> McpTransportReadResourceAsync(McpTransportReadResourceRequest req) => CallAsync<McpTransportReadResourceResponse>(Ops.McpTransportReadResource, req);
+    public Task<McpTransportReadResourceResponse> McpTransportReadResourceAsync(McpTransportReadResourceRequest request) => CallAsync<McpTransportReadResourceResponse>(Ops.McpTransportReadResource, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.request'.</summary>
-    public McpTransportRequestResponse McpTransportRequest(McpTransportRequestRequest req) => Call<McpTransportRequestResponse>(Ops.McpTransportRequest, req);
+    public McpTransportRequestResponse McpTransportRequest(McpTransportRequestRequest request) => Call<McpTransportRequestResponse>(Ops.McpTransportRequest, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.request' on the thread pool.</summary>
-    public Task<McpTransportRequestResponse> McpTransportRequestAsync(McpTransportRequestRequest req) => CallAsync<McpTransportRequestResponse>(Ops.McpTransportRequest, req);
+    public Task<McpTransportRequestResponse> McpTransportRequestAsync(McpTransportRequestRequest request) => CallAsync<McpTransportRequestResponse>(Ops.McpTransportRequest, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.start'.</summary>
-    public McpTransportStartResponse McpTransportStart(McpTransportStartRequest? req = null) => Call<McpTransportStartResponse>(Ops.McpTransportStart, req ?? new McpTransportStartRequest());
+    public McpTransportStartResponse McpTransportStart(McpTransportStartRequest? request = null) => Call<McpTransportStartResponse>(Ops.McpTransportStart, request ?? new McpTransportStartRequest());
 
     /// <summary>Calls Rust operation 'mcp.transport.start' on the thread pool.</summary>
-    public Task<McpTransportStartResponse> McpTransportStartAsync(McpTransportStartRequest req) => CallAsync<McpTransportStartResponse>(Ops.McpTransportStart, req);
+    public Task<McpTransportStartResponse> McpTransportStartAsync(McpTransportStartRequest? request = null) => CallAsync<McpTransportStartResponse>(Ops.McpTransportStart, request ?? new McpTransportStartRequest());
 
     /// <summary>Calls Rust operation 'mcp.transport.start_http'.</summary>
-    public McpTransportStartHttpResponse McpTransportStartHttp(McpTransportStartHttpRequest req) => Call<McpTransportStartHttpResponse>(Ops.McpTransportStartHttp, req);
+    public McpTransportStartHttpResponse McpTransportStartHttp(McpTransportStartHttpRequest request) => Call<McpTransportStartHttpResponse>(Ops.McpTransportStartHttp, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.start_http' on the thread pool.</summary>
-    public Task<McpTransportStartHttpResponse> McpTransportStartHttpAsync(McpTransportStartHttpRequest req) => CallAsync<McpTransportStartHttpResponse>(Ops.McpTransportStartHttp, req);
+    public Task<McpTransportStartHttpResponse> McpTransportStartHttpAsync(McpTransportStartHttpRequest request) => CallAsync<McpTransportStartHttpResponse>(Ops.McpTransportStartHttp, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.start_stdio'.</summary>
-    public McpTransportStartStdioResponse McpTransportStartStdio(McpTransportStartStdioRequest req) => Call<McpTransportStartStdioResponse>(Ops.McpTransportStartStdio, req);
+    public McpTransportStartStdioResponse McpTransportStartStdio(McpTransportStartStdioRequest request) => Call<McpTransportStartStdioResponse>(Ops.McpTransportStartStdio, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.start_stdio' on the thread pool.</summary>
-    public Task<McpTransportStartStdioResponse> McpTransportStartStdioAsync(McpTransportStartStdioRequest req) => CallAsync<McpTransportStartStdioResponse>(Ops.McpTransportStartStdio, req);
+    public Task<McpTransportStartStdioResponse> McpTransportStartStdioAsync(McpTransportStartStdioRequest request) => CallAsync<McpTransportStartStdioResponse>(Ops.McpTransportStartStdio, request);
 
     /// <summary>Calls Rust operation 'memory.agent_tools'.</summary>
-    public MemoryAgentToolsResponse MemoryAgentTools(MemoryAgentToolsRequest req) => Call<MemoryAgentToolsResponse>(Ops.MemoryAgentTools, req);
+    public MemoryAgentToolsResponse MemoryAgentTools(MemoryAgentToolsRequest request) => Call<MemoryAgentToolsResponse>(Ops.MemoryAgentTools, request);
 
     /// <summary>Calls Rust operation 'memory.agent_tools' on the thread pool.</summary>
-    public Task<MemoryAgentToolsResponse> MemoryAgentToolsAsync(MemoryAgentToolsRequest req) => CallAsync<MemoryAgentToolsResponse>(Ops.MemoryAgentTools, req);
+    public Task<MemoryAgentToolsResponse> MemoryAgentToolsAsync(MemoryAgentToolsRequest request) => CallAsync<MemoryAgentToolsResponse>(Ops.MemoryAgentTools, request);
 
     /// <summary>Calls Rust operation 'memory.clear'.</summary>
-    public MemoryClearResponse MemoryClear(MemoryClearRequest req) => Call<MemoryClearResponse>(Ops.MemoryClear, req);
+    public MemoryClearResponse MemoryClear(MemoryClearRequest request) => Call<MemoryClearResponse>(Ops.MemoryClear, request);
 
     /// <summary>Calls Rust operation 'memory.clear' on the thread pool.</summary>
-    public Task<MemoryClearResponse> MemoryClearAsync(MemoryClearRequest req) => CallAsync<MemoryClearResponse>(Ops.MemoryClear, req);
+    public Task<MemoryClearResponse> MemoryClearAsync(MemoryClearRequest request) => CallAsync<MemoryClearResponse>(Ops.MemoryClear, request);
 
     /// <summary>Calls Rust operation 'memory.create'.</summary>
-    public MemoryCreateResponse MemoryCreate(MemoryCreateRequest? req = null) => Call<MemoryCreateResponse>(Ops.MemoryCreate, req ?? new MemoryCreateRequest());
+    public MemoryCreateResponse MemoryCreate(MemoryCreateRequest? request = null) => Call<MemoryCreateResponse>(Ops.MemoryCreate, request ?? new MemoryCreateRequest());
 
     /// <summary>Calls Rust operation 'memory.create' on the thread pool.</summary>
-    public Task<MemoryCreateResponse> MemoryCreateAsync(MemoryCreateRequest req) => CallAsync<MemoryCreateResponse>(Ops.MemoryCreate, req);
+    public Task<MemoryCreateResponse> MemoryCreateAsync(MemoryCreateRequest? request = null) => CallAsync<MemoryCreateResponse>(Ops.MemoryCreate, request ?? new MemoryCreateRequest());
 
     /// <summary>Calls Rust operation 'memory.get'.</summary>
-    public MemoryGetResponse MemoryGet(MemoryGetRequest req) => Call<MemoryGetResponse>(Ops.MemoryGet, req);
+    public MemoryGetResponse MemoryGet(MemoryGetRequest request) => Call<MemoryGetResponse>(Ops.MemoryGet, request);
 
     /// <summary>Calls Rust operation 'memory.get' on the thread pool.</summary>
-    public Task<MemoryGetResponse> MemoryGetAsync(MemoryGetRequest req) => CallAsync<MemoryGetResponse>(Ops.MemoryGet, req);
+    public Task<MemoryGetResponse> MemoryGetAsync(MemoryGetRequest request) => CallAsync<MemoryGetResponse>(Ops.MemoryGet, request);
 
     /// <summary>Calls Rust operation 'memory.prompt'.</summary>
-    public MemoryPromptResponse MemoryPrompt(MemoryPromptRequest req) => Call<MemoryPromptResponse>(Ops.MemoryPrompt, req);
+    public MemoryPromptResponse MemoryPrompt(MemoryPromptRequest request) => Call<MemoryPromptResponse>(Ops.MemoryPrompt, request);
 
     /// <summary>Calls Rust operation 'memory.prompt' on the thread pool.</summary>
-    public Task<MemoryPromptResponse> MemoryPromptAsync(MemoryPromptRequest req) => CallAsync<MemoryPromptResponse>(Ops.MemoryPrompt, req);
+    public Task<MemoryPromptResponse> MemoryPromptAsync(MemoryPromptRequest request) => CallAsync<MemoryPromptResponse>(Ops.MemoryPrompt, request);
 
     /// <summary>Calls Rust operation 'memory.recall'.</summary>
-    public MemoryRecallResponse MemoryRecall(MemoryRecallRequest req) => Call<MemoryRecallResponse>(Ops.MemoryRecall, req);
+    public MemoryRecallResponse MemoryRecall(MemoryRecallRequest request) => Call<MemoryRecallResponse>(Ops.MemoryRecall, request);
 
     /// <summary>Calls Rust operation 'memory.recall' on the thread pool.</summary>
-    public Task<MemoryRecallResponse> MemoryRecallAsync(MemoryRecallRequest req) => CallAsync<MemoryRecallResponse>(Ops.MemoryRecall, req);
+    public Task<MemoryRecallResponse> MemoryRecallAsync(MemoryRecallRequest request) => CallAsync<MemoryRecallResponse>(Ops.MemoryRecall, request);
 
     /// <summary>Calls Rust operation 'memory.search'.</summary>
-    public MemorySearchResponse MemorySearch(MemorySearchRequest req) => Call<MemorySearchResponse>(Ops.MemorySearch, req);
+    public MemorySearchResponse MemorySearch(MemorySearchRequest request) => Call<MemorySearchResponse>(Ops.MemorySearch, request);
 
     /// <summary>Calls Rust operation 'memory.search' on the thread pool.</summary>
-    public Task<MemorySearchResponse> MemorySearchAsync(MemorySearchRequest req) => CallAsync<MemorySearchResponse>(Ops.MemorySearch, req);
+    public Task<MemorySearchResponse> MemorySearchAsync(MemorySearchRequest request) => CallAsync<MemorySearchResponse>(Ops.MemorySearch, request);
 
     /// <summary>Calls Rust operation 'memory.store'.</summary>
-    public MemoryStoreResponse MemoryStore(MemoryStoreRequest req) => Call<MemoryStoreResponse>(Ops.MemoryStore, req);
+    public MemoryStoreResponse MemoryStore(MemoryStoreRequest request) => Call<MemoryStoreResponse>(Ops.MemoryStore, request);
 
     /// <summary>Calls Rust operation 'memory.store' on the thread pool.</summary>
-    public Task<MemoryStoreResponse> MemoryStoreAsync(MemoryStoreRequest req) => CallAsync<MemoryStoreResponse>(Ops.MemoryStore, req);
+    public Task<MemoryStoreResponse> MemoryStoreAsync(MemoryStoreRequest request) => CallAsync<MemoryStoreResponse>(Ops.MemoryStore, request);
 
     /// <summary>Calls Rust operation 'metrics.create'.</summary>
-    public MetricsCreateResponse MetricsCreate(MetricsCreateRequest? req = null) => Call<MetricsCreateResponse>(Ops.MetricsCreate, req ?? new MetricsCreateRequest());
+    public MetricsCreateResponse MetricsCreate(MetricsCreateRequest? request = null) => Call<MetricsCreateResponse>(Ops.MetricsCreate, request ?? new MetricsCreateRequest());
 
     /// <summary>Calls Rust operation 'metrics.create' on the thread pool.</summary>
-    public Task<MetricsCreateResponse> MetricsCreateAsync(MetricsCreateRequest req) => CallAsync<MetricsCreateResponse>(Ops.MetricsCreate, req);
+    public Task<MetricsCreateResponse> MetricsCreateAsync(MetricsCreateRequest? request = null) => CallAsync<MetricsCreateResponse>(Ops.MetricsCreate, request ?? new MetricsCreateRequest());
 
     /// <summary>Calls Rust operation 'metrics.observer'.</summary>
-    public MetricsObserverResponse MetricsObserver(MetricsObserverRequest req) => Call<MetricsObserverResponse>(Ops.MetricsObserver, req);
+    public MetricsObserverResponse MetricsObserver(MetricsObserverRequest request) => Call<MetricsObserverResponse>(Ops.MetricsObserver, request);
 
     /// <summary>Calls Rust operation 'metrics.observer' on the thread pool.</summary>
-    public Task<MetricsObserverResponse> MetricsObserverAsync(MetricsObserverRequest req) => CallAsync<MetricsObserverResponse>(Ops.MetricsObserver, req);
+    public Task<MetricsObserverResponse> MetricsObserverAsync(MetricsObserverRequest request) => CallAsync<MetricsObserverResponse>(Ops.MetricsObserver, request);
 
     /// <summary>Calls Rust operation 'metrics.on_lifecycle'.</summary>
-    public MetricsOnLifecycleResponse MetricsOnLifecycle(MetricsOnLifecycleRequest req) => Call<MetricsOnLifecycleResponse>(Ops.MetricsOnLifecycle, req);
+    public MetricsOnLifecycleResponse MetricsOnLifecycle(MetricsOnLifecycleRequest request) => Call<MetricsOnLifecycleResponse>(Ops.MetricsOnLifecycle, request);
 
     /// <summary>Calls Rust operation 'metrics.on_lifecycle' on the thread pool.</summary>
-    public Task<MetricsOnLifecycleResponse> MetricsOnLifecycleAsync(MetricsOnLifecycleRequest req) => CallAsync<MetricsOnLifecycleResponse>(Ops.MetricsOnLifecycle, req);
+    public Task<MetricsOnLifecycleResponse> MetricsOnLifecycleAsync(MetricsOnLifecycleRequest request) => CallAsync<MetricsOnLifecycleResponse>(Ops.MetricsOnLifecycle, request);
 
     /// <summary>Calls Rust operation 'metrics.record_call'.</summary>
-    public MetricsRecordCallResponse MetricsRecordCall(MetricsRecordCallRequest req) => Call<MetricsRecordCallResponse>(Ops.MetricsRecordCall, req);
+    public MetricsRecordCallResponse MetricsRecordCall(MetricsRecordCallRequest request) => Call<MetricsRecordCallResponse>(Ops.MetricsRecordCall, request);
 
     /// <summary>Calls Rust operation 'metrics.record_call' on the thread pool.</summary>
-    public Task<MetricsRecordCallResponse> MetricsRecordCallAsync(MetricsRecordCallRequest req) => CallAsync<MetricsRecordCallResponse>(Ops.MetricsRecordCall, req);
+    public Task<MetricsRecordCallResponse> MetricsRecordCallAsync(MetricsRecordCallRequest request) => CallAsync<MetricsRecordCallResponse>(Ops.MetricsRecordCall, request);
 
     /// <summary>Calls Rust operation 'metrics.record_error'.</summary>
-    public MetricsRecordErrorResponse MetricsRecordError(MetricsRecordErrorRequest req) => Call<MetricsRecordErrorResponse>(Ops.MetricsRecordError, req);
+    public MetricsRecordErrorResponse MetricsRecordError(MetricsRecordErrorRequest request) => Call<MetricsRecordErrorResponse>(Ops.MetricsRecordError, request);
 
     /// <summary>Calls Rust operation 'metrics.record_error' on the thread pool.</summary>
-    public Task<MetricsRecordErrorResponse> MetricsRecordErrorAsync(MetricsRecordErrorRequest req) => CallAsync<MetricsRecordErrorResponse>(Ops.MetricsRecordError, req);
+    public Task<MetricsRecordErrorResponse> MetricsRecordErrorAsync(MetricsRecordErrorRequest request) => CallAsync<MetricsRecordErrorResponse>(Ops.MetricsRecordError, request);
 
     /// <summary>Calls Rust operation 'metrics.snapshot'.</summary>
-    public MetricsSnapshotResponse MetricsSnapshot(MetricsSnapshotRequest req) => Call<MetricsSnapshotResponse>(Ops.MetricsSnapshot, req);
+    public MetricsSnapshotResponse MetricsSnapshot(MetricsSnapshotRequest request) => Call<MetricsSnapshotResponse>(Ops.MetricsSnapshot, request);
 
     /// <summary>Calls Rust operation 'metrics.snapshot' on the thread pool.</summary>
-    public Task<MetricsSnapshotResponse> MetricsSnapshotAsync(MetricsSnapshotRequest req) => CallAsync<MetricsSnapshotResponse>(Ops.MetricsSnapshot, req);
+    public Task<MetricsSnapshotResponse> MetricsSnapshotAsync(MetricsSnapshotRequest request) => CallAsync<MetricsSnapshotResponse>(Ops.MetricsSnapshot, request);
 
     /// <summary>Calls Rust operation 'model.cacheable_text'.</summary>
-    public ModelCacheableTextResponse ModelCacheableText(ModelCacheableTextRequest req) => Call<ModelCacheableTextResponse>(Ops.ModelCacheableText, req);
+    public ModelCacheableTextResponse ModelCacheableText(ModelCacheableTextRequest request) => Call<ModelCacheableTextResponse>(Ops.ModelCacheableText, request);
 
     /// <summary>Calls Rust operation 'model.cacheable_text' on the thread pool.</summary>
-    public Task<ModelCacheableTextResponse> ModelCacheableTextAsync(ModelCacheableTextRequest req) => CallAsync<ModelCacheableTextResponse>(Ops.ModelCacheableText, req);
+    public Task<ModelCacheableTextResponse> ModelCacheableTextAsync(ModelCacheableTextRequest request) => CallAsync<ModelCacheableTextResponse>(Ops.ModelCacheableText, request);
 
     /// <summary>Calls Rust operation 'model.cascade.normalize'.</summary>
-    public ModelCascadeNormalizeResponse ModelCascadeNormalize(ModelCascadeNormalizeRequest req) => Call<ModelCascadeNormalizeResponse>(Ops.ModelCascadeNormalize, req);
+    public ModelCascadeNormalizeResponse ModelCascadeNormalize(ModelCascadeNormalizeRequest request) => Call<ModelCascadeNormalizeResponse>(Ops.ModelCascadeNormalize, request);
 
     /// <summary>Calls Rust operation 'model.cascade.normalize' on the thread pool.</summary>
-    public Task<ModelCascadeNormalizeResponse> ModelCascadeNormalizeAsync(ModelCascadeNormalizeRequest req) => CallAsync<ModelCascadeNormalizeResponse>(Ops.ModelCascadeNormalize, req);
+    public Task<ModelCascadeNormalizeResponse> ModelCascadeNormalizeAsync(ModelCascadeNormalizeRequest request) => CallAsync<ModelCascadeNormalizeResponse>(Ops.ModelCascadeNormalize, request);
 
     /// <summary>Calls Rust operation 'model.config'.</summary>
-    public ModelConfigResponse ModelConfig(ModelConfigRequest? req = null) => Call<ModelConfigResponse>(Ops.ModelConfig, req ?? new ModelConfigRequest());
+    public ModelConfigResponse ModelConfig(ModelConfigRequest? request = null) => Call<ModelConfigResponse>(Ops.ModelConfig, request ?? new ModelConfigRequest());
 
     /// <summary>Calls Rust operation 'model.config' on the thread pool.</summary>
-    public Task<ModelConfigResponse> ModelConfigAsync(ModelConfigRequest req) => CallAsync<ModelConfigResponse>(Ops.ModelConfig, req);
+    public Task<ModelConfigResponse> ModelConfigAsync(ModelConfigRequest? request = null) => CallAsync<ModelConfigResponse>(Ops.ModelConfig, request ?? new ModelConfigRequest());
 
     /// <summary>Calls Rust operation 'model.decide'.</summary>
-    public ModelDecideResponse ModelDecide(ModelDecideRequest req) => Call<ModelDecideResponse>(Ops.ModelDecide, req);
+    public ModelDecideResponse ModelDecide(ModelDecideRequest request) => Call<ModelDecideResponse>(Ops.ModelDecide, request);
 
     /// <summary>Calls Rust operation 'model.decide' on the thread pool.</summary>
-    public Task<ModelDecideResponse> ModelDecideAsync(ModelDecideRequest req) => CallAsync<ModelDecideResponse>(Ops.ModelDecide, req);
+    public Task<ModelDecideResponse> ModelDecideAsync(ModelDecideRequest request) => CallAsync<ModelDecideResponse>(Ops.ModelDecide, request);
 
     /// <summary>Calls Rust operation 'model.generate'.</summary>
-    public ModelGenerateResponse ModelGenerate(ModelGenerateRequest req) => Call<ModelGenerateResponse>(Ops.ModelGenerate, req);
+    public ModelGenerateResponse ModelGenerate(ModelGenerateRequest request) => Call<ModelGenerateResponse>(Ops.ModelGenerate, request);
 
     /// <summary>Calls Rust operation 'model.generate' on the thread pool.</summary>
-    public Task<ModelGenerateResponse> ModelGenerateAsync(ModelGenerateRequest req) => CallAsync<ModelGenerateResponse>(Ops.ModelGenerate, req);
+    public Task<ModelGenerateResponse> ModelGenerateAsync(ModelGenerateRequest request) => CallAsync<ModelGenerateResponse>(Ops.ModelGenerate, request);
 
     /// <summary>Calls Rust operation 'model.provider.normalize'.</summary>
-    public ModelProviderNormalizeResponse ModelProviderNormalize(ModelProviderNormalizeRequest req) => Call<ModelProviderNormalizeResponse>(Ops.ModelProviderNormalize, req);
+    public ModelProviderNormalizeResponse ModelProviderNormalize(ModelProviderNormalizeRequest request) => Call<ModelProviderNormalizeResponse>(Ops.ModelProviderNormalize, request);
 
     /// <summary>Calls Rust operation 'model.provider.normalize' on the thread pool.</summary>
-    public Task<ModelProviderNormalizeResponse> ModelProviderNormalizeAsync(ModelProviderNormalizeRequest req) => CallAsync<ModelProviderNormalizeResponse>(Ops.ModelProviderNormalize, req);
+    public Task<ModelProviderNormalizeResponse> ModelProviderNormalizeAsync(ModelProviderNormalizeRequest request) => CallAsync<ModelProviderNormalizeResponse>(Ops.ModelProviderNormalize, request);
 
     /// <summary>Calls Rust operation 'model.provider.resolve'.</summary>
-    public ModelProviderResolveResponse ModelProviderResolve(ModelProviderResolveRequest req) => Call<ModelProviderResolveResponse>(Ops.ModelProviderResolve, req);
+    public ModelProviderResolveResponse ModelProviderResolve(ModelProviderResolveRequest request) => Call<ModelProviderResolveResponse>(Ops.ModelProviderResolve, request);
 
     /// <summary>Calls Rust operation 'model.provider.resolve' on the thread pool.</summary>
-    public Task<ModelProviderResolveResponse> ModelProviderResolveAsync(ModelProviderResolveRequest req) => CallAsync<ModelProviderResolveResponse>(Ops.ModelProviderResolve, req);
+    public Task<ModelProviderResolveResponse> ModelProviderResolveAsync(ModelProviderResolveRequest request) => CallAsync<ModelProviderResolveResponse>(Ops.ModelProviderResolve, request);
 
     /// <summary>Calls Rust operation 'model.supports_temperature'.</summary>
-    public ModelSupportsTemperatureResponse ModelSupportsTemperature(ModelSupportsTemperatureRequest req) => Call<ModelSupportsTemperatureResponse>(Ops.ModelSupportsTemperature, req);
+    public ModelSupportsTemperatureResponse ModelSupportsTemperature(ModelSupportsTemperatureRequest request) => Call<ModelSupportsTemperatureResponse>(Ops.ModelSupportsTemperature, request);
 
     /// <summary>Calls Rust operation 'model.supports_temperature' on the thread pool.</summary>
-    public Task<ModelSupportsTemperatureResponse> ModelSupportsTemperatureAsync(ModelSupportsTemperatureRequest req) => CallAsync<ModelSupportsTemperatureResponse>(Ops.ModelSupportsTemperature, req);
+    public Task<ModelSupportsTemperatureResponse> ModelSupportsTemperatureAsync(ModelSupportsTemperatureRequest request) => CallAsync<ModelSupportsTemperatureResponse>(Ops.ModelSupportsTemperature, request);
 
     /// <summary>Calls Rust operation 'otel.build_span'.</summary>
-    public OtelBuildSpanResponse OtelBuildSpan(OtelBuildSpanRequest? req = null) => Call<OtelBuildSpanResponse>(Ops.OtelBuildSpan, req ?? new OtelBuildSpanRequest());
+    public OtelBuildSpanResponse OtelBuildSpan(OtelBuildSpanRequest? request = null) => Call<OtelBuildSpanResponse>(Ops.OtelBuildSpan, request ?? new OtelBuildSpanRequest());
 
     /// <summary>Calls Rust operation 'otel.build_span' on the thread pool.</summary>
-    public Task<OtelBuildSpanResponse> OtelBuildSpanAsync(OtelBuildSpanRequest req) => CallAsync<OtelBuildSpanResponse>(Ops.OtelBuildSpan, req);
+    public Task<OtelBuildSpanResponse> OtelBuildSpanAsync(OtelBuildSpanRequest? request = null) => CallAsync<OtelBuildSpanResponse>(Ops.OtelBuildSpan, request ?? new OtelBuildSpanRequest());
 
     /// <summary>Calls Rust operation 'otel.exporter.create'.</summary>
-    public OtelExporterCreateResponse OtelExporterCreate(OtelExporterCreateRequest? req = null) => Call<OtelExporterCreateResponse>(Ops.OtelExporterCreate, req ?? new OtelExporterCreateRequest());
+    public OtelExporterCreateResponse OtelExporterCreate(OtelExporterCreateRequest? request = null) => Call<OtelExporterCreateResponse>(Ops.OtelExporterCreate, request ?? new OtelExporterCreateRequest());
 
     /// <summary>Calls Rust operation 'otel.exporter.create' on the thread pool.</summary>
-    public Task<OtelExporterCreateResponse> OtelExporterCreateAsync(OtelExporterCreateRequest req) => CallAsync<OtelExporterCreateResponse>(Ops.OtelExporterCreate, req);
+    public Task<OtelExporterCreateResponse> OtelExporterCreateAsync(OtelExporterCreateRequest? request = null) => CallAsync<OtelExporterCreateResponse>(Ops.OtelExporterCreate, request ?? new OtelExporterCreateRequest());
 
     /// <summary>Calls Rust operation 'otel.exporter.describe'.</summary>
-    public OtelExporterDescribeResponse OtelExporterDescribe(OtelExporterDescribeRequest req) => Call<OtelExporterDescribeResponse>(Ops.OtelExporterDescribe, req);
+    public OtelExporterDescribeResponse OtelExporterDescribe(OtelExporterDescribeRequest request) => Call<OtelExporterDescribeResponse>(Ops.OtelExporterDescribe, request);
 
     /// <summary>Calls Rust operation 'otel.exporter.describe' on the thread pool.</summary>
-    public Task<OtelExporterDescribeResponse> OtelExporterDescribeAsync(OtelExporterDescribeRequest req) => CallAsync<OtelExporterDescribeResponse>(Ops.OtelExporterDescribe, req);
+    public Task<OtelExporterDescribeResponse> OtelExporterDescribeAsync(OtelExporterDescribeRequest request) => CallAsync<OtelExporterDescribeResponse>(Ops.OtelExporterDescribe, request);
 
     /// <summary>Calls Rust operation 'otel.exporter.observer'.</summary>
-    public OtelExporterObserverResponse OtelExporterObserver(OtelExporterObserverRequest req) => Call<OtelExporterObserverResponse>(Ops.OtelExporterObserver, req);
+    public OtelExporterObserverResponse OtelExporterObserver(OtelExporterObserverRequest request) => Call<OtelExporterObserverResponse>(Ops.OtelExporterObserver, request);
 
     /// <summary>Calls Rust operation 'otel.exporter.observer' on the thread pool.</summary>
-    public Task<OtelExporterObserverResponse> OtelExporterObserverAsync(OtelExporterObserverRequest req) => CallAsync<OtelExporterObserverResponse>(Ops.OtelExporterObserver, req);
+    public Task<OtelExporterObserverResponse> OtelExporterObserverAsync(OtelExporterObserverRequest request) => CallAsync<OtelExporterObserverResponse>(Ops.OtelExporterObserver, request);
 
     /// <summary>Calls Rust operation 'otel.exporter.on_lifecycle'.</summary>
-    public OtelExporterOnLifecycleResponse OtelExporterOnLifecycle(OtelExporterOnLifecycleRequest req) => Call<OtelExporterOnLifecycleResponse>(Ops.OtelExporterOnLifecycle, req);
+    public OtelExporterOnLifecycleResponse OtelExporterOnLifecycle(OtelExporterOnLifecycleRequest request) => Call<OtelExporterOnLifecycleResponse>(Ops.OtelExporterOnLifecycle, request);
 
     /// <summary>Calls Rust operation 'otel.exporter.on_lifecycle' on the thread pool.</summary>
-    public Task<OtelExporterOnLifecycleResponse> OtelExporterOnLifecycleAsync(OtelExporterOnLifecycleRequest req) => CallAsync<OtelExporterOnLifecycleResponse>(Ops.OtelExporterOnLifecycle, req);
+    public Task<OtelExporterOnLifecycleResponse> OtelExporterOnLifecycleAsync(OtelExporterOnLifecycleRequest request) => CallAsync<OtelExporterOnLifecycleResponse>(Ops.OtelExporterOnLifecycle, request);
 
     /// <summary>Calls Rust operation 'otel.exporter.spans'.</summary>
-    public OtelExporterSpansResponse OtelExporterSpans(OtelExporterSpansRequest req) => Call<OtelExporterSpansResponse>(Ops.OtelExporterSpans, req);
+    public OtelExporterSpansResponse OtelExporterSpans(OtelExporterSpansRequest request) => Call<OtelExporterSpansResponse>(Ops.OtelExporterSpans, request);
 
     /// <summary>Calls Rust operation 'otel.exporter.spans' on the thread pool.</summary>
-    public Task<OtelExporterSpansResponse> OtelExporterSpansAsync(OtelExporterSpansRequest req) => CallAsync<OtelExporterSpansResponse>(Ops.OtelExporterSpans, req);
+    public Task<OtelExporterSpansResponse> OtelExporterSpansAsync(OtelExporterSpansRequest request) => CallAsync<OtelExporterSpansResponse>(Ops.OtelExporterSpans, request);
 
     /// <summary>Calls Rust operation 'otel.hex'.</summary>
-    public OtelHexResponse OtelHex(OtelHexRequest req) => Call<OtelHexResponse>(Ops.OtelHex, req);
+    public OtelHexResponse OtelHex(OtelHexRequest request) => Call<OtelHexResponse>(Ops.OtelHex, request);
 
     /// <summary>Calls Rust operation 'otel.hex' on the thread pool.</summary>
-    public Task<OtelHexResponse> OtelHexAsync(OtelHexRequest req) => CallAsync<OtelHexResponse>(Ops.OtelHex, req);
+    public Task<OtelHexResponse> OtelHexAsync(OtelHexRequest request) => CallAsync<OtelHexResponse>(Ops.OtelHex, request);
 
     /// <summary>Calls Rust operation 'otel.project'.</summary>
-    public OtelProjectResponse OtelProject(OtelProjectRequest? req = null) => Call<OtelProjectResponse>(Ops.OtelProject, req ?? new OtelProjectRequest());
+    public OtelProjectResponse OtelProject(OtelProjectRequest? request = null) => Call<OtelProjectResponse>(Ops.OtelProject, request ?? new OtelProjectRequest());
 
     /// <summary>Calls Rust operation 'otel.project' on the thread pool.</summary>
-    public Task<OtelProjectResponse> OtelProjectAsync(OtelProjectRequest req) => CallAsync<OtelProjectResponse>(Ops.OtelProject, req);
+    public Task<OtelProjectResponse> OtelProjectAsync(OtelProjectRequest? request = null) => CallAsync<OtelProjectResponse>(Ops.OtelProject, request ?? new OtelProjectRequest());
 
     /// <summary>Calls Rust operation 'output.extract_structured_json'.</summary>
-    public OutputExtractStructuredJsonResponse OutputExtractStructuredJson(OutputExtractStructuredJsonRequest req) => Call<OutputExtractStructuredJsonResponse>(Ops.OutputExtractStructuredJson, req);
+    public OutputExtractStructuredJsonResponse OutputExtractStructuredJson(OutputExtractStructuredJsonRequest request) => Call<OutputExtractStructuredJsonResponse>(Ops.OutputExtractStructuredJson, request);
 
     /// <summary>Calls Rust operation 'output.extract_structured_json' on the thread pool.</summary>
-    public Task<OutputExtractStructuredJsonResponse> OutputExtractStructuredJsonAsync(OutputExtractStructuredJsonRequest req) => CallAsync<OutputExtractStructuredJsonResponse>(Ops.OutputExtractStructuredJson, req);
+    public Task<OutputExtractStructuredJsonResponse> OutputExtractStructuredJsonAsync(OutputExtractStructuredJsonRequest request) => CallAsync<OutputExtractStructuredJsonResponse>(Ops.OutputExtractStructuredJson, request);
 
     /// <summary>Calls Rust operation 'permissions.check'.</summary>
-    public PermissionsCheckResponse PermissionsCheck(PermissionsCheckRequest req) => Call<PermissionsCheckResponse>(Ops.PermissionsCheck, req);
+    public PermissionsCheckResponse PermissionsCheck(PermissionsCheckRequest request) => Call<PermissionsCheckResponse>(Ops.PermissionsCheck, request);
 
     /// <summary>Calls Rust operation 'permissions.check' on the thread pool.</summary>
-    public Task<PermissionsCheckResponse> PermissionsCheckAsync(PermissionsCheckRequest req) => CallAsync<PermissionsCheckResponse>(Ops.PermissionsCheck, req);
+    public Task<PermissionsCheckResponse> PermissionsCheckAsync(PermissionsCheckRequest request) => CallAsync<PermissionsCheckResponse>(Ops.PermissionsCheck, request);
 
     /// <summary>Calls Rust operation 'permissions.check_file_tool'.</summary>
-    public PermissionsCheckFileToolResponse PermissionsCheckFileTool(PermissionsCheckFileToolRequest req) => Call<PermissionsCheckFileToolResponse>(Ops.PermissionsCheckFileTool, req);
+    public PermissionsCheckFileToolResponse PermissionsCheckFileTool(PermissionsCheckFileToolRequest request) => Call<PermissionsCheckFileToolResponse>(Ops.PermissionsCheckFileTool, request);
 
     /// <summary>Calls Rust operation 'permissions.check_file_tool' on the thread pool.</summary>
-    public Task<PermissionsCheckFileToolResponse> PermissionsCheckFileToolAsync(PermissionsCheckFileToolRequest req) => CallAsync<PermissionsCheckFileToolResponse>(Ops.PermissionsCheckFileTool, req);
+    public Task<PermissionsCheckFileToolResponse> PermissionsCheckFileToolAsync(PermissionsCheckFileToolRequest request) => CallAsync<PermissionsCheckFileToolResponse>(Ops.PermissionsCheckFileTool, request);
 
     /// <summary>Calls Rust operation 'permissions.check_tool_call'.</summary>
-    public PermissionsCheckToolCallResponse PermissionsCheckToolCall(PermissionsCheckToolCallRequest? req = null) => Call<PermissionsCheckToolCallResponse>(Ops.PermissionsCheckToolCall, req ?? new PermissionsCheckToolCallRequest());
+    public PermissionsCheckToolCallResponse PermissionsCheckToolCall(PermissionsCheckToolCallRequest? request = null) => Call<PermissionsCheckToolCallResponse>(Ops.PermissionsCheckToolCall, request ?? new PermissionsCheckToolCallRequest());
 
     /// <summary>Calls Rust operation 'permissions.check_tool_call' on the thread pool.</summary>
-    public Task<PermissionsCheckToolCallResponse> PermissionsCheckToolCallAsync(PermissionsCheckToolCallRequest req) => CallAsync<PermissionsCheckToolCallResponse>(Ops.PermissionsCheckToolCall, req);
+    public Task<PermissionsCheckToolCallResponse> PermissionsCheckToolCallAsync(PermissionsCheckToolCallRequest? request = null) => CallAsync<PermissionsCheckToolCallResponse>(Ops.PermissionsCheckToolCall, request ?? new PermissionsCheckToolCallRequest());
 
     /// <summary>Calls Rust operation 'permissions.create'.</summary>
-    public PermissionsCreateResponse PermissionsCreate(PermissionsCreateRequest? req = null) => Call<PermissionsCreateResponse>(Ops.PermissionsCreate, req ?? new PermissionsCreateRequest());
+    public PermissionsCreateResponse PermissionsCreate(PermissionsCreateRequest? request = null) => Call<PermissionsCreateResponse>(Ops.PermissionsCreate, request ?? new PermissionsCreateRequest());
 
     /// <summary>Calls Rust operation 'permissions.create' on the thread pool.</summary>
-    public Task<PermissionsCreateResponse> PermissionsCreateAsync(PermissionsCreateRequest req) => CallAsync<PermissionsCreateResponse>(Ops.PermissionsCreate, req);
+    public Task<PermissionsCreateResponse> PermissionsCreateAsync(PermissionsCreateRequest? request = null) => CallAsync<PermissionsCreateResponse>(Ops.PermissionsCreate, request ?? new PermissionsCreateRequest());
 
     /// <summary>Calls Rust operation 'permissions.describe'.</summary>
-    public PermissionsDescribeResponse PermissionsDescribe(PermissionsDescribeRequest req) => Call<PermissionsDescribeResponse>(Ops.PermissionsDescribe, req);
+    public PermissionsDescribeResponse PermissionsDescribe(PermissionsDescribeRequest request) => Call<PermissionsDescribeResponse>(Ops.PermissionsDescribe, request);
 
     /// <summary>Calls Rust operation 'permissions.describe' on the thread pool.</summary>
-    public Task<PermissionsDescribeResponse> PermissionsDescribeAsync(PermissionsDescribeRequest req) => CallAsync<PermissionsDescribeResponse>(Ops.PermissionsDescribe, req);
+    public Task<PermissionsDescribeResponse> PermissionsDescribeAsync(PermissionsDescribeRequest request) => CallAsync<PermissionsDescribeResponse>(Ops.PermissionsDescribe, request);
 
     /// <summary>Calls Rust operation 'permissions.explain_file_tool'.</summary>
-    public PermissionsExplainFileToolResponse PermissionsExplainFileTool(PermissionsExplainFileToolRequest req) => Call<PermissionsExplainFileToolResponse>(Ops.PermissionsExplainFileTool, req);
+    public PermissionsExplainFileToolResponse PermissionsExplainFileTool(PermissionsExplainFileToolRequest request) => Call<PermissionsExplainFileToolResponse>(Ops.PermissionsExplainFileTool, request);
 
     /// <summary>Calls Rust operation 'permissions.explain_file_tool' on the thread pool.</summary>
-    public Task<PermissionsExplainFileToolResponse> PermissionsExplainFileToolAsync(PermissionsExplainFileToolRequest req) => CallAsync<PermissionsExplainFileToolResponse>(Ops.PermissionsExplainFileTool, req);
+    public Task<PermissionsExplainFileToolResponse> PermissionsExplainFileToolAsync(PermissionsExplainFileToolRequest request) => CallAsync<PermissionsExplainFileToolResponse>(Ops.PermissionsExplainFileTool, request);
 
     /// <summary>Calls Rust operation 'permissions.remove'.</summary>
-    public PermissionsRemoveResponse PermissionsRemove(PermissionsRemoveRequest req) => Call<PermissionsRemoveResponse>(Ops.PermissionsRemove, req);
+    public PermissionsRemoveResponse PermissionsRemove(PermissionsRemoveRequest request) => Call<PermissionsRemoveResponse>(Ops.PermissionsRemove, request);
 
     /// <summary>Calls Rust operation 'permissions.remove' on the thread pool.</summary>
-    public Task<PermissionsRemoveResponse> PermissionsRemoveAsync(PermissionsRemoveRequest req) => CallAsync<PermissionsRemoveResponse>(Ops.PermissionsRemove, req);
+    public Task<PermissionsRemoveResponse> PermissionsRemoveAsync(PermissionsRemoveRequest request) => CallAsync<PermissionsRemoveResponse>(Ops.PermissionsRemove, request);
 
     /// <summary>Calls Rust operation 'persistence.await_durable_ack'.</summary>
-    public PersistenceAwaitDurableAckResponse PersistenceAwaitDurableAck(PersistenceAwaitDurableAckRequest req) => Call<PersistenceAwaitDurableAckResponse>(Ops.PersistenceAwaitDurableAck, req);
+    public PersistenceAwaitDurableAckResponse PersistenceAwaitDurableAck(PersistenceAwaitDurableAckRequest request) => Call<PersistenceAwaitDurableAckResponse>(Ops.PersistenceAwaitDurableAck, request);
 
     /// <summary>Calls Rust operation 'persistence.await_durable_ack' on the thread pool.</summary>
-    public Task<PersistenceAwaitDurableAckResponse> PersistenceAwaitDurableAckAsync(PersistenceAwaitDurableAckRequest req) => CallAsync<PersistenceAwaitDurableAckResponse>(Ops.PersistenceAwaitDurableAck, req);
+    public Task<PersistenceAwaitDurableAckResponse> PersistenceAwaitDurableAckAsync(PersistenceAwaitDurableAckRequest request) => CallAsync<PersistenceAwaitDurableAckResponse>(Ops.PersistenceAwaitDurableAck, request);
 
     /// <summary>Calls Rust operation 'persistence.create'.</summary>
-    public PersistenceCreateResponse PersistenceCreate(PersistenceCreateRequest? req = null) => Call<PersistenceCreateResponse>(Ops.PersistenceCreate, req ?? new PersistenceCreateRequest());
+    public PersistenceCreateResponse PersistenceCreate(PersistenceCreateRequest? request = null) => Call<PersistenceCreateResponse>(Ops.PersistenceCreate, request ?? new PersistenceCreateRequest());
 
     /// <summary>Calls Rust operation 'persistence.create' on the thread pool.</summary>
-    public Task<PersistenceCreateResponse> PersistenceCreateAsync(PersistenceCreateRequest req) => CallAsync<PersistenceCreateResponse>(Ops.PersistenceCreate, req);
+    public Task<PersistenceCreateResponse> PersistenceCreateAsync(PersistenceCreateRequest? request = null) => CallAsync<PersistenceCreateResponse>(Ops.PersistenceCreate, request ?? new PersistenceCreateRequest());
 
     /// <summary>Calls Rust operation 'persistence.flush'.</summary>
-    public PersistenceFlushResponse PersistenceFlush(PersistenceFlushRequest req) => Call<PersistenceFlushResponse>(Ops.PersistenceFlush, req);
+    public PersistenceFlushResponse PersistenceFlush(PersistenceFlushRequest request) => Call<PersistenceFlushResponse>(Ops.PersistenceFlush, request);
 
     /// <summary>Calls Rust operation 'persistence.flush' on the thread pool.</summary>
-    public Task<PersistenceFlushResponse> PersistenceFlushAsync(PersistenceFlushRequest req) => CallAsync<PersistenceFlushResponse>(Ops.PersistenceFlush, req);
+    public Task<PersistenceFlushResponse> PersistenceFlushAsync(PersistenceFlushRequest request) => CallAsync<PersistenceFlushResponse>(Ops.PersistenceFlush, request);
 
     /// <summary>Calls Rust operation 'persistence.info'.</summary>
-    public PersistenceInfoResponse PersistenceInfo(PersistenceInfoRequest req) => Call<PersistenceInfoResponse>(Ops.PersistenceInfo, req);
+    public PersistenceInfoResponse PersistenceInfo(PersistenceInfoRequest request) => Call<PersistenceInfoResponse>(Ops.PersistenceInfo, request);
 
     /// <summary>Calls Rust operation 'persistence.info' on the thread pool.</summary>
-    public Task<PersistenceInfoResponse> PersistenceInfoAsync(PersistenceInfoRequest req) => CallAsync<PersistenceInfoResponse>(Ops.PersistenceInfo, req);
+    public Task<PersistenceInfoResponse> PersistenceInfoAsync(PersistenceInfoRequest request) => CallAsync<PersistenceInfoResponse>(Ops.PersistenceInfo, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.claim_irreversible'.</summary>
-    public PersistenceIntentClaimIrreversibleResponse PersistenceIntentClaimIrreversible(PersistenceIntentClaimIrreversibleRequest req) => Call<PersistenceIntentClaimIrreversibleResponse>(Ops.PersistenceIntentClaimIrreversible, req);
+    public PersistenceIntentClaimIrreversibleResponse PersistenceIntentClaimIrreversible(PersistenceIntentClaimIrreversibleRequest request) => Call<PersistenceIntentClaimIrreversibleResponse>(Ops.PersistenceIntentClaimIrreversible, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.claim_irreversible' on the thread pool.</summary>
-    public Task<PersistenceIntentClaimIrreversibleResponse> PersistenceIntentClaimIrreversibleAsync(PersistenceIntentClaimIrreversibleRequest req) => CallAsync<PersistenceIntentClaimIrreversibleResponse>(Ops.PersistenceIntentClaimIrreversible, req);
+    public Task<PersistenceIntentClaimIrreversibleResponse> PersistenceIntentClaimIrreversibleAsync(PersistenceIntentClaimIrreversibleRequest request) => CallAsync<PersistenceIntentClaimIrreversibleResponse>(Ops.PersistenceIntentClaimIrreversible, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.get'.</summary>
-    public PersistenceIntentGetResponse PersistenceIntentGet(PersistenceIntentGetRequest req) => Call<PersistenceIntentGetResponse>(Ops.PersistenceIntentGet, req);
+    public PersistenceIntentGetResponse PersistenceIntentGet(PersistenceIntentGetRequest request) => Call<PersistenceIntentGetResponse>(Ops.PersistenceIntentGet, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.get' on the thread pool.</summary>
-    public Task<PersistenceIntentGetResponse> PersistenceIntentGetAsync(PersistenceIntentGetRequest req) => CallAsync<PersistenceIntentGetResponse>(Ops.PersistenceIntentGet, req);
+    public Task<PersistenceIntentGetResponse> PersistenceIntentGetAsync(PersistenceIntentGetRequest request) => CallAsync<PersistenceIntentGetResponse>(Ops.PersistenceIntentGet, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.get_by_key'.</summary>
-    public PersistenceIntentGetByKeyResponse PersistenceIntentGetByKey(PersistenceIntentGetByKeyRequest req) => Call<PersistenceIntentGetByKeyResponse>(Ops.PersistenceIntentGetByKey, req);
+    public PersistenceIntentGetByKeyResponse PersistenceIntentGetByKey(PersistenceIntentGetByKeyRequest request) => Call<PersistenceIntentGetByKeyResponse>(Ops.PersistenceIntentGetByKey, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.get_by_key' on the thread pool.</summary>
-    public Task<PersistenceIntentGetByKeyResponse> PersistenceIntentGetByKeyAsync(PersistenceIntentGetByKeyRequest req) => CallAsync<PersistenceIntentGetByKeyResponse>(Ops.PersistenceIntentGetByKey, req);
+    public Task<PersistenceIntentGetByKeyResponse> PersistenceIntentGetByKeyAsync(PersistenceIntentGetByKeyRequest request) => CallAsync<PersistenceIntentGetByKeyResponse>(Ops.PersistenceIntentGetByKey, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.save'.</summary>
-    public PersistenceIntentSaveResponse PersistenceIntentSave(PersistenceIntentSaveRequest req) => Call<PersistenceIntentSaveResponse>(Ops.PersistenceIntentSave, req);
+    public PersistenceIntentSaveResponse PersistenceIntentSave(PersistenceIntentSaveRequest request) => Call<PersistenceIntentSaveResponse>(Ops.PersistenceIntentSave, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.save' on the thread pool.</summary>
-    public Task<PersistenceIntentSaveResponse> PersistenceIntentSaveAsync(PersistenceIntentSaveRequest req) => CallAsync<PersistenceIntentSaveResponse>(Ops.PersistenceIntentSave, req);
+    public Task<PersistenceIntentSaveResponse> PersistenceIntentSaveAsync(PersistenceIntentSaveRequest request) => CallAsync<PersistenceIntentSaveResponse>(Ops.PersistenceIntentSave, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.update'.</summary>
-    public PersistenceIntentUpdateResponse PersistenceIntentUpdate(PersistenceIntentUpdateRequest req) => Call<PersistenceIntentUpdateResponse>(Ops.PersistenceIntentUpdate, req);
+    public PersistenceIntentUpdateResponse PersistenceIntentUpdate(PersistenceIntentUpdateRequest request) => Call<PersistenceIntentUpdateResponse>(Ops.PersistenceIntentUpdate, request);
 
     /// <summary>Calls Rust operation 'persistence.intent.update' on the thread pool.</summary>
-    public Task<PersistenceIntentUpdateResponse> PersistenceIntentUpdateAsync(PersistenceIntentUpdateRequest req) => CallAsync<PersistenceIntentUpdateResponse>(Ops.PersistenceIntentUpdate, req);
+    public Task<PersistenceIntentUpdateResponse> PersistenceIntentUpdateAsync(PersistenceIntentUpdateRequest request) => CallAsync<PersistenceIntentUpdateResponse>(Ops.PersistenceIntentUpdate, request);
 
     /// <summary>Calls Rust operation 'persistence.latency_samples'.</summary>
-    public PersistenceLatencySamplesResponse PersistenceLatencySamples(PersistenceLatencySamplesRequest req) => Call<PersistenceLatencySamplesResponse>(Ops.PersistenceLatencySamples, req);
+    public PersistenceLatencySamplesResponse PersistenceLatencySamples(PersistenceLatencySamplesRequest request) => Call<PersistenceLatencySamplesResponse>(Ops.PersistenceLatencySamples, request);
 
     /// <summary>Calls Rust operation 'persistence.latency_samples' on the thread pool.</summary>
-    public Task<PersistenceLatencySamplesResponse> PersistenceLatencySamplesAsync(PersistenceLatencySamplesRequest req) => CallAsync<PersistenceLatencySamplesResponse>(Ops.PersistenceLatencySamples, req);
+    public Task<PersistenceLatencySamplesResponse> PersistenceLatencySamplesAsync(PersistenceLatencySamplesRequest request) => CallAsync<PersistenceLatencySamplesResponse>(Ops.PersistenceLatencySamples, request);
 
     /// <summary>Calls Rust operation 'persistence.plan_run_spans'.</summary>
-    public PersistencePlanRunSpansResponse PersistencePlanRunSpans(PersistencePlanRunSpansRequest? req = null) => Call<PersistencePlanRunSpansResponse>(Ops.PersistencePlanRunSpans, req ?? new PersistencePlanRunSpansRequest());
+    public PersistencePlanRunSpansResponse PersistencePlanRunSpans(PersistencePlanRunSpansRequest? request = null) => Call<PersistencePlanRunSpansResponse>(Ops.PersistencePlanRunSpans, request ?? new PersistencePlanRunSpansRequest());
 
     /// <summary>Calls Rust operation 'persistence.plan_run_spans' on the thread pool.</summary>
-    public Task<PersistencePlanRunSpansResponse> PersistencePlanRunSpansAsync(PersistencePlanRunSpansRequest req) => CallAsync<PersistencePlanRunSpansResponse>(Ops.PersistencePlanRunSpans, req);
+    public Task<PersistencePlanRunSpansResponse> PersistencePlanRunSpansAsync(PersistencePlanRunSpansRequest? request = null) => CallAsync<PersistencePlanRunSpansResponse>(Ops.PersistencePlanRunSpans, request ?? new PersistencePlanRunSpansRequest());
 
     /// <summary>Calls Rust operation 'persistence.resolve'.</summary>
-    public PersistenceResolveResponse PersistenceResolve(PersistenceResolveRequest? req = null) => Call<PersistenceResolveResponse>(Ops.PersistenceResolve, req ?? new PersistenceResolveRequest());
+    public PersistenceResolveResponse PersistenceResolve(PersistenceResolveRequest? request = null) => Call<PersistenceResolveResponse>(Ops.PersistenceResolve, request ?? new PersistenceResolveRequest());
 
     /// <summary>Calls Rust operation 'persistence.resolve' on the thread pool.</summary>
-    public Task<PersistenceResolveResponse> PersistenceResolveAsync(PersistenceResolveRequest req) => CallAsync<PersistenceResolveResponse>(Ops.PersistenceResolve, req);
+    public Task<PersistenceResolveResponse> PersistenceResolveAsync(PersistenceResolveRequest? request = null) => CallAsync<PersistenceResolveResponse>(Ops.PersistenceResolve, request ?? new PersistenceResolveRequest());
 
     /// <summary>Calls Rust operation 'persistence.ring_buffer_stats'.</summary>
-    public PersistenceRingBufferStatsResponse PersistenceRingBufferStats(PersistenceRingBufferStatsRequest req) => Call<PersistenceRingBufferStatsResponse>(Ops.PersistenceRingBufferStats, req);
+    public PersistenceRingBufferStatsResponse PersistenceRingBufferStats(PersistenceRingBufferStatsRequest request) => Call<PersistenceRingBufferStatsResponse>(Ops.PersistenceRingBufferStats, request);
 
     /// <summary>Calls Rust operation 'persistence.ring_buffer_stats' on the thread pool.</summary>
-    public Task<PersistenceRingBufferStatsResponse> PersistenceRingBufferStatsAsync(PersistenceRingBufferStatsRequest req) => CallAsync<PersistenceRingBufferStatsResponse>(Ops.PersistenceRingBufferStats, req);
+    public Task<PersistenceRingBufferStatsResponse> PersistenceRingBufferStatsAsync(PersistenceRingBufferStatsRequest request) => CallAsync<PersistenceRingBufferStatsResponse>(Ops.PersistenceRingBufferStats, request);
 
     /// <summary>Calls Rust operation 'persistence.session.get_messages'.</summary>
-    public PersistenceSessionGetMessagesResponse PersistenceSessionGetMessages(PersistenceSessionGetMessagesRequest req) => Call<PersistenceSessionGetMessagesResponse>(Ops.PersistenceSessionGetMessages, req);
+    public PersistenceSessionGetMessagesResponse PersistenceSessionGetMessages(PersistenceSessionGetMessagesRequest request) => Call<PersistenceSessionGetMessagesResponse>(Ops.PersistenceSessionGetMessages, request);
 
     /// <summary>Calls Rust operation 'persistence.session.get_messages' on the thread pool.</summary>
-    public Task<PersistenceSessionGetMessagesResponse> PersistenceSessionGetMessagesAsync(PersistenceSessionGetMessagesRequest req) => CallAsync<PersistenceSessionGetMessagesResponse>(Ops.PersistenceSessionGetMessages, req);
+    public Task<PersistenceSessionGetMessagesResponse> PersistenceSessionGetMessagesAsync(PersistenceSessionGetMessagesRequest request) => CallAsync<PersistenceSessionGetMessagesResponse>(Ops.PersistenceSessionGetMessages, request);
 
     /// <summary>Calls Rust operation 'persistence.session.save_message'.</summary>
-    public PersistenceSessionSaveMessageResponse PersistenceSessionSaveMessage(PersistenceSessionSaveMessageRequest req) => Call<PersistenceSessionSaveMessageResponse>(Ops.PersistenceSessionSaveMessage, req);
+    public PersistenceSessionSaveMessageResponse PersistenceSessionSaveMessage(PersistenceSessionSaveMessageRequest request) => Call<PersistenceSessionSaveMessageResponse>(Ops.PersistenceSessionSaveMessage, request);
 
     /// <summary>Calls Rust operation 'persistence.session.save_message' on the thread pool.</summary>
-    public Task<PersistenceSessionSaveMessageResponse> PersistenceSessionSaveMessageAsync(PersistenceSessionSaveMessageRequest req) => CallAsync<PersistenceSessionSaveMessageResponse>(Ops.PersistenceSessionSaveMessage, req);
+    public Task<PersistenceSessionSaveMessageResponse> PersistenceSessionSaveMessageAsync(PersistenceSessionSaveMessageRequest request) => CallAsync<PersistenceSessionSaveMessageResponse>(Ops.PersistenceSessionSaveMessage, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.claim_resume'.</summary>
-    public PersistenceSnapshotClaimResumeResponse PersistenceSnapshotClaimResume(PersistenceSnapshotClaimResumeRequest req) => Call<PersistenceSnapshotClaimResumeResponse>(Ops.PersistenceSnapshotClaimResume, req);
+    public PersistenceSnapshotClaimResumeResponse PersistenceSnapshotClaimResume(PersistenceSnapshotClaimResumeRequest request) => Call<PersistenceSnapshotClaimResumeResponse>(Ops.PersistenceSnapshotClaimResume, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.claim_resume' on the thread pool.</summary>
-    public Task<PersistenceSnapshotClaimResumeResponse> PersistenceSnapshotClaimResumeAsync(PersistenceSnapshotClaimResumeRequest req) => CallAsync<PersistenceSnapshotClaimResumeResponse>(Ops.PersistenceSnapshotClaimResume, req);
+    public Task<PersistenceSnapshotClaimResumeResponse> PersistenceSnapshotClaimResumeAsync(PersistenceSnapshotClaimResumeRequest request) => CallAsync<PersistenceSnapshotClaimResumeResponse>(Ops.PersistenceSnapshotClaimResume, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.finish_resume'.</summary>
-    public PersistenceSnapshotFinishResumeResponse PersistenceSnapshotFinishResume(PersistenceSnapshotFinishResumeRequest req) => Call<PersistenceSnapshotFinishResumeResponse>(Ops.PersistenceSnapshotFinishResume, req);
+    public PersistenceSnapshotFinishResumeResponse PersistenceSnapshotFinishResume(PersistenceSnapshotFinishResumeRequest request) => Call<PersistenceSnapshotFinishResumeResponse>(Ops.PersistenceSnapshotFinishResume, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.finish_resume' on the thread pool.</summary>
-    public Task<PersistenceSnapshotFinishResumeResponse> PersistenceSnapshotFinishResumeAsync(PersistenceSnapshotFinishResumeRequest req) => CallAsync<PersistenceSnapshotFinishResumeResponse>(Ops.PersistenceSnapshotFinishResume, req);
+    public Task<PersistenceSnapshotFinishResumeResponse> PersistenceSnapshotFinishResumeAsync(PersistenceSnapshotFinishResumeRequest request) => CallAsync<PersistenceSnapshotFinishResumeResponse>(Ops.PersistenceSnapshotFinishResume, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.get'.</summary>
-    public PersistenceSnapshotGetResponse PersistenceSnapshotGet(PersistenceSnapshotGetRequest req) => Call<PersistenceSnapshotGetResponse>(Ops.PersistenceSnapshotGet, req);
+    public PersistenceSnapshotGetResponse PersistenceSnapshotGet(PersistenceSnapshotGetRequest request) => Call<PersistenceSnapshotGetResponse>(Ops.PersistenceSnapshotGet, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.get' on the thread pool.</summary>
-    public Task<PersistenceSnapshotGetResponse> PersistenceSnapshotGetAsync(PersistenceSnapshotGetRequest req) => CallAsync<PersistenceSnapshotGetResponse>(Ops.PersistenceSnapshotGet, req);
+    public Task<PersistenceSnapshotGetResponse> PersistenceSnapshotGetAsync(PersistenceSnapshotGetRequest request) => CallAsync<PersistenceSnapshotGetResponse>(Ops.PersistenceSnapshotGet, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.get_resume_claim'.</summary>
-    public PersistenceSnapshotGetResumeClaimResponse PersistenceSnapshotGetResumeClaim(PersistenceSnapshotGetResumeClaimRequest req) => Call<PersistenceSnapshotGetResumeClaimResponse>(Ops.PersistenceSnapshotGetResumeClaim, req);
+    public PersistenceSnapshotGetResumeClaimResponse PersistenceSnapshotGetResumeClaim(PersistenceSnapshotGetResumeClaimRequest request) => Call<PersistenceSnapshotGetResumeClaimResponse>(Ops.PersistenceSnapshotGetResumeClaim, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.get_resume_claim' on the thread pool.</summary>
-    public Task<PersistenceSnapshotGetResumeClaimResponse> PersistenceSnapshotGetResumeClaimAsync(PersistenceSnapshotGetResumeClaimRequest req) => CallAsync<PersistenceSnapshotGetResumeClaimResponse>(Ops.PersistenceSnapshotGetResumeClaim, req);
+    public Task<PersistenceSnapshotGetResumeClaimResponse> PersistenceSnapshotGetResumeClaimAsync(PersistenceSnapshotGetResumeClaimRequest request) => CallAsync<PersistenceSnapshotGetResumeClaimResponse>(Ops.PersistenceSnapshotGetResumeClaim, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.reconcile_resume'.</summary>
-    public PersistenceSnapshotReconcileResumeResponse PersistenceSnapshotReconcileResume(PersistenceSnapshotReconcileResumeRequest req) => Call<PersistenceSnapshotReconcileResumeResponse>(Ops.PersistenceSnapshotReconcileResume, req);
+    public PersistenceSnapshotReconcileResumeResponse PersistenceSnapshotReconcileResume(PersistenceSnapshotReconcileResumeRequest request) => Call<PersistenceSnapshotReconcileResumeResponse>(Ops.PersistenceSnapshotReconcileResume, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.reconcile_resume' on the thread pool.</summary>
-    public Task<PersistenceSnapshotReconcileResumeResponse> PersistenceSnapshotReconcileResumeAsync(PersistenceSnapshotReconcileResumeRequest req) => CallAsync<PersistenceSnapshotReconcileResumeResponse>(Ops.PersistenceSnapshotReconcileResume, req);
+    public Task<PersistenceSnapshotReconcileResumeResponse> PersistenceSnapshotReconcileResumeAsync(PersistenceSnapshotReconcileResumeRequest request) => CallAsync<PersistenceSnapshotReconcileResumeResponse>(Ops.PersistenceSnapshotReconcileResume, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.save'.</summary>
-    public PersistenceSnapshotSaveResponse PersistenceSnapshotSave(PersistenceSnapshotSaveRequest req) => Call<PersistenceSnapshotSaveResponse>(Ops.PersistenceSnapshotSave, req);
+    public PersistenceSnapshotSaveResponse PersistenceSnapshotSave(PersistenceSnapshotSaveRequest request) => Call<PersistenceSnapshotSaveResponse>(Ops.PersistenceSnapshotSave, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.save' on the thread pool.</summary>
-    public Task<PersistenceSnapshotSaveResponse> PersistenceSnapshotSaveAsync(PersistenceSnapshotSaveRequest req) => CallAsync<PersistenceSnapshotSaveResponse>(Ops.PersistenceSnapshotSave, req);
+    public Task<PersistenceSnapshotSaveResponse> PersistenceSnapshotSaveAsync(PersistenceSnapshotSaveRequest request) => CallAsync<PersistenceSnapshotSaveResponse>(Ops.PersistenceSnapshotSave, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.save_claimed'.</summary>
-    public PersistenceSnapshotSaveClaimedResponse PersistenceSnapshotSaveClaimed(PersistenceSnapshotSaveClaimedRequest req) => Call<PersistenceSnapshotSaveClaimedResponse>(Ops.PersistenceSnapshotSaveClaimed, req);
+    public PersistenceSnapshotSaveClaimedResponse PersistenceSnapshotSaveClaimed(PersistenceSnapshotSaveClaimedRequest request) => Call<PersistenceSnapshotSaveClaimedResponse>(Ops.PersistenceSnapshotSaveClaimed, request);
 
     /// <summary>Calls Rust operation 'persistence.snapshot.save_claimed' on the thread pool.</summary>
-    public Task<PersistenceSnapshotSaveClaimedResponse> PersistenceSnapshotSaveClaimedAsync(PersistenceSnapshotSaveClaimedRequest req) => CallAsync<PersistenceSnapshotSaveClaimedResponse>(Ops.PersistenceSnapshotSaveClaimed, req);
+    public Task<PersistenceSnapshotSaveClaimedResponse> PersistenceSnapshotSaveClaimedAsync(PersistenceSnapshotSaveClaimedRequest request) => CallAsync<PersistenceSnapshotSaveClaimedResponse>(Ops.PersistenceSnapshotSaveClaimed, request);
 
     /// <summary>Calls Rust operation 'persistence.span.list'.</summary>
-    public PersistenceSpanListResponse PersistenceSpanList(PersistenceSpanListRequest req) => Call<PersistenceSpanListResponse>(Ops.PersistenceSpanList, req);
+    public PersistenceSpanListResponse PersistenceSpanList(PersistenceSpanListRequest request) => Call<PersistenceSpanListResponse>(Ops.PersistenceSpanList, request);
 
     /// <summary>Calls Rust operation 'persistence.span.list' on the thread pool.</summary>
-    public Task<PersistenceSpanListResponse> PersistenceSpanListAsync(PersistenceSpanListRequest req) => CallAsync<PersistenceSpanListResponse>(Ops.PersistenceSpanList, req);
+    public Task<PersistenceSpanListResponse> PersistenceSpanListAsync(PersistenceSpanListRequest request) => CallAsync<PersistenceSpanListResponse>(Ops.PersistenceSpanList, request);
 
     /// <summary>Calls Rust operation 'persistence.span.list_all'.</summary>
-    public PersistenceSpanListAllResponse PersistenceSpanListAll(PersistenceSpanListAllRequest req) => Call<PersistenceSpanListAllResponse>(Ops.PersistenceSpanListAll, req);
+    public PersistenceSpanListAllResponse PersistenceSpanListAll(PersistenceSpanListAllRequest request) => Call<PersistenceSpanListAllResponse>(Ops.PersistenceSpanListAll, request);
 
     /// <summary>Calls Rust operation 'persistence.span.list_all' on the thread pool.</summary>
-    public Task<PersistenceSpanListAllResponse> PersistenceSpanListAllAsync(PersistenceSpanListAllRequest req) => CallAsync<PersistenceSpanListAllResponse>(Ops.PersistenceSpanListAll, req);
+    public Task<PersistenceSpanListAllResponse> PersistenceSpanListAllAsync(PersistenceSpanListAllRequest request) => CallAsync<PersistenceSpanListAllResponse>(Ops.PersistenceSpanListAll, request);
 
     /// <summary>Calls Rust operation 'persistence.span.log'.</summary>
-    public PersistenceSpanLogResponse PersistenceSpanLog(PersistenceSpanLogRequest req) => Call<PersistenceSpanLogResponse>(Ops.PersistenceSpanLog, req);
+    public PersistenceSpanLogResponse PersistenceSpanLog(PersistenceSpanLogRequest request) => Call<PersistenceSpanLogResponse>(Ops.PersistenceSpanLog, request);
 
     /// <summary>Calls Rust operation 'persistence.span.log' on the thread pool.</summary>
-    public Task<PersistenceSpanLogResponse> PersistenceSpanLogAsync(PersistenceSpanLogRequest req) => CallAsync<PersistenceSpanLogResponse>(Ops.PersistenceSpanLog, req);
+    public Task<PersistenceSpanLogResponse> PersistenceSpanLogAsync(PersistenceSpanLogRequest request) => CallAsync<PersistenceSpanLogResponse>(Ops.PersistenceSpanLog, request);
 
     /// <summary>Calls Rust operation 'persistence.step.get'.</summary>
-    public PersistenceStepGetResponse PersistenceStepGet(PersistenceStepGetRequest req) => Call<PersistenceStepGetResponse>(Ops.PersistenceStepGet, req);
+    public PersistenceStepGetResponse PersistenceStepGet(PersistenceStepGetRequest request) => Call<PersistenceStepGetResponse>(Ops.PersistenceStepGet, request);
 
     /// <summary>Calls Rust operation 'persistence.step.get' on the thread pool.</summary>
-    public Task<PersistenceStepGetResponse> PersistenceStepGetAsync(PersistenceStepGetRequest req) => CallAsync<PersistenceStepGetResponse>(Ops.PersistenceStepGet, req);
+    public Task<PersistenceStepGetResponse> PersistenceStepGetAsync(PersistenceStepGetRequest request) => CallAsync<PersistenceStepGetResponse>(Ops.PersistenceStepGet, request);
 
     /// <summary>Calls Rust operation 'persistence.step.result'.</summary>
-    public PersistenceStepResultResponse PersistenceStepResult(PersistenceStepResultRequest req) => Call<PersistenceStepResultResponse>(Ops.PersistenceStepResult, req);
+    public PersistenceStepResultResponse PersistenceStepResult(PersistenceStepResultRequest request) => Call<PersistenceStepResultResponse>(Ops.PersistenceStepResult, request);
 
     /// <summary>Calls Rust operation 'persistence.step.result' on the thread pool.</summary>
-    public Task<PersistenceStepResultResponse> PersistenceStepResultAsync(PersistenceStepResultRequest req) => CallAsync<PersistenceStepResultResponse>(Ops.PersistenceStepResult, req);
+    public Task<PersistenceStepResultResponse> PersistenceStepResultAsync(PersistenceStepResultRequest request) => CallAsync<PersistenceStepResultResponse>(Ops.PersistenceStepResult, request);
 
     /// <summary>Calls Rust operation 'persistence.step.save'.</summary>
-    public PersistenceStepSaveResponse PersistenceStepSave(PersistenceStepSaveRequest req) => Call<PersistenceStepSaveResponse>(Ops.PersistenceStepSave, req);
+    public PersistenceStepSaveResponse PersistenceStepSave(PersistenceStepSaveRequest request) => Call<PersistenceStepSaveResponse>(Ops.PersistenceStepSave, request);
 
     /// <summary>Calls Rust operation 'persistence.step.save' on the thread pool.</summary>
-    public Task<PersistenceStepSaveResponse> PersistenceStepSaveAsync(PersistenceStepSaveRequest req) => CallAsync<PersistenceStepSaveResponse>(Ops.PersistenceStepSave, req);
+    public Task<PersistenceStepSaveResponse> PersistenceStepSaveAsync(PersistenceStepSaveRequest request) => CallAsync<PersistenceStepSaveResponse>(Ops.PersistenceStepSave, request);
 
     /// <summary>Calls Rust operation 'persistence.telemetry'.</summary>
-    public PersistenceTelemetryResponse PersistenceTelemetry(PersistenceTelemetryRequest req) => Call<PersistenceTelemetryResponse>(Ops.PersistenceTelemetry, req);
+    public PersistenceTelemetryResponse PersistenceTelemetry(PersistenceTelemetryRequest request) => Call<PersistenceTelemetryResponse>(Ops.PersistenceTelemetry, request);
 
     /// <summary>Calls Rust operation 'persistence.telemetry' on the thread pool.</summary>
-    public Task<PersistenceTelemetryResponse> PersistenceTelemetryAsync(PersistenceTelemetryRequest req) => CallAsync<PersistenceTelemetryResponse>(Ops.PersistenceTelemetry, req);
+    public Task<PersistenceTelemetryResponse> PersistenceTelemetryAsync(PersistenceTelemetryRequest request) => CallAsync<PersistenceTelemetryResponse>(Ops.PersistenceTelemetry, request);
 
     /// <summary>Calls Rust operation 'persistence.trace.finish'.</summary>
-    public PersistenceTraceFinishResponse PersistenceTraceFinish(PersistenceTraceFinishRequest req) => Call<PersistenceTraceFinishResponse>(Ops.PersistenceTraceFinish, req);
+    public PersistenceTraceFinishResponse PersistenceTraceFinish(PersistenceTraceFinishRequest request) => Call<PersistenceTraceFinishResponse>(Ops.PersistenceTraceFinish, request);
 
     /// <summary>Calls Rust operation 'persistence.trace.finish' on the thread pool.</summary>
-    public Task<PersistenceTraceFinishResponse> PersistenceTraceFinishAsync(PersistenceTraceFinishRequest req) => CallAsync<PersistenceTraceFinishResponse>(Ops.PersistenceTraceFinish, req);
+    public Task<PersistenceTraceFinishResponse> PersistenceTraceFinishAsync(PersistenceTraceFinishRequest request) => CallAsync<PersistenceTraceFinishResponse>(Ops.PersistenceTraceFinish, request);
 
     /// <summary>Calls Rust operation 'persistence.trace.list'.</summary>
-    public PersistenceTraceListResponse PersistenceTraceList(PersistenceTraceListRequest req) => Call<PersistenceTraceListResponse>(Ops.PersistenceTraceList, req);
+    public PersistenceTraceListResponse PersistenceTraceList(PersistenceTraceListRequest request) => Call<PersistenceTraceListResponse>(Ops.PersistenceTraceList, request);
 
     /// <summary>Calls Rust operation 'persistence.trace.list' on the thread pool.</summary>
-    public Task<PersistenceTraceListResponse> PersistenceTraceListAsync(PersistenceTraceListRequest req) => CallAsync<PersistenceTraceListResponse>(Ops.PersistenceTraceList, req);
+    public Task<PersistenceTraceListResponse> PersistenceTraceListAsync(PersistenceTraceListRequest request) => CallAsync<PersistenceTraceListResponse>(Ops.PersistenceTraceList, request);
 
     /// <summary>Calls Rust operation 'persistence.trace.start'.</summary>
-    public PersistenceTraceStartResponse PersistenceTraceStart(PersistenceTraceStartRequest req) => Call<PersistenceTraceStartResponse>(Ops.PersistenceTraceStart, req);
+    public PersistenceTraceStartResponse PersistenceTraceStart(PersistenceTraceStartRequest request) => Call<PersistenceTraceStartResponse>(Ops.PersistenceTraceStart, request);
 
     /// <summary>Calls Rust operation 'persistence.trace.start' on the thread pool.</summary>
-    public Task<PersistenceTraceStartResponse> PersistenceTraceStartAsync(PersistenceTraceStartRequest req) => CallAsync<PersistenceTraceStartResponse>(Ops.PersistenceTraceStart, req);
+    public Task<PersistenceTraceStartResponse> PersistenceTraceStartAsync(PersistenceTraceStartRequest request) => CallAsync<PersistenceTraceStartResponse>(Ops.PersistenceTraceStart, request);
 
     /// <summary>Calls Rust operation 'persistence.workflow.list'.</summary>
-    public PersistenceWorkflowListResponse PersistenceWorkflowList(PersistenceWorkflowListRequest req) => Call<PersistenceWorkflowListResponse>(Ops.PersistenceWorkflowList, req);
+    public PersistenceWorkflowListResponse PersistenceWorkflowList(PersistenceWorkflowListRequest request) => Call<PersistenceWorkflowListResponse>(Ops.PersistenceWorkflowList, request);
 
     /// <summary>Calls Rust operation 'persistence.workflow.list' on the thread pool.</summary>
-    public Task<PersistenceWorkflowListResponse> PersistenceWorkflowListAsync(PersistenceWorkflowListRequest req) => CallAsync<PersistenceWorkflowListResponse>(Ops.PersistenceWorkflowList, req);
+    public Task<PersistenceWorkflowListResponse> PersistenceWorkflowListAsync(PersistenceWorkflowListRequest request) => CallAsync<PersistenceWorkflowListResponse>(Ops.PersistenceWorkflowList, request);
 
     /// <summary>Calls Rust operation 'persistence.workflow.steps'.</summary>
-    public PersistenceWorkflowStepsResponse PersistenceWorkflowSteps(PersistenceWorkflowStepsRequest req) => Call<PersistenceWorkflowStepsResponse>(Ops.PersistenceWorkflowSteps, req);
+    public PersistenceWorkflowStepsResponse PersistenceWorkflowSteps(PersistenceWorkflowStepsRequest request) => Call<PersistenceWorkflowStepsResponse>(Ops.PersistenceWorkflowSteps, request);
 
     /// <summary>Calls Rust operation 'persistence.workflow.steps' on the thread pool.</summary>
-    public Task<PersistenceWorkflowStepsResponse> PersistenceWorkflowStepsAsync(PersistenceWorkflowStepsRequest req) => CallAsync<PersistenceWorkflowStepsResponse>(Ops.PersistenceWorkflowSteps, req);
+    public Task<PersistenceWorkflowStepsResponse> PersistenceWorkflowStepsAsync(PersistenceWorkflowStepsRequest request) => CallAsync<PersistenceWorkflowStepsResponse>(Ops.PersistenceWorkflowSteps, request);
 
     /// <summary>Calls Rust operation 'plan.agent_tools'.</summary>
-    public PlanAgentToolsResponse PlanAgentTools(PlanAgentToolsRequest req) => Call<PlanAgentToolsResponse>(Ops.PlanAgentTools, req);
+    public PlanAgentToolsResponse PlanAgentTools(PlanAgentToolsRequest request) => Call<PlanAgentToolsResponse>(Ops.PlanAgentTools, request);
 
     /// <summary>Calls Rust operation 'plan.agent_tools' on the thread pool.</summary>
-    public Task<PlanAgentToolsResponse> PlanAgentToolsAsync(PlanAgentToolsRequest req) => CallAsync<PlanAgentToolsResponse>(Ops.PlanAgentTools, req);
+    public Task<PlanAgentToolsResponse> PlanAgentToolsAsync(PlanAgentToolsRequest request) => CallAsync<PlanAgentToolsResponse>(Ops.PlanAgentTools, request);
 
     /// <summary>Calls Rust operation 'plan.create'.</summary>
-    public PlanCreateResponse PlanCreate(PlanCreateRequest? req = null) => Call<PlanCreateResponse>(Ops.PlanCreate, req ?? new PlanCreateRequest());
+    public PlanCreateResponse PlanCreate(PlanCreateRequest? request = null) => Call<PlanCreateResponse>(Ops.PlanCreate, request ?? new PlanCreateRequest());
 
     /// <summary>Calls Rust operation 'plan.create' on the thread pool.</summary>
-    public Task<PlanCreateResponse> PlanCreateAsync(PlanCreateRequest req) => CallAsync<PlanCreateResponse>(Ops.PlanCreate, req);
+    public Task<PlanCreateResponse> PlanCreateAsync(PlanCreateRequest? request = null) => CallAsync<PlanCreateResponse>(Ops.PlanCreate, request ?? new PlanCreateRequest());
 
     /// <summary>Calls Rust operation 'plan.markdown'.</summary>
-    public PlanMarkdownResponse PlanMarkdown(PlanMarkdownRequest req) => Call<PlanMarkdownResponse>(Ops.PlanMarkdown, req);
+    public PlanMarkdownResponse PlanMarkdown(PlanMarkdownRequest request) => Call<PlanMarkdownResponse>(Ops.PlanMarkdown, request);
 
     /// <summary>Calls Rust operation 'plan.markdown' on the thread pool.</summary>
-    public Task<PlanMarkdownResponse> PlanMarkdownAsync(PlanMarkdownRequest req) => CallAsync<PlanMarkdownResponse>(Ops.PlanMarkdown, req);
+    public Task<PlanMarkdownResponse> PlanMarkdownAsync(PlanMarkdownRequest request) => CallAsync<PlanMarkdownResponse>(Ops.PlanMarkdown, request);
 
     /// <summary>Calls Rust operation 'plan.steps'.</summary>
-    public PlanStepsResponse PlanSteps(PlanStepsRequest req) => Call<PlanStepsResponse>(Ops.PlanSteps, req);
+    public PlanStepsResponse PlanSteps(PlanStepsRequest request) => Call<PlanStepsResponse>(Ops.PlanSteps, request);
 
     /// <summary>Calls Rust operation 'plan.steps' on the thread pool.</summary>
-    public Task<PlanStepsResponse> PlanStepsAsync(PlanStepsRequest req) => CallAsync<PlanStepsResponse>(Ops.PlanSteps, req);
+    public Task<PlanStepsResponse> PlanStepsAsync(PlanStepsRequest request) => CallAsync<PlanStepsResponse>(Ops.PlanSteps, request);
 
     /// <summary>Calls Rust operation 'plan.update'.</summary>
-    public PlanUpdateResponse PlanUpdate(PlanUpdateRequest req) => Call<PlanUpdateResponse>(Ops.PlanUpdate, req);
+    public PlanUpdateResponse PlanUpdate(PlanUpdateRequest request) => Call<PlanUpdateResponse>(Ops.PlanUpdate, request);
 
     /// <summary>Calls Rust operation 'plan.update' on the thread pool.</summary>
-    public Task<PlanUpdateResponse> PlanUpdateAsync(PlanUpdateRequest req) => CallAsync<PlanUpdateResponse>(Ops.PlanUpdate, req);
+    public Task<PlanUpdateResponse> PlanUpdateAsync(PlanUpdateRequest request) => CallAsync<PlanUpdateResponse>(Ops.PlanUpdate, request);
 
     /// <summary>Calls Rust operation 'prompt.assemble'.</summary>
-    public PromptAssembleResponse PromptAssemble(PromptAssembleRequest? req = null) => Call<PromptAssembleResponse>(Ops.PromptAssemble, req ?? new PromptAssembleRequest());
+    public PromptAssembleResponse PromptAssemble(PromptAssembleRequest? request = null) => Call<PromptAssembleResponse>(Ops.PromptAssemble, request ?? new PromptAssembleRequest());
 
     /// <summary>Calls Rust operation 'prompt.assemble' on the thread pool.</summary>
-    public Task<PromptAssembleResponse> PromptAssembleAsync(PromptAssembleRequest req) => CallAsync<PromptAssembleResponse>(Ops.PromptAssemble, req);
+    public Task<PromptAssembleResponse> PromptAssembleAsync(PromptAssembleRequest? request = null) => CallAsync<PromptAssembleResponse>(Ops.PromptAssemble, request ?? new PromptAssembleRequest());
 
     /// <summary>Calls Rust operation 'remote_agent.run'.</summary>
-    public RemoteAgentRunResponse RemoteAgentRun(RemoteAgentRunRequest req) => Call<RemoteAgentRunResponse>(Ops.RemoteAgentRun, req);
+    public RemoteAgentRunResponse RemoteAgentRun(RemoteAgentRunRequest request) => Call<RemoteAgentRunResponse>(Ops.RemoteAgentRun, request);
 
     /// <summary>Calls Rust operation 'remote_agent.run' on the thread pool.</summary>
-    public Task<RemoteAgentRunResponse> RemoteAgentRunAsync(RemoteAgentRunRequest req) => CallAsync<RemoteAgentRunResponse>(Ops.RemoteAgentRun, req);
+    public Task<RemoteAgentRunResponse> RemoteAgentRunAsync(RemoteAgentRunRequest request) => CallAsync<RemoteAgentRunResponse>(Ops.RemoteAgentRun, request);
 
     /// <summary>Calls Rust operation 'runner.checkpoint.fingerprint'.</summary>
-    public RunnerCheckpointFingerprintResponse RunnerCheckpointFingerprint(RunnerCheckpointFingerprintRequest? req = null) => Call<RunnerCheckpointFingerprintResponse>(Ops.RunnerCheckpointFingerprint, req ?? new RunnerCheckpointFingerprintRequest());
+    public RunnerCheckpointFingerprintResponse RunnerCheckpointFingerprint(RunnerCheckpointFingerprintRequest? request = null) => Call<RunnerCheckpointFingerprintResponse>(Ops.RunnerCheckpointFingerprint, request ?? new RunnerCheckpointFingerprintRequest());
 
     /// <summary>Calls Rust operation 'runner.checkpoint.fingerprint' on the thread pool.</summary>
-    public Task<RunnerCheckpointFingerprintResponse> RunnerCheckpointFingerprintAsync(RunnerCheckpointFingerprintRequest req) => CallAsync<RunnerCheckpointFingerprintResponse>(Ops.RunnerCheckpointFingerprint, req);
+    public Task<RunnerCheckpointFingerprintResponse> RunnerCheckpointFingerprintAsync(RunnerCheckpointFingerprintRequest? request = null) => CallAsync<RunnerCheckpointFingerprintResponse>(Ops.RunnerCheckpointFingerprint, request ?? new RunnerCheckpointFingerprintRequest());
 
     /// <summary>Calls Rust operation 'runner.checkpoint.get'.</summary>
-    public RunnerCheckpointGetResponse RunnerCheckpointGet(RunnerCheckpointGetRequest req) => Call<RunnerCheckpointGetResponse>(Ops.RunnerCheckpointGet, req);
+    public RunnerCheckpointGetResponse RunnerCheckpointGet(RunnerCheckpointGetRequest request) => Call<RunnerCheckpointGetResponse>(Ops.RunnerCheckpointGet, request);
 
     /// <summary>Calls Rust operation 'runner.checkpoint.get' on the thread pool.</summary>
-    public Task<RunnerCheckpointGetResponse> RunnerCheckpointGetAsync(RunnerCheckpointGetRequest req) => CallAsync<RunnerCheckpointGetResponse>(Ops.RunnerCheckpointGet, req);
+    public Task<RunnerCheckpointGetResponse> RunnerCheckpointGetAsync(RunnerCheckpointGetRequest request) => CallAsync<RunnerCheckpointGetResponse>(Ops.RunnerCheckpointGet, request);
 
     /// <summary>Calls Rust operation 'runner.checkpoint.reconcile'.</summary>
-    public RunnerCheckpointReconcileResponse RunnerCheckpointReconcile(RunnerCheckpointReconcileRequest req) => Call<RunnerCheckpointReconcileResponse>(Ops.RunnerCheckpointReconcile, req);
+    public RunnerCheckpointReconcileResponse RunnerCheckpointReconcile(RunnerCheckpointReconcileRequest request) => Call<RunnerCheckpointReconcileResponse>(Ops.RunnerCheckpointReconcile, request);
 
     /// <summary>Calls Rust operation 'runner.checkpoint.reconcile' on the thread pool.</summary>
-    public Task<RunnerCheckpointReconcileResponse> RunnerCheckpointReconcileAsync(RunnerCheckpointReconcileRequest req) => CallAsync<RunnerCheckpointReconcileResponse>(Ops.RunnerCheckpointReconcile, req);
+    public Task<RunnerCheckpointReconcileResponse> RunnerCheckpointReconcileAsync(RunnerCheckpointReconcileRequest request) => CallAsync<RunnerCheckpointReconcileResponse>(Ops.RunnerCheckpointReconcile, request);
 
     /// <summary>Calls Rust operation 'runner.checkpoint.validate_controls'.</summary>
-    public RunnerCheckpointValidateControlsResponse RunnerCheckpointValidateControls(RunnerCheckpointValidateControlsRequest? req = null) => Call<RunnerCheckpointValidateControlsResponse>(Ops.RunnerCheckpointValidateControls, req ?? new RunnerCheckpointValidateControlsRequest());
+    public RunnerCheckpointValidateControlsResponse RunnerCheckpointValidateControls(RunnerCheckpointValidateControlsRequest? request = null) => Call<RunnerCheckpointValidateControlsResponse>(Ops.RunnerCheckpointValidateControls, request ?? new RunnerCheckpointValidateControlsRequest());
 
     /// <summary>Calls Rust operation 'runner.checkpoint.validate_controls' on the thread pool.</summary>
-    public Task<RunnerCheckpointValidateControlsResponse> RunnerCheckpointValidateControlsAsync(RunnerCheckpointValidateControlsRequest req) => CallAsync<RunnerCheckpointValidateControlsResponse>(Ops.RunnerCheckpointValidateControls, req);
+    public Task<RunnerCheckpointValidateControlsResponse> RunnerCheckpointValidateControlsAsync(RunnerCheckpointValidateControlsRequest? request = null) => CallAsync<RunnerCheckpointValidateControlsResponse>(Ops.RunnerCheckpointValidateControls, request ?? new RunnerCheckpointValidateControlsRequest());
 
     /// <summary>Calls Rust operation 'runner.options.validate'.</summary>
-    public RunnerOptionsValidateResponse RunnerOptionsValidate(RunnerOptionsValidateRequest? req = null) => Call<RunnerOptionsValidateResponse>(Ops.RunnerOptionsValidate, req ?? new RunnerOptionsValidateRequest());
+    public RunnerOptionsValidateResponse RunnerOptionsValidate(RunnerOptionsValidateRequest? request = null) => Call<RunnerOptionsValidateResponse>(Ops.RunnerOptionsValidate, request ?? new RunnerOptionsValidateRequest());
 
     /// <summary>Calls Rust operation 'runner.options.validate' on the thread pool.</summary>
-    public Task<RunnerOptionsValidateResponse> RunnerOptionsValidateAsync(RunnerOptionsValidateRequest req) => CallAsync<RunnerOptionsValidateResponse>(Ops.RunnerOptionsValidate, req);
+    public Task<RunnerOptionsValidateResponse> RunnerOptionsValidateAsync(RunnerOptionsValidateRequest? request = null) => CallAsync<RunnerOptionsValidateResponse>(Ops.RunnerOptionsValidate, request ?? new RunnerOptionsValidateRequest());
 
     /// <summary>Calls Rust operation 'runner.transcript.after_persisted_prefix'.</summary>
-    public RunnerTranscriptAfterPersistedPrefixResponse RunnerTranscriptAfterPersistedPrefix(RunnerTranscriptAfterPersistedPrefixRequest req) => Call<RunnerTranscriptAfterPersistedPrefixResponse>(Ops.RunnerTranscriptAfterPersistedPrefix, req);
+    public RunnerTranscriptAfterPersistedPrefixResponse RunnerTranscriptAfterPersistedPrefix(RunnerTranscriptAfterPersistedPrefixRequest request) => Call<RunnerTranscriptAfterPersistedPrefixResponse>(Ops.RunnerTranscriptAfterPersistedPrefix, request);
 
     /// <summary>Calls Rust operation 'runner.transcript.after_persisted_prefix' on the thread pool.</summary>
-    public Task<RunnerTranscriptAfterPersistedPrefixResponse> RunnerTranscriptAfterPersistedPrefixAsync(RunnerTranscriptAfterPersistedPrefixRequest req) => CallAsync<RunnerTranscriptAfterPersistedPrefixResponse>(Ops.RunnerTranscriptAfterPersistedPrefix, req);
+    public Task<RunnerTranscriptAfterPersistedPrefixResponse> RunnerTranscriptAfterPersistedPrefixAsync(RunnerTranscriptAfterPersistedPrefixRequest request) => CallAsync<RunnerTranscriptAfterPersistedPrefixResponse>(Ops.RunnerTranscriptAfterPersistedPrefix, request);
 
     /// <summary>Calls Rust operation 'runner.transcript.new_run_messages'.</summary>
-    public RunnerTranscriptNewRunMessagesResponse RunnerTranscriptNewRunMessages(RunnerTranscriptNewRunMessagesRequest req) => Call<RunnerTranscriptNewRunMessagesResponse>(Ops.RunnerTranscriptNewRunMessages, req);
+    public RunnerTranscriptNewRunMessagesResponse RunnerTranscriptNewRunMessages(RunnerTranscriptNewRunMessagesRequest request) => Call<RunnerTranscriptNewRunMessagesResponse>(Ops.RunnerTranscriptNewRunMessages, request);
 
     /// <summary>Calls Rust operation 'runner.transcript.new_run_messages' on the thread pool.</summary>
-    public Task<RunnerTranscriptNewRunMessagesResponse> RunnerTranscriptNewRunMessagesAsync(RunnerTranscriptNewRunMessagesRequest req) => CallAsync<RunnerTranscriptNewRunMessagesResponse>(Ops.RunnerTranscriptNewRunMessages, req);
+    public Task<RunnerTranscriptNewRunMessagesResponse> RunnerTranscriptNewRunMessagesAsync(RunnerTranscriptNewRunMessagesRequest request) => CallAsync<RunnerTranscriptNewRunMessagesResponse>(Ops.RunnerTranscriptNewRunMessages, request);
 
     /// <summary>Calls Rust operation 'sandbox.assess'.</summary>
-    public SandboxAssessResponse SandboxAssess(SandboxAssessRequest req) => Call<SandboxAssessResponse>(Ops.SandboxAssess, req);
+    public SandboxAssessResponse SandboxAssess(SandboxAssessRequest request) => Call<SandboxAssessResponse>(Ops.SandboxAssess, request);
 
     /// <summary>Calls Rust operation 'sandbox.assess' on the thread pool.</summary>
-    public Task<SandboxAssessResponse> SandboxAssessAsync(SandboxAssessRequest req) => CallAsync<SandboxAssessResponse>(Ops.SandboxAssess, req);
+    public Task<SandboxAssessResponse> SandboxAssessAsync(SandboxAssessRequest request) => CallAsync<SandboxAssessResponse>(Ops.SandboxAssess, request);
 
     /// <summary>Calls Rust operation 'sandbox.create'.</summary>
-    public SandboxCreateResponse SandboxCreate(SandboxCreateRequest? req = null) => Call<SandboxCreateResponse>(Ops.SandboxCreate, req ?? new SandboxCreateRequest());
+    public SandboxCreateResponse SandboxCreate(SandboxCreateRequest? request = null) => Call<SandboxCreateResponse>(Ops.SandboxCreate, request ?? new SandboxCreateRequest());
 
     /// <summary>Calls Rust operation 'sandbox.create' on the thread pool.</summary>
-    public Task<SandboxCreateResponse> SandboxCreateAsync(SandboxCreateRequest req) => CallAsync<SandboxCreateResponse>(Ops.SandboxCreate, req);
+    public Task<SandboxCreateResponse> SandboxCreateAsync(SandboxCreateRequest? request = null) => CallAsync<SandboxCreateResponse>(Ops.SandboxCreate, request ?? new SandboxCreateRequest());
 
     /// <summary>Calls Rust operation 'sandbox.delete'.</summary>
-    public SandboxDeleteResponse SandboxDelete(SandboxDeleteRequest req) => Call<SandboxDeleteResponse>(Ops.SandboxDelete, req);
+    public SandboxDeleteResponse SandboxDelete(SandboxDeleteRequest request) => Call<SandboxDeleteResponse>(Ops.SandboxDelete, request);
 
     /// <summary>Calls Rust operation 'sandbox.delete' on the thread pool.</summary>
-    public Task<SandboxDeleteResponse> SandboxDeleteAsync(SandboxDeleteRequest req) => CallAsync<SandboxDeleteResponse>(Ops.SandboxDelete, req);
+    public Task<SandboxDeleteResponse> SandboxDeleteAsync(SandboxDeleteRequest request) => CallAsync<SandboxDeleteResponse>(Ops.SandboxDelete, request);
 
     /// <summary>Calls Rust operation 'sandbox.edit_file'.</summary>
-    public SandboxEditFileResponse SandboxEditFile(SandboxEditFileRequest req) => Call<SandboxEditFileResponse>(Ops.SandboxEditFile, req);
+    public SandboxEditFileResponse SandboxEditFile(SandboxEditFileRequest request) => Call<SandboxEditFileResponse>(Ops.SandboxEditFile, request);
 
     /// <summary>Calls Rust operation 'sandbox.edit_file' on the thread pool.</summary>
-    public Task<SandboxEditFileResponse> SandboxEditFileAsync(SandboxEditFileRequest req) => CallAsync<SandboxEditFileResponse>(Ops.SandboxEditFile, req);
+    public Task<SandboxEditFileResponse> SandboxEditFileAsync(SandboxEditFileRequest request) => CallAsync<SandboxEditFileResponse>(Ops.SandboxEditFile, request);
 
     /// <summary>Calls Rust operation 'sandbox.eval_expression'.</summary>
-    public SandboxEvalExpressionResponse SandboxEvalExpression(SandboxEvalExpressionRequest req) => Call<SandboxEvalExpressionResponse>(Ops.SandboxEvalExpression, req);
+    public SandboxEvalExpressionResponse SandboxEvalExpression(SandboxEvalExpressionRequest request) => Call<SandboxEvalExpressionResponse>(Ops.SandboxEvalExpression, request);
 
     /// <summary>Calls Rust operation 'sandbox.eval_expression' on the thread pool.</summary>
-    public Task<SandboxEvalExpressionResponse> SandboxEvalExpressionAsync(SandboxEvalExpressionRequest req) => CallAsync<SandboxEvalExpressionResponse>(Ops.SandboxEvalExpression, req);
+    public Task<SandboxEvalExpressionResponse> SandboxEvalExpressionAsync(SandboxEvalExpressionRequest request) => CallAsync<SandboxEvalExpressionResponse>(Ops.SandboxEvalExpression, request);
 
     /// <summary>Calls Rust operation 'sandbox.execute'.</summary>
-    public SandboxExecuteResponse SandboxExecute(SandboxExecuteRequest req) => Call<SandboxExecuteResponse>(Ops.SandboxExecute, req);
+    public SandboxExecuteResponse SandboxExecute(SandboxExecuteRequest request) => Call<SandboxExecuteResponse>(Ops.SandboxExecute, request);
 
     /// <summary>Calls Rust operation 'sandbox.execute' on the thread pool.</summary>
-    public Task<SandboxExecuteResponse> SandboxExecuteAsync(SandboxExecuteRequest req) => CallAsync<SandboxExecuteResponse>(Ops.SandboxExecute, req);
+    public Task<SandboxExecuteResponse> SandboxExecuteAsync(SandboxExecuteRequest request) => CallAsync<SandboxExecuteResponse>(Ops.SandboxExecute, request);
 
     /// <summary>Calls Rust operation 'sandbox.glob'.</summary>
-    public SandboxGlobResponse SandboxGlob(SandboxGlobRequest req) => Call<SandboxGlobResponse>(Ops.SandboxGlob, req);
+    public SandboxGlobResponse SandboxGlob(SandboxGlobRequest request) => Call<SandboxGlobResponse>(Ops.SandboxGlob, request);
 
     /// <summary>Calls Rust operation 'sandbox.glob' on the thread pool.</summary>
-    public Task<SandboxGlobResponse> SandboxGlobAsync(SandboxGlobRequest req) => CallAsync<SandboxGlobResponse>(Ops.SandboxGlob, req);
+    public Task<SandboxGlobResponse> SandboxGlobAsync(SandboxGlobRequest request) => CallAsync<SandboxGlobResponse>(Ops.SandboxGlob, request);
 
     /// <summary>Calls Rust operation 'sandbox.grep'.</summary>
-    public SandboxGrepResponse SandboxGrep(SandboxGrepRequest req) => Call<SandboxGrepResponse>(Ops.SandboxGrep, req);
+    public SandboxGrepResponse SandboxGrep(SandboxGrepRequest request) => Call<SandboxGrepResponse>(Ops.SandboxGrep, request);
 
     /// <summary>Calls Rust operation 'sandbox.grep' on the thread pool.</summary>
-    public Task<SandboxGrepResponse> SandboxGrepAsync(SandboxGrepRequest req) => CallAsync<SandboxGrepResponse>(Ops.SandboxGrep, req);
+    public Task<SandboxGrepResponse> SandboxGrepAsync(SandboxGrepRequest request) => CallAsync<SandboxGrepResponse>(Ops.SandboxGrep, request);
 
     /// <summary>Calls Rust operation 'sandbox.ls'.</summary>
-    public SandboxLsResponse SandboxLs(SandboxLsRequest req) => Call<SandboxLsResponse>(Ops.SandboxLs, req);
+    public SandboxLsResponse SandboxLs(SandboxLsRequest request) => Call<SandboxLsResponse>(Ops.SandboxLs, request);
 
     /// <summary>Calls Rust operation 'sandbox.ls' on the thread pool.</summary>
-    public Task<SandboxLsResponse> SandboxLsAsync(SandboxLsRequest req) => CallAsync<SandboxLsResponse>(Ops.SandboxLs, req);
+    public Task<SandboxLsResponse> SandboxLsAsync(SandboxLsRequest request) => CallAsync<SandboxLsResponse>(Ops.SandboxLs, request);
 
     /// <summary>Calls Rust operation 'sandbox.process.execute'.</summary>
-    public SandboxProcessExecuteResponse SandboxProcessExecute(SandboxProcessExecuteRequest req) => Call<SandboxProcessExecuteResponse>(Ops.SandboxProcessExecute, req);
+    public ProcessExecution SandboxProcessExecute(SandboxProcessExecuteRequest request) => Call<ProcessExecution>(Ops.SandboxProcessExecute, request);
 
     /// <summary>Calls Rust operation 'sandbox.process.execute' on the thread pool.</summary>
-    public Task<SandboxProcessExecuteResponse> SandboxProcessExecuteAsync(SandboxProcessExecuteRequest req) => CallAsync<SandboxProcessExecuteResponse>(Ops.SandboxProcessExecute, req);
+    public Task<ProcessExecution> SandboxProcessExecuteAsync(SandboxProcessExecuteRequest request) => CallAsync<ProcessExecution>(Ops.SandboxProcessExecute, request);
 
     /// <summary>Calls Rust operation 'sandbox.process.format'.</summary>
-    public SandboxProcessFormatResponse SandboxProcessFormat(SandboxProcessFormatRequest? req = null) => Call<SandboxProcessFormatResponse>(Ops.SandboxProcessFormat, req ?? new SandboxProcessFormatRequest());
+    public SandboxProcessFormatResponse SandboxProcessFormat(SandboxProcessFormatRequest? request = null) => Call<SandboxProcessFormatResponse>(Ops.SandboxProcessFormat, request ?? new SandboxProcessFormatRequest());
 
     /// <summary>Calls Rust operation 'sandbox.process.format' on the thread pool.</summary>
-    public Task<SandboxProcessFormatResponse> SandboxProcessFormatAsync(SandboxProcessFormatRequest req) => CallAsync<SandboxProcessFormatResponse>(Ops.SandboxProcessFormat, req);
+    public Task<SandboxProcessFormatResponse> SandboxProcessFormatAsync(SandboxProcessFormatRequest? request = null) => CallAsync<SandboxProcessFormatResponse>(Ops.SandboxProcessFormat, request ?? new SandboxProcessFormatRequest());
 
     /// <summary>Calls Rust operation 'sandbox.process.options'.</summary>
-    public SandboxProcessOptionsResponse SandboxProcessOptions(SandboxProcessOptionsRequest? req = null) => Call<SandboxProcessOptionsResponse>(Ops.SandboxProcessOptions, req ?? new SandboxProcessOptionsRequest());
+    public SandboxProcessOptionsResponse SandboxProcessOptions(SandboxProcessOptionsRequest? request = null) => Call<SandboxProcessOptionsResponse>(Ops.SandboxProcessOptions, request ?? new SandboxProcessOptionsRequest());
 
     /// <summary>Calls Rust operation 'sandbox.process.options' on the thread pool.</summary>
-    public Task<SandboxProcessOptionsResponse> SandboxProcessOptionsAsync(SandboxProcessOptionsRequest req) => CallAsync<SandboxProcessOptionsResponse>(Ops.SandboxProcessOptions, req);
+    public Task<SandboxProcessOptionsResponse> SandboxProcessOptionsAsync(SandboxProcessOptionsRequest? request = null) => CallAsync<SandboxProcessOptionsResponse>(Ops.SandboxProcessOptions, request ?? new SandboxProcessOptionsRequest());
 
     /// <summary>Calls Rust operation 'sandbox.read_file'.</summary>
-    public SandboxReadFileResponse SandboxReadFile(SandboxReadFileRequest req) => Call<SandboxReadFileResponse>(Ops.SandboxReadFile, req);
+    public SandboxReadFileResponse SandboxReadFile(SandboxReadFileRequest request) => Call<SandboxReadFileResponse>(Ops.SandboxReadFile, request);
 
     /// <summary>Calls Rust operation 'sandbox.read_file' on the thread pool.</summary>
-    public Task<SandboxReadFileResponse> SandboxReadFileAsync(SandboxReadFileRequest req) => CallAsync<SandboxReadFileResponse>(Ops.SandboxReadFile, req);
+    public Task<SandboxReadFileResponse> SandboxReadFileAsync(SandboxReadFileRequest request) => CallAsync<SandboxReadFileResponse>(Ops.SandboxReadFile, request);
 
     /// <summary>Calls Rust operation 'sandbox.resolve'.</summary>
-    public SandboxResolveResponse SandboxResolve(SandboxResolveRequest req) => Call<SandboxResolveResponse>(Ops.SandboxResolve, req);
+    public SandboxResolveResponse SandboxResolve(SandboxResolveRequest request) => Call<SandboxResolveResponse>(Ops.SandboxResolve, request);
 
     /// <summary>Calls Rust operation 'sandbox.resolve' on the thread pool.</summary>
-    public Task<SandboxResolveResponse> SandboxResolveAsync(SandboxResolveRequest req) => CallAsync<SandboxResolveResponse>(Ops.SandboxResolve, req);
+    public Task<SandboxResolveResponse> SandboxResolveAsync(SandboxResolveRequest request) => CallAsync<SandboxResolveResponse>(Ops.SandboxResolve, request);
 
     /// <summary>Calls Rust operation 'sandbox.tools'.</summary>
-    public SandboxToolsResponse SandboxTools(SandboxToolsRequest? req = null) => Call<SandboxToolsResponse>(Ops.SandboxTools, req ?? new SandboxToolsRequest());
+    public SandboxToolsResponse SandboxTools(SandboxToolsRequest? request = null) => Call<SandboxToolsResponse>(Ops.SandboxTools, request ?? new SandboxToolsRequest());
 
     /// <summary>Calls Rust operation 'sandbox.tools' on the thread pool.</summary>
-    public Task<SandboxToolsResponse> SandboxToolsAsync(SandboxToolsRequest req) => CallAsync<SandboxToolsResponse>(Ops.SandboxTools, req);
+    public Task<SandboxToolsResponse> SandboxToolsAsync(SandboxToolsRequest? request = null) => CallAsync<SandboxToolsResponse>(Ops.SandboxTools, request ?? new SandboxToolsRequest());
 
     /// <summary>Calls Rust operation 'sandbox.wasm.execute'.</summary>
-    public SandboxWasmExecuteResponse SandboxWasmExecute(SandboxWasmExecuteRequest req) => Call<SandboxWasmExecuteResponse>(Ops.SandboxWasmExecute, req);
+    public SandboxWasmExecuteResponse SandboxWasmExecute(SandboxWasmExecuteRequest request) => Call<SandboxWasmExecuteResponse>(Ops.SandboxWasmExecute, request);
 
     /// <summary>Calls Rust operation 'sandbox.wasm.execute' on the thread pool.</summary>
-    public Task<SandboxWasmExecuteResponse> SandboxWasmExecuteAsync(SandboxWasmExecuteRequest req) => CallAsync<SandboxWasmExecuteResponse>(Ops.SandboxWasmExecute, req);
+    public Task<SandboxWasmExecuteResponse> SandboxWasmExecuteAsync(SandboxWasmExecuteRequest request) => CallAsync<SandboxWasmExecuteResponse>(Ops.SandboxWasmExecute, request);
 
     /// <summary>Calls Rust operation 'sandbox.write_file'.</summary>
-    public SandboxWriteFileResponse SandboxWriteFile(SandboxWriteFileRequest req) => Call<SandboxWriteFileResponse>(Ops.SandboxWriteFile, req);
+    public SandboxWriteFileResponse SandboxWriteFile(SandboxWriteFileRequest request) => Call<SandboxWriteFileResponse>(Ops.SandboxWriteFile, request);
 
     /// <summary>Calls Rust operation 'sandbox.write_file' on the thread pool.</summary>
-    public Task<SandboxWriteFileResponse> SandboxWriteFileAsync(SandboxWriteFileRequest req) => CallAsync<SandboxWriteFileResponse>(Ops.SandboxWriteFile, req);
+    public Task<SandboxWriteFileResponse> SandboxWriteFileAsync(SandboxWriteFileRequest request) => CallAsync<SandboxWriteFileResponse>(Ops.SandboxWriteFile, request);
 
     /// <summary>Calls Rust operation 'schema.minify'.</summary>
-    public SchemaMinifyResponse SchemaMinify(SchemaMinifyRequest req) => Call<SchemaMinifyResponse>(Ops.SchemaMinify, req);
+    public SchemaMinifyResponse SchemaMinify(SchemaMinifyRequest request) => Call<SchemaMinifyResponse>(Ops.SchemaMinify, request);
 
     /// <summary>Calls Rust operation 'schema.minify' on the thread pool.</summary>
-    public Task<SchemaMinifyResponse> SchemaMinifyAsync(SchemaMinifyRequest req) => CallAsync<SchemaMinifyResponse>(Ops.SchemaMinify, req);
+    public Task<SchemaMinifyResponse> SchemaMinifyAsync(SchemaMinifyRequest request) => CallAsync<SchemaMinifyResponse>(Ops.SchemaMinify, request);
 
     /// <summary>Calls Rust operation 'schema.provider.normalize'.</summary>
-    public SchemaProviderNormalizeResponse SchemaProviderNormalize(SchemaProviderNormalizeRequest? req = null) => Call<SchemaProviderNormalizeResponse>(Ops.SchemaProviderNormalize, req ?? new SchemaProviderNormalizeRequest());
+    public SchemaProviderNormalizeResponse SchemaProviderNormalize(SchemaProviderNormalizeRequest? request = null) => Call<SchemaProviderNormalizeResponse>(Ops.SchemaProviderNormalize, request ?? new SchemaProviderNormalizeRequest());
 
     /// <summary>Calls Rust operation 'schema.provider.normalize' on the thread pool.</summary>
-    public Task<SchemaProviderNormalizeResponse> SchemaProviderNormalizeAsync(SchemaProviderNormalizeRequest req) => CallAsync<SchemaProviderNormalizeResponse>(Ops.SchemaProviderNormalize, req);
+    public Task<SchemaProviderNormalizeResponse> SchemaProviderNormalizeAsync(SchemaProviderNormalizeRequest? request = null) => CallAsync<SchemaProviderNormalizeResponse>(Ops.SchemaProviderNormalize, request ?? new SchemaProviderNormalizeRequest());
 
     /// <summary>Calls Rust operation 'scratchpad.create'.</summary>
-    public ScratchpadCreateResponse ScratchpadCreate(ScratchpadCreateRequest? req = null) => Call<ScratchpadCreateResponse>(Ops.ScratchpadCreate, req ?? new ScratchpadCreateRequest());
+    public ScratchpadCreateResponse ScratchpadCreate(ScratchpadCreateRequest? request = null) => Call<ScratchpadCreateResponse>(Ops.ScratchpadCreate, request ?? new ScratchpadCreateRequest());
 
     /// <summary>Calls Rust operation 'scratchpad.create' on the thread pool.</summary>
-    public Task<ScratchpadCreateResponse> ScratchpadCreateAsync(ScratchpadCreateRequest req) => CallAsync<ScratchpadCreateResponse>(Ops.ScratchpadCreate, req);
+    public Task<ScratchpadCreateResponse> ScratchpadCreateAsync(ScratchpadCreateRequest? request = null) => CallAsync<ScratchpadCreateResponse>(Ops.ScratchpadCreate, request ?? new ScratchpadCreateRequest());
 
     /// <summary>Calls Rust operation 'scratchpad.export'.</summary>
-    public ScratchpadExportResponse ScratchpadExport(ScratchpadExportRequest req) => Call<ScratchpadExportResponse>(Ops.ScratchpadExport, req);
+    public ScratchpadExportResponse ScratchpadExport(ScratchpadExportRequest request) => Call<ScratchpadExportResponse>(Ops.ScratchpadExport, request);
 
     /// <summary>Calls Rust operation 'scratchpad.export' on the thread pool.</summary>
-    public Task<ScratchpadExportResponse> ScratchpadExportAsync(ScratchpadExportRequest req) => CallAsync<ScratchpadExportResponse>(Ops.ScratchpadExport, req);
+    public Task<ScratchpadExportResponse> ScratchpadExportAsync(ScratchpadExportRequest request) => CallAsync<ScratchpadExportResponse>(Ops.ScratchpadExport, request);
 
     /// <summary>Calls Rust operation 'scratchpad.get'.</summary>
-    public ScratchpadGetResponse ScratchpadGet(ScratchpadGetRequest req) => Call<ScratchpadGetResponse>(Ops.ScratchpadGet, req);
+    public ScratchpadGetResponse ScratchpadGet(ScratchpadGetRequest request) => Call<ScratchpadGetResponse>(Ops.ScratchpadGet, request);
 
     /// <summary>Calls Rust operation 'scratchpad.get' on the thread pool.</summary>
-    public Task<ScratchpadGetResponse> ScratchpadGetAsync(ScratchpadGetRequest req) => CallAsync<ScratchpadGetResponse>(Ops.ScratchpadGet, req);
+    public Task<ScratchpadGetResponse> ScratchpadGetAsync(ScratchpadGetRequest request) => CallAsync<ScratchpadGetResponse>(Ops.ScratchpadGet, request);
 
     /// <summary>Calls Rust operation 'scratchpad.merge'.</summary>
-    public ScratchpadMergeResponse ScratchpadMerge(ScratchpadMergeRequest req) => Call<ScratchpadMergeResponse>(Ops.ScratchpadMerge, req);
+    public ScratchpadMergeResponse ScratchpadMerge(ScratchpadMergeRequest request) => Call<ScratchpadMergeResponse>(Ops.ScratchpadMerge, request);
 
     /// <summary>Calls Rust operation 'scratchpad.merge' on the thread pool.</summary>
-    public Task<ScratchpadMergeResponse> ScratchpadMergeAsync(ScratchpadMergeRequest req) => CallAsync<ScratchpadMergeResponse>(Ops.ScratchpadMerge, req);
+    public Task<ScratchpadMergeResponse> ScratchpadMergeAsync(ScratchpadMergeRequest request) => CallAsync<ScratchpadMergeResponse>(Ops.ScratchpadMerge, request);
 
     /// <summary>Calls Rust operation 'scratchpad.set'.</summary>
-    public ScratchpadSetResponse ScratchpadSet(ScratchpadSetRequest req) => Call<ScratchpadSetResponse>(Ops.ScratchpadSet, req);
+    public ScratchpadSetResponse ScratchpadSet(ScratchpadSetRequest request) => Call<ScratchpadSetResponse>(Ops.ScratchpadSet, request);
 
     /// <summary>Calls Rust operation 'scratchpad.set' on the thread pool.</summary>
-    public Task<ScratchpadSetResponse> ScratchpadSetAsync(ScratchpadSetRequest req) => CallAsync<ScratchpadSetResponse>(Ops.ScratchpadSet, req);
+    public Task<ScratchpadSetResponse> ScratchpadSetAsync(ScratchpadSetRequest request) => CallAsync<ScratchpadSetResponse>(Ops.ScratchpadSet, request);
 
     /// <summary>Calls Rust operation 'security.check_domain'.</summary>
-    public SecurityCheckDomainResponse SecurityCheckDomain(SecurityCheckDomainRequest? req = null) => Call<SecurityCheckDomainResponse>(Ops.SecurityCheckDomain, req ?? new SecurityCheckDomainRequest());
+    public SecurityCheckDomainResponse SecurityCheckDomain(SecurityCheckDomainRequest? request = null) => Call<SecurityCheckDomainResponse>(Ops.SecurityCheckDomain, request ?? new SecurityCheckDomainRequest());
 
     /// <summary>Calls Rust operation 'security.check_domain' on the thread pool.</summary>
-    public Task<SecurityCheckDomainResponse> SecurityCheckDomainAsync(SecurityCheckDomainRequest req) => CallAsync<SecurityCheckDomainResponse>(Ops.SecurityCheckDomain, req);
+    public Task<SecurityCheckDomainResponse> SecurityCheckDomainAsync(SecurityCheckDomainRequest? request = null) => CallAsync<SecurityCheckDomainResponse>(Ops.SecurityCheckDomain, request ?? new SecurityCheckDomainRequest());
 
     /// <summary>Calls Rust operation 'security.find_forged_secret'.</summary>
-    public SecurityFindForgedSecretResponse SecurityFindForgedSecret(SecurityFindForgedSecretRequest? req = null) => Call<SecurityFindForgedSecretResponse>(Ops.SecurityFindForgedSecret, req ?? new SecurityFindForgedSecretRequest());
+    public SecurityFindForgedSecretResponse SecurityFindForgedSecret(SecurityFindForgedSecretRequest? request = null) => Call<SecurityFindForgedSecretResponse>(Ops.SecurityFindForgedSecret, request ?? new SecurityFindForgedSecretRequest());
 
     /// <summary>Calls Rust operation 'security.find_forged_secret' on the thread pool.</summary>
-    public Task<SecurityFindForgedSecretResponse> SecurityFindForgedSecretAsync(SecurityFindForgedSecretRequest req) => CallAsync<SecurityFindForgedSecretResponse>(Ops.SecurityFindForgedSecret, req);
+    public Task<SecurityFindForgedSecretResponse> SecurityFindForgedSecretAsync(SecurityFindForgedSecretRequest? request = null) => CallAsync<SecurityFindForgedSecretResponse>(Ops.SecurityFindForgedSecret, request ?? new SecurityFindForgedSecretRequest());
 
     /// <summary>Calls Rust operation 'security.masker.create'.</summary>
-    public SecurityMaskerCreateResponse SecurityMaskerCreate(SecurityMaskerCreateRequest? req = null) => Call<SecurityMaskerCreateResponse>(Ops.SecurityMaskerCreate, req ?? new SecurityMaskerCreateRequest());
+    public SecurityMaskerCreateResponse SecurityMaskerCreate(SecurityMaskerCreateRequest? request = null) => Call<SecurityMaskerCreateResponse>(Ops.SecurityMaskerCreate, request ?? new SecurityMaskerCreateRequest());
 
     /// <summary>Calls Rust operation 'security.masker.create' on the thread pool.</summary>
-    public Task<SecurityMaskerCreateResponse> SecurityMaskerCreateAsync(SecurityMaskerCreateRequest req) => CallAsync<SecurityMaskerCreateResponse>(Ops.SecurityMaskerCreate, req);
+    public Task<SecurityMaskerCreateResponse> SecurityMaskerCreateAsync(SecurityMaskerCreateRequest? request = null) => CallAsync<SecurityMaskerCreateResponse>(Ops.SecurityMaskerCreate, request ?? new SecurityMaskerCreateRequest());
 
     /// <summary>Calls Rust operation 'security.masker.has'.</summary>
-    public SecurityMaskerHasResponse SecurityMaskerHas(SecurityMaskerHasRequest req) => Call<SecurityMaskerHasResponse>(Ops.SecurityMaskerHas, req);
+    public SecurityMaskerHasResponse SecurityMaskerHas(SecurityMaskerHasRequest request) => Call<SecurityMaskerHasResponse>(Ops.SecurityMaskerHas, request);
 
     /// <summary>Calls Rust operation 'security.masker.has' on the thread pool.</summary>
-    public Task<SecurityMaskerHasResponse> SecurityMaskerHasAsync(SecurityMaskerHasRequest req) => CallAsync<SecurityMaskerHasResponse>(Ops.SecurityMaskerHas, req);
+    public Task<SecurityMaskerHasResponse> SecurityMaskerHasAsync(SecurityMaskerHasRequest request) => CallAsync<SecurityMaskerHasResponse>(Ops.SecurityMaskerHas, request);
 
     /// <summary>Calls Rust operation 'security.masker.info'.</summary>
-    public SecurityMaskerInfoResponse SecurityMaskerInfo(SecurityMaskerInfoRequest req) => Call<SecurityMaskerInfoResponse>(Ops.SecurityMaskerInfo, req);
+    public SecurityMaskerInfoResponse SecurityMaskerInfo(SecurityMaskerInfoRequest request) => Call<SecurityMaskerInfoResponse>(Ops.SecurityMaskerInfo, request);
 
     /// <summary>Calls Rust operation 'security.masker.info' on the thread pool.</summary>
-    public Task<SecurityMaskerInfoResponse> SecurityMaskerInfoAsync(SecurityMaskerInfoRequest req) => CallAsync<SecurityMaskerInfoResponse>(Ops.SecurityMaskerInfo, req);
+    public Task<SecurityMaskerInfoResponse> SecurityMaskerInfoAsync(SecurityMaskerInfoRequest request) => CallAsync<SecurityMaskerInfoResponse>(Ops.SecurityMaskerInfo, request);
 
     /// <summary>Calls Rust operation 'security.masker.mask'.</summary>
-    public SecurityMaskerMaskResponse SecurityMaskerMask(SecurityMaskerMaskRequest req) => Call<SecurityMaskerMaskResponse>(Ops.SecurityMaskerMask, req);
+    public SecurityMaskerMaskResponse SecurityMaskerMask(SecurityMaskerMaskRequest request) => Call<SecurityMaskerMaskResponse>(Ops.SecurityMaskerMask, request);
 
     /// <summary>Calls Rust operation 'security.masker.mask' on the thread pool.</summary>
-    public Task<SecurityMaskerMaskResponse> SecurityMaskerMaskAsync(SecurityMaskerMaskRequest req) => CallAsync<SecurityMaskerMaskResponse>(Ops.SecurityMaskerMask, req);
+    public Task<SecurityMaskerMaskResponse> SecurityMaskerMaskAsync(SecurityMaskerMaskRequest request) => CallAsync<SecurityMaskerMaskResponse>(Ops.SecurityMaskerMask, request);
 
     /// <summary>Calls Rust operation 'security.masker.register'.</summary>
-    public SecurityMaskerRegisterResponse SecurityMaskerRegister(SecurityMaskerRegisterRequest req) => Call<SecurityMaskerRegisterResponse>(Ops.SecurityMaskerRegister, req);
+    public SecurityMaskerRegisterResponse SecurityMaskerRegister(SecurityMaskerRegisterRequest request) => Call<SecurityMaskerRegisterResponse>(Ops.SecurityMaskerRegister, request);
 
     /// <summary>Calls Rust operation 'security.masker.register' on the thread pool.</summary>
-    public Task<SecurityMaskerRegisterResponse> SecurityMaskerRegisterAsync(SecurityMaskerRegisterRequest req) => CallAsync<SecurityMaskerRegisterResponse>(Ops.SecurityMaskerRegister, req);
+    public Task<SecurityMaskerRegisterResponse> SecurityMaskerRegisterAsync(SecurityMaskerRegisterRequest request) => CallAsync<SecurityMaskerRegisterResponse>(Ops.SecurityMaskerRegister, request);
 
     /// <summary>Calls Rust operation 'security.masker.register_capability'.</summary>
-    public SecurityMaskerRegisterCapabilityResponse SecurityMaskerRegisterCapability(SecurityMaskerRegisterCapabilityRequest req) => Call<SecurityMaskerRegisterCapabilityResponse>(Ops.SecurityMaskerRegisterCapability, req);
+    public SecurityMaskerRegisterCapabilityResponse SecurityMaskerRegisterCapability(SecurityMaskerRegisterCapabilityRequest request) => Call<SecurityMaskerRegisterCapabilityResponse>(Ops.SecurityMaskerRegisterCapability, request);
 
     /// <summary>Calls Rust operation 'security.masker.register_capability' on the thread pool.</summary>
-    public Task<SecurityMaskerRegisterCapabilityResponse> SecurityMaskerRegisterCapabilityAsync(SecurityMaskerRegisterCapabilityRequest req) => CallAsync<SecurityMaskerRegisterCapabilityResponse>(Ops.SecurityMaskerRegisterCapability, req);
+    public Task<SecurityMaskerRegisterCapabilityResponse> SecurityMaskerRegisterCapabilityAsync(SecurityMaskerRegisterCapabilityRequest request) => CallAsync<SecurityMaskerRegisterCapabilityResponse>(Ops.SecurityMaskerRegisterCapability, request);
 
     /// <summary>Calls Rust operation 'security.masker.resolve'.</summary>
-    public SecurityMaskerResolveResponse SecurityMaskerResolve(SecurityMaskerResolveRequest req) => Call<SecurityMaskerResolveResponse>(Ops.SecurityMaskerResolve, req);
+    public SecurityMaskerResolveResponse SecurityMaskerResolve(SecurityMaskerResolveRequest request) => Call<SecurityMaskerResolveResponse>(Ops.SecurityMaskerResolve, request);
 
     /// <summary>Calls Rust operation 'security.masker.resolve' on the thread pool.</summary>
-    public Task<SecurityMaskerResolveResponse> SecurityMaskerResolveAsync(SecurityMaskerResolveRequest req) => CallAsync<SecurityMaskerResolveResponse>(Ops.SecurityMaskerResolve, req);
+    public Task<SecurityMaskerResolveResponse> SecurityMaskerResolveAsync(SecurityMaskerResolveRequest request) => CallAsync<SecurityMaskerResolveResponse>(Ops.SecurityMaskerResolve, request);
 
     /// <summary>Calls Rust operation 'security.masker.revoke'.</summary>
-    public SecurityMaskerRevokeResponse SecurityMaskerRevoke(SecurityMaskerRevokeRequest req) => Call<SecurityMaskerRevokeResponse>(Ops.SecurityMaskerRevoke, req);
+    public SecurityMaskerRevokeResponse SecurityMaskerRevoke(SecurityMaskerRevokeRequest request) => Call<SecurityMaskerRevokeResponse>(Ops.SecurityMaskerRevoke, request);
 
     /// <summary>Calls Rust operation 'security.masker.revoke' on the thread pool.</summary>
-    public Task<SecurityMaskerRevokeResponse> SecurityMaskerRevokeAsync(SecurityMaskerRevokeRequest req) => CallAsync<SecurityMaskerRevokeResponse>(Ops.SecurityMaskerRevoke, req);
+    public Task<SecurityMaskerRevokeResponse> SecurityMaskerRevokeAsync(SecurityMaskerRevokeRequest request) => CallAsync<SecurityMaskerRevokeResponse>(Ops.SecurityMaskerRevoke, request);
 
     /// <summary>Calls Rust operation 'security.masker.unmask'.</summary>
-    public SecurityMaskerUnmaskResponse SecurityMaskerUnmask(SecurityMaskerUnmaskRequest req) => Call<SecurityMaskerUnmaskResponse>(Ops.SecurityMaskerUnmask, req);
+    public SecurityMaskerUnmaskResponse SecurityMaskerUnmask(SecurityMaskerUnmaskRequest request) => Call<SecurityMaskerUnmaskResponse>(Ops.SecurityMaskerUnmask, request);
 
     /// <summary>Calls Rust operation 'security.masker.unmask' on the thread pool.</summary>
-    public Task<SecurityMaskerUnmaskResponse> SecurityMaskerUnmaskAsync(SecurityMaskerUnmaskRequest req) => CallAsync<SecurityMaskerUnmaskResponse>(Ops.SecurityMaskerUnmask, req);
+    public Task<SecurityMaskerUnmaskResponse> SecurityMaskerUnmaskAsync(SecurityMaskerUnmaskRequest request) => CallAsync<SecurityMaskerUnmaskResponse>(Ops.SecurityMaskerUnmask, request);
 
     /// <summary>Calls Rust operation 'security.masker.unmask_nested'.</summary>
-    public JsonElement SecurityMaskerUnmaskNested(SecurityMaskerUnmaskNestedRequest req) => Call<JsonElement>(Ops.SecurityMaskerUnmaskNested, req);
+    public JsonElement SecurityMaskerUnmaskNested(SecurityMaskerUnmaskNestedRequest request) => Call<JsonElement>(Ops.SecurityMaskerUnmaskNested, request);
 
     /// <summary>Calls Rust operation 'security.masker.unmask_nested' on the thread pool.</summary>
-    public Task<JsonElement> SecurityMaskerUnmaskNestedAsync(SecurityMaskerUnmaskNestedRequest req) => CallAsync<JsonElement>(Ops.SecurityMaskerUnmaskNested, req);
+    public Task<JsonElement> SecurityMaskerUnmaskNestedAsync(SecurityMaskerUnmaskNestedRequest request) => CallAsync<JsonElement>(Ops.SecurityMaskerUnmaskNested, request);
 
     /// <summary>Calls Rust operation 'security.masker.unmask_nested_host'.</summary>
-    public SecurityMaskerUnmaskNestedHostResponse SecurityMaskerUnmaskNestedHost(SecurityMaskerUnmaskNestedHostRequest req) => Call<SecurityMaskerUnmaskNestedHostResponse>(Ops.SecurityMaskerUnmaskNestedHost, req);
+    public SecurityMaskerUnmaskNestedHostResponse SecurityMaskerUnmaskNestedHost(SecurityMaskerUnmaskNestedHostRequest request) => Call<SecurityMaskerUnmaskNestedHostResponse>(Ops.SecurityMaskerUnmaskNestedHost, request);
 
     /// <summary>Calls Rust operation 'security.masker.unmask_nested_host' on the thread pool.</summary>
-    public Task<SecurityMaskerUnmaskNestedHostResponse> SecurityMaskerUnmaskNestedHostAsync(SecurityMaskerUnmaskNestedHostRequest req) => CallAsync<SecurityMaskerUnmaskNestedHostResponse>(Ops.SecurityMaskerUnmaskNestedHost, req);
+    public Task<SecurityMaskerUnmaskNestedHostResponse> SecurityMaskerUnmaskNestedHostAsync(SecurityMaskerUnmaskNestedHostRequest request) => CallAsync<SecurityMaskerUnmaskNestedHostResponse>(Ops.SecurityMaskerUnmaskNestedHost, request);
 
     /// <summary>Calls Rust operation 'security.masker.valid'.</summary>
-    public SecurityMaskerValidResponse SecurityMaskerValid(SecurityMaskerValidRequest req) => Call<SecurityMaskerValidResponse>(Ops.SecurityMaskerValid, req);
+    public SecurityMaskerValidResponse SecurityMaskerValid(SecurityMaskerValidRequest request) => Call<SecurityMaskerValidResponse>(Ops.SecurityMaskerValid, request);
 
     /// <summary>Calls Rust operation 'security.masker.valid' on the thread pool.</summary>
-    public Task<SecurityMaskerValidResponse> SecurityMaskerValidAsync(SecurityMaskerValidRequest req) => CallAsync<SecurityMaskerValidResponse>(Ops.SecurityMaskerValid, req);
+    public Task<SecurityMaskerValidResponse> SecurityMaskerValidAsync(SecurityMaskerValidRequest request) => CallAsync<SecurityMaskerValidResponse>(Ops.SecurityMaskerValid, request);
 
     /// <summary>Calls Rust operation 'security.sanitize'.</summary>
-    public SecuritySanitizeResponse SecuritySanitize(SecuritySanitizeRequest? req = null) => Call<SecuritySanitizeResponse>(Ops.SecuritySanitize, req ?? new SecuritySanitizeRequest());
+    public SecuritySanitizeResponse SecuritySanitize(SecuritySanitizeRequest? request = null) => Call<SecuritySanitizeResponse>(Ops.SecuritySanitize, request ?? new SecuritySanitizeRequest());
 
     /// <summary>Calls Rust operation 'security.sanitize' on the thread pool.</summary>
-    public Task<SecuritySanitizeResponse> SecuritySanitizeAsync(SecuritySanitizeRequest req) => CallAsync<SecuritySanitizeResponse>(Ops.SecuritySanitize, req);
+    public Task<SecuritySanitizeResponse> SecuritySanitizeAsync(SecuritySanitizeRequest? request = null) => CallAsync<SecuritySanitizeResponse>(Ops.SecuritySanitize, request ?? new SecuritySanitizeRequest());
 
     /// <summary>Calls Rust operation 'server.configure_webhooks'.</summary>
-    public ServerConfigureWebhooksResponse ServerConfigureWebhooks(ServerConfigureWebhooksRequest? req = null) => Call<ServerConfigureWebhooksResponse>(Ops.ServerConfigureWebhooks, req ?? new ServerConfigureWebhooksRequest());
+    public ServerConfigureWebhooksResponse ServerConfigureWebhooks(ServerConfigureWebhooksRequest? request = null) => Call<ServerConfigureWebhooksResponse>(Ops.ServerConfigureWebhooks, request ?? new ServerConfigureWebhooksRequest());
 
     /// <summary>Calls Rust operation 'server.configure_webhooks' on the thread pool.</summary>
-    public Task<ServerConfigureWebhooksResponse> ServerConfigureWebhooksAsync(ServerConfigureWebhooksRequest req) => CallAsync<ServerConfigureWebhooksResponse>(Ops.ServerConfigureWebhooks, req);
+    public Task<ServerConfigureWebhooksResponse> ServerConfigureWebhooksAsync(ServerConfigureWebhooksRequest? request = null) => CallAsync<ServerConfigureWebhooksResponse>(Ops.ServerConfigureWebhooks, request ?? new ServerConfigureWebhooksRequest());
 
     /// <summary>Calls Rust operation 'server.json_body'.</summary>
-    public ServerJsonBodyResponse ServerJsonBody(ServerJsonBodyRequest req) => Call<ServerJsonBodyResponse>(Ops.ServerJsonBody, req);
+    public ServerJsonBodyResponse ServerJsonBody(ServerJsonBodyRequest request) => Call<ServerJsonBodyResponse>(Ops.ServerJsonBody, request);
 
     /// <summary>Calls Rust operation 'server.json_body' on the thread pool.</summary>
-    public Task<ServerJsonBodyResponse> ServerJsonBodyAsync(ServerJsonBodyRequest req) => CallAsync<ServerJsonBodyResponse>(Ops.ServerJsonBody, req);
+    public Task<ServerJsonBodyResponse> ServerJsonBodyAsync(ServerJsonBodyRequest request) => CallAsync<ServerJsonBodyResponse>(Ops.ServerJsonBody, request);
 
     /// <summary>Calls Rust operation 'server.notify_webhook'.</summary>
-    public ServerNotifyWebhookResponse ServerNotifyWebhook(ServerNotifyWebhookRequest req) => Call<ServerNotifyWebhookResponse>(Ops.ServerNotifyWebhook, req);
+    public ServerNotifyWebhookResponse ServerNotifyWebhook(ServerNotifyWebhookRequest request) => Call<ServerNotifyWebhookResponse>(Ops.ServerNotifyWebhook, request);
 
     /// <summary>Calls Rust operation 'server.notify_webhook' on the thread pool.</summary>
-    public Task<ServerNotifyWebhookResponse> ServerNotifyWebhookAsync(ServerNotifyWebhookRequest req) => CallAsync<ServerNotifyWebhookResponse>(Ops.ServerNotifyWebhook, req);
+    public Task<ServerNotifyWebhookResponse> ServerNotifyWebhookAsync(ServerNotifyWebhookRequest request) => CallAsync<ServerNotifyWebhookResponse>(Ops.ServerNotifyWebhook, request);
 
     /// <summary>Calls Rust operation 'server.response_plan'.</summary>
-    public ServerResponsePlanResponse ServerResponsePlan(ServerResponsePlanRequest? req = null) => Call<ServerResponsePlanResponse>(Ops.ServerResponsePlan, req ?? new ServerResponsePlanRequest());
+    public ServerResponsePlanResponse ServerResponsePlan(ServerResponsePlanRequest? request = null) => Call<ServerResponsePlanResponse>(Ops.ServerResponsePlan, request ?? new ServerResponsePlanRequest());
 
     /// <summary>Calls Rust operation 'server.response_plan' on the thread pool.</summary>
-    public Task<ServerResponsePlanResponse> ServerResponsePlanAsync(ServerResponsePlanRequest req) => CallAsync<ServerResponsePlanResponse>(Ops.ServerResponsePlan, req);
+    public Task<ServerResponsePlanResponse> ServerResponsePlanAsync(ServerResponsePlanRequest? request = null) => CallAsync<ServerResponsePlanResponse>(Ops.ServerResponsePlan, request ?? new ServerResponsePlanRequest());
 
     /// <summary>Calls Rust operation 'server.route'.</summary>
-    public ServerRouteResponse ServerRoute(ServerRouteRequest req) => Call<ServerRouteResponse>(Ops.ServerRoute, req);
+    public HttpRoutePlan ServerRoute(ServerRouteRequest request) => Call<HttpRoutePlan>(Ops.ServerRoute, request);
 
     /// <summary>Calls Rust operation 'server.route' on the thread pool.</summary>
-    public Task<ServerRouteResponse> ServerRouteAsync(ServerRouteRequest req) => CallAsync<ServerRouteResponse>(Ops.ServerRoute, req);
+    public Task<HttpRoutePlan> ServerRouteAsync(ServerRouteRequest request) => CallAsync<HttpRoutePlan>(Ops.ServerRoute, request);
 
     /// <summary>Calls Rust operation 'server.sse_frame'.</summary>
-    public ServerSseFrameResponse ServerSseFrame(ServerSseFrameRequest? req = null) => Call<ServerSseFrameResponse>(Ops.ServerSseFrame, req ?? new ServerSseFrameRequest());
+    public ServerSseFrameResponse ServerSseFrame(ServerSseFrameRequest? request = null) => Call<ServerSseFrameResponse>(Ops.ServerSseFrame, request ?? new ServerSseFrameRequest());
 
     /// <summary>Calls Rust operation 'server.sse_frame' on the thread pool.</summary>
-    public Task<ServerSseFrameResponse> ServerSseFrameAsync(ServerSseFrameRequest req) => CallAsync<ServerSseFrameResponse>(Ops.ServerSseFrame, req);
+    public Task<ServerSseFrameResponse> ServerSseFrameAsync(ServerSseFrameRequest? request = null) => CallAsync<ServerSseFrameResponse>(Ops.ServerSseFrame, request ?? new ServerSseFrameRequest());
 
     /// <summary>Calls Rust operation 'server.stream_plan'.</summary>
-    public ServerStreamPlanResponse ServerStreamPlan(ServerStreamPlanRequest req) => Call<ServerStreamPlanResponse>(Ops.ServerStreamPlan, req);
+    public ServerStreamPlanResponse ServerStreamPlan(ServerStreamPlanRequest request) => Call<ServerStreamPlanResponse>(Ops.ServerStreamPlan, request);
 
     /// <summary>Calls Rust operation 'server.stream_plan' on the thread pool.</summary>
-    public Task<ServerStreamPlanResponse> ServerStreamPlanAsync(ServerStreamPlanRequest req) => CallAsync<ServerStreamPlanResponse>(Ops.ServerStreamPlan, req);
+    public Task<ServerStreamPlanResponse> ServerStreamPlanAsync(ServerStreamPlanRequest request) => CallAsync<ServerStreamPlanResponse>(Ops.ServerStreamPlan, request);
 
     /// <summary>Calls Rust operation 'server.stream_record'.</summary>
-    public ServerStreamRecordResponse ServerStreamRecord(ServerStreamRecordRequest req) => Call<ServerStreamRecordResponse>(Ops.ServerStreamRecord, req);
+    public ServerStreamRecordResponse ServerStreamRecord(ServerStreamRecordRequest request) => Call<ServerStreamRecordResponse>(Ops.ServerStreamRecord, request);
 
     /// <summary>Calls Rust operation 'server.stream_record' on the thread pool.</summary>
-    public Task<ServerStreamRecordResponse> ServerStreamRecordAsync(ServerStreamRecordRequest req) => CallAsync<ServerStreamRecordResponse>(Ops.ServerStreamRecord, req);
+    public Task<ServerStreamRecordResponse> ServerStreamRecordAsync(ServerStreamRecordRequest request) => CallAsync<ServerStreamRecordResponse>(Ops.ServerStreamRecord, request);
 
     /// <summary>Calls Rust operation 'server.validate_bind'.</summary>
-    public ServerValidateBindResponse ServerValidateBind(ServerValidateBindRequest? req = null) => Call<ServerValidateBindResponse>(Ops.ServerValidateBind, req ?? new ServerValidateBindRequest());
+    public ServerValidateBindResponse ServerValidateBind(ServerValidateBindRequest? request = null) => Call<ServerValidateBindResponse>(Ops.ServerValidateBind, request ?? new ServerValidateBindRequest());
 
     /// <summary>Calls Rust operation 'server.validate_bind' on the thread pool.</summary>
-    public Task<ServerValidateBindResponse> ServerValidateBindAsync(ServerValidateBindRequest req) => CallAsync<ServerValidateBindResponse>(Ops.ServerValidateBind, req);
+    public Task<ServerValidateBindResponse> ServerValidateBindAsync(ServerValidateBindRequest? request = null) => CallAsync<ServerValidateBindResponse>(Ops.ServerValidateBind, request ?? new ServerValidateBindRequest());
 
     /// <summary>Calls Rust operation 'server.validate_request'.</summary>
-    public ServerValidateRequestResponse ServerValidateRequest(ServerValidateRequestRequest? req = null) => Call<ServerValidateRequestResponse>(Ops.ServerValidateRequest, req ?? new ServerValidateRequestRequest());
+    public ServerValidateRequestResponse ServerValidateRequest(ServerValidateRequestRequest? request = null) => Call<ServerValidateRequestResponse>(Ops.ServerValidateRequest, request ?? new ServerValidateRequestRequest());
 
     /// <summary>Calls Rust operation 'server.validate_request' on the thread pool.</summary>
-    public Task<ServerValidateRequestResponse> ServerValidateRequestAsync(ServerValidateRequestRequest req) => CallAsync<ServerValidateRequestResponse>(Ops.ServerValidateRequest, req);
+    public Task<ServerValidateRequestResponse> ServerValidateRequestAsync(ServerValidateRequestRequest? request = null) => CallAsync<ServerValidateRequestResponse>(Ops.ServerValidateRequest, request ?? new ServerValidateRequestRequest());
 
     /// <summary>Calls Rust operation 'skills.activate'.</summary>
-    public SkillsActivateResponse SkillsActivate(SkillsActivateRequest req) => Call<SkillsActivateResponse>(Ops.SkillsActivate, req);
+    public SkillActivation SkillsActivate(SkillsActivateRequest request) => Call<SkillActivation>(Ops.SkillsActivate, request);
 
     /// <summary>Calls Rust operation 'skills.activate' on the thread pool.</summary>
-    public Task<SkillsActivateResponse> SkillsActivateAsync(SkillsActivateRequest req) => CallAsync<SkillsActivateResponse>(Ops.SkillsActivate, req);
+    public Task<SkillActivation> SkillsActivateAsync(SkillsActivateRequest request) => CallAsync<SkillActivation>(Ops.SkillsActivate, request);
 
     /// <summary>Calls Rust operation 'skills.activate_stateless'.</summary>
-    public SkillsActivateStatelessResponse SkillsActivateStateless(SkillsActivateStatelessRequest req) => Call<SkillsActivateStatelessResponse>(Ops.SkillsActivateStateless, req);
+    public SkillsActivateStatelessResponse SkillsActivateStateless(SkillsActivateStatelessRequest request) => Call<SkillsActivateStatelessResponse>(Ops.SkillsActivateStateless, request);
 
     /// <summary>Calls Rust operation 'skills.activate_stateless' on the thread pool.</summary>
-    public Task<SkillsActivateStatelessResponse> SkillsActivateStatelessAsync(SkillsActivateStatelessRequest req) => CallAsync<SkillsActivateStatelessResponse>(Ops.SkillsActivateStateless, req);
+    public Task<SkillsActivateStatelessResponse> SkillsActivateStatelessAsync(SkillsActivateStatelessRequest request) => CallAsync<SkillsActivateStatelessResponse>(Ops.SkillsActivateStateless, request);
 
     /// <summary>Calls Rust operation 'skills.activation.format'.</summary>
-    public SkillsActivationFormatResponse SkillsActivationFormat(SkillsActivationFormatRequest? req = null) => Call<SkillsActivationFormatResponse>(Ops.SkillsActivationFormat, req ?? new SkillsActivationFormatRequest());
+    public SkillsActivationFormatResponse SkillsActivationFormat(SkillsActivationFormatRequest? request = null) => Call<SkillsActivationFormatResponse>(Ops.SkillsActivationFormat, request ?? new SkillsActivationFormatRequest());
 
     /// <summary>Calls Rust operation 'skills.activation.format' on the thread pool.</summary>
-    public Task<SkillsActivationFormatResponse> SkillsActivationFormatAsync(SkillsActivationFormatRequest req) => CallAsync<SkillsActivationFormatResponse>(Ops.SkillsActivationFormat, req);
+    public Task<SkillsActivationFormatResponse> SkillsActivationFormatAsync(SkillsActivationFormatRequest? request = null) => CallAsync<SkillsActivationFormatResponse>(Ops.SkillsActivationFormat, request ?? new SkillsActivationFormatRequest());
 
     /// <summary>Calls Rust operation 'skills.activation.transition'.</summary>
-    public SkillsActivationTransitionResponse SkillsActivationTransition(SkillsActivationTransitionRequest req) => Call<SkillsActivationTransitionResponse>(Ops.SkillsActivationTransition, req);
+    public SkillsActivationTransitionResponse SkillsActivationTransition(SkillsActivationTransitionRequest request) => Call<SkillsActivationTransitionResponse>(Ops.SkillsActivationTransition, request);
 
     /// <summary>Calls Rust operation 'skills.activation.transition' on the thread pool.</summary>
-    public Task<SkillsActivationTransitionResponse> SkillsActivationTransitionAsync(SkillsActivationTransitionRequest req) => CallAsync<SkillsActivationTransitionResponse>(Ops.SkillsActivationTransition, req);
+    public Task<SkillsActivationTransitionResponse> SkillsActivationTransitionAsync(SkillsActivationTransitionRequest request) => CallAsync<SkillsActivationTransitionResponse>(Ops.SkillsActivationTransition, request);
 
     /// <summary>Calls Rust operation 'skills.active'.</summary>
-    public SkillsActiveResponse SkillsActive(SkillsActiveRequest req) => Call<SkillsActiveResponse>(Ops.SkillsActive, req);
+    public SkillsActiveResponse SkillsActive(SkillsActiveRequest request) => Call<SkillsActiveResponse>(Ops.SkillsActive, request);
 
     /// <summary>Calls Rust operation 'skills.active' on the thread pool.</summary>
-    public Task<SkillsActiveResponse> SkillsActiveAsync(SkillsActiveRequest req) => CallAsync<SkillsActiveResponse>(Ops.SkillsActive, req);
+    public Task<SkillsActiveResponse> SkillsActiveAsync(SkillsActiveRequest request) => CallAsync<SkillsActiveResponse>(Ops.SkillsActive, request);
 
     /// <summary>Calls Rust operation 'skills.add_search_path'.</summary>
-    public SkillsAddSearchPathResponse SkillsAddSearchPath(SkillsAddSearchPathRequest req) => Call<SkillsAddSearchPathResponse>(Ops.SkillsAddSearchPath, req);
+    public SkillLoadResult SkillsAddSearchPath(SkillsAddSearchPathRequest request) => Call<SkillLoadResult>(Ops.SkillsAddSearchPath, request);
 
     /// <summary>Calls Rust operation 'skills.add_search_path' on the thread pool.</summary>
-    public Task<SkillsAddSearchPathResponse> SkillsAddSearchPathAsync(SkillsAddSearchPathRequest req) => CallAsync<SkillsAddSearchPathResponse>(Ops.SkillsAddSearchPath, req);
+    public Task<SkillLoadResult> SkillsAddSearchPathAsync(SkillsAddSearchPathRequest request) => CallAsync<SkillLoadResult>(Ops.SkillsAddSearchPath, request);
 
     /// <summary>Calls Rust operation 'skills.agent_tools'.</summary>
-    public SkillsAgentToolsResponse SkillsAgentTools(SkillsAgentToolsRequest req) => Call<SkillsAgentToolsResponse>(Ops.SkillsAgentTools, req);
+    public SkillsAgentToolsResponse SkillsAgentTools(SkillsAgentToolsRequest request) => Call<SkillsAgentToolsResponse>(Ops.SkillsAgentTools, request);
 
     /// <summary>Calls Rust operation 'skills.agent_tools' on the thread pool.</summary>
-    public Task<SkillsAgentToolsResponse> SkillsAgentToolsAsync(SkillsAgentToolsRequest req) => CallAsync<SkillsAgentToolsResponse>(Ops.SkillsAgentTools, req);
+    public Task<SkillsAgentToolsResponse> SkillsAgentToolsAsync(SkillsAgentToolsRequest request) => CallAsync<SkillsAgentToolsResponse>(Ops.SkillsAgentTools, request);
 
     /// <summary>Calls Rust operation 'skills.attach_prompt'.</summary>
-    public SkillsAttachPromptResponse SkillsAttachPrompt(SkillsAttachPromptRequest? req = null) => Call<SkillsAttachPromptResponse>(Ops.SkillsAttachPrompt, req ?? new SkillsAttachPromptRequest());
+    public SkillsAttachPromptResponse SkillsAttachPrompt(SkillsAttachPromptRequest? request = null) => Call<SkillsAttachPromptResponse>(Ops.SkillsAttachPrompt, request ?? new SkillsAttachPromptRequest());
 
     /// <summary>Calls Rust operation 'skills.attach_prompt' on the thread pool.</summary>
-    public Task<SkillsAttachPromptResponse> SkillsAttachPromptAsync(SkillsAttachPromptRequest req) => CallAsync<SkillsAttachPromptResponse>(Ops.SkillsAttachPrompt, req);
+    public Task<SkillsAttachPromptResponse> SkillsAttachPromptAsync(SkillsAttachPromptRequest? request = null) => CallAsync<SkillsAttachPromptResponse>(Ops.SkillsAttachPrompt, request ?? new SkillsAttachPromptRequest());
 
     /// <summary>Calls Rust operation 'skills.bind_tool'.</summary>
-    public SkillsBindToolResponse SkillsBindTool(SkillsBindToolRequest req) => Call<SkillsBindToolResponse>(Ops.SkillsBindTool, req);
+    public SkillsBindToolResponse SkillsBindTool(SkillsBindToolRequest request) => Call<SkillsBindToolResponse>(Ops.SkillsBindTool, request);
 
     /// <summary>Calls Rust operation 'skills.bind_tool' on the thread pool.</summary>
-    public Task<SkillsBindToolResponse> SkillsBindToolAsync(SkillsBindToolRequest req) => CallAsync<SkillsBindToolResponse>(Ops.SkillsBindTool, req);
+    public Task<SkillsBindToolResponse> SkillsBindToolAsync(SkillsBindToolRequest request) => CallAsync<SkillsBindToolResponse>(Ops.SkillsBindTool, request);
 
     /// <summary>Calls Rust operation 'skills.create'.</summary>
-    public SkillsCreateResponse SkillsCreate(SkillsCreateRequest? req = null) => Call<SkillsCreateResponse>(Ops.SkillsCreate, req ?? new SkillsCreateRequest());
+    public SkillsCreateResponse SkillsCreate(SkillsCreateRequest? request = null) => Call<SkillsCreateResponse>(Ops.SkillsCreate, request ?? new SkillsCreateRequest());
 
     /// <summary>Calls Rust operation 'skills.create' on the thread pool.</summary>
-    public Task<SkillsCreateResponse> SkillsCreateAsync(SkillsCreateRequest req) => CallAsync<SkillsCreateResponse>(Ops.SkillsCreate, req);
+    public Task<SkillsCreateResponse> SkillsCreateAsync(SkillsCreateRequest? request = null) => CallAsync<SkillsCreateResponse>(Ops.SkillsCreate, request ?? new SkillsCreateRequest());
 
     /// <summary>Calls Rust operation 'skills.deactivate'.</summary>
-    public SkillsDeactivateResponse SkillsDeactivate(SkillsDeactivateRequest req) => Call<SkillsDeactivateResponse>(Ops.SkillsDeactivate, req);
+    public SkillsDeactivateResponse SkillsDeactivate(SkillsDeactivateRequest request) => Call<SkillsDeactivateResponse>(Ops.SkillsDeactivate, request);
 
     /// <summary>Calls Rust operation 'skills.deactivate' on the thread pool.</summary>
-    public Task<SkillsDeactivateResponse> SkillsDeactivateAsync(SkillsDeactivateRequest req) => CallAsync<SkillsDeactivateResponse>(Ops.SkillsDeactivate, req);
+    public Task<SkillsDeactivateResponse> SkillsDeactivateAsync(SkillsDeactivateRequest request) => CallAsync<SkillsDeactivateResponse>(Ops.SkillsDeactivate, request);
 
     /// <summary>Calls Rust operation 'skills.get'.</summary>
-    public SkillsGetResponse SkillsGet(SkillsGetRequest req) => Call<SkillsGetResponse>(Ops.SkillsGet, req);
+    public SkillsGetResponse SkillsGet(SkillsGetRequest request) => Call<SkillsGetResponse>(Ops.SkillsGet, request);
 
     /// <summary>Calls Rust operation 'skills.get' on the thread pool.</summary>
-    public Task<SkillsGetResponse> SkillsGetAsync(SkillsGetRequest req) => CallAsync<SkillsGetResponse>(Ops.SkillsGet, req);
+    public Task<SkillsGetResponse> SkillsGetAsync(SkillsGetRequest request) => CallAsync<SkillsGetResponse>(Ops.SkillsGet, request);
 
     /// <summary>Calls Rust operation 'skills.list'.</summary>
-    public SkillsListResponse SkillsList(SkillsListRequest req) => Call<SkillsListResponse>(Ops.SkillsList, req);
+    public SkillsListResponse SkillsList(SkillsListRequest request) => Call<SkillsListResponse>(Ops.SkillsList, request);
 
     /// <summary>Calls Rust operation 'skills.list' on the thread pool.</summary>
-    public Task<SkillsListResponse> SkillsListAsync(SkillsListRequest req) => CallAsync<SkillsListResponse>(Ops.SkillsList, req);
+    public Task<SkillsListResponse> SkillsListAsync(SkillsListRequest request) => CallAsync<SkillsListResponse>(Ops.SkillsList, request);
 
     /// <summary>Calls Rust operation 'skills.list_files'.</summary>
-    public SkillsListFilesResponse SkillsListFiles(SkillsListFilesRequest? req = null) => Call<SkillsListFilesResponse>(Ops.SkillsListFiles, req ?? new SkillsListFilesRequest());
+    public SkillsListFilesResponse SkillsListFiles(SkillsListFilesRequest? request = null) => Call<SkillsListFilesResponse>(Ops.SkillsListFiles, request ?? new SkillsListFilesRequest());
 
     /// <summary>Calls Rust operation 'skills.list_files' on the thread pool.</summary>
-    public Task<SkillsListFilesResponse> SkillsListFilesAsync(SkillsListFilesRequest req) => CallAsync<SkillsListFilesResponse>(Ops.SkillsListFiles, req);
+    public Task<SkillsListFilesResponse> SkillsListFilesAsync(SkillsListFilesRequest? request = null) => CallAsync<SkillsListFilesResponse>(Ops.SkillsListFiles, request ?? new SkillsListFilesRequest());
 
     /// <summary>Calls Rust operation 'skills.parse_markdown'.</summary>
-    public SkillsParseMarkdownResponse SkillsParseMarkdown(SkillsParseMarkdownRequest? req = null) => Call<SkillsParseMarkdownResponse>(Ops.SkillsParseMarkdown, req ?? new SkillsParseMarkdownRequest());
+    public SkillsParseMarkdownResponse SkillsParseMarkdown(SkillsParseMarkdownRequest? request = null) => Call<SkillsParseMarkdownResponse>(Ops.SkillsParseMarkdown, request ?? new SkillsParseMarkdownRequest());
 
     /// <summary>Calls Rust operation 'skills.parse_markdown' on the thread pool.</summary>
-    public Task<SkillsParseMarkdownResponse> SkillsParseMarkdownAsync(SkillsParseMarkdownRequest req) => CallAsync<SkillsParseMarkdownResponse>(Ops.SkillsParseMarkdown, req);
+    public Task<SkillsParseMarkdownResponse> SkillsParseMarkdownAsync(SkillsParseMarkdownRequest? request = null) => CallAsync<SkillsParseMarkdownResponse>(Ops.SkillsParseMarkdown, request ?? new SkillsParseMarkdownRequest());
 
     /// <summary>Calls Rust operation 'skills.prompt'.</summary>
-    public SkillsPromptResponse SkillsPrompt(SkillsPromptRequest req) => Call<SkillsPromptResponse>(Ops.SkillsPrompt, req);
+    public SkillsPromptResponse SkillsPrompt(SkillsPromptRequest request) => Call<SkillsPromptResponse>(Ops.SkillsPrompt, request);
 
     /// <summary>Calls Rust operation 'skills.prompt' on the thread pool.</summary>
-    public Task<SkillsPromptResponse> SkillsPromptAsync(SkillsPromptRequest req) => CallAsync<SkillsPromptResponse>(Ops.SkillsPrompt, req);
+    public Task<SkillsPromptResponse> SkillsPromptAsync(SkillsPromptRequest request) => CallAsync<SkillsPromptResponse>(Ops.SkillsPrompt, request);
 
     /// <summary>Calls Rust operation 'skills.read_reference'.</summary>
-    public SkillsReadReferenceResponse SkillsReadReference(SkillsReadReferenceRequest? req = null) => Call<SkillsReadReferenceResponse>(Ops.SkillsReadReference, req ?? new SkillsReadReferenceRequest());
+    public SkillsReadReferenceResponse SkillsReadReference(SkillsReadReferenceRequest? request = null) => Call<SkillsReadReferenceResponse>(Ops.SkillsReadReference, request ?? new SkillsReadReferenceRequest());
 
     /// <summary>Calls Rust operation 'skills.read_reference' on the thread pool.</summary>
-    public Task<SkillsReadReferenceResponse> SkillsReadReferenceAsync(SkillsReadReferenceRequest req) => CallAsync<SkillsReadReferenceResponse>(Ops.SkillsReadReference, req);
+    public Task<SkillsReadReferenceResponse> SkillsReadReferenceAsync(SkillsReadReferenceRequest? request = null) => CallAsync<SkillsReadReferenceResponse>(Ops.SkillsReadReference, request ?? new SkillsReadReferenceRequest());
 
     /// <summary>Calls Rust operation 'skills.register'.</summary>
-    public SkillsRegisterResponse SkillsRegister(SkillsRegisterRequest req) => Call<SkillsRegisterResponse>(Ops.SkillsRegister, req);
+    public SkillsRegisterResponse SkillsRegister(SkillsRegisterRequest request) => Call<SkillsRegisterResponse>(Ops.SkillsRegister, request);
 
     /// <summary>Calls Rust operation 'skills.register' on the thread pool.</summary>
-    public Task<SkillsRegisterResponse> SkillsRegisterAsync(SkillsRegisterRequest req) => CallAsync<SkillsRegisterResponse>(Ops.SkillsRegister, req);
+    public Task<SkillsRegisterResponse> SkillsRegisterAsync(SkillsRegisterRequest request) => CallAsync<SkillsRegisterResponse>(Ops.SkillsRegister, request);
 
     /// <summary>Calls Rust operation 'skills.remove'.</summary>
-    public SkillsRemoveResponse SkillsRemove(SkillsRemoveRequest req) => Call<SkillsRemoveResponse>(Ops.SkillsRemove, req);
+    public SkillsRemoveResponse SkillsRemove(SkillsRemoveRequest request) => Call<SkillsRemoveResponse>(Ops.SkillsRemove, request);
 
     /// <summary>Calls Rust operation 'skills.remove' on the thread pool.</summary>
-    public Task<SkillsRemoveResponse> SkillsRemoveAsync(SkillsRemoveRequest req) => CallAsync<SkillsRemoveResponse>(Ops.SkillsRemove, req);
+    public Task<SkillsRemoveResponse> SkillsRemoveAsync(SkillsRemoveRequest request) => CallAsync<SkillsRemoveResponse>(Ops.SkillsRemove, request);
 
     /// <summary>Calls Rust operation 'skills.search'.</summary>
-    public SkillsSearchResponse SkillsSearch(SkillsSearchRequest req) => Call<SkillsSearchResponse>(Ops.SkillsSearch, req);
+    public SkillsSearchResponse SkillsSearch(SkillsSearchRequest request) => Call<SkillsSearchResponse>(Ops.SkillsSearch, request);
 
     /// <summary>Calls Rust operation 'skills.search' on the thread pool.</summary>
-    public Task<SkillsSearchResponse> SkillsSearchAsync(SkillsSearchRequest req) => CallAsync<SkillsSearchResponse>(Ops.SkillsSearch, req);
+    public Task<SkillsSearchResponse> SkillsSearchAsync(SkillsSearchRequest request) => CallAsync<SkillsSearchResponse>(Ops.SkillsSearch, request);
 
     /// <summary>Calls Rust operation 'sqlite.dsn.parse'.</summary>
-    public SqliteDsnParseResponse SqliteDsnParse(SqliteDsnParseRequest req) => Call<SqliteDsnParseResponse>(Ops.SqliteDsnParse, req);
+    public SqliteDsnParseResponse SqliteDsnParse(SqliteDsnParseRequest request) => Call<SqliteDsnParseResponse>(Ops.SqliteDsnParse, request);
 
     /// <summary>Calls Rust operation 'sqlite.dsn.parse' on the thread pool.</summary>
-    public Task<SqliteDsnParseResponse> SqliteDsnParseAsync(SqliteDsnParseRequest req) => CallAsync<SqliteDsnParseResponse>(Ops.SqliteDsnParse, req);
+    public Task<SqliteDsnParseResponse> SqliteDsnParseAsync(SqliteDsnParseRequest request) => CallAsync<SqliteDsnParseResponse>(Ops.SqliteDsnParse, request);
 
     /// <summary>Calls Rust operation 'sqlite.path_is_memory'.</summary>
-    public SqlitePathIsMemoryResponse SqlitePathIsMemory(SqlitePathIsMemoryRequest? req = null) => Call<SqlitePathIsMemoryResponse>(Ops.SqlitePathIsMemory, req ?? new SqlitePathIsMemoryRequest());
+    public SqlitePathIsMemoryResponse SqlitePathIsMemory(SqlitePathIsMemoryRequest? request = null) => Call<SqlitePathIsMemoryResponse>(Ops.SqlitePathIsMemory, request ?? new SqlitePathIsMemoryRequest());
 
     /// <summary>Calls Rust operation 'sqlite.path_is_memory' on the thread pool.</summary>
-    public Task<SqlitePathIsMemoryResponse> SqlitePathIsMemoryAsync(SqlitePathIsMemoryRequest req) => CallAsync<SqlitePathIsMemoryResponse>(Ops.SqlitePathIsMemory, req);
+    public Task<SqlitePathIsMemoryResponse> SqlitePathIsMemoryAsync(SqlitePathIsMemoryRequest? request = null) => CallAsync<SqlitePathIsMemoryResponse>(Ops.SqlitePathIsMemory, request ?? new SqlitePathIsMemoryRequest());
+
+    /// <summary>Calls Rust operation 'subagent.definition.normalize'.</summary>
+    public SubagentDefinitionNormalizeResponse SubagentDefinitionNormalize(SubagentDefinitionNormalizeRequest request) => Call<SubagentDefinitionNormalizeResponse>(Ops.SubagentDefinitionNormalize, request);
+
+    /// <summary>Calls Rust operation 'subagent.definition.normalize' on the thread pool.</summary>
+    public Task<SubagentDefinitionNormalizeResponse> SubagentDefinitionNormalizeAsync(SubagentDefinitionNormalizeRequest request) => CallAsync<SubagentDefinitionNormalizeResponse>(Ops.SubagentDefinitionNormalize, request);
 
     /// <summary>Calls Rust operation 'subagent.guard.check'.</summary>
-    public SubagentGuardCheckResponse SubagentGuardCheck(SubagentGuardCheckRequest req) => Call<SubagentGuardCheckResponse>(Ops.SubagentGuardCheck, req);
+    public SubagentGuardCheckResponse SubagentGuardCheck(SubagentGuardCheckRequest request) => Call<SubagentGuardCheckResponse>(Ops.SubagentGuardCheck, request);
 
     /// <summary>Calls Rust operation 'subagent.guard.check' on the thread pool.</summary>
-    public Task<SubagentGuardCheckResponse> SubagentGuardCheckAsync(SubagentGuardCheckRequest req) => CallAsync<SubagentGuardCheckResponse>(Ops.SubagentGuardCheck, req);
+    public Task<SubagentGuardCheckResponse> SubagentGuardCheckAsync(SubagentGuardCheckRequest request) => CallAsync<SubagentGuardCheckResponse>(Ops.SubagentGuardCheck, request);
 
     /// <summary>Calls Rust operation 'subagent.task.normalize'.</summary>
-    public SubagentTaskNormalizeResponse SubagentTaskNormalize(SubagentTaskNormalizeRequest req) => Call<SubagentTaskNormalizeResponse>(Ops.SubagentTaskNormalize, req);
+    public SubagentTaskNormalizeResponse SubagentTaskNormalize(SubagentTaskNormalizeRequest request) => Call<SubagentTaskNormalizeResponse>(Ops.SubagentTaskNormalize, request);
 
     /// <summary>Calls Rust operation 'subagent.task.normalize' on the thread pool.</summary>
-    public Task<SubagentTaskNormalizeResponse> SubagentTaskNormalizeAsync(SubagentTaskNormalizeRequest req) => CallAsync<SubagentTaskNormalizeResponse>(Ops.SubagentTaskNormalize, req);
+    public Task<SubagentTaskNormalizeResponse> SubagentTaskNormalizeAsync(SubagentTaskNormalizeRequest request) => CallAsync<SubagentTaskNormalizeResponse>(Ops.SubagentTaskNormalize, request);
 
     /// <summary>Calls Rust operation 'subagent.task.prepare'.</summary>
-    public SubagentTaskPrepareResponse SubagentTaskPrepare(SubagentTaskPrepareRequest req) => Call<SubagentTaskPrepareResponse>(Ops.SubagentTaskPrepare, req);
+    public SubagentTaskPrepareResponse SubagentTaskPrepare(SubagentTaskPrepareRequest request) => Call<SubagentTaskPrepareResponse>(Ops.SubagentTaskPrepare, request);
 
     /// <summary>Calls Rust operation 'subagent.task.prepare' on the thread pool.</summary>
-    public Task<SubagentTaskPrepareResponse> SubagentTaskPrepareAsync(SubagentTaskPrepareRequest req) => CallAsync<SubagentTaskPrepareResponse>(Ops.SubagentTaskPrepare, req);
+    public Task<SubagentTaskPrepareResponse> SubagentTaskPrepareAsync(SubagentTaskPrepareRequest request) => CallAsync<SubagentTaskPrepareResponse>(Ops.SubagentTaskPrepare, request);
 
     /// <summary>Calls Rust operation 'subagent.task.schema'.</summary>
-    public SubagentTaskSchemaResponse SubagentTaskSchema(SubagentTaskSchemaRequest? req = null) => Call<SubagentTaskSchemaResponse>(Ops.SubagentTaskSchema, req ?? new SubagentTaskSchemaRequest());
+    public SubagentTaskSchemaResponse SubagentTaskSchema(SubagentTaskSchemaRequest? request = null) => Call<SubagentTaskSchemaResponse>(Ops.SubagentTaskSchema, request ?? new SubagentTaskSchemaRequest());
 
     /// <summary>Calls Rust operation 'subagent.task.schema' on the thread pool.</summary>
-    public Task<SubagentTaskSchemaResponse> SubagentTaskSchemaAsync(SubagentTaskSchemaRequest req) => CallAsync<SubagentTaskSchemaResponse>(Ops.SubagentTaskSchema, req);
+    public Task<SubagentTaskSchemaResponse> SubagentTaskSchemaAsync(SubagentTaskSchemaRequest? request = null) => CallAsync<SubagentTaskSchemaResponse>(Ops.SubagentTaskSchema, request ?? new SubagentTaskSchemaRequest());
 
     /// <summary>Calls Rust operation 'tool.accepts_secret_path'.</summary>
-    public ToolAcceptsSecretPathResponse ToolAcceptsSecretPath(ToolAcceptsSecretPathRequest? req = null) => Call<ToolAcceptsSecretPathResponse>(Ops.ToolAcceptsSecretPath, req ?? new ToolAcceptsSecretPathRequest());
+    public ToolAcceptsSecretPathResponse ToolAcceptsSecretPath(ToolAcceptsSecretPathRequest? request = null) => Call<ToolAcceptsSecretPathResponse>(Ops.ToolAcceptsSecretPath, request ?? new ToolAcceptsSecretPathRequest());
 
     /// <summary>Calls Rust operation 'tool.accepts_secret_path' on the thread pool.</summary>
-    public Task<ToolAcceptsSecretPathResponse> ToolAcceptsSecretPathAsync(ToolAcceptsSecretPathRequest req) => CallAsync<ToolAcceptsSecretPathResponse>(Ops.ToolAcceptsSecretPath, req);
+    public Task<ToolAcceptsSecretPathResponse> ToolAcceptsSecretPathAsync(ToolAcceptsSecretPathRequest? request = null) => CallAsync<ToolAcceptsSecretPathResponse>(Ops.ToolAcceptsSecretPath, request ?? new ToolAcceptsSecretPathRequest());
 
     /// <summary>Calls Rust operation 'tool.execution_metadata.normalize'.</summary>
-    public ToolExecutionMetadataNormalizeResponse ToolExecutionMetadataNormalize(ToolExecutionMetadataNormalizeRequest req) => Call<ToolExecutionMetadataNormalizeResponse>(Ops.ToolExecutionMetadataNormalize, req);
+    public ToolExecutionMetadataNormalizeResponse ToolExecutionMetadataNormalize(ToolExecutionMetadataNormalizeRequest request) => Call<ToolExecutionMetadataNormalizeResponse>(Ops.ToolExecutionMetadataNormalize, request);
 
     /// <summary>Calls Rust operation 'tool.execution_metadata.normalize' on the thread pool.</summary>
-    public Task<ToolExecutionMetadataNormalizeResponse> ToolExecutionMetadataNormalizeAsync(ToolExecutionMetadataNormalizeRequest req) => CallAsync<ToolExecutionMetadataNormalizeResponse>(Ops.ToolExecutionMetadataNormalize, req);
+    public Task<ToolExecutionMetadataNormalizeResponse> ToolExecutionMetadataNormalizeAsync(ToolExecutionMetadataNormalizeRequest request) => CallAsync<ToolExecutionMetadataNormalizeResponse>(Ops.ToolExecutionMetadataNormalize, request);
+
+    /// <summary>Calls Rust operation 'tool.from_descriptors'.</summary>
+    public ToolFromDescriptorsResponse ToolFromDescriptors(ToolFromDescriptorsRequest request) => Call<ToolFromDescriptorsResponse>(Ops.ToolFromDescriptors, request);
+
+    /// <summary>Calls Rust operation 'tool.from_descriptors' on the thread pool.</summary>
+    public Task<ToolFromDescriptorsResponse> ToolFromDescriptorsAsync(ToolFromDescriptorsRequest request) => CallAsync<ToolFromDescriptorsResponse>(Ops.ToolFromDescriptors, request);
 
     /// <summary>Calls Rust operation 'tool.names.validate'.</summary>
-    public ToolNamesValidateResponse ToolNamesValidate(ToolNamesValidateRequest? req = null) => Call<ToolNamesValidateResponse>(Ops.ToolNamesValidate, req ?? new ToolNamesValidateRequest());
+    public ToolNamesValidateResponse ToolNamesValidate(ToolNamesValidateRequest? request = null) => Call<ToolNamesValidateResponse>(Ops.ToolNamesValidate, request ?? new ToolNamesValidateRequest());
 
     /// <summary>Calls Rust operation 'tool.names.validate' on the thread pool.</summary>
-    public Task<ToolNamesValidateResponse> ToolNamesValidateAsync(ToolNamesValidateRequest req) => CallAsync<ToolNamesValidateResponse>(Ops.ToolNamesValidate, req);
+    public Task<ToolNamesValidateResponse> ToolNamesValidateAsync(ToolNamesValidateRequest? request = null) => CallAsync<ToolNamesValidateResponse>(Ops.ToolNamesValidate, request ?? new ToolNamesValidateRequest());
 
     /// <summary>Calls Rust operation 'tool.openai_tool'.</summary>
-    public ToolOpenaiToolResponse ToolOpenaiTool(ToolOpenaiToolRequest req) => Call<ToolOpenaiToolResponse>(Ops.ToolOpenaiTool, req);
+    public ToolOpenaiToolResponse ToolOpenaiTool(ToolOpenaiToolRequest request) => Call<ToolOpenaiToolResponse>(Ops.ToolOpenaiTool, request);
 
     /// <summary>Calls Rust operation 'tool.openai_tool' on the thread pool.</summary>
-    public Task<ToolOpenaiToolResponse> ToolOpenaiToolAsync(ToolOpenaiToolRequest req) => CallAsync<ToolOpenaiToolResponse>(Ops.ToolOpenaiTool, req);
+    public Task<ToolOpenaiToolResponse> ToolOpenaiToolAsync(ToolOpenaiToolRequest request) => CallAsync<ToolOpenaiToolResponse>(Ops.ToolOpenaiTool, request);
 
     /// <summary>Calls Rust operation 'tool.operation.request'.</summary>
-    public ToolOperationRequestResponse ToolOperationRequest(ToolOperationRequestRequest req) => Call<ToolOperationRequestResponse>(Ops.ToolOperationRequest, req);
+    public ToolOperationRequestResponse ToolOperationRequest(ToolOperationRequestRequest request) => Call<ToolOperationRequestResponse>(Ops.ToolOperationRequest, request);
 
     /// <summary>Calls Rust operation 'tool.operation.request' on the thread pool.</summary>
-    public Task<ToolOperationRequestResponse> ToolOperationRequestAsync(ToolOperationRequestRequest req) => CallAsync<ToolOperationRequestResponse>(Ops.ToolOperationRequest, req);
+    public Task<ToolOperationRequestResponse> ToolOperationRequestAsync(ToolOperationRequestRequest request) => CallAsync<ToolOperationRequestResponse>(Ops.ToolOperationRequest, request);
 
     /// <summary>Calls Rust operation 'tool.operation.result'.</summary>
-    public ToolOperationResultResponse ToolOperationResult(ToolOperationResultRequest req) => Call<ToolOperationResultResponse>(Ops.ToolOperationResult, req);
+    public ToolOperationResultResponse ToolOperationResult(ToolOperationResultRequest request) => Call<ToolOperationResultResponse>(Ops.ToolOperationResult, request);
 
     /// <summary>Calls Rust operation 'tool.operation.result' on the thread pool.</summary>
-    public Task<ToolOperationResultResponse> ToolOperationResultAsync(ToolOperationResultRequest req) => CallAsync<ToolOperationResultResponse>(Ops.ToolOperationResult, req);
+    public Task<ToolOperationResultResponse> ToolOperationResultAsync(ToolOperationResultRequest request) => CallAsync<ToolOperationResultResponse>(Ops.ToolOperationResult, request);
 
     /// <summary>Calls Rust operation 'tool.schema_from_signature'.</summary>
-    public ToolSchemaFromSignatureResponse ToolSchemaFromSignature(ToolSchemaFromSignatureRequest? req = null) => Call<ToolSchemaFromSignatureResponse>(Ops.ToolSchemaFromSignature, req ?? new ToolSchemaFromSignatureRequest());
+    public ToolSchemaFromSignatureResponse ToolSchemaFromSignature(ToolSchemaFromSignatureRequest? request = null) => Call<ToolSchemaFromSignatureResponse>(Ops.ToolSchemaFromSignature, request ?? new ToolSchemaFromSignatureRequest());
 
     /// <summary>Calls Rust operation 'tool.schema_from_signature' on the thread pool.</summary>
-    public Task<ToolSchemaFromSignatureResponse> ToolSchemaFromSignatureAsync(ToolSchemaFromSignatureRequest req) => CallAsync<ToolSchemaFromSignatureResponse>(Ops.ToolSchemaFromSignature, req);
+    public Task<ToolSchemaFromSignatureResponse> ToolSchemaFromSignatureAsync(ToolSchemaFromSignatureRequest? request = null) => CallAsync<ToolSchemaFromSignatureResponse>(Ops.ToolSchemaFromSignature, request ?? new ToolSchemaFromSignatureRequest());
 
     /// <summary>Calls Rust operation 'trace.context.child'.</summary>
-    public TraceContextChildResponse TraceContextChild(TraceContextChildRequest req) => Call<TraceContextChildResponse>(Ops.TraceContextChild, req);
+    public TraceContextChildResponse TraceContextChild(TraceContextChildRequest request) => Call<TraceContextChildResponse>(Ops.TraceContextChild, request);
 
     /// <summary>Calls Rust operation 'trace.context.child' on the thread pool.</summary>
-    public Task<TraceContextChildResponse> TraceContextChildAsync(TraceContextChildRequest req) => CallAsync<TraceContextChildResponse>(Ops.TraceContextChild, req);
+    public Task<TraceContextChildResponse> TraceContextChildAsync(TraceContextChildRequest request) => CallAsync<TraceContextChildResponse>(Ops.TraceContextChild, request);
 
     /// <summary>Calls Rust operation 'trace.context.format'.</summary>
-    public TraceContextFormatResponse TraceContextFormat(TraceContextFormatRequest req) => Call<TraceContextFormatResponse>(Ops.TraceContextFormat, req);
+    public TraceContextFormatResponse TraceContextFormat(TraceContextFormatRequest request) => Call<TraceContextFormatResponse>(Ops.TraceContextFormat, request);
 
     /// <summary>Calls Rust operation 'trace.context.format' on the thread pool.</summary>
-    public Task<TraceContextFormatResponse> TraceContextFormatAsync(TraceContextFormatRequest req) => CallAsync<TraceContextFormatResponse>(Ops.TraceContextFormat, req);
+    public Task<TraceContextFormatResponse> TraceContextFormatAsync(TraceContextFormatRequest request) => CallAsync<TraceContextFormatResponse>(Ops.TraceContextFormat, request);
 
     /// <summary>Calls Rust operation 'trace.context.parse'.</summary>
-    public TraceContextParseResponse TraceContextParse(TraceContextParseRequest req) => Call<TraceContextParseResponse>(Ops.TraceContextParse, req);
+    public TraceContextParseResponse TraceContextParse(TraceContextParseRequest request) => Call<TraceContextParseResponse>(Ops.TraceContextParse, request);
 
     /// <summary>Calls Rust operation 'trace.context.parse' on the thread pool.</summary>
-    public Task<TraceContextParseResponse> TraceContextParseAsync(TraceContextParseRequest req) => CallAsync<TraceContextParseResponse>(Ops.TraceContextParse, req);
+    public Task<TraceContextParseResponse> TraceContextParseAsync(TraceContextParseRequest request) => CallAsync<TraceContextParseResponse>(Ops.TraceContextParse, request);
 
     /// <summary>Calls Rust operation 'trace.context.parse_headers'.</summary>
-    public TraceContextParseHeadersResponse TraceContextParseHeaders(TraceContextParseHeadersRequest req) => Call<TraceContextParseHeadersResponse>(Ops.TraceContextParseHeaders, req);
+    public TraceContextParseHeadersResponse TraceContextParseHeaders(TraceContextParseHeadersRequest request) => Call<TraceContextParseHeadersResponse>(Ops.TraceContextParseHeaders, request);
 
     /// <summary>Calls Rust operation 'trace.context.parse_headers' on the thread pool.</summary>
-    public Task<TraceContextParseHeadersResponse> TraceContextParseHeadersAsync(TraceContextParseHeadersRequest req) => CallAsync<TraceContextParseHeadersResponse>(Ops.TraceContextParseHeaders, req);
+    public Task<TraceContextParseHeadersResponse> TraceContextParseHeadersAsync(TraceContextParseHeadersRequest request) => CallAsync<TraceContextParseHeadersResponse>(Ops.TraceContextParseHeaders, request);
 
     /// <summary>Calls Rust operation 'web.fetch_page'.</summary>
-    public WebFetchPageResponse WebFetchPage(WebFetchPageRequest req) => Call<WebFetchPageResponse>(Ops.WebFetchPage, req);
+    public WebFetchPageResponse WebFetchPage(WebFetchPageRequest request) => Call<WebFetchPageResponse>(Ops.WebFetchPage, request);
 
     /// <summary>Calls Rust operation 'web.fetch_page' on the thread pool.</summary>
-    public Task<WebFetchPageResponse> WebFetchPageAsync(WebFetchPageRequest req) => CallAsync<WebFetchPageResponse>(Ops.WebFetchPage, req);
+    public Task<WebFetchPageResponse> WebFetchPageAsync(WebFetchPageRequest request) => CallAsync<WebFetchPageResponse>(Ops.WebFetchPage, request);
 
     /// <summary>Calls Rust operation 'web.tools'.</summary>
-    public WebToolsResponse WebTools(WebToolsRequest? req = null) => Call<WebToolsResponse>(Ops.WebTools, req ?? new WebToolsRequest());
+    public WebToolsResponse WebTools(WebToolsRequest? request = null) => Call<WebToolsResponse>(Ops.WebTools, request ?? new WebToolsRequest());
 
     /// <summary>Calls Rust operation 'web.tools' on the thread pool.</summary>
-    public Task<WebToolsResponse> WebToolsAsync(WebToolsRequest req) => CallAsync<WebToolsResponse>(Ops.WebTools, req);
+    public Task<WebToolsResponse> WebToolsAsync(WebToolsRequest? request = null) => CallAsync<WebToolsResponse>(Ops.WebTools, request ?? new WebToolsRequest());
 
     /// <summary>Calls Rust operation 'workflow.approve'.</summary>
-    public WorkflowApproveResponse WorkflowApprove(WorkflowApproveRequest req) => Call<WorkflowApproveResponse>(Ops.WorkflowApprove, req);
+    public WorkflowApproveResponse WorkflowApprove(WorkflowApproveRequest request) => Call<WorkflowApproveResponse>(Ops.WorkflowApprove, request);
 
     /// <summary>Calls Rust operation 'workflow.approve' on the thread pool.</summary>
-    public Task<WorkflowApproveResponse> WorkflowApproveAsync(WorkflowApproveRequest req) => CallAsync<WorkflowApproveResponse>(Ops.WorkflowApprove, req);
+    public Task<WorkflowApproveResponse> WorkflowApproveAsync(WorkflowApproveRequest request) => CallAsync<WorkflowApproveResponse>(Ops.WorkflowApprove, request);
 
     /// <summary>Calls Rust operation 'workflow.callback_step.finish'.</summary>
-    public WorkflowCallbackStepFinishResponse WorkflowCallbackStepFinish(WorkflowCallbackStepFinishRequest req) => Call<WorkflowCallbackStepFinishResponse>(Ops.WorkflowCallbackStepFinish, req);
+    public WorkflowCallbackStepFinishResponse WorkflowCallbackStepFinish(WorkflowCallbackStepFinishRequest request) => Call<WorkflowCallbackStepFinishResponse>(Ops.WorkflowCallbackStepFinish, request);
 
     /// <summary>Calls Rust operation 'workflow.callback_step.finish' on the thread pool.</summary>
-    public Task<WorkflowCallbackStepFinishResponse> WorkflowCallbackStepFinishAsync(WorkflowCallbackStepFinishRequest req) => CallAsync<WorkflowCallbackStepFinishResponse>(Ops.WorkflowCallbackStepFinish, req);
+    public Task<WorkflowCallbackStepFinishResponse> WorkflowCallbackStepFinishAsync(WorkflowCallbackStepFinishRequest request) => CallAsync<WorkflowCallbackStepFinishResponse>(Ops.WorkflowCallbackStepFinish, request);
 
     /// <summary>Calls Rust operation 'workflow.callback_step.prepare'.</summary>
-    public WorkflowCallbackStepPrepareResponse WorkflowCallbackStepPrepare(WorkflowCallbackStepPrepareRequest req) => Call<WorkflowCallbackStepPrepareResponse>(Ops.WorkflowCallbackStepPrepare, req);
+    public WorkflowCallbackStepPrepareResponse WorkflowCallbackStepPrepare(WorkflowCallbackStepPrepareRequest request) => Call<WorkflowCallbackStepPrepareResponse>(Ops.WorkflowCallbackStepPrepare, request);
 
     /// <summary>Calls Rust operation 'workflow.callback_step.prepare' on the thread pool.</summary>
-    public Task<WorkflowCallbackStepPrepareResponse> WorkflowCallbackStepPrepareAsync(WorkflowCallbackStepPrepareRequest req) => CallAsync<WorkflowCallbackStepPrepareResponse>(Ops.WorkflowCallbackStepPrepare, req);
+    public Task<WorkflowCallbackStepPrepareResponse> WorkflowCallbackStepPrepareAsync(WorkflowCallbackStepPrepareRequest request) => CallAsync<WorkflowCallbackStepPrepareResponse>(Ops.WorkflowCallbackStepPrepare, request);
 
     /// <summary>Calls Rust operation 'workflow.graph.validate'.</summary>
-    public WorkflowGraphValidateResponse WorkflowGraphValidate(WorkflowGraphValidateRequest req) => Call<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, req);
+    public WorkflowGraphValidateResponse WorkflowGraphValidate(WorkflowGraphValidateRequest request) => Call<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, request);
 
     /// <summary>Calls Rust operation 'workflow.graph.validate' on the thread pool.</summary>
-    public Task<WorkflowGraphValidateResponse> WorkflowGraphValidateAsync(WorkflowGraphValidateRequest req) => CallAsync<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, req);
+    public Task<WorkflowGraphValidateResponse> WorkflowGraphValidateAsync(WorkflowGraphValidateRequest request) => CallAsync<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, request);
 
     /// <summary>Calls Rust operation 'workflow.positions.create'.</summary>
-    public WorkflowPositionsCreateResponse WorkflowPositionsCreate(WorkflowPositionsCreateRequest? req = null) => Call<WorkflowPositionsCreateResponse>(Ops.WorkflowPositionsCreate, req ?? new WorkflowPositionsCreateRequest());
+    public WorkflowPositionsCreateResponse WorkflowPositionsCreate(WorkflowPositionsCreateRequest? request = null) => Call<WorkflowPositionsCreateResponse>(Ops.WorkflowPositionsCreate, request ?? new WorkflowPositionsCreateRequest());
 
     /// <summary>Calls Rust operation 'workflow.positions.create' on the thread pool.</summary>
-    public Task<WorkflowPositionsCreateResponse> WorkflowPositionsCreateAsync(WorkflowPositionsCreateRequest req) => CallAsync<WorkflowPositionsCreateResponse>(Ops.WorkflowPositionsCreate, req);
+    public Task<WorkflowPositionsCreateResponse> WorkflowPositionsCreateAsync(WorkflowPositionsCreateRequest? request = null) => CallAsync<WorkflowPositionsCreateResponse>(Ops.WorkflowPositionsCreate, request ?? new WorkflowPositionsCreateRequest());
 
     /// <summary>Calls Rust operation 'workflow.positions.next'.</summary>
-    public WorkflowPositionsNextResponse WorkflowPositionsNext(WorkflowPositionsNextRequest req) => Call<WorkflowPositionsNextResponse>(Ops.WorkflowPositionsNext, req);
+    public WorkflowPositionsNextResponse WorkflowPositionsNext(WorkflowPositionsNextRequest request) => Call<WorkflowPositionsNextResponse>(Ops.WorkflowPositionsNext, request);
 
     /// <summary>Calls Rust operation 'workflow.positions.next' on the thread pool.</summary>
-    public Task<WorkflowPositionsNextResponse> WorkflowPositionsNextAsync(WorkflowPositionsNextRequest req) => CallAsync<WorkflowPositionsNextResponse>(Ops.WorkflowPositionsNext, req);
+    public Task<WorkflowPositionsNextResponse> WorkflowPositionsNextAsync(WorkflowPositionsNextRequest request) => CallAsync<WorkflowPositionsNextResponse>(Ops.WorkflowPositionsNext, request);
 
     /// <summary>Calls Rust operation 'workflow.reconcile_claim'.</summary>
-    public WorkflowReconcileClaimResponse WorkflowReconcileClaim(WorkflowReconcileClaimRequest req) => Call<WorkflowReconcileClaimResponse>(Ops.WorkflowReconcileClaim, req);
+    public WorkflowReconcileClaimResponse WorkflowReconcileClaim(WorkflowReconcileClaimRequest request) => Call<WorkflowReconcileClaimResponse>(Ops.WorkflowReconcileClaim, request);
 
     /// <summary>Calls Rust operation 'workflow.reconcile_claim' on the thread pool.</summary>
-    public Task<WorkflowReconcileClaimResponse> WorkflowReconcileClaimAsync(WorkflowReconcileClaimRequest req) => CallAsync<WorkflowReconcileClaimResponse>(Ops.WorkflowReconcileClaim, req);
+    public Task<WorkflowReconcileClaimResponse> WorkflowReconcileClaimAsync(WorkflowReconcileClaimRequest request) => CallAsync<WorkflowReconcileClaimResponse>(Ops.WorkflowReconcileClaim, request);
 
     /// <summary>Calls Rust operation 'workflow.reject'.</summary>
-    public WorkflowRejectResponse WorkflowReject(WorkflowRejectRequest req) => Call<WorkflowRejectResponse>(Ops.WorkflowReject, req);
+    public WorkflowRejectResponse WorkflowReject(WorkflowRejectRequest request) => Call<WorkflowRejectResponse>(Ops.WorkflowReject, request);
 
     /// <summary>Calls Rust operation 'workflow.reject' on the thread pool.</summary>
-    public Task<WorkflowRejectResponse> WorkflowRejectAsync(WorkflowRejectRequest req) => CallAsync<WorkflowRejectResponse>(Ops.WorkflowReject, req);
+    public Task<WorkflowRejectResponse> WorkflowRejectAsync(WorkflowRejectRequest request) => CallAsync<WorkflowRejectResponse>(Ops.WorkflowReject, request);
 
     /// <summary>Calls Rust operation 'workflow.retry_policy'.</summary>
-    public WorkflowRetryPolicyResponse WorkflowRetryPolicy(WorkflowRetryPolicyRequest? req = null) => Call<WorkflowRetryPolicyResponse>(Ops.WorkflowRetryPolicy, req ?? new WorkflowRetryPolicyRequest());
+    public WorkflowRetryPolicyResponse WorkflowRetryPolicy(WorkflowRetryPolicyRequest? request = null) => Call<WorkflowRetryPolicyResponse>(Ops.WorkflowRetryPolicy, request ?? new WorkflowRetryPolicyRequest());
 
     /// <summary>Calls Rust operation 'workflow.retry_policy' on the thread pool.</summary>
-    public Task<WorkflowRetryPolicyResponse> WorkflowRetryPolicyAsync(WorkflowRetryPolicyRequest req) => CallAsync<WorkflowRetryPolicyResponse>(Ops.WorkflowRetryPolicy, req);
+    public Task<WorkflowRetryPolicyResponse> WorkflowRetryPolicyAsync(WorkflowRetryPolicyRequest? request = null) => CallAsync<WorkflowRetryPolicyResponse>(Ops.WorkflowRetryPolicy, request ?? new WorkflowRetryPolicyRequest());
 
     /// <summary>Calls Rust operation 'workflow.run_step'.</summary>
-    public WorkflowRunStepResponse WorkflowRunStep(WorkflowRunStepRequest req) => Call<WorkflowRunStepResponse>(Ops.WorkflowRunStep, req);
+    public WorkflowRunStepResponse WorkflowRunStep(WorkflowRunStepRequest request) => Call<WorkflowRunStepResponse>(Ops.WorkflowRunStep, request);
 
     /// <summary>Calls Rust operation 'workflow.run_step' on the thread pool.</summary>
-    public Task<WorkflowRunStepResponse> WorkflowRunStepAsync(WorkflowRunStepRequest req) => CallAsync<WorkflowRunStepResponse>(Ops.WorkflowRunStep, req);
+    public Task<WorkflowRunStepResponse> WorkflowRunStepAsync(WorkflowRunStepRequest request) => CallAsync<WorkflowRunStepResponse>(Ops.WorkflowRunStep, request);
 
     /// <summary>Calls Rust operation 'workflow.step_cache_key'.</summary>
-    public WorkflowStepCacheKeyResponse WorkflowStepCacheKey(WorkflowStepCacheKeyRequest req) => Call<WorkflowStepCacheKeyResponse>(Ops.WorkflowStepCacheKey, req);
+    public WorkflowStepCacheKeyResponse WorkflowStepCacheKey(WorkflowStepCacheKeyRequest request) => Call<WorkflowStepCacheKeyResponse>(Ops.WorkflowStepCacheKey, request);
 
     /// <summary>Calls Rust operation 'workflow.step_cache_key' on the thread pool.</summary>
-    public Task<WorkflowStepCacheKeyResponse> WorkflowStepCacheKeyAsync(WorkflowStepCacheKeyRequest req) => CallAsync<WorkflowStepCacheKeyResponse>(Ops.WorkflowStepCacheKey, req);
+    public Task<WorkflowStepCacheKeyResponse> WorkflowStepCacheKeyAsync(WorkflowStepCacheKeyRequest request) => CallAsync<WorkflowStepCacheKeyResponse>(Ops.WorkflowStepCacheKey, request);
 
     /// <summary>Calls Rust operation 'workflow.step_decision'.</summary>
-    public WorkflowStepDecisionResponse WorkflowStepDecision(WorkflowStepDecisionRequest? req = null) => Call<WorkflowStepDecisionResponse>(Ops.WorkflowStepDecision, req ?? new WorkflowStepDecisionRequest());
+    public WorkflowStepDecisionResponse WorkflowStepDecision(WorkflowStepDecisionRequest? request = null) => Call<WorkflowStepDecisionResponse>(Ops.WorkflowStepDecision, request ?? new WorkflowStepDecisionRequest());
 
     /// <summary>Calls Rust operation 'workflow.step_decision' on the thread pool.</summary>
-    public Task<WorkflowStepDecisionResponse> WorkflowStepDecisionAsync(WorkflowStepDecisionRequest req) => CallAsync<WorkflowStepDecisionResponse>(Ops.WorkflowStepDecision, req);
+    public Task<WorkflowStepDecisionResponse> WorkflowStepDecisionAsync(WorkflowStepDecisionRequest? request = null) => CallAsync<WorkflowStepDecisionResponse>(Ops.WorkflowStepDecision, request ?? new WorkflowStepDecisionRequest());
 
     /// <summary>Calls Rust operation 'workflow.step_input_matches'.</summary>
-    public WorkflowStepInputMatchesResponse WorkflowStepInputMatches(WorkflowStepInputMatchesRequest req) => Call<WorkflowStepInputMatchesResponse>(Ops.WorkflowStepInputMatches, req);
+    public WorkflowStepInputMatchesResponse WorkflowStepInputMatches(WorkflowStepInputMatchesRequest request) => Call<WorkflowStepInputMatchesResponse>(Ops.WorkflowStepInputMatches, request);
 
     /// <summary>Calls Rust operation 'workflow.step_input_matches' on the thread pool.</summary>
-    public Task<WorkflowStepInputMatchesResponse> WorkflowStepInputMatchesAsync(WorkflowStepInputMatchesRequest req) => CallAsync<WorkflowStepInputMatchesResponse>(Ops.WorkflowStepInputMatches, req);
+    public Task<WorkflowStepInputMatchesResponse> WorkflowStepInputMatchesAsync(WorkflowStepInputMatchesRequest request) => CallAsync<WorkflowStepInputMatchesResponse>(Ops.WorkflowStepInputMatches, request);
 
     /// <summary>Calls Rust operation 'workflow.step_key'.</summary>
-    public WorkflowStepKeyResponse WorkflowStepKey(WorkflowStepKeyRequest req) => Call<WorkflowStepKeyResponse>(Ops.WorkflowStepKey, req);
+    public WorkflowStepKeyResponse WorkflowStepKey(WorkflowStepKeyRequest request) => Call<WorkflowStepKeyResponse>(Ops.WorkflowStepKey, request);
 
     /// <summary>Calls Rust operation 'workflow.step_key' on the thread pool.</summary>
-    public Task<WorkflowStepKeyResponse> WorkflowStepKeyAsync(WorkflowStepKeyRequest req) => CallAsync<WorkflowStepKeyResponse>(Ops.WorkflowStepKey, req);
+    public Task<WorkflowStepKeyResponse> WorkflowStepKeyAsync(WorkflowStepKeyRequest request) => CallAsync<WorkflowStepKeyResponse>(Ops.WorkflowStepKey, request);
 }

@@ -9,11 +9,12 @@ global using IshException = Ish.Harness.IshException;
 global using IStorageConnector = Ish.Harness.IStorageConnector;
 global using IWorkflowStepStore = Ish.Harness.IWorkflowStepStore;
 // The agent adapter is part of the SDK: the runner reaches its types through these names.
-global using AgentRunRequest = Ish.Harness.AgentRunRequest;
+global using AgentRequest = Ish.Harness.AgentRequest;
 global using ModelConfig = Ish.Harness.ModelConfig;
-global using AgentTool = Ish.Harness.AgentTool;
-global using AgentSubagent = Ish.Harness.AgentSubagent;
-global using ContextOffloadOptions = Ish.Harness.ContextOffloadOptions;
+global using Tool = Ish.Harness.Tool;
+global using SubagentDefinition = Ish.Harness.SubagentDefinition;
+global using HostSubagent = Ish.Harness.HostSubagent;
+global using AgentDelegation = Ish.Harness.AgentDelegation;
 global using LifecycleObserver = Ish.Harness.LifecycleObserver;
 global using ModelCascade = Ish.Harness.ModelCascade;
 

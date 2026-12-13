@@ -45,28 +45,6 @@
       ]
     },
     {
-      "def": "assess_sandbox_profile",
-      "sig": "(profile: dict[str, Any], capabilities: dict[str, Any]) -> dict[str, Any]",
-      "body": [
-        "payload = _ish_core._finite_json({\"profile\": profile, \"capabilities\": capabilities})",
-        "return _ish_core._unwrap(Op.SandboxAssess, _ish_core.ish_invoke_json_py(Op.SandboxAssess, payload))"
-      ]
-    },
-    {
-      "def": "run_wasi_module",
-      "sig": "(module: Union[bytes, bytearray, memoryview], *, profile: Optional[dict[str, Any]]=None, args: Optional[list[str]]=None, env: Optional[dict[str, str]]=None, stdin: Union[bytes, bytearray, memoryview]=b'', fuel_limit: Optional[int]=None) -> dict[str, Any]",
-      "body": [
-        "return _ish_core.run_wasi_module_py(",
-        "    module,",
-        "    profile=profile,",
-        "    args=args,",
-        "    env=env,",
-        "    stdin=stdin,",
-        "    fuel_limit=fuel_limit,",
-        ")"
-      ]
-    },
-    {
       "stmt": [
         "from ish.facades import CodeEvaluator, Sandbox, WebTools"
       ]
@@ -85,11 +63,68 @@
             "    _ish_core._opt(str, root_dir), default_timeout=default_timeout, process_sandbox=process_sandbox,",
             "    max_cpu_seconds=max_cpu_seconds, max_memory_bytes=max_memory_bytes, strict_cpu=strict_cpu,",
             "    strict_memory=strict_memory, kernel_isolation=kernel_isolation, network=network,",
-            ")",
-            "self.root_dir = Path(self._native.root_dir())",
-            "self.default_timeout = self._native.default_timeout()",
-            "self.max_cpu_seconds = self._native.max_cpu_seconds()",
-            "self.max_memory_bytes = self._native.max_memory_bytes()"
+            ")"
+          ]
+        },
+        {
+          "def": "root_dir",
+          "decorators": [
+            "property"
+          ],
+          "sig": "(self) -> Path",
+          "body": [
+            "return Path(self._native.root_dir())"
+          ]
+        },
+        {
+          "def": "default_timeout",
+          "decorators": [
+            "property"
+          ],
+          "sig": "(self) -> float",
+          "body": [
+            "return self._native.default_timeout()"
+          ]
+        },
+        {
+          "def": "max_cpu_seconds",
+          "decorators": [
+            "property"
+          ],
+          "sig": "(self) -> Optional[int]",
+          "body": [
+            "return self._native.max_cpu_seconds()"
+          ]
+        },
+        {
+          "def": "max_memory_bytes",
+          "decorators": [
+            "property"
+          ],
+          "sig": "(self) -> Optional[int]",
+          "body": [
+            "return self._native.max_memory_bytes()"
+          ]
+        },
+        {
+          "def": "close",
+          "sig": "(self) -> None",
+          "body": [
+            "self._native.close()"
+          ]
+        },
+        {
+          "def": "__enter__",
+          "sig": "(self) -> 'LocalSandbox'",
+          "body": [
+            "return self"
+          ]
+        },
+        {
+          "def": "__exit__",
+          "sig": "(self, *exc) -> None",
+          "body": [
+            "self.close()"
           ]
         },
         {
@@ -152,7 +187,7 @@
       ]
     },
     {
-      "glue": "filesystem_tools"
+      "generated": "python_module_items"
     },
     {
       "class": "ProcessSandbox",

@@ -29,36 +29,12 @@
   },
   {
    "stmt": [
-    "from ish.abi import abi_invoke"
+    "from ish.functions import abi_invoke"
    ]
   },
   {
    "stmt": [
     "from .types import _BaseTypeMixin"
-   ]
-  },
-  {
-   "class": "PermissionRule",
-   "decorators": [
-    "dataclass(slots=True)"
-   ],
-   "bases": "(_BaseTypeMixin)",
-   "items": [
-    {
-     "stmt": [
-      "paths: list[str]"
-     ]
-    },
-    {
-     "stmt": [
-      "operations: Optional[list[str]] = None"
-     ]
-    },
-    {
-     "stmt": [
-      "mode: Optional[Literal[\"allow\", \"deny\"]] = None"
-     ]
-    }
    ]
   },
   {
@@ -78,30 +54,6 @@
    ]
   },
   {
-   "class": "PolicyDecision",
-   "decorators": [
-    "dataclass(slots=True)"
-   ],
-   "bases": "(_BaseTypeMixin)",
-   "items": [
-    {
-     "stmt": [
-      "allowed: bool = True"
-     ]
-    },
-    {
-     "stmt": [
-      "reason: str = \"\""
-     ]
-    },
-    {
-     "stmt": [
-      "sanitized_payload: Optional[str] = None"
-     ]
-    }
-   ]
-  },
-  {
    "glue": "_normalize_policy_callback_result"
   },
   {
@@ -110,35 +62,6 @@
    "body": [
     "response = _ish_core._unwrap(Op.DataPolicyPayloadLength, _ish_core.ish_invoke_json_py(Op.DataPolicyPayloadLength, _ish_core._dumps({\"payload\": payload})))",
     "return int(response[\"payload_length\"])"
-   ]
-  },
-  {
-   "class": "RegisterAccessRule",
-   "decorators": [
-    "dataclass(slots=True)"
-   ],
-   "bases": "(_BaseTypeMixin)",
-   "items": [
-    {
-     "stmt": [
-      "agent_pattern: str = \"*\""
-     ]
-    },
-    {
-     "stmt": [
-      "source_tool_pattern: str = \"*\""
-     ]
-    },
-    {
-     "stmt": [
-      "target_tool_pattern: str = \"*\""
-     ]
-    },
-    {
-     "stmt": [
-      "mode: Literal[\"allow\", \"deny\"] = \"allow\""
-     ]
-    }
    ]
   }
  ]

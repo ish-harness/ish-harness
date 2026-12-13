@@ -5,17 +5,29 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param workflows the workflows member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceWorkflowListResponse(
     @JsonProperty("workflows") @JsonInclude(JsonInclude.Include.ALWAYS) List<PersistenceWorkflowListResponseWorkflowsItem> workflows
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.workflows = workflows;
@@ -26,11 +38,24 @@ public record PersistenceWorkflowListResponse(
   public static final class Builder {
     private List<PersistenceWorkflowListResponseWorkflowsItem> workflows = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets workflows.
+     *
+     * @param value the workflows member
+     * @return this builder
+     */
     public Builder workflows(List<PersistenceWorkflowListResponseWorkflowsItem> value) {
       this.workflows = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceWorkflowListResponse.
+     *
+     * @return the value
+     */
     public PersistenceWorkflowListResponse build() {
       return new PersistenceWorkflowListResponse(workflows);
     }

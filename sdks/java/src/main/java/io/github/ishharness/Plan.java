@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust plan handle: the handle member of every request is filled by the facade and close releases it. */
 public final class Plan implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'plan.create' and owns the returned handle. A null req is an empty request. */
-  public Plan(Ops client, PlanCreateRequest req) {
+  private Plan(IshClient client, PlanCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'plan.create' with an empty request and owns the returned handle. */
-  public Plan(Ops client) {
+  public Plan(IshClient client) {
     this(client, (PlanCreateRequest) null);
   }
 
-  private Plan(Ops client, String handle) {
+  private Plan(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static Plan fromHandle(Ops client, String handle) {
+  public static Plan fromHandle(IshClient client, String handle) {
     return new Plan(client, handle);
   }
 
-  private static String open(Ops client, PlanCreateRequest source) {
+  private static String open(IshClient client, PlanCreateRequest source) {
     PlanCreateRequest request = source == null ? PlanCreateRequest.builder().build() : source;
     return client.planCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class Plan implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

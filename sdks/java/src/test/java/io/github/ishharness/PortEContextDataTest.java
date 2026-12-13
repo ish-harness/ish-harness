@@ -45,7 +45,7 @@ class PortEContextDataTest {
 
   @Test
   void contextDocumentsAreInspectedSearchedAndReadByRust() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String h = call(ish, OpNames.CONTEXT_CREATE, Map.of()).path("handle").asText();
       try {
         ctx(ish, h, OpNames.CONTEXT_SET, "key", "service-config", "value", Map.of("service", Map.of("name", "catalog-api", "port", 8123)));
@@ -72,7 +72,7 @@ class PortEContextDataTest {
 
   @Test
   void contextLineOperationsFormatSliceGrepAndEditDocuments() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String h = call(ish, OpNames.CONTEXT_CREATE, Map.of()).path("handle").asText();
       try {
         ctx(ish, h, OpNames.CONTEXT_SET, "key", "notes", "value", "# Plan\nalpha\nbeta\n");
@@ -110,7 +110,7 @@ class PortEContextDataTest {
   @Test
   void contextRevisionChecksRejectStaleWritesAndRootedFilesStayInsideTheStorageDirectory() throws Exception {
     Path root = Files.createTempDirectory("ish-context-files-").resolve("artifacts");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String storage = call(ish, OpNames.CONTEXT_STORAGE_CREATE, m("storage_dir", root.toString())).path("path").asText();
       String h = call(ish, OpNames.CONTEXT_CREATE, Map.of()).path("handle").asText();
       try {
@@ -160,7 +160,7 @@ class PortEContextDataTest {
 
   @Test
   void planNormalizesStepsAndCycleDetectorFlagsRepeatedCalls() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String plan = call(ish, OpNames.PLAN_CREATE, Map.of()).path("handle").asText();
       String cycles = call(ish, OpNames.CYCLE_DETECTOR_CREATE, m("max_repeated_calls", 2, "window_size", 10)).path("handle").asText();
       try {
@@ -197,7 +197,7 @@ class PortEContextDataTest {
 
   @Test
   void metricsSnapshotCountsRecordedCallsAndGuardrailsReportViolations() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String metrics = call(ish, OpNames.METRICS_CREATE, Map.of()).path("handle").asText();
       String guardrails = call(ish, OpNames.GUARDRAIL_CREATE, m("denied_commands", List.of("rm -rf"), "blocked_keywords", List.of())).path("handle").asText();
       try {
@@ -217,7 +217,7 @@ class PortEContextDataTest {
 
   @Test
   void bm25IndexReturnsDocumentMetadataForMatchingQuery() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String index = call(ish, OpNames.BM25_CREATE, Map.of()).path("handle").asText();
       try {
         call(ish, OpNames.BM25_ADD, m("handle", index, "text", "router deployment rollback steps", "metadata", Map.of("source", "runbook")));
@@ -231,7 +231,7 @@ class PortEContextDataTest {
 
   @Test
   void contextCompactionPromptAssemblyAndCacheableTextAreRustOwned() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       List<Map<String, String>> conversation = List.of(Map.of("role", "user", "content", "first"),
           Map.of("role", "assistant", "content", "middle"), Map.of("role", "user", "content", "last"));
       JsonNode compacted = call(ish, OpNames.CONTEXT_COMPACT_MESSAGES, m("messages", conversation, "max_messages", 2, "keep_first", 1, "keep_last", 1));
@@ -260,7 +260,7 @@ class PortEContextDataTest {
   @Test
   void largeOutputIsOffloadedToDiskWithAPreview() throws Exception {
     Path directory = Files.createTempDirectory("ish-output-offload-");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       assertTrue(call(ish, OpNames.CONTEXT_OFFLOAD_OUTPUT, m("output", "small", "max_bytes", 16, "directory", directory.toString(),
           "entity_name", "tool", "span_id", "small", "preview_chars", 8)).path("offloaded").isNull());
       JsonNode large = call(ish, OpNames.CONTEXT_OFFLOAD_OUTPUT, m("output", "x".repeat(2048), "max_bytes", 16, "directory", directory.toString(),
@@ -276,7 +276,7 @@ class PortEContextDataTest {
   @Test
   void agentsMdMemoryAppendsGuidanceAndPitfalls() throws Exception {
     Path file = Files.createTempFile("ish-agents-memory-", ".md");
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String memory = call(ish, OpNames.AGENTS_MD_CREATE, m("path", file.toString())).path("handle").asText();
       try {
         call(ish, OpNames.AGENTS_MD_APPEND, m("handle", memory, "content", "# Shared guidance"));
@@ -307,7 +307,7 @@ class PortEContextDataTest {
 
   @Test
   void objectAndBlobTablesRoundTripBinaryAndTextData() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String objects = call(ish, OpNames.DATA_OBJECT_CREATE, Map.of()).path("handle").asText();
       String blobs = call(ish, OpNames.DATA_BLOB_CREATE, Map.of()).path("handle").asText();
       try {
@@ -334,7 +334,7 @@ class PortEContextDataTest {
 
   @Test
   void lwwScratchpadResolvesConflictsByTimestampThenNodeId() {
-    try (var ish = IshClient.load()) {
+    try (var ish = new IshClient()) {
       String pad = call(ish, OpNames.SCRATCHPAD_CREATE, m("node_id", "test-node")).path("handle").asText();
       try {
         call(ish, OpNames.SCRATCHPAD_SET, m("handle", pad, "key", "status", "value", Map.of("phase", "build"), "timestamp", 10));

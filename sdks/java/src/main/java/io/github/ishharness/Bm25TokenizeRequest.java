@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless.
+ * @param text Text normalized using the shared BM25 tokenizer.
+ */
 public record Bm25TokenizeRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
     @JsonProperty("text") @JsonInclude(JsonInclude.Include.ALWAYS) String text
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record Bm25TokenizeRequest(
     private String handle;
     private String text = "";
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless.
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets text.
+     *
+     * @param value Text normalized using the shared BM25 tokenizer.
+     * @return this builder
+     */
     public Builder text(String value) {
       this.text = value;
       return this;
     }
 
+    /**
+     * Builds the Bm25TokenizeRequest.
+     *
+     * @return the value
+     */
     public Bm25TokenizeRequest build() {
       return new Bm25TokenizeRequest(handle, text);
     }

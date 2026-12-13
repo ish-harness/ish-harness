@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param id Request id when needs_agent_prompt, else null
+ * @param needsAgentPrompt the needs_agent_prompt member
+ * @param prompt the prompt member
+ * @param response JSON-RPC response object, or the request id when needs_agent_prompt
+ * @param sessionId the session_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AcpHandleRpcResponse(
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) Object id,
@@ -14,12 +22,20 @@ public record AcpHandleRpcResponse(
     @JsonProperty("response") @JsonInclude(JsonInclude.Include.ALWAYS) Object response,
     @JsonProperty("session_id") @JsonInclude(JsonInclude.Include.ALWAYS) String sessionId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.id = id;
@@ -38,31 +54,68 @@ public record AcpHandleRpcResponse(
     private Object response;
     private String sessionId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets id.
+     *
+     * @param value Request id when needs_agent_prompt, else null
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets needsAgentPrompt.
+     *
+     * @param value the needs_agent_prompt member
+     * @return this builder
+     */
     public Builder needsAgentPrompt(Boolean value) {
       this.needsAgentPrompt = value;
       return this;
     }
 
+    /**
+     * Sets prompt.
+     *
+     * @param value the prompt member
+     * @return this builder
+     */
     public Builder prompt(String value) {
       this.prompt = value;
       return this;
     }
 
+    /**
+     * Sets response.
+     *
+     * @param value JSON-RPC response object, or the request id when needs_agent_prompt
+     * @return this builder
+     */
     public Builder response(Object value) {
       this.response = value;
       return this;
     }
 
+    /**
+     * Sets sessionId.
+     *
+     * @param value the session_id member
+     * @return this builder
+     */
     public Builder sessionId(String value) {
       this.sessionId = value;
       return this;
     }
 
+    /**
+     * Builds the AcpHandleRpcResponse.
+     *
+     * @return the value
+     */
     public AcpHandleRpcResponse build() {
       return new AcpHandleRpcResponse(id, needsAgentPrompt, prompt, response, sessionId);
     }

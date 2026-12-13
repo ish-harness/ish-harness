@@ -5,7 +5,14 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param id the id member
+ * @param jsonrpc the jsonrpc member
+ * @param method the method member
+ * @param params the params member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record McpClientRequestResponse(
     @JsonProperty("id") @JsonInclude(JsonInclude.Include.ALWAYS) Object id,
@@ -13,12 +20,20 @@ public record McpClientRequestResponse(
     @JsonProperty("method") @JsonInclude(JsonInclude.Include.ALWAYS) String method,
     @JsonProperty("params") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> params
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.id = id;
@@ -35,26 +50,57 @@ public record McpClientRequestResponse(
     private String method = "";
     private Map<String, Object> params = Map.of();
 
+    private Builder() {}
+
+    /**
+     * Sets id.
+     *
+     * @param value the id member
+     * @return this builder
+     */
     public Builder id(Object value) {
       this.id = value;
       return this;
     }
 
+    /**
+     * Sets jsonrpc.
+     *
+     * @param value the jsonrpc member
+     * @return this builder
+     */
     public Builder jsonrpc(String value) {
       this.jsonrpc = value;
       return this;
     }
 
+    /**
+     * Sets method.
+     *
+     * @param value the method member
+     * @return this builder
+     */
     public Builder method(String value) {
       this.method = value;
       return this;
     }
 
+    /**
+     * Sets params.
+     *
+     * @param value the params member
+     * @return this builder
+     */
     public Builder params(Map<String, Object> value) {
       this.params = value;
       return this;
     }
 
+    /**
+     * Builds the McpClientRequestResponse.
+     *
+     * @return the value
+     */
     public McpClientRequestResponse build() {
       return new McpClientRequestResponse(id, jsonrpc, method, params);
     }

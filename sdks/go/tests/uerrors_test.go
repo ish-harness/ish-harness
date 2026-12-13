@@ -22,7 +22,7 @@ func TestFailureReportCarriesTheTypedErrorCodeAndDetails(t *testing.T) {
 	if err := json.Unmarshal([]byte(native.Report(errors.New("boom"))), &plain); err != nil || plain["message"] != "boom" || plain["code"] != nil {
 		t.Fatalf("plain report %v %v", plain, err)
 	}
-	approval := ish.NewApprovalRequiredError("Approval required: sign", map[string]any{"reason": "sign"})
+	approval := ish.NewApprovalRequiredError("Approval required: sign", map[string]any{"reason": "sign"}, nil)
 	var typed map[string]any
 	if err := json.Unmarshal([]byte(native.Report(approval)), &typed); err != nil {
 		t.Fatal(err)
@@ -39,21 +39,26 @@ func TestFailureReportCarriesTheTypedErrorCodeAndDetails(t *testing.T) {
 
 // probeAgent is the conformance probe: call 1 asks for tool `tool` with {"value":"x"}, later calls answer "done".
 func probeAgent(tool string, execute ish.ToolFunc, seen *[]string) ish.AgentRequest {
-	var calls atomic.Int64
 	return ish.AgentRequest{
-		Request: ish.AgentRunRequest{UserPrompt: ptr("go")},
-		Tools:   []ish.AgentTool{{Descriptor: objectTool(tool), Execute: execute}},
-		Model: func(_ context.Context, req map[string]any) (map[string]any, error) {
-			if seen != nil {
-				for _, content := range toolMessages(req) {
-					*seen = append(*seen, content)
-				}
+		UserPrompt:    ptr("go"),
+		Tools:         []ish.Tool{{Name: tool, Parameters: objectSchema(), Execute: execute}},
+		ModelProvider: mapModel(probeModel(tool, seen)),
+	}
+}
+
+// probeModel calls tool once, then answers "done"; seen collects the tool messages it is shown.
+func probeModel(tool string, seen *[]string) func(context.Context, map[string]any) (map[string]any, error) {
+	var calls atomic.Int64
+	return func(_ context.Context, req map[string]any) (map[string]any, error) {
+		if seen != nil {
+			for _, content := range toolMessages(req) {
+				*seen = append(*seen, content)
 			}
-			if calls.Add(1) == 1 {
-				return modelReply("", toolCall("c1", tool, map[string]any{"value": "x"})), nil
-			}
-			return modelReply("done"), nil
-		},
+		}
+		if calls.Add(1) == 1 {
+			return modelReply("", toolCall("c1", tool, map[string]any{"value": "x"})), nil
+		}
+		return modelReply("done"), nil
 	}
 }
 
@@ -61,13 +66,13 @@ func TestHostToolApprovalEndsTheRunWithRustsApprovalError(t *testing.T) {
 	c := open(t)
 	var thrown error
 	_, err := c.Run(context.Background(), probeAgent("ship", func(context.Context, map[string]any) (any, error) {
-		thrown = ish.NewApprovalRequiredError("Approval required: needs sign-off", map[string]any{"reason": "needs sign-off"})
+		thrown = ish.NewApprovalRequiredError("Approval required: needs sign-off", map[string]any{"reason": "needs sign-off"}, nil)
 		return nil, thrown
 	}, nil))
 	var ishErr *ish.Error
 	var approval *ish.ApprovalRequiredError
 	if !errors.As(err, &ishErr) || ishErr.Code != "approval_required" || err.Error() != "Approval required: needs sign-off" ||
-		!errors.As(err, &approval) || approval.Reason != "needs sign-off" || ishErr.Cause != thrown {
+		!errors.As(err, &approval) || approval.Reason != "needs sign-off" || ishErr.Unwrap() != thrown {
 		t.Fatalf("err=%#v", err)
 	}
 }
@@ -82,10 +87,10 @@ func TestToolFailureReportAndRaiseModes(t *testing.T) {
 		t.Fatalf("report mode: err=%v model saw %q", err, seen)
 	}
 	req := probeAgent("failing_lookup", failing, nil)
-	req.Request.ToolErrors = ptr(ish.AgentRunRequestToolErrorsRaise)
+	req.ToolErrors = ptr(ish.AgentRunRequestToolErrorsRaise)
 	_, err := c.Run(context.Background(), req)
 	var ishErr *ish.Error
-	if !errors.As(err, &ishErr) || !errors.Is(err, ish.ErrHostCallbackFailed) || ishErr.Cause != failure || !strings.Contains(err.Error(), "conformance tool failure") {
+	if !errors.As(err, &ishErr) || !errors.Is(err, ish.ErrHostCallbackFailed) || ishErr.Unwrap() != failure || !strings.Contains(err.Error(), "conformance tool failure") {
 		t.Fatalf("raise mode: %#v", err)
 	}
 }
@@ -93,7 +98,7 @@ func TestToolFailureReportAndRaiseModes(t *testing.T) {
 func TestModelAndLifecycleFailuresReachRustWithTheirMessage(t *testing.T) {
 	c := open(t)
 	_, err := c.Run(context.Background(), ish.AgentRequest{
-		Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil },
+		ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("ok"), nil }),
 		Lifecycle: func(_ context.Context, req map[string]any) (any, bool, error) {
 			return nil, false, errors.New("hook exploded")
 		},
@@ -107,19 +112,19 @@ func TestStreamEventsIsLazyAndPullsRustsEvents(t *testing.T) {
 	c := open(t)
 	var modelCalls atomic.Int64
 	req := probeAgent("lookup", func(context.Context, map[string]any) (any, error) { return "found", nil }, nil)
-	model := req.Model
-	req.Model = func(ctx context.Context, r map[string]any) (map[string]any, error) {
+	model := probeModel("lookup", nil)
+	req.ModelProvider = mapModel(func(ctx context.Context, r map[string]any) (map[string]any, error) {
 		modelCalls.Add(1)
 		return model(ctx, r)
-	}
-	s := c.StreamEvents(context.Background(), req)
+	})
+	s := c.Stream(context.Background(), req)
 	time.Sleep(50 * time.Millisecond)
 	if modelCalls.Load() != 0 {
 		t.Fatal("the run must start at the first pull")
 	}
 	var types []any
 	for event := range s.All() {
-		types = append(types, event["event_type"])
+		types = append(types, event.EventType)
 	}
 	res, err := s.Result()
 	if err != nil || res.Content != "done" || len(types) == 0 || types[len(types)-1] != "done" {
@@ -130,7 +135,7 @@ func TestStreamEventsIsLazyAndPullsRustsEvents(t *testing.T) {
 func TestStreamEarlyStopCancelsTheRunWithoutAnError(t *testing.T) {
 	c := open(t)
 	var toolCtxDone atomic.Bool
-	s := c.StreamEvents(context.Background(), probeAgent("lookup", func(ctx context.Context, _ map[string]any) (any, error) {
+	s := c.Stream(context.Background(), probeAgent("lookup", func(ctx context.Context, _ map[string]any) (any, error) {
 		select {
 		case <-ctx.Done():
 			toolCtxDone.Store(true)
@@ -151,12 +156,12 @@ func TestStreamEarlyStopCancelsTheRunWithoutAnError(t *testing.T) {
 func TestStreamConsumerFailureIsRustsStreamHandlerFailedWithTheCause(t *testing.T) {
 	c := open(t)
 	consumer := errors.New("consumer broke")
-	_, err := c.Stream(context.Background(), probeAgent("lookup", func(context.Context, map[string]any) (any, error) {
+	_, err := c.StreamTo(context.Background(), probeAgent("lookup", func(context.Context, map[string]any) (any, error) {
 		time.Sleep(100 * time.Millisecond)
 		return "found", nil
-	}, nil), func(map[string]any) error { return consumer })
+	}, nil), ish.EventFunc(func(ish.StreamEvent) error { return consumer }))
 	var ishErr *ish.Error
-	if !errors.Is(err, ish.ErrStreamHandlerFailed) || !errors.As(err, &ishErr) || ishErr.Cause != consumer {
+	if !errors.Is(err, ish.ErrStreamHandlerFailed) || !errors.As(err, &ishErr) || ishErr.Unwrap() != consumer {
 		t.Fatalf("err=%#v", err)
 	}
 }
@@ -190,7 +195,7 @@ func TestCancelReachesTheRunningHostCallbackWithOneCode(t *testing.T) {
 		t.Fatal("the host tool's context was not cancelled")
 	}
 	// A context cancelled before the call: Rust checks it and fails with the same code.
-	_, err = c.Run(ctx, ish.AgentRequest{Model: func(context.Context, map[string]any) (map[string]any, error) { return modelReply("x"), nil }})
+	_, err = c.Run(ctx, ish.AgentRequest{ModelProvider: mapModel(func(context.Context, map[string]any) (map[string]any, error) { return modelReply("x"), nil })})
 	if !errors.Is(err, ish.ErrCancelled) {
 		t.Fatalf("pre-cancelled: %#v", err)
 	}
@@ -202,7 +207,7 @@ func TestEventsPollContextEndsAWaitWithStreamCancelled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.CloseHandle(bus.Handle)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: bus.Handle})
 	sub, err := c.EventsSubscribe(ish.EventsSubscribeRequest{Handle: bus.Handle})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +215,7 @@ func TestEventsPollContextEndsAWaitWithStreamCancelled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err = c.EventsPollContext(ctx, ish.EventsPollRequest{Subscription: sub.Subscription, WaitMs: ptr(int64(10_000))})
+	_, err = c.EventsPollAsync(ctx, ish.EventsPollRequest{Subscription: sub.Subscription, WaitMs: ptr(int64(10_000))}).Wait()
 	if !errors.Is(err, ish.ErrCancelled) || time.Since(start) > 5*time.Second {
 		t.Fatalf("err=%v after %v", err, time.Since(start))
 	}
@@ -222,7 +227,7 @@ func TestJSONNumbersAreExactAndNonFiniteFloatsAreRustsToReject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.CloseHandle(bus.Handle)
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: bus.Handle})
 	sub, err := c.EventsSubscribe(ish.EventsSubscribeRequest{Handle: bus.Handle})
 	if err != nil {
 		t.Fatal(err)
@@ -250,8 +255,8 @@ func TestWorkflowRaiseOnPendingApprovalIsPassedToRust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.CloseHandle(store.Handle)
-	echo := ish.Handlers{"*": func(_ context.Context, _, input string) (string, error) { return input, nil }}
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: store.Handle})
+	echo := hostHandlers(t, map[string]ish.HostHandler{"gate": ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) { return args, nil })})
 	run := func(id string, raise any) (json.RawMessage, error) {
 		req := map[string]any{"handle": store.Handle, "workflow_id": id, "initial_state": map[string]any{},
 			"steps": []any{map[string]any{"name": "gate", "handler_id": "gate", "durable": true, "requires_approval": true}}}

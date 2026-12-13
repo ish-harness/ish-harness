@@ -7,31 +7,31 @@ import java.util.*;
 
 /** Generated from sdks/c/abi/facades.json: each method forwards one Rust operation. It owns a Rust permissions handle: the handle member of every request is filled by the facade and close releases it. */
 public final class PermissionsManager implements AutoCloseable, RustHandle {
-  private final Ops client;
+  private final IshClient client;
   private final String handle;
   private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
 
   /** Calls Rust operation 'permissions.create' and owns the returned handle. A null req is an empty request. */
-  public PermissionsManager(Ops client, PermissionsCreateRequest req) {
+  public PermissionsManager(IshClient client, PermissionsCreateRequest req) {
     this(client, open(client, req));
   }
 
   /** Calls Rust operation 'permissions.create' with an empty request and owns the returned handle. */
-  public PermissionsManager(Ops client) {
+  public PermissionsManager(IshClient client) {
     this(client, (PermissionsCreateRequest) null);
   }
 
-  private PermissionsManager(Ops client, String handle) {
+  private PermissionsManager(IshClient client, String handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Wraps a handle Rust already issued; close releases it. */
-  public static PermissionsManager fromHandle(Ops client, String handle) {
+  public static PermissionsManager fromHandle(IshClient client, String handle) {
     return new PermissionsManager(client, handle);
   }
 
-  private static String open(Ops client, PermissionsCreateRequest source) {
+  private static String open(IshClient client, PermissionsCreateRequest source) {
     PermissionsCreateRequest request = source == null ? PermissionsCreateRequest.builder().build() : source;
     return client.permissionsCreate(request).handle();
   }
@@ -43,7 +43,7 @@ public final class PermissionsManager implements AutoCloseable, RustHandle {
   }
 
   // The client this facade calls through (a facade borrowing this handle calls through it too).
-  Ops ops() {
+  IshClient ops() {
     return client;
   }
 

@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param approved the approved member (optional)
+ * @param expectedRevision the expected_revision member (optional)
+ * @param feedback the feedback member (optional)
+ * @param handle the handle member
+ * @param snapshotId the snapshot_id member
+ */
 public record ApprovalResumeBeginRequest(
     @JsonProperty("approved") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean approved,
     @JsonProperty("expected_revision") @JsonInclude(JsonInclude.Include.NON_NULL) Long expectedRevision,
@@ -13,12 +21,20 @@ public record ApprovalResumeBeginRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.approved = approved;
@@ -37,31 +53,68 @@ public record ApprovalResumeBeginRequest(
     private String handle = "";
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets approved.
+     *
+     * @param value the approved member (optional)
+     * @return this builder
+     */
     public Builder approved(Boolean value) {
       this.approved = value;
       return this;
     }
 
+    /**
+     * Sets expectedRevision.
+     *
+     * @param value the expected_revision member (optional)
+     * @return this builder
+     */
     public Builder expectedRevision(Long value) {
       this.expectedRevision = value;
       return this;
     }
 
+    /**
+     * Sets feedback.
+     *
+     * @param value the feedback member (optional)
+     * @return this builder
+     */
     public Builder feedback(String value) {
       this.feedback = value;
       return this;
     }
 
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumeBeginRequest.
+     *
+     * @return the value
+     */
     public ApprovalResumeBeginRequest build() {
       return new ApprovalResumeBeginRequest(approved, expectedRevision, feedback, handle, snapshotId);
     }

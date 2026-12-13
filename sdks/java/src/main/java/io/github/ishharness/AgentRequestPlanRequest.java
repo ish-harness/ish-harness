@@ -5,7 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param agentName the agent_name member (optional)
+ * @param catalogFormat the catalog_format member (optional)
+ * @param contextDefaultKey the context_default_key member (optional)
+ * @param contextHandle the context_handle member (optional)
+ * @param contextHostEntries the context_host_entries member (optional)
+ * @param contextKeys the context_keys member (optional)
+ * @param contextProjections the context_projections member (optional)
+ * @param contextPrompt the context_prompt member (optional)
+ * @param contextStorageDir the context_storage_dir member (optional)
+ * @param contextTools the context_tools member (optional)
+ * @param hostSubagents the host_subagents member (optional)
+ * @param instructions the instructions member (optional)
+ * @param maxActiveSkills the max_active_skills member (optional)
+ * @param maxSkillPromptItems the max_skill_prompt_items member (optional)
+ * @param orderHostTools Return `host_tool_order`: the order a host keeps its tool callbacks in.
+ * @param skillCatalogHandle the skill_catalog_handle member (optional)
+ * @param skillPrompt the skill_prompt member (optional)
+ * @param subagents the subagents member (optional)
+ * @param systemPrompt the system_prompt member (optional)
+ * @param tools Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`).
+ * @param workflows Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: "workflow"`, so the run reports their lifecycle as workflow events.
+ */
 public record AgentRequestPlanRequest(
     @JsonProperty("agent_name") @JsonInclude(JsonInclude.Include.NON_NULL) String agentName,
     @JsonProperty("catalog_format") @JsonInclude(JsonInclude.Include.NON_NULL) String catalogFormat,
@@ -29,12 +53,20 @@ public record AgentRequestPlanRequest(
     @JsonProperty("tools") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> tools,
     @JsonProperty("workflows") @JsonInclude(JsonInclude.Include.NON_NULL) List<Map<String, Object>> workflows
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.agentName = agentName;
@@ -85,123 +117,244 @@ public record AgentRequestPlanRequest(
     private List<Map<String, Object>> tools;
     private List<Map<String, Object>> workflows;
 
+    private Builder() {}
+
+    /**
+     * Sets agentName.
+     *
+     * @param value the agent_name member (optional)
+     * @return this builder
+     */
     public Builder agentName(String value) {
       this.agentName = value;
       return this;
     }
 
+    /**
+     * Sets catalogFormat.
+     *
+     * @param value the catalog_format member (optional)
+     * @return this builder
+     */
     public Builder catalogFormat(String value) {
       this.catalogFormat = value;
       return this;
     }
 
+    /**
+     * Sets contextDefaultKey.
+     *
+     * @param value the context_default_key member (optional)
+     * @return this builder
+     */
     public Builder contextDefaultKey(String value) {
       this.contextDefaultKey = value;
       return this;
     }
 
+    /**
+     * Sets contextHandle.
+     *
+     * @param value the context_handle member (optional)
+     * @return this builder
+     */
     public Builder contextHandle(String value) {
       this.contextHandle = value;
       return this;
     }
 
+    /**
+     * Sets contextHostEntries.
+     *
+     * @param value the context_host_entries member (optional)
+     * @return this builder
+     */
     public Builder contextHostEntries(List<Map<String, Object>> value) {
       this.contextHostEntries = value;
       return this;
     }
 
+    /**
+     * Sets contextKeys.
+     *
+     * @param value the context_keys member (optional)
+     * @return this builder
+     */
     public Builder contextKeys(List<String> value) {
       this.contextKeys = value;
       return this;
     }
 
+    /**
+     * Sets contextProjections.
+     *
+     * @param value the context_projections member (optional)
+     * @return this builder
+     */
     public Builder contextProjections(List<AgentRequestPlanRequestContextProjectionsItem> value) {
       this.contextProjections = value;
       return this;
     }
 
+    /**
+     * Sets contextPrompt.
+     *
+     * @param value the context_prompt member (optional)
+     * @return this builder
+     */
     public Builder contextPrompt(String value) {
       this.contextPrompt = value;
       return this;
     }
 
+    /**
+     * Sets contextStorageDir.
+     *
+     * @param value the context_storage_dir member (optional)
+     * @return this builder
+     */
     public Builder contextStorageDir(String value) {
       this.contextStorageDir = value;
       return this;
     }
 
+    /**
+     * Sets contextTools.
+     *
+     * @param value the context_tools member (optional)
+     * @return this builder
+     */
     public Builder contextTools(List<Map<String, Object>> value) {
       this.contextTools = value;
       return this;
     }
 
+    /**
+     * Sets hostSubagents.
+     *
+     * @param value the host_subagents member (optional)
+     * @return this builder
+     */
     public Builder hostSubagents(List<Map<String, Object>> value) {
       this.hostSubagents = value;
       return this;
     }
 
+    /**
+     * Sets instructions.
+     *
+     * @param value the instructions member (optional)
+     * @return this builder
+     */
     public Builder instructions(String value) {
       this.instructions = value;
       return this;
     }
 
+    /**
+     * Sets maxActiveSkills.
+     *
+     * @param value the max_active_skills member (optional)
+     * @return this builder
+     */
     public Builder maxActiveSkills(Long value) {
       this.maxActiveSkills = value;
       return this;
     }
 
+    /**
+     * Sets maxSkillPromptItems.
+     *
+     * @param value the max_skill_prompt_items member (optional)
+     * @return this builder
+     */
     public Builder maxSkillPromptItems(Long value) {
       this.maxSkillPromptItems = value;
       return this;
     }
 
+    /**
+     * Sets orderHostTools.
+     *
+     * @param value Return `host_tool_order`: the order a host keeps its tool callbacks in.
+     * @return this builder
+     */
     public Builder orderHostTools(Boolean value) {
       this.orderHostTools = value;
       return this;
     }
 
+    /**
+     * Sets skillCatalogHandle.
+     *
+     * @param value the skill_catalog_handle member (optional)
+     * @return this builder
+     */
     public Builder skillCatalogHandle(String value) {
       this.skillCatalogHandle = value;
       return this;
     }
 
+    /**
+     * Sets skillPrompt.
+     *
+     * @param value the skill_prompt member (optional)
+     * @return this builder
+     */
     public Builder skillPrompt(String value) {
       this.skillPrompt = value;
       return this;
     }
 
+    /**
+     * Sets subagents.
+     *
+     * @param value the subagents member (optional)
+     * @return this builder
+     */
     public Builder subagents(List<Map<String, Object>> value) {
       this.subagents = value;
       return this;
     }
 
+    /**
+     * Sets systemPrompt.
+     *
+     * @param value the system_prompt member (optional)
+     * @return this builder
+     */
     public Builder systemPrompt(String value) {
       this.systemPrompt = value;
       return this;
     }
 
+    /**
+     * Sets tools.
+     *
+     * @param value Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`).
+     * @return this builder
+     */
     public Builder tools(List<Map<String, Object>> value) {
       this.tools = value;
       return this;
     }
 
+    /**
+     * Sets workflows.
+     *
+     * @param value Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: "workflow"`, so the run reports their lifecycle as workflow events.
+     * @return this builder
+     */
     public Builder workflows(List<Map<String, Object>> value) {
       this.workflows = value;
       return this;
     }
 
-    /** Sets {@code contextProjections} from a string map. */
-    public Builder contextProjectionsMap(Map<String, String> value) {
-      if (value == null) {
-        this.contextProjections = null;
-        return this;
-      }
-      List<AgentRequestPlanRequestContextProjectionsItem> items = new ArrayList<>(value.size());
-      value.forEach((k, v) -> items.add(new AgentRequestPlanRequestContextProjectionsItem(k, v)));
-      this.contextProjections = items;
-      return this;
-    }
-
+    /**
+     * Builds the AgentRequestPlanRequest.
+     *
+     * @return the value
+     */
     public AgentRequestPlanRequest build() {
       return new AgentRequestPlanRequest(agentName, catalogFormat, contextDefaultKey, contextHandle, contextHostEntries, contextKeys, contextProjections, contextPrompt, contextStorageDir, contextTools, hostSubagents, instructions, maxActiveSkills, maxSkillPromptItems, orderHostTools, skillCatalogHandle, skillPrompt, subagents, systemPrompt, tools, workflows);
     }

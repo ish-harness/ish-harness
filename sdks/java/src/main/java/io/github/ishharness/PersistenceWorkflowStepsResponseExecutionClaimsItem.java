@@ -5,7 +5,18 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param error the error member
+ * @param input the input member
+ * @param output the output member
+ * @param status the status member
+ * @param stepKey the step_key member
+ * @param stepName the step_name member
+ * @param updatedAt the updated_at member
+ * @param workflowId the workflow_id member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record PersistenceWorkflowStepsResponseExecutionClaimsItem(
     @JsonProperty("error") @JsonInclude(JsonInclude.Include.ALWAYS) String error,
@@ -17,12 +28,20 @@ public record PersistenceWorkflowStepsResponseExecutionClaimsItem(
     @JsonProperty("updated_at") @JsonInclude(JsonInclude.Include.ALWAYS) Double updatedAt,
     @JsonProperty("workflow_id") @JsonInclude(JsonInclude.Include.ALWAYS) String workflowId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.error = error;
@@ -47,46 +66,101 @@ public record PersistenceWorkflowStepsResponseExecutionClaimsItem(
     private Double updatedAt;
     private String workflowId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets error.
+     *
+     * @param value the error member
+     * @return this builder
+     */
     public Builder error(String value) {
       this.error = value;
       return this;
     }
 
+    /**
+     * Sets input.
+     *
+     * @param value the input member
+     * @return this builder
+     */
     public Builder input(Object value) {
       this.input = value;
       return this;
     }
 
+    /**
+     * Sets output.
+     *
+     * @param value the output member
+     * @return this builder
+     */
     public Builder output(Object value) {
       this.output = value;
       return this;
     }
 
+    /**
+     * Sets status.
+     *
+     * @param value the status member
+     * @return this builder
+     */
     public Builder status(String value) {
       this.status = value;
       return this;
     }
 
+    /**
+     * Sets stepKey.
+     *
+     * @param value the step_key member
+     * @return this builder
+     */
     public Builder stepKey(String value) {
       this.stepKey = value;
       return this;
     }
 
+    /**
+     * Sets stepName.
+     *
+     * @param value the step_name member
+     * @return this builder
+     */
     public Builder stepName(String value) {
       this.stepName = value;
       return this;
     }
 
+    /**
+     * Sets updatedAt.
+     *
+     * @param value the updated_at member
+     * @return this builder
+     */
     public Builder updatedAt(Double value) {
       this.updatedAt = value;
       return this;
     }
 
+    /**
+     * Sets workflowId.
+     *
+     * @param value the workflow_id member
+     * @return this builder
+     */
     public Builder workflowId(String value) {
       this.workflowId = value;
       return this;
     }
 
+    /**
+     * Builds the PersistenceWorkflowStepsResponseExecutionClaimsItem.
+     *
+     * @return the value
+     */
     public PersistenceWorkflowStepsResponseExecutionClaimsItem build() {
       return new PersistenceWorkflowStepsResponseExecutionClaimsItem(error, input, output, status, stepKey, stepName, updatedAt, workflowId);
     }

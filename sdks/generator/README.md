@@ -20,7 +20,7 @@ templates, with its public API unchanged; see `TS_GENERATION_PLAN.md`.
 |---|---|---|
 | `generate.py`, `spec.py`, `targets/` | Python stdlib generator, `--check` mode | yes (generator) |
 | `sdks/c/include/ish.h`, `sdks/c/abi/operations.json` | the C header (entry points, callback typedefs, doc comments) and the operation manifest, read from `crates/ish-core/src` by `targets/c_abi.py` and rendered before every other target | generated |
-| `sdks/go/kernel/kernel.go` | `Call(op, bytes)` bridge, completion session, retained session, cancel-token bridge | **yes (the kernel)** |
+| `sdks/go/internal/kernel/kernel.go` | `Call(op, bytes)` bridge, completion session, retained session, cancel-token bridge | **yes (the kernel)** |
 | `sdks/go/native/` | cgo layer: dlopen + symbol table, one wrapper per `ish.h` entry point, one exported trampoline per callback typedef, copy of `ish.h` | generated |
 | `sdks/go/ish/` | typed request/response structs, one method per operation, handle types, `Error`, typed callbacks, entry-point methods, registries, agent adapter, fleet, HTTP server | generated |
 | `sdks/go/go.mod`, `sdks/go/README.md`, `sdks/go/internal/apiprobe/` | module `github.com/ish-harness/ish-harness/sdks/go`, README and the public-API probe | generated |
@@ -75,8 +75,12 @@ full C bridge, 17 callback entry-point methods (the `_cancelable` twins are merg
 `context`), the `Callbacks` struct and its adapters, and `RequestTypes`/`ResponseTypes` registries.
 Operations without a schema would get `func (c *Client) X(payload map[string]any) (json.RawMessage, error)`
 and be listed in `go/NEEDS_SCHEMA.txt` (also exported as `ish.NeedsSchema`); that list is now empty. Responses whose
-schema is not a JSON object (`context.compact_messages`, `mcp.client.result`, `security.masker.unmask_nested`) are
-generated as `json.RawMessage` aliases.
+schema is not a JSON object (`context.compact_messages`, `mcp.client.result`, `security.masker.unmask_nested`) have no
+named type in any SDK: Go returns `json.RawMessage`, C# `JsonElement`, Java `JsonNode`, Python and TypeScript the JSON
+value. Every SDK declares the same named value types, taken from one model (`schema_model.py`: Go's namer walking the
+operation schemas, host entry points and the host persistence request): `<Parent><Property>` objects, `...Item` array
+items, `...Value` map values, string enums, `$defs` types by their definition name, and `extra` exactly where the
+schema keeps unknown members. A field has one spelling, its schema name: no `xxxBytes`/`xxxDuration`/`xxxMap` twin.
 
 Not derivable from the specs, so stored as small tables in `generate.py` (each is a Rust-side work item):
 
@@ -170,16 +174,16 @@ The 774 generator lines are the new place where host-specific code lives; they a
 ### Public symbols that change
 
 `python3 sdks/generator/api_diff.py` prints the full list. Of 116 existing public types only `AgentRunRequest` shares a name, with a different shape
-(generated: the schema fields only; existing: also `Tools []AgentTool` with `Execute`, `PolicyDecision`, `Lifecycle`, `ModelCallback`, `Policy`, `Context`, `Subagents`).
+(generated: the schema fields only; existing: also `Tools []Tool` with `Execute`, `PolicyDecision`, `Lifecycle`, `ModelCallback`, `Policy`, `Context`, `Subagents`).
 
 | Existing | Generated |
 |---|---|
-| `NewClient()`, `NewClientWithOptions(ClientOptions{LibraryPath})` | `ish.Open(path)` |
+| `NewClient()`, `NewClientWithOptions(ClientOptions{LibraryPath})` | `ish.NewClient(path)` |
 | `(*IshClient).Invoke(op, payload any) (map[string]any, error)`, `InvokeRaw` | `(*Client).Invoke(op, payload any) (json.RawMessage, error)` |
 | `AbiSchema(op string) (map[string]any, error)` | `AbiSchema(AbiSchemaRequest) (*AbiSchemaResponse, error)` |
-| `IshError{Message, Code, ResponseJSON, Cause}` | `ish.Error{Message, Code, Details, ResponseJSON, Cause}` (adds `Details`, which carries the approval-required payload) |
+| `IshError{Message, Code, ResponseJSON, Cause}` | `ish.Error{Code, Details}` with `Error()`, `Unwrap()` (the cause), `CallbackID()`/`CallbackKind()`/`CallbackName()` and `ish.NewError(message, code, details, cause)` |
 | `HostModelProvider func(ctx, map) (map, error)` | `Callbacks.Model func(map) (any, error)` (no `ctx`) |
-| `AgentTool.Execute func(ctx, args) (any, error)` | `Callbacks.Tool func(name, args) (string, error)`; the caller JSON-encodes non-string results |
+| `Tool.Execute func(ctx, args) (any, error)` | `Callbacks.Tool func(name, args) (string, error)`; the caller JSON-encodes non-string results |
 | `Run(ctx, AgentRunRequest)`, `Stream(...)`, `Agent` | `AgentRunCallbacksV3(ctx, request any, *Callbacks)` and `AgentStreamCallbacksV3`; plus 15 other facade methods |
 | `ContextStore`, `MemoryStore`, `PersistenceStore`, `DurableWorkflow`, `Sandbox`, `EventBus`, `BM25Index`, `McpServer`, ...: 115 types | none. Replaced by typed operation methods and by handle types (`ContextHandle`, `ScratchpadHandle`, ...) with `Close()` |
 | a nil optional field is omitted; absent and explicit `null` are not distinguishable | same in both, but generated structs use `*T` and `omitzero` |
@@ -260,19 +264,19 @@ conventions per callback kind) is still a table in `generate.py`; only the stora
 ## C# target
 
 The same generator (`generator/spec.py` reads the specs, `generator/targets/{go,csharp}.py` emit) also produces a C# SDK
-under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.3, project `csharp/Ish.Harness.csproj`;
+under `csharp/`, namespace and assembly `Ish.Harness` (NuGet package id `Ish.Harness`, 0.1.4, project `csharp/Ish.Harness.csproj`;
 `generator/targets/csharp_agent.py` emits the host-side agent adapter). The Go output is unchanged by the refactor (`generate.py --check`).
 
 | Path | What | Hand-written? |
 |---|---|---|
 | `csharp/kernel/Kernel.cs` | `KernelClient`: `Call(op, bytes)`, completion `Run`/`Retain` sessions with per-request cancellation, cancellation bridge | **yes (the kernel, capped by `check_generated.py`)** |
 | `csharp/native/NativeLib.g.cs` | P/Invoke table and `UnmanagedCallersOnly` trampolines from `ish.h` | generated |
-| `csharp/ish/*.g.cs` | `Ops` constants, records/enums for every schema (System.Text.Json, nullable optionals, unset optionals never sent), one method per operation, handle types (`IDisposable`), facades from `facades.json`, typed `Callbacks` from `host-callbacks.json`, workflow graph builder, `Condition`, `IStorageConnector`/`IWorkflowStepStore` | generated |
+| `csharp/ish/*.g.cs` | `Ops` constants, records/enums for every schema (System.Text.Json, nullable optionals, unset optionals never sent), one method per operation, handle types (`IDisposable`), facades from `facades.json`, typed `Callbacks` from `host-callbacks.json`, workflow graph builder, `Condition`, `StorageConnector`/`WorkflowStepStore` | generated |
 | `csharp/ish/Agent.g.cs`, `csharp/ish/SideEffects.g.cs` | the agent-run adapter (was `Shim.Agent.cs`): typed `AgentRunRequest` (tools with executors, subagents with host handlers; members from the `agent.run` schema), `AgentToolTable` (tool table, `registered_tools`, `__ish_host_subagent` dispatch, error wording from the `agent_run` family of `host-callbacks.json`), delegation propagation through `AsyncLocal`, result encoding, `IshClient.Run/RunAsync/Stream/StreamAsync` (`IAsyncEnumerable`) and the `*WithPolicy` variants, `Agent`, `ModelCascade`, async tool/lifecycle/model/policy delegates, the `DataPlanePolicy` engine binding (partial of the facade, sync and async, over `Callbacks.PolicyDecision`), `TransactionalSideEffect` (typed dispatch of `__ish_status_lookup` versus the tool name), and a minimum-ABI-minor check in the `IshClient` constructor | generated |
 | `csharp/README.md`, `csharp/Ish.Harness.csproj` | NuGet README and metadata (`PackageId` `Ish.Harness`, license, tags, `runtimes/**` native pack items) | generated |
 | `csharp/tests/` | plain-executable tests (async tests are awaited): smoke, typed handle round trip, error envelope, callbacks, workflow and storage, mutation over every facade method; `AgentTests` (32, the adapter above); `Port*Tests` (62 ports of the old `sdks/csharp/tests`, see `TEST_PORT_LEDGER.md`) | tests |
 | `csharp/conformance/Program.cs` | the C# conformance runner (originally adapted from the hand-written SDK's runner; now plain source) | test runner |
-| `csharp/conformance/Shim*.cs` | glue so the unmodified runner finds the class shapes it was written against (1,252 lines in 9 files; `Shim.Agent.cs` went from 313 to 22 lines when the agent adapter moved into the SDK, and the runner now gets `AgentRunRequest`, `ModelConfig`, `AgentTool`, `AgentSubagent`, `ModelCascade` through global aliases to the SDK types). Every shim class is an adapter over generated code: the generated facades (`PermissionsManager`, `DataPlanePolicy`, `Sandbox`, `EvaluationClient`, `HttpServerPolicy`, the stores), the typed handles (`A2aHandle`, `AcpHandle`, `EventsHandle`, `EventsMailboxHandle`, `MetricsHandle`, `OtelExporterHandle`, `McpTransportHandle`, `SecurityMaskerHandle`), the typed client methods and `WorkflowGraphBuilder`; requests are built as the generated request records (`J.Req`). Host-side work in the shims is limited to running host delegates when Rust asks for a callback (A2A endpoint, ACP agent turn, MCP tool, workflow step) | test glue |
+| `csharp/conformance/Shim*.cs` | glue so the unmodified runner finds the class shapes it was written against (1,252 lines in 9 files; `Shim.Agent.cs` went from 313 to 22 lines when the agent adapter moved into the SDK, and the runner now gets `AgentRunRequest`, `ModelConfig`, `Tool`, `AgentSubagent`, `ModelCascade` through global aliases to the SDK types). Every shim class is an adapter over generated code: the generated facades (`PermissionsManager`, `DataPlanePolicy`, `Sandbox`, `EvaluationClient`, `HttpServerPolicy`, the stores), the typed handles (`A2aHandle`, `AcpHandle`, `EventsHandle`, `EventsMailboxHandle`, `MetricsHandle`, `OtelExporterHandle`, `McpTransportHandle`, `SecurityMaskerHandle`), the typed client methods and `WorkflowGraphBuilder`; requests are built as the generated request records (`J.Req`). Host-side work in the shims is limited to running host delegates when Rust asks for a callback (A2A endpoint, ACP agent turn, MCP tool, workflow step) | test glue |
 
 Callback user data handed to Rust is an id into a session table, not a pointer: a stale or forged id answers status -1
 instead of dereferencing memory (tested). Run: `ISH_NATIVE_LIBRARY=$PWD/target/release/libish_core.dylib dotnet run -c Release --project sdks/csharp/tests/Ish.Harness.Tests.csproj`,
@@ -293,7 +297,7 @@ generated typed handles and facades already cover, so no behaviour was left out 
 ## Java target
 
 The same generator emits a Java 25 (FFM, `java.lang.foreign`) SDK under `java/`, package `io.github.ishharness`
-(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.3`,
+(`generator/targets/java.py`, `java_agent.py`, `java_templates/`). Maven project (coordinates `io.github.ish-harness:ish-harness:0.1.4`,
 with license, scm, developer, source and javadoc plugins and the `maven-central-release` profile), Jackson for JSON.
 `generate.py --check` covers it.
 
@@ -302,7 +306,7 @@ with license, scm, developer, source and javadoc plugins and the `maven-central-
 | `java/src/main/java/.../kernel/Kernel.java` | `call`, completion `session`/`retain` with per-request cancellation, cancellation bridge | **yes (the kernel, under the one `KERNEL_CAP` of `check_generated.py`)** |
 | `java/src/main/java/.../ffi/NativeLib.java` | downcall handles and the one completion upcall stub from `ish.h` | generated |
 | `java/src/main/java/.../ffi/NativeLocator.java` | library lookup: explicit path, `ISH_NATIVE_LIBRARY`, `java.library.path`, jar extraction of `native/<os-arch>/` | generated |
-| `java/src/main/java/.../IshClient.java`, `Agent.java`, `ModelCascade.java`, `DataPlanePolicyEngine.java`, `TransactionalSideEffect.java`, `WorkflowStepCancellationToken.java` | the agent-run adapter: `AgentRequest` builder, tool table feeding `registered_tools`, host subagents over `__ish_host_subagent`, delegation propagation, result encoding, run/stream and their `...Async` forms, policy bindings, cancellation token | generated (from `java_templates/`) |
+| `java/src/main/java/.../IshClient.java`, `Agent.java`, `ModelCascade.java`, `DataPlanePolicyEngine.java`, `TransactionalSideEffect.java` | the agent-run adapter: `AgentRequest` builder, tool table feeding `registered_tools`, host subagents over `__ish_host_subagent`, delegation propagation, result encoding, run/stream and their `...Async` forms, policy bindings, cancellation token | generated (from `java_templates/`) |
 | `java/src/main/java/.../*.java` | about 980 further files: records and enums per schema, `Ops` (one method per operation), `OpNames`, handle types, facades, host-callback interfaces and `Callbacks`, `IshJson`, `IshException` | generated |
 | `java/src/test/java/` | 276 JUnit tests: smoke, callbacks, workflow and storage, mutation probes, `AgentAdapterTest`, `NativeLocatorTest`, and the ports of the old sdks/java tests (`Port*`, see `TEST_PORT_LEDGER.md`) | test code |
 | `java/conformance/src/.../ConformanceRunner.java` | the Java conformance runner (originally adapted from the hand-written SDK's runner; now plain source) | test runner |

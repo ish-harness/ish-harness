@@ -5,7 +5,15 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param approved the approved member (optional)
+ * @param expectedRevision the expected_revision member (optional)
+ * @param feedback the feedback member (optional)
+ * @param persistenceHandle Persistence handle from persistence.create.
+ * @param snapshotId the snapshot_id member
+ */
 public record ApprovalResumeSessionBeginRequest(
     @JsonProperty("approved") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean approved,
     @JsonProperty("expected_revision") @JsonInclude(JsonInclude.Include.NON_NULL) Long expectedRevision,
@@ -13,12 +21,20 @@ public record ApprovalResumeSessionBeginRequest(
     @JsonProperty("persistence_handle") @JsonInclude(JsonInclude.Include.ALWAYS) String persistenceHandle,
     @JsonProperty("snapshot_id") @JsonInclude(JsonInclude.Include.ALWAYS) String snapshotId
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.approved = approved;
@@ -37,31 +53,68 @@ public record ApprovalResumeSessionBeginRequest(
     private String persistenceHandle = "";
     private String snapshotId = "";
 
+    private Builder() {}
+
+    /**
+     * Sets approved.
+     *
+     * @param value the approved member (optional)
+     * @return this builder
+     */
     public Builder approved(Boolean value) {
       this.approved = value;
       return this;
     }
 
+    /**
+     * Sets expectedRevision.
+     *
+     * @param value the expected_revision member (optional)
+     * @return this builder
+     */
     public Builder expectedRevision(Long value) {
       this.expectedRevision = value;
       return this;
     }
 
+    /**
+     * Sets feedback.
+     *
+     * @param value the feedback member (optional)
+     * @return this builder
+     */
     public Builder feedback(String value) {
       this.feedback = value;
       return this;
     }
 
+    /**
+     * Sets persistenceHandle.
+     *
+     * @param value Persistence handle from persistence.create.
+     * @return this builder
+     */
     public Builder persistenceHandle(String value) {
       this.persistenceHandle = value;
       return this;
     }
 
+    /**
+     * Sets snapshotId.
+     *
+     * @param value the snapshot_id member
+     * @return this builder
+     */
     public Builder snapshotId(String value) {
       this.snapshotId = value;
       return this;
     }
 
+    /**
+     * Builds the ApprovalResumeSessionBeginRequest.
+     *
+     * @return the value
+     */
     public ApprovalResumeSessionBeginRequest build() {
       return new ApprovalResumeSessionBeginRequest(approved, expectedRevision, feedback, persistenceHandle, snapshotId);
     }

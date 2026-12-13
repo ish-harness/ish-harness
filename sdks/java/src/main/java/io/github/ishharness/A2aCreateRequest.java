@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param maxBytes Byte budget; null/absent = default
+ * @param maxMessages Message log capacity; null/absent = default
+ */
 public record A2aCreateRequest(
     @JsonProperty("max_bytes") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxBytes,
     @JsonProperty("max_messages") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxMessages
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.maxBytes = maxBytes;
@@ -28,16 +41,35 @@ public record A2aCreateRequest(
     private Long maxBytes;
     private Long maxMessages;
 
+    private Builder() {}
+
+    /**
+     * Sets maxBytes.
+     *
+     * @param value Byte budget; null/absent = default
+     * @return this builder
+     */
     public Builder maxBytes(Long value) {
       this.maxBytes = value;
       return this;
     }
 
+    /**
+     * Sets maxMessages.
+     *
+     * @param value Message log capacity; null/absent = default
+     * @return this builder
+     */
     public Builder maxMessages(Long value) {
       this.maxMessages = value;
       return this;
     }
 
+    /**
+     * Builds the A2aCreateRequest.
+     *
+     * @return the value
+     */
     public A2aCreateRequest build() {
       return new A2aCreateRequest(maxBytes, maxMessages);
     }

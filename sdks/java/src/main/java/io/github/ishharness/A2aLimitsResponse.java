@@ -5,18 +5,31 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
+ *
+ * @param defaultCapacity the default_capacity member
+ * @param defaultMaxBytes the default_max_bytes member
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record A2aLimitsResponse(
     @JsonProperty("default_capacity") @JsonInclude(JsonInclude.Include.ALWAYS) Long defaultCapacity,
     @JsonProperty("default_max_bytes") @JsonInclude(JsonInclude.Include.ALWAYS) Long defaultMaxBytes
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.defaultCapacity = defaultCapacity;
@@ -29,16 +42,35 @@ public record A2aLimitsResponse(
     private Long defaultCapacity;
     private Long defaultMaxBytes;
 
+    private Builder() {}
+
+    /**
+     * Sets defaultCapacity.
+     *
+     * @param value the default_capacity member
+     * @return this builder
+     */
     public Builder defaultCapacity(Long value) {
       this.defaultCapacity = value;
       return this;
     }
 
+    /**
+     * Sets defaultMaxBytes.
+     *
+     * @param value the default_max_bytes member
+     * @return this builder
+     */
     public Builder defaultMaxBytes(Long value) {
       this.defaultMaxBytes = value;
       return this;
     }
 
+    /**
+     * Builds the A2aLimitsResponse.
+     *
+     * @return the value
+     */
     public A2aLimitsResponse build() {
       return new A2aLimitsResponse(defaultCapacity, defaultMaxBytes);
     }

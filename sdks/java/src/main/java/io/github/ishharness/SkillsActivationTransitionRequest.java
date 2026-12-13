@@ -5,19 +5,34 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param action the action member (optional)
+ * @param activeSkills the active_skills member
+ * @param maxActive the max_active member (optional)
+ * @param skillName the skill_name member
+ */
 public record SkillsActivationTransitionRequest(
     @JsonProperty("action") @JsonInclude(JsonInclude.Include.NON_NULL) SkillsActivationTransitionRequestAction action,
     @JsonProperty("active_skills") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> activeSkills,
     @JsonProperty("max_active") @JsonInclude(JsonInclude.Include.NON_NULL) Long maxActive,
     @JsonProperty("skill_name") @JsonInclude(JsonInclude.Include.ALWAYS) String skillName
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.action = action;
@@ -34,26 +49,57 @@ public record SkillsActivationTransitionRequest(
     private Long maxActive;
     private String skillName = "";
 
+    private Builder() {}
+
+    /**
+     * Sets action.
+     *
+     * @param value the action member (optional)
+     * @return this builder
+     */
     public Builder action(SkillsActivationTransitionRequestAction value) {
       this.action = value;
       return this;
     }
 
+    /**
+     * Sets activeSkills.
+     *
+     * @param value the active_skills member
+     * @return this builder
+     */
     public Builder activeSkills(List<String> value) {
       this.activeSkills = value;
       return this;
     }
 
+    /**
+     * Sets maxActive.
+     *
+     * @param value the max_active member (optional)
+     * @return this builder
+     */
     public Builder maxActive(Long value) {
       this.maxActive = value;
       return this;
     }
 
+    /**
+     * Sets skillName.
+     *
+     * @param value the skill_name member
+     * @return this builder
+     */
     public Builder skillName(String value) {
       this.skillName = value;
       return this;
     }
 
+    /**
+     * Builds the SkillsActivationTransitionRequest.
+     *
+     * @return the value
+     */
     public SkillsActivationTransitionRequest build() {
       return new SkillsActivationTransitionRequest(action, activeSkills, maxActive, skillName);
     }

@@ -5,17 +5,30 @@ import com.fasterxml.jackson.annotation.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused. */
+/**
+ * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ *
+ * @param handle the handle member
+ * @param steps the steps member
+ */
 public record PlanUpdateRequest(
     @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("steps") @JsonInclude(JsonInclude.Include.ALWAYS) List<PlanUpdateRequestStepsItem> steps
 ) {
-  /** A mutable builder; every unset optional member stays unset (and is not sent). */
+  /**
+   * A mutable builder; every unset optional member stays unset (and is not sent).
+   *
+   * @return a new builder
+   */
   public static Builder builder() {
     return new Builder();
   }
 
-  /** A builder initialised from this value. */
+  /**
+   * A builder initialised from this value.
+   *
+   * @return a builder holding this value's members
+   */
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
@@ -28,16 +41,35 @@ public record PlanUpdateRequest(
     private String handle = "";
     private List<PlanUpdateRequestStepsItem> steps = List.of();
 
+    private Builder() {}
+
+    /**
+     * Sets handle.
+     *
+     * @param value the handle member
+     * @return this builder
+     */
     public Builder handle(String value) {
       this.handle = value;
       return this;
     }
 
+    /**
+     * Sets steps.
+     *
+     * @param value the steps member
+     * @return this builder
+     */
     public Builder steps(List<PlanUpdateRequestStepsItem> value) {
       this.steps = value;
       return this;
     }
 
+    /**
+     * Builds the PlanUpdateRequest.
+     *
+     * @return the value
+     */
     public PlanUpdateRequest build() {
       return new PlanUpdateRequest(handle, steps);
     }
