@@ -42,7 +42,7 @@ func enginePolicy(seen *[]any, answer func(args map[string]any) any) gen.HostHan
 	})
 }
 
-func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, error) {
+func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any, closeErr error) {
 	c := client.c
 	switch kind {
 	case "persistence_write_diagnostics":
@@ -50,7 +50,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer store.Close()
+		defer closeInto(&closeErr, store)
 		failed := errorCode(store.LogSpan(typed[gen.PersistenceSpanLogRequest](`{"handle":"","span_id":"s1","trace_id":"t1","name":"n","output":{"a":1},"output_text":"x"}`)))
 		rows, err := telemetryDiagnostics(store)
 		if err != nil {
@@ -75,7 +75,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer store.Close()
+		defer closeInto(&closeErr, store)
 		codes := []any{}
 		for _, payload := range []any{"text", []any{1}} {
 			codes = append(codes, errorCode(store.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ref("bad"), Payload: payload})))
@@ -99,12 +99,12 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer onDisk.Close()
+		defer closeInto(&closeErr, onDisk)
 		inMemory, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
-		defer inMemory.Close()
+		defer closeInto(&closeErr, inMemory)
 		var memory any
 		if inMemory.DbPath != "" {
 			memory = inMemory.DbPath
@@ -127,7 +127,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer mailbox.Close()
+		defer closeInto(&closeErr, mailbox)
 		read := func() (map[string]any, error) {
 			n, err := mailbox.Len()
 			if err != nil {
@@ -172,7 +172,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer store.Close()
+		defer closeInto(&closeErr, store)
 		if err := store.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ref("snap_settle"), Payload: map[string]any{
 			"snapshot_id": "snap_settle", "trace_id": "tr_settle", "status": "pending_approval", "step_index": 0,
 			"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
@@ -216,7 +216,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer catalog.Close()
+		defer closeInto(&closeErr, catalog)
 		if err := catalog.Register(gen.SkillsRegisterRequest{Name: ref("demo"), Description: ref("Demo"), Content: ref("Body")}); err != nil {
 			return nil, err
 		}
@@ -234,12 +234,12 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer policy.Close()
+		defer closeInto(&closeErr, policy)
 		masker, err := gen.NewSecretMasker(c, gen.SecurityMaskerCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
-		defer masker.Close()
+		defer closeInto(&closeErr, masker)
 		var seenCheck, seenSanitize, seenUnmask []any
 		check := typed[gen.DataPolicyEngineCheckRequest](`{"handle":"","agent_name":"worker","source_tool":"fetch","target_tool":"summarize","payload":"hello"}`)
 		without, err := policy.CheckWithEngine(ctx, check, nil)
@@ -302,12 +302,12 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer permissions.Close()
+		defer closeInto(&closeErr, permissions)
 		policy, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](`{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"},{"agent_pattern":"*","source_tool_pattern":"db","mode":"allow"}],"default_mode":"allow","mask_secrets":true,"custom_patterns":[["SECRET-[0-9]+","[secret]"]]}`))
 		if err != nil {
 			return nil, err
 		}
-		defer policy.Close()
+		defer closeInto(&closeErr, policy)
 		described, err := permissions.Describe()
 		if err != nil {
 			return nil, err
@@ -321,12 +321,12 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		defer again.Close()
+		defer closeInto(&closeErr, again)
 		policyAgain, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](text(policyDescribed)))
 		if err != nil {
 			return nil, err
 		}
-		defer policyAgain.Close()
+		defer closeInto(&closeErr, policyAgain)
 		againDescribed, err := again.Describe()
 		if err != nil {
 			return nil, err

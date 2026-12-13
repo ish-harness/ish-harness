@@ -97,17 +97,17 @@ func runFacadeSurfaceSection(client *IshClient, kind string) (map[string]any, er
 	return nil, fmt.Errorf("not a facade surface case kind: %s", kind)
 }
 
-func fsGuardrailCycle(c *gen.Client) (map[string]any, error) {
+func fsGuardrailCycle(c *gen.Client) (_ map[string]any, closeErr error) {
 	guard, err := gen.NewGuardrailChecker(c, fsReq[gen.GuardrailCreateRequest](`{"denied_commands":["rm -rf"],"blocked_keywords":["forbidden"]}`))
 	if err != nil {
 		return nil, err
 	}
-	defer guard.Close()
+	defer closeInto(&closeErr, guard)
 	detector, err := gen.NewCycleDetector(c, fsReq[gen.CycleDetectorCreateRequest](`{"max_repeated_calls":2,"window_size":4}`))
 	if err != nil {
 		return nil, err
 	}
-	defer detector.Close()
+	defer closeInto(&closeErr, detector)
 	recorded := []bool{}
 	for i := 0; i < 3; i++ {
 		r, err := detector.Record(fsReq[gen.CycleDetectorRecordRequest](`{"tool_name":"search","payload_hash":"h1"}`))
@@ -153,17 +153,17 @@ func fsGuardrailCycle(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsTables(c *gen.Client, tmp string) (map[string]any, error) {
+func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	objects, err := gen.NewObjectTable(c, gen.DataObjectCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	defer objects.Close()
+	defer closeInto(&closeErr, objects)
 	blobs, err := gen.NewBlobTable(c, gen.DataBlobCreateRequest{Directory: ref(filepath.Join(tmp, "blobs"))})
 	if err != nil {
 		return nil, err
 	}
-	defer blobs.Close()
+	defer closeInto(&closeErr, blobs)
 	reference, err := objects.Store(fsReq[gen.DataObjectStoreRequest](`{"text":"object payload"}`))
 	if err != nil {
 		return nil, err
@@ -241,12 +241,12 @@ func fsTables(c *gen.Client, tmp string) (map[string]any, error) {
 	}, nil
 }
 
-func fsScratchpad(c *gen.Client) (map[string]any, error) {
+func fsScratchpad(c *gen.Client) (_ map[string]any, closeErr error) {
 	pad, err := gen.NewScratchpad(c, fsReq[gen.ScratchpadCreateRequest](`{"node_id":"node-a"}`))
 	if err != nil {
 		return nil, err
 	}
-	defer pad.Close()
+	defer closeInto(&closeErr, pad)
 	if err := pad.Set(fsReq[gen.ScratchpadSetRequest](`{"key":"k","value":"local","timestamp":1.0}`)); err != nil {
 		return nil, err
 	}
@@ -274,12 +274,12 @@ func fsScratchpad(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsSecurity(c *gen.Client) (map[string]any, error) {
+func fsSecurity(c *gen.Client) (_ map[string]any, closeErr error) {
 	masker, err := gen.NewSecretMasker(c, fsReq[gen.SecurityMaskerCreateRequest](`{"known_secrets":["sk-live-12345"],"session_id":"s1","tenant_id":"t1","default_ttl_secs":60.0}`))
 	if err != nil {
 		return nil, err
 	}
-	defer masker.Close()
+	defer closeInto(&closeErr, masker)
 	client := gen.NewSecurityClient(c)
 	masked, err := masker.Mask(fsReq[gen.SecurityMaskerMaskRequest](`{"text":"key sk-live-12345"}`))
 	if err != nil {
@@ -329,12 +329,12 @@ func containsText(s, sub string) bool {
 	return false
 }
 
-func fsEventBus(c *gen.Client) (map[string]any, error) {
+func fsEventBus(c *gen.Client) (_ map[string]any, closeErr error) {
 	bus, err := gen.NewEventBus(c, fsReq[gen.EventsCreateRequest](`{"grammar":"mqtt","diagnostic_capacity":2}`))
 	if err != nil {
 		return nil, err
 	}
-	defer bus.Close()
+	defer closeInto(&closeErr, bus)
 	sub, err := bus.Subscribe(fsReq[gen.EventsSubscribeRequest](`{"pattern":"tasks.+"}`))
 	if err != nil {
 		return nil, err
@@ -380,13 +380,13 @@ func fsEventBus(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsDurableMailbox(c *gen.Client, tmp string) (map[string]any, error) {
+func fsDurableMailbox(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	path, _ := json.Marshal(filepath.Join(tmp, "mailbox.sqlite"))
 	mailbox, err := gen.NewDurableMailbox(c, fsReq[gen.EventsDurableMailboxOpenRequest](`{"path":`+string(path)+`,"max_queue_messages":5}`))
 	if err != nil {
 		return nil, err
 	}
-	defer mailbox.Close()
+	defer closeInto(&closeErr, mailbox)
 	empty, err := mailbox.IsEmpty()
 	if err != nil {
 		return nil, err
@@ -415,13 +415,13 @@ func fsDurableMailbox(c *gen.Client, tmp string) (map[string]any, error) {
 	}, nil
 }
 
-func fsAGUI(c *gen.Client) (map[string]any, error) {
+func fsAGUI(c *gen.Client) (_ map[string]any, closeErr error) {
 	event := gen.NewAGUIEvent(c, fsReq[gen.AguiEventValidateRequestEventType](`"token"`), map[string]any{"delta": "hi"}, ref(1.5))
 	stream, err := gen.NewAGUIStream(c)
 	if err != nil {
 		return nil, err
 	}
-	defer stream.Close()
+	defer closeInto(&closeErr, stream)
 	if _, err := stream.Emit(fsReq[gen.AguiStreamEmitRequest](`{"event_type":"status","data":{"run_id":"r1"},"timestamp":2.0}`)); err != nil {
 		return nil, err
 	}
@@ -453,17 +453,17 @@ func fsAGUI(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsSearchPlan(c *gen.Client) (map[string]any, error) {
+func fsSearchPlan(c *gen.Client) (_ map[string]any, closeErr error) {
 	index, err := gen.NewBM25Index(c, fsReq[gen.Bm25CreateRequest](`{"k1":1.2,"b":0.75}`))
 	if err != nil {
 		return nil, err
 	}
-	defer index.Close()
+	defer closeInto(&closeErr, index)
 	plan, err := gen.NewPlan(c)
 	if err != nil {
 		return nil, err
 	}
-	defer plan.Close()
+	defer closeInto(&closeErr, plan)
 	for _, text := range []string{"rust ownership and borrowing", "python asyncio event loop"} {
 		js, _ := json.Marshal(map[string]string{"text": text})
 		if _, err := index.AddDocument(fsReq[gen.Bm25AddRequest](string(js))); err != nil {
@@ -551,7 +551,7 @@ func fsPromptContextSubagent(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsAsyncJobs(c *gen.Client, tmp string) (map[string]any, error) {
+func fsAsyncJobs(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	path := filepath.Join(tmp, "jobs.sqlite")
 	store, err := gen.NewAsyncJobStore(c, gen.AsyncJobsCreateRequest{DbPath: ref(path)})
 	if err != nil {
@@ -580,7 +580,7 @@ func fsAsyncJobs(c *gen.Client, tmp string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer store.Close()
+	defer closeInto(&closeErr, store)
 	idJS, _ := json.Marshal(map[string]any{"job_id": jobID})
 	interrupted, err := store.Get(fsReq[gen.AsyncJobsGetRequest](string(idJS)))
 	if err != nil {
@@ -623,17 +623,17 @@ func fsWebCodeTools(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsSideEffect(c *gen.Client) (map[string]any, error) {
+func fsSideEffect(c *gen.Client) (_ map[string]any, closeErr error) {
 	store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	defer store.Close()
+	defer closeInto(&closeErr, store)
 	effects, err := gen.NewTransactionalSideEffect(store)
 	if err != nil {
 		return nil, err
 	}
-	defer effects.Close()
+	defer closeInto(&closeErr, effects)
 	executed, lookedUp := []any{}, []any{}
 	execute := func(_ context.Context, input any) (any, error) {
 		executed = append(executed, fsJSON(input))

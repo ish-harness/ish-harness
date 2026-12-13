@@ -33,7 +33,7 @@ func fieldList(items []map[string]any, field string) []any {
 	return out
 }
 
-func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any, kind, mockURL string) (map[string]any, error) {
+func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any, kind, mockURL string) (_ map[string]any, closeErr error) {
 	c := client.c
 	switch kind {
 	case "metrics_interceptor_facade":
@@ -109,12 +109,12 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		defer exporter.Close()
+		defer closeInto(&closeErr, exporter)
 		preset, err := gen.NewOTelInterceptor(c, gen.OtelExporterCreateRequest{Preset: ptr("langtrace"), ApiKey: ptr("trace-token"), ExportToMemory: &yes})
 		if err != nil {
 			return nil, err
 		}
-		defer preset.Close()
+		defer closeInto(&closeErr, preset)
 		for _, request := range lifecycleRequests(testCase) {
 			if err := exporter.OnLifecycle(gen.OtelExporterOnLifecycleRequest{Request: request}); err != nil {
 				return nil, err
@@ -293,7 +293,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		defer mcp.Close()
+		defer closeInto(&closeErr, mcp)
 		borrowed, err := gen.NewMcpToolSet(nil, gen.McpTransportStartRequest{}, mcp)
 		if err != nil {
 			return nil, err

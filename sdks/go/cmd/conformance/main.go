@@ -519,7 +519,7 @@ func callAgentSDK(
 	hasLifecycle bool,
 	hasHostModel bool,
 	state *agentCallbackState,
-) (map[string]any, error) {
+) (_ map[string]any, closeErr error) {
 	req := AgentRunRequest{
 		Tools:                agentTools,
 		Subagents:            state.hostSubagents,
@@ -536,7 +536,7 @@ func callAgentSDK(
 		if err != nil {
 			return nil, err
 		}
-		defer policy.Close()
+		defer closeInto(&closeErr, policy)
 		if _, err := policy.WithEngine(gen.PolicyDecisionFunc(state.onPolicyDecision)); err != nil {
 			return nil, err
 		}
@@ -865,12 +865,12 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 	return recorded, nil
 }
 
-func runCase() (map[string]any, error) {
+func runCase() (_ map[string]any, closeErr error) {
 	client, err := newClient()
 	if err != nil {
 		return nil, err
 	}
-	defer client.Close()
+	defer closeInto(&closeErr, client)
 
 	var testCase map[string]any
 	caseJSON := os.Getenv("ISH_CONFORMANCE_CASE_JSON")

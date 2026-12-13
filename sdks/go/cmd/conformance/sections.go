@@ -91,13 +91,13 @@ func (a *conformanceWorkflowPersistence) SaveStepResult(request map[string]any) 
 	return nil
 }
 
-func runWorkflowAdapterSection(client *IshClient) (map[string]any, error) {
+func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr error) {
 	adapter := &conformanceWorkflowPersistence{rows: map[string]map[string]any{}}
 	store, err := client.c.OpenWorkflowStepStore(context.Background(), adapter)
 	if err != nil {
 		return nil, err
 	}
-	defer store.Close()
+	defer closeInto(&closeErr, store)
 	calls := 0
 	execute := func(_ context.Context, _ any) (any, error) {
 		calls++
@@ -119,12 +119,12 @@ func runWorkflowAdapterSection(client *IshClient) (map[string]any, error) {
 	}, nil
 }
 
-func runWorkflowCallbackStepLifecycleSection(client *IshClient) (map[string]any, error) {
+func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]any, closeErr error) {
 	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	defer store.Close()
+	defer closeInto(&closeErr, store)
 	calls := 0
 	execute := func(_ context.Context, _ any) (any, error) {
 		calls++
@@ -277,7 +277,7 @@ func runConformanceSections(
 	isHostModel bool,
 	state *agentCallbackState,
 	tempDirs *[]string,
-) (sectionResults, error) {
+) (_ sectionResults, closeErr error) {
 	var out sectionResults
 
 	if v, ok := asBool(testCase["context_state"]); ok && v {
@@ -664,12 +664,12 @@ func runConformanceSections(
 				if err != nil {
 					return out, err
 				}
-				defer connectorStore.Close()
+				defer closeInto(&closeErr, connectorStore)
 				sqliteStore, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
 				if err != nil {
 					return out, err
 				}
-				defer sqliteStore.Close()
+				defer closeInto(&closeErr, sqliteStore)
 				connectorResult, err := runWorkflowApprovalGraphTrial(
 					client, connectorStore, "conformance-graph-approval-connector",
 				)
@@ -1014,12 +1014,12 @@ func runConformanceSections(
 	return out, nil
 }
 
-func runWorkflowExecutionSection(client *IshClient) (map[string]any, error) {
+func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr error) {
 	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	defer store.Close()
+	defer closeInto(&closeErr, store)
 	step, mapKind, items, mapped, concurrency, join, visits := gen.GraphNodeKindStep, gen.GraphNodeKindMapFanOut, "items", "mapped", int64(2), true, int64(2)
 	graph := gen.NewWorkflowGraphBuilder().Entry("start").
 		AddStep("start", "noop").
@@ -1495,7 +1495,7 @@ func runDocumentSection(client *IshClient) (any, error) {
 	}, nil
 }
 
-func runSandboxWebSection(client *IshClient, tempDirs *[]string) (any, error) {
+func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeErr error) {
 	sbRes, err := invoke(client, "sandbox.create", map[string]any{"root_dir": "."})
 	if err != nil {
 		return nil, err
@@ -1519,7 +1519,7 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer wasiSandbox.Close()
+	defer closeInto(&closeErr, wasiSandbox)
 	wasiModule, _ := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
 	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: base64.StdEncoding.EncodeToString(wasiModule)})
 	wasi := decodeWasi(wasiRes)
@@ -4105,7 +4105,7 @@ func runPersistenceSection(client *IshClient) (any, error) {
 	}, nil
 }
 
-func runPersistenceLimitSection(client *IshClient) (any, error) {
+func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	defRes, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
 	if err != nil {
 		return nil, err
@@ -4178,7 +4178,7 @@ func runPersistenceLimitSection(client *IshClient) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer telemetryStore.Close()
+	defer closeInto(&closeErr, telemetryStore)
 	if err = telemetryStore.SetDiagnosticCapacity(gen.PersistenceTelemetryRequest{DiagnosticCapacity: ref(int64(2))}); err != nil {
 		return nil, err
 	}

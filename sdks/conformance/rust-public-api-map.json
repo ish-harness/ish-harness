@@ -1149,10 +1149,6 @@
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
-    "279dc39c57769896ea2f7ecdf0e89b9020f1db968fbfe56c31d2cd7dd9525033": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
     "27c4368a635504c6cf5719c6e2123ab54d023c3d0ecff311b8263594da42627c": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
@@ -2641,10 +2637,6 @@
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
-    "5b5953a1aa549fd9bc7ad701b1778594ac84d2b0149780b92f695dde2cf037c6": {
-      "classification": "rust-specific",
-      "reason": "This declaration is a Rust crate-level API detail, adapter hook, or native ABI entry; it does not establish an additional portable SDK capability. Shared portable behavior is represented by the versioned JSON ABI operations and their conformance contracts."
-    },
     "5b5b0f57ee4bb91aeb195353f75c81d69ecaf149c113a132d93a1c281199683a": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
@@ -3197,10 +3189,6 @@
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
-    "713596689db6f891f7866f0df4dfea8eaf93530d5f4a1423d4cec5f2bd346254": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
     "71a38cded219208eb6852fa2ec5e15e8d9ebf6167b8599e9a678e8dee23cc8c8": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
@@ -3578,10 +3566,6 @@
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
     "7eb8342d61e5a5c1126625bd9bcfdd1aafe38d6bc53303f452c2220a201acaef": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
-    "7ec7ad5dc4518a5aa6dac3f6b8e6f125bc9c252f46376a874dab6765c93f1a64": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
@@ -5042,10 +5026,6 @@
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
     "b52a0fdfeb3362cd5acd37f231871c4cad0ba5d5c2bb4296355845ab81c96dd6": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
-    "b566745d7ca42b864c639dc32b23d29dd23723f38e6ab2a13b14a68c16572ed9": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
@@ -6621,10 +6601,6 @@
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
-    "ecdf3c8ea4a33e32f0f8d95574c3e097ad7b70edc04eb1d1cd98c30a5097e827": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
     "ed2b61dafe01f585155080be92f6a11597a3f28ea8b3247128a240cd3c87d844": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
@@ -6958,10 +6934,6 @@
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
     "fa1ee26ea417778ba1c4dc18a12c4abeb9365ce7db942e87534c6452e9cb756f": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
-    "fa4067ee6c122921608842bda3c8773a6dc55d455887e4bb4cb8a9eb56f7e2b4": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
@@ -9393,10 +9365,6 @@
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
-    "7b368f850aa6b4fd6e3fd76e738487bc316e7a842a7b4109efdf9f3bf6317cf8": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
     "29d9c0111518e22d3b5070dfa5f64a93f1609a2a184146113d4f5b033a472736": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
@@ -10129,10 +10097,6 @@
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
-    "3b1968aa32ffbf21e85c8e06f46e32eb57f863e2ca33fe912f54f42a32a8e6c2": {
-      "classification": "rust-specific",
-      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
-    },
     "7e79acaf52aaad950b25a453c992985299996684f1314c252cfb0d4db90f205e": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
@@ -10462,6 +10426,42 @@
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     },
     "d19402d6fd2f505a2c91991b18a531808133fb65d1ebabe09d46b75c3068c6dc": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "ac4189dccafdf50663ab40d423d5e6a389cd5857a7b6c67877cf2fa387684e47": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "09cd790bfed1cf7a92833e22f0d385554a496a4bfc1a4f2528787bde4d94eaec": {
+      "classification": "rust-specific",
+      "reason": "This declaration is a Rust crate-level API detail, adapter hook, or native ABI entry; it does not establish an additional portable SDK capability. Shared portable behavior is represented by the versioned JSON ABI operations and their conformance contracts."
+    },
+    "50506d4bc0c14ff1cee83cb1923c6700bc53ba2f3abebe88a4816e26ae5c0ebc": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "cf5d4c95e924acb23e402b180b46844121155ffcd30af820969e18571e31a9a4": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "0d5c8f5a5b76732e859fef0353045de1eaf28df60ab6f9ed18ee6cd77713d77a": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "d7a46574a5ef0aee878f6f620a7d1b1398244b03ef0ba935015ab7f809e2e517": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "9a54f3faeb8401b0c3556b3909b736cd075425c6e0c0df854c5d8d8cd78ad480": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "825c9ed2c22967bed3e16a7ba827ba3dbf5fd06f805f0f756c3c422ba62b24d3": {
+      "classification": "rust-specific",
+      "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
+    },
+    "074f087dbec5cd2edfa66f67d805b075f859dd74a65ab5bb8dca613ef3149152": {
       "classification": "rust-specific",
       "reason": "This declaration is part of the native Rust crate API shape (module path, type, field, variant, trait, or Rust method signature). Shared runtime behavior is exposed through the versioned JSON ABI and the language SDK bindings; this Rust declaration does not define a separate host-language behavior."
     }

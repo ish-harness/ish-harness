@@ -244,12 +244,13 @@ func frameEvent(frame string) any {
 
 // agentSSE: the SSE frames of an agent stream; Go has one form (Agent.StreamSSE), used twice.
 func agentSSE(c *ish.Client) any {
+	var failed error
 	frames := func() []any {
 		s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 		prompt := "go"
 		names := []any{}
 		ag4 := ish.NewAgent(c, ish.AgentRequest{})
-		_, _ = ag4.StreamSseTo(context.Background(), defaults(c, ag4, ish.AgentRequest{
+		_, err := ag4.StreamSseTo(context.Background(), defaults(c, ag4, ish.AgentRequest{
 			UserPrompt:    &prompt,
 			Tools:         []ish.Tool{s.tool("echo", "Echo a value")},
 			ModelProvider: mapModel(s.model),
@@ -257,9 +258,13 @@ func agentSSE(c *ish.Client) any {
 			names = append(names, frameEvent(frame))
 			return nil
 		}))
+		failed = errors.Join(failed, err)
 		return names
 	}
 	first, second := frames(), frames()
+	if failed != nil {
+		return map[string]any{"error": failed.Error()}
+	}
 	events, wellFormed := []any{}, true
 	for _, name := range first {
 		if name == nil {
@@ -285,23 +290,28 @@ func agentSSEForms(c *ish.Client) any {
 	ctx, agent := context.Background(), ish.NewAgent(c, ish.AgentRequest{})
 	pushEvents, pullEvents := []any{}, []any{}
 	r, _ := request()
-	_, _ = agent.StreamTo(ctx, defaults(c, agent, r), ish.EventFunc(func(event ish.StreamEvent) error {
+	_, pushErr := agent.StreamTo(ctx, defaults(c, agent, r), ish.EventFunc(func(event ish.StreamEvent) error {
 		pushEvents = append(pushEvents, event.EventType)
 		return nil
 	}))
 	r, _ = request()
-	for event := range agent.Stream(ctx, defaults(c, agent, r)).All() {
+	pull := agent.Stream(ctx, defaults(c, agent, r))
+	for event := range pull.All() {
 		pullEvents = append(pullEvents, event.EventType)
 	}
 	pushFrames, pullFrames := []any{}, []any{}
 	r, _ = request()
-	_, _ = agent.StreamSseTo(ctx, defaults(c, agent, r), ish.FrameFunc(func(frame string) error {
+	_, pushSseErr := agent.StreamSseTo(ctx, defaults(c, agent, r), ish.FrameFunc(func(frame string) error {
 		pushFrames = append(pushFrames, frameEvent(frame))
 		return nil
 	}))
 	r, _ = request()
-	for frame := range agent.StreamSse(ctx, defaults(c, agent, r)).All() {
+	pullSse := agent.StreamSse(ctx, defaults(c, agent, r))
+	for frame := range pullSse.All() {
 		pullFrames = append(pullFrames, frameEvent(frame))
+	}
+	if err := errors.Join(pushErr, pull.Err(), pushSseErr, pullSse.Err()); err != nil {
+		return map[string]any{"error": err.Error()}
 	}
 	same := func(a, b []any) bool {
 		x, _ := json.Marshal(a)
@@ -344,7 +354,7 @@ var callForms = []string{"run", "run_async", "stream", "stream_async", "stream_s
 
 // callForm is the outcome of one form of an agent call: a run's content, a stream's event types, an SSE stream's frame
 // events.
-func callForm(c *ish.Client, form string) any {
+func callForm(c *ish.Client, form string) (any, error) {
 	s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 	prompt := "go"
 	r := ish.AgentRequest{UserPrompt: &prompt,
@@ -366,32 +376,36 @@ func callForm(c *ish.Client, form string) any {
 		return nil
 	}
 	var out *ish.AgentRunResponse
+	var err error
 	switch form {
 	case "run":
-		out, _ = agent.Run(ctx, defaults(c, agent, r))
+		out, err = agent.Run(ctx, defaults(c, agent, r))
 	case "run_async":
-		out, _ = agent.RunAsync(ctx, defaults(c, agent, r)).Wait()
+		out, err = agent.RunAsync(ctx, defaults(c, agent, r)).Wait()
 	case "run_with_policy":
-		out, _ = c.RunWithPolicy(ctx, r, ish.PolicyDecisionFunc(allow))
+		out, err = c.RunWithPolicy(ctx, r, ish.PolicyDecisionFunc(allow))
 	case "run_with_policy_async":
-		out, _ = c.RunWithPolicyAsync(ctx, r, ish.PolicyDecisionFunc(allow)).Wait()
+		out, err = c.RunWithPolicyAsync(ctx, r, ish.PolicyDecisionFunc(allow)).Wait()
 	case "stream":
-		_, _ = agent.StreamTo(ctx, defaults(c, agent, r), ish.EventFunc(onEvent))
+		_, err = agent.StreamTo(ctx, defaults(c, agent, r), ish.EventFunc(onEvent))
 	case "stream_async":
-		_, _ = agent.StreamToAsync(ctx, defaults(c, agent, r), ish.EventFunc(onEvent)).Wait()
+		_, err = agent.StreamToAsync(ctx, defaults(c, agent, r), ish.EventFunc(onEvent)).Wait()
 	case "stream_sse":
-		_, _ = agent.StreamSseTo(ctx, defaults(c, agent, r), ish.FrameFunc(onFrame))
+		_, err = agent.StreamSseTo(ctx, defaults(c, agent, r), ish.FrameFunc(onFrame))
 	case "stream_sse_async":
-		_, _ = agent.StreamSseToAsync(ctx, defaults(c, agent, r), ish.FrameFunc(onFrame)).Wait()
+		_, err = agent.StreamSseToAsync(ctx, defaults(c, agent, r), ish.FrameFunc(onFrame)).Wait()
 	case "stream_with_policy":
-		_, _ = c.StreamWithPolicy(ctx, r, ish.EventFunc(onEvent), ish.PolicyDecisionFunc(allow))
+		_, err = c.StreamWithPolicy(ctx, r, ish.EventFunc(onEvent), ish.PolicyDecisionFunc(allow))
 	case "stream_with_policy_async":
-		_, _ = c.StreamWithPolicyAsync(ctx, r, ish.EventFunc(onEvent), ish.PolicyDecisionFunc(allow)).Wait()
+		_, err = c.StreamWithPolicyAsync(ctx, r, ish.EventFunc(onEvent), ish.PolicyDecisionFunc(allow)).Wait()
+	}
+	if err != nil {
+		return nil, errors.New(form + ": " + err.Error())
 	}
 	if strings.HasPrefix(form, "run") {
-		return content(out)
+		return content(out), nil
 	}
-	return items
+	return items, nil
 }
 
 // agentCallForms: every agent call in its blocking and its asynchronous form, and an asynchronous host tool, which a
@@ -399,7 +413,12 @@ func callForm(c *ish.Client, form string) any {
 func agentCallForms(c *ish.Client) any {
 	outcomes := []any{}
 	for _, form := range callForms {
-		outcomes = append(outcomes, callForm(c, form))
+		outcome, err := callForm(c, form)
+		if err != nil {
+			// A failed form is the case's failure, not an outcome both forms of a pair could share.
+			return map[string]any{"error": err.Error()}
+		}
+		outcomes = append(outcomes, outcome)
 	}
 	same := true
 	for i := 0; i < len(outcomes); i += 2 {
