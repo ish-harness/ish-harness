@@ -969,6 +969,7 @@ def run_one(sdk, case):
             "host_tool_approval_results": output.get("host_tool_approval_results"),
             "stream_pull_results": output.get("stream_pull_results"),
             "cancel_code_results": output.get("cancel_code_results"),
+            "host_failure_codes_results": output.get("host_failure_codes_results"),
             "workflow_pending_raise_results": output.get("workflow_pending_raise_results"),
             "event_bus_wait_results": output.get("event_bus_wait_results"),
             "json_numbers_results": output.get("json_numbers_results"),
@@ -1362,7 +1363,7 @@ def run_one(sdk, case):
         if "tool_error_results" in expected and actual.get("tool_error_results") != expected["tool_error_results"]:
             raise AssertionError(f"host tool failure handling differed: {actual.get('tool_error_results')!r}")
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
-        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results",
+        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",

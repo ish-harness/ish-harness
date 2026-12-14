@@ -4203,6 +4203,7 @@ def run_case():
         "host_tool_approval_results": u_error_results if kind == "host_tool_approval" else None,
         "stream_pull_results": u_error_results if kind == "stream_pull" else None,
         "cancel_code_results": u_error_results if kind == "cancel_code" else None,
+        "host_failure_codes_results": u_error_results if kind == "host_failure_codes" else None,
         "workflow_pending_raise_results": u_error_results if kind == "workflow_pending_raise" else None,
         "event_bus_wait_results": u_error_results if kind == "event_bus_wait" else None,
         "json_numbers_results": u_error_results if kind == "json_numbers" else None,

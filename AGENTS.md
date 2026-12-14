@@ -66,12 +66,9 @@ host SDKs. When you add one:
 1. Implement it in Rust only; SDKs gain no logic. `sdks/c/abi/operations.json` and `sdks/c/include/ish.h` are generated
    from the Rust source by `python3 sdks/generator/generate.py` (a new `extern "C"` entry point or callback alias, its
    `///` doc comment and an ABI version bump all reach the header that way); never edit them by hand.
-2. Run `python3 sdks/c/scripts/generate_sdk_ops.py` (Python and TypeScript operation tables). The Python and
-   TypeScript public APIs are generated too: add the thin wrapper as a spec entry in
-   `sdks/generator/targets/python_spec/api/*.json` and `sdks/generator/targets/typescript_spec/*.json` using the
-   generated `Op…` constant (never an operation string; `check_sdk_ops_generated.py`), then run
-   `python3 sdks/generator/generate.py`. Go, C# and Java need no spec entry: the new operation appears as a typed
-   method with no hand-written code. Never edit SDK sources by hand except the kernels (`sdks/python/src/ish/_kernel.py`,
+2. Run `python3 sdks/generator/generate.py`. All six SDK public APIs are generated from the one language-neutral
+   description `sdks/generator/describe/api.json` (built by `describe/build.py`): the new operation appears as a typed
+   method in every SDK with no spec entry and no hand-written code (`check_sdk_ops_generated.py`). Never edit SDK sources by hand except the kernels (`sdks/python/src/ish/_kernel.py`,
    `sdks/typescript/src/kernel.ts`, each Go/C#/Java `kernel/` directory), tests, `cmd`/`conformance` runners and examples;
    `python3 sdks/generator/check_generated.py` fails on drift, a missing generated banner, or an over-budget kernel.
 3. Add a conformance case in `sdks/conformance/cases.json`.

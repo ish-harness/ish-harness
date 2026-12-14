@@ -4,7 +4,8 @@
 
 use crate::host::{self, client, tool_handler};
 use ish_harness::{
-    AgentHandlers, CancellationToken, DurableWorkflow, DurableWorkflowOptions, Error, ToolHandler,
+    AgentHandlers, CancellationToken, DurableWorkflow, DurableWorkflowOptions, Error,
+    StreamHandler, ToolHandler,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -125,6 +126,81 @@ pub fn host_tool_approval() -> Value {
         "message": envelope["error"],
         "cause_is_original": caused,
     })
+}
+
+/// `host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides from the
+/// failure: a coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook
+/// or stream handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing status lookup).
+pub fn host_failure_codes() -> Value {
+    // (result key, failing callback, code the host reports, failure message)
+    let scenarios: [(&str, &str, Option<&str>, &str); 7] = [
+        ("ambiguity", "tool", Some("ambiguity"), "host refused"),
+        (
+            "source_register_policy_error",
+            "tool",
+            Some("source_register_policy_error"),
+            "host refused",
+        ),
+        ("trace_error", "model", Some("trace_error"), "host refused"),
+        ("lifecycle_hook_failed", "lifecycle", None, "host refused"),
+        ("stream_handler_failed", "stream", None, "host refused"),
+        (
+            "handler_timeout",
+            "lifecycle",
+            None,
+            "HandlerTimeout: host callback 'hook' did not complete within 5 ms",
+        ),
+        (
+            "status_lookup_not_provided",
+            "lifecycle",
+            None,
+            "Status lookup required but not provided",
+        ),
+    ];
+    let mut results = serde_json::Map::new();
+    for (name, via, code, message) in scenarios {
+        let failure = move || Error::new(message, code, None, None);
+        let probe = Probe::new(
+            tool_call_script("lookup"),
+            Box::new(move |_, _| Err(failure())),
+        );
+        let mut request = tool_request("lookup");
+        let mut handlers = AgentHandlers::default();
+        let tool_probe = probe.clone();
+        let tool = ToolHandler::blocking(move |_name, arguments, cancel| {
+            (tool_probe.tool)(&arguments, &cancel).map(Value::String)
+        });
+        let outcome =
+            host::host_primitives(&mut request, &mut handlers, &tool, &tool).and_then(|()| {
+                let model_probe = probe.clone();
+                handlers.model = Some(host::model_handler(move |_request| {
+                    if via == "model" {
+                        return Err(failure());
+                    }
+                    Ok(model_probe
+                        .script
+                        .lock()
+                        .pop_front()
+                        .unwrap_or_else(|| json!({"content": "done"})))
+                }));
+                match via {
+                    "lifecycle" => {
+                        handlers.lifecycle = Some(host::lifecycle_handler(move |_| Err(failure())))
+                    }
+                    "stream" => {
+                        handlers.stream = Some(StreamHandler::blocking(move |_, _| Err(failure())))
+                    }
+                    _ => {}
+                }
+                host::run_agent(request, handlers, None)
+            });
+        let code = outcome.err().map(|error| error.code().to_string());
+        results.insert(
+            name.into(),
+            json!({"code": code, "error_type": error_type(code.as_deref())}),
+        );
+    }
+    Value::Object(results)
 }
 
 /// `tool_errors` raise mode: `{raised, original: false, cause_is_original, error_type}` from the

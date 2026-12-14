@@ -249,6 +249,45 @@ func cancelCode(c ish.Client) any {
 	}
 }
 
+// hostFailureCodes: one host callback fails and the run ends with the catalogue code Rust decides from the failure: a
+// coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or stream handler,
+// and the failure texts Rust itself classifies (HandlerTimeout:, a missing status lookup).
+func hostFailureCodes(c ish.Client) any {
+	// result key, failing callback, code the host reports, failure message
+	scenarios := [][4]string{
+		{"ambiguity", "tool", "ambiguity", "host refused"},
+		{"source_register_policy_error", "tool", "source_register_policy_error", "host refused"},
+		{"trace_error", "model", "trace_error", "host refused"},
+		{"lifecycle_hook_failed", "lifecycle", "", "host refused"},
+		{"stream_handler_failed", "stream", "", "host refused"},
+		{"handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"},
+		{"status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"},
+	}
+	results := map[string]any{}
+	for _, scenario := range scenarios {
+		name, via, code, message := scenario[0], scenario[1], scenario[2], scenario[3]
+		failure := func() error { return ish.NewError(message, code, nil, nil) }
+		probe := newUProbe(toolCallScript("lookup"), func(context.Context, any) (string, error) { return "", failure() })
+		request, handlers, err := probe.handlers(toolRequest("lookup"))
+		if err != nil {
+			return map[string]any{"error": err.Error()}
+		}
+		switch via {
+		case "model":
+			handlers.Model = mapModel(func(context.Context, map[string]any) (map[string]any, error) { return nil, failure() })
+		case "lifecycle":
+			hook := ish.BlockingLifecycleHandler(func(context.Context, ish.LifecycleRequest) (any, error) { return nil, failure() })
+			handlers.Lifecycle = &hook
+		case "stream":
+			consumer := ish.BlockingStreamHandler(func(context.Context, map[string]any) error { return failure() })
+			handlers.Stream = &consumer
+		}
+		envelope := a_envelope(a_runAgent(context.Background(), c, request, handlers, false))
+		results[name] = map[string]any{"code": envelope["code"], "error_type": errorTypeOfCode(envelope["code"])}
+	}
+	return results
+}
+
 // workflowPendingRaise: a durable step needing approval, by default and with raise_on_pending_approval.
 func workflowPendingRaise(c ish.Client) any {
 	handle := asString(a_get(a_call(c, "persistence.create", map[string]any{"mode": "Memory"}), "data", "handle"))
@@ -327,7 +366,7 @@ func jsonNumbers(c ish.Client) any {
 // uErrorResults runs the probe of a u-errors case kind (nil for every other kind).
 func uErrorResults(client *IshClient, kind string) map[string]any {
 	probes := map[string]func(ish.Client) any{
-		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode,
+		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode, "host_failure_codes": hostFailureCodes,
 		"workflow_pending_raise": workflowPendingRaise, "event_bus_wait": eventBusWait, "json_numbers": jsonNumbers,
 	}
 	out := map[string]any{}

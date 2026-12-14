@@ -119,11 +119,17 @@ public final class UErrors {
 
   /** The handlers of a probe's run (the request's host tools moved into them). */
   private static AgentHandlers probeHandlers(Probe probe, ObjectNode request) {
+    return probeHandlers(probe, request, builder -> {});
+  }
+
+  /** The handlers of a probe's run, `extra` replacing or adding handlers on the builder. */
+  private static AgentHandlers probeHandlers(Probe probe, ObjectNode request, java.util.function.Consumer<AgentHandlers.Builder> extra) {
     ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> Host.F.textNode(probe.tool.apply(arguments, cancel)));
     AgentHandlers.Builder builder = AgentHandlers.builder().model(Host.modelHandler(ignored -> {
       probe.modelCalls.incrementAndGet();
       return probe.next();
     }));
+    extra.accept(builder);
     return Host.hostPrimitives(request, builder, new ArrayList<>(), new ArrayList<>(), tool, tool);
   }
 
@@ -318,6 +324,52 @@ public final class UErrors {
     out.put("tool_saw_cancel", sawCancel.get());
     out.set("precancelled_code", at(precancelled, "code"));
     return out;
+  }
+
+  /** `host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides from the failure:
+   * a coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or stream
+   * handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing status lookup). */
+  public static JsonNode hostFailureCodes() {
+    // {result key, failing callback, code the host reports, failure message}
+    String[][] scenarios = {
+      {"ambiguity", "tool", "ambiguity", "host refused"},
+      {"source_register_policy_error", "tool", "source_register_policy_error", "host refused"},
+      {"trace_error", "model", "trace_error", "host refused"},
+      {"lifecycle_hook_failed", "lifecycle", "", "host refused"},
+      {"stream_handler_failed", "stream", "", "host refused"},
+      {"handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"},
+      {"status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"},
+    };
+    ObjectNode results = obj();
+    for (String[] scenario : scenarios) {
+      String via = scenario[1];
+      String code = scenario[2];
+      String message = scenario[3];
+      Probe probe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> {
+        throw new IshException(message, code);
+      });
+      ObjectNode request = (ObjectNode) toolRequest("lookup").deepCopy();
+      AgentHandlers handlers = probeHandlers(probe, request, builder -> {
+        switch (via) {
+          case "model" -> builder.model(Host.modelHandler(ignored -> {
+            throw new IshException(message, code);
+          }));
+          case "lifecycle" -> builder.lifecycle(Host.lifecycleHandler(ignored -> {
+            throw new IshException(message, code);
+          }));
+          case "stream" -> builder.stream(StreamHandler.blocking((event, cancel) -> {
+            throw new IshException(message, code);
+          }));
+          default -> {}
+        }
+      });
+      ObjectNode envelope = Host.envelope(() -> Host.runAgent(request, handlers, null));
+      ObjectNode result = obj();
+      result.set("code", at(envelope, "code"));
+      result.put("error_type", errorType(envelopeCode(envelope)));
+      results.set(scenario[0], result);
+    }
+    return results;
   }
 
   /** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */

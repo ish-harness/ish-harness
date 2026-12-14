@@ -4,8 +4,7 @@
   "authority": "canonical language-neutral public SDK surface",
   "source_inventory": [
     "sdks/generator/api/{python,typescript,go,csharp,java}.txt",
-    "sdks/conformance/public-api-surface.json",
-    "sdks/conformance/source-ownership-map.json"
+    "sdks/conformance/public-api-surface.json"
   ],
   "abi": {
     "version": {

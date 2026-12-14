@@ -303,7 +303,7 @@ status, err := server.Status(ish.ControlPlaneStatusRequest{})
 if err != nil {
 	panic(err)
 }
-fmt.Println(*server.Url(), status.Running, status.UptimeSeconds)
+fmt.Println(server.Url(), status.Running, status.UptimeSeconds)
 ```
 
 #### C#

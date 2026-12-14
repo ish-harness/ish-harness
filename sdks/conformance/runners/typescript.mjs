@@ -2721,6 +2721,37 @@ async function uerrors_cancel_code() {
   };
 }
 
+/** `host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides from the
+ * failure: a coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or
+ * stream handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing status lookup). */
+async function uerrors_host_failure_codes() {
+  // [result key, failing callback, code the host reports, failure message]
+  const scenarios = [
+    ["ambiguity", "tool", "ambiguity", "host refused"],
+    ["source_register_policy_error", "tool", "source_register_policy_error", "host refused"],
+    ["trace_error", "model", "trace_error", "host refused"],
+    ["lifecycle_hook_failed", "lifecycle", "", "host refused"],
+    ["stream_handler_failed", "stream", "", "host refused"],
+    ["handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"],
+    ["status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"],
+  ];
+  const results = {};
+  for (const [name, via, code, message] of scenarios) {
+    const fail = () => {
+      throw sdk_error(code, message);
+    };
+    const probe = uerrors_Probe_new(uerrors_tool_call_script("lookup"), fail);
+    const request = uerrors_tool_request("lookup");
+    const handlers = uerrors_probe_handlers(probe, request);
+    if (via === "model") handlers.model = model_handler(fail);
+    else if (via === "lifecycle") handlers.lifecycle = lifecycle_handler(fail);
+    else if (via === "stream") handlers.stream = StreamHandler.blocking(fail);
+    const env = envelope(() => run_agent(request, handlers));
+    results[name] = { code: at(env, "code"), error_type: uerrors_error_type(uerrors_envelope_code(env)) };
+  }
+  return results;
+}
+
 /** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */
 async function uerrors_workflow_pending_raise() {
   const created = uerrors_call("persistence.create", { mode: "Memory" });
@@ -5940,6 +5971,7 @@ async function run_case() {
         case "host_tool_approval": u_error_results = await uerrors_host_tool_approval(); break;
         case "stream_pull": u_error_results = await uerrors_stream_pull(); break;
         case "cancel_code": u_error_results = await uerrors_cancel_code(); break;
+        case "host_failure_codes": u_error_results = await uerrors_host_failure_codes(); break;
         case "workflow_pending_raise": u_error_results = await uerrors_workflow_pending_raise(); break;
         case "event_bus_wait": u_error_results = await uerrors_event_bus_wait(); break;
         case "json_numbers": u_error_results = await uerrors_json_numbers(); break;
@@ -6002,6 +6034,7 @@ async function run_case() {
         tool_error_results: tool_error_results ?? null,
         host_tool_approval_results: kind === "host_tool_approval" ? clone(u_error_results) : null,
         stream_pull_results: kind === "stream_pull" ? clone(u_error_results) : null,
+        host_failure_codes_results: kind === "host_failure_codes" ? clone(u_error_results) : null,
         cancel_code_results: kind === "cancel_code" ? clone(u_error_results) : null,
         workflow_pending_raise_results: kind === "workflow_pending_raise" ? clone(u_error_results) : null,
         event_bus_wait_results: kind === "event_bus_wait" ? clone(u_error_results) : null,

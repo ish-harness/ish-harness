@@ -132,10 +132,9 @@ class _RawRequest:
 
 
 def _raw_run(request: _RawRequest) -> Any:
-    from ish.agent import _RUN_ENTRY
     from ish._kernel import run_call
 
-    return run_call(client(), _RUN_ENTRY, request.payload, None, {}, None, None)
+    return run_call(client(), "ish_ffi_agent_run_completion_v2", request.payload, None, {}, None, None)
 
 
 def run_agent(request: Any, handlers: AgentHandlers, cancel: Any = None) -> Any:

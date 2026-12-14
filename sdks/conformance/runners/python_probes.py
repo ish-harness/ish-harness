@@ -30,6 +30,7 @@ from ish import (
     HttpServerOpenRequest,
     HttpServerStopRequest,
     IshError,
+    StreamHandler,
     ToolHandler,
     WorkflowGraphRunRequest,
 )
@@ -275,6 +276,39 @@ def cancel_code() -> dict:
         "tool_saw_cancel": saw_cancel.is_set(),
         "precancelled_code": precancelled.get("code"),
     }
+
+
+def host_failure_codes() -> dict:
+    """`host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides from the
+    failure: a coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or
+    stream handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing status lookup)."""
+    # (result key, failing callback, code the host reports, failure message)
+    scenarios = [
+        ("ambiguity", "tool", "ambiguity", "host refused"),
+        ("source_register_policy_error", "tool", "source_register_policy_error", "host refused"),
+        ("trace_error", "model", "trace_error", "host refused"),
+        ("lifecycle_hook_failed", "lifecycle", "", "host refused"),
+        ("stream_handler_failed", "stream", "", "host refused"),
+        ("handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"),
+        ("status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"),
+    ]
+    results = {}
+    for name, via, code, message in scenarios:
+        def fail(*_args: Any) -> Any:
+            raise IshError(message, code)
+
+        probe = _Probe(_tool_call_script("lookup"), fail)
+        request = _tool_request("lookup")
+        handlers = probe.handlers(request)
+        if via == "model":
+            handlers.model = host.model_handler(fail)
+        elif via == "lifecycle":
+            handlers.lifecycle = host.lifecycle_handler(fail)
+        elif via == "stream":
+            handlers.stream = StreamHandler.blocking(fail)
+        envelope = host.envelope(lambda: host.run_agent(request, handlers))
+        results[name] = {"code": envelope.get("code"), "error_type": error_type(_envelope_code(envelope))}
+    return results
 
 
 def workflow_pending_raise() -> dict:
@@ -1004,6 +1038,7 @@ U_ERROR_PROBES: dict[str, Callable[[], Any]] = {
     "host_tool_approval": host_tool_approval,
     "stream_pull": stream_pull,
     "cancel_code": cancel_code,
+    "host_failure_codes": host_failure_codes,
     "workflow_pending_raise": workflow_pending_raise,
     "event_bus_wait": event_bus_wait,
     "json_numbers": json_numbers,

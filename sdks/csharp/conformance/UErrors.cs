@@ -299,6 +299,42 @@ public static class UErrors
             ("precancelled_code", Js.At(precancelled, "code")));
     }
 
+    /// <summary>`host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides
+    /// from the failure: a coded error of a fatal tool code, a code the host reports from its model, a failing
+    /// lifecycle hook or stream handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing
+    /// status lookup).</summary>
+    public static JsonNode? HostFailureCodes()
+    {
+        // (result key, failing callback, code the host reports, failure message)
+        (string Name, string Via, string Code, string Message)[] scenarios =
+        [
+            ("ambiguity", "tool", "ambiguity", "host refused"),
+            ("source_register_policy_error", "tool", "source_register_policy_error", "host refused"),
+            ("trace_error", "model", "trace_error", "host refused"),
+            ("lifecycle_hook_failed", "lifecycle", "", "host refused"),
+            ("stream_handler_failed", "stream", "", "host refused"),
+            ("handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"),
+            ("status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"),
+        ];
+        var results = new JsonObject();
+        foreach (var (name, via, code, message) in scenarios)
+        {
+            var probe = new Probe(ToolCallScript("lookup"), (_, _) => throw new IshException(message, code));
+            var request = Js.Clone(ToolRequest("lookup"));
+            var handlers = ProbeHandlers(probe, request);
+            handlers = via switch
+            {
+                "model" => handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException(message, code)) },
+                "lifecycle" => handlers with { Lifecycle = Host.LifecycleHandlerOf(_ => throw new IshException(message, code)) },
+                "stream" => handlers with { Stream = StreamHandler.Blocking((_, _) => throw new IshException(message, code)) },
+                _ => handlers,
+            };
+            var envelope = Host.Envelope(() => Host.RunAgent(request, handlers, null));
+            results[name] = Js.Obj(("code", Js.At(envelope, "code")), ("error_type", ErrorType(EnvelopeCode(envelope))));
+        }
+        return results;
+    }
+
     /// <summary>`workflow_pending_raise`: a durable step needing approval, by default and with
     /// `raise_on_pending_approval`.</summary>
     public static JsonNode? WorkflowPendingRaise()

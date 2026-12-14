@@ -58,13 +58,17 @@ CALLABLE_NODES = {
 }
 # The generated native call of each SDK (the one place an operation name is handed to the kernel).
 BRIDGE_MARKERS = {
-    "python": ("self._call(", "_kernel.call("),
-    "typescript": (".call(", ".callAsync("),
-    "go": ("callOp[", "callOp("),
-    "csharp": ("Call<", "CallAsync<", "CallHostOp<"),
-    "java": ("call(", "callAsync("),
-    "rust": (".call(", ".call_async("),
+    "python": ("self._call(", "_kernel.call(", "run_handlers(", "run_entry(", "run_call(", ".spawn("),
+    "typescript": (".call(", ".callAsync(", "withHandlers(", "withHandlersAsync(", "runEntry("),
+    "go": ("callOp[", "callOp(", "runHandlersAs[", "runEntryAs[", "spawnEntry("),
+    "csharp": ("Call<", "CallAsync<", "CallHostOp<", "new Prepared(", "RunEntry"),
+    "java": ("call(", "callAsync(", "runHandlers(", "Calls.run(", "Calls.start("),
+    "rust": (".call(", ".call_async(", ".run_handlers(", ".run_entry_call("),
 }
+# Operations the SDK reaches through a host-handler entry rather than a plain call. `agent.run` is the C entry named by runtime.json
+# (agents run with the handlers in one completion call): its native entry name stands for the operation.
+RUNTIME = json.loads((ROOT / "sdks/generator/describe/runtime.json").read_text(encoding="utf-8"))
+ENTRY_NAMES = {"agent.run": (*RUNTIME["agent_handlers"]["entries"].values(),)}
 
 REQUIRED_OPERATIONS = (
     "a2a.create",
@@ -157,8 +161,8 @@ def operation_reaches_binding(
     implementation.
     """
     bridge_markers = BRIDGE_MARKERS[sdk]
-    quoted = (f'"{operation}"', f"'{operation}'")
-    # Migrated SDKs name operations through generated constants (generate_sdk_ops.py).
+    quoted = tuple(q for name in (operation, *ENTRY_NAMES.get(operation, ())) for q in (f'"{name}"', f"'{name}'"))
+    # Generated SDKs may name an operation through a generated constant.
     pascal = "".join(part[:1].upper() + part[1:] for part in re.split(r"[._]", operation) if part)
     constant = re.compile(rf"(?<![\w.])(?:op|_?Ops?\.){pascal}\b")
     callable_rows, bridged_helpers = indexed if indexed is not None else index_sdk_callables(sdk, root)

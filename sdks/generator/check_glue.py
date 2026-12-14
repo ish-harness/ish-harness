@@ -18,7 +18,7 @@ writes the status Rust chose. Python glue may also never classify a failure by i
 `str(error) == ...`): Rust gives stable error codes for that.
 
 Python (sdks/python/src/ish, every module but the hand-written `_kernel.py` and the operation table `_ops_gen.py`) is
-generated per module from targets/python_spec and targets/python_templates; a module mixes schema-derived code and glue
+generated per module by the emitters in sdks/generator/emit; a module mixes schema-derived code and glue
 blocks, so the generator wraps each glue block in `# glue:begin <name>` / `# glue:end` markers. glue.json's "python"
 section budgets the glue lines of each emitted module; the lines outside the markers are schema-derived and are scanned
 with the Python primitives in targets/python_rules.py (import statements are not behaviour and are not scanned).

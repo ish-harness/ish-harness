@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     from .client import Client
 
 _MASKED = (('stream', 32, '__ish_event'), ('lifecycle', 2, '__ish_lifecycle'), ('model', 4, '__ish_model'), ('draft_model', 16, '__ish_draft_model'), ('policy_decision', 1, '__ish_policy_decision'), ('tool_stages', 8, '__ish_tool_stage'))
-_RUN_ENTRY = "ish_ffi_agent_run_completion_v2"
 
 
 
@@ -82,7 +81,7 @@ def _compose(client: Client, request: AgentRunRequest, handlers: AgentHandlers) 
 def _run(client: Client, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentRunResponse:
     client._require_open()
     composed, routes, mask = _compose(client, request, handlers)
-    return decode(AgentRunResponse, run_call(client, _RUN_ENTRY, composed, None, routes, cancellation, loop, mask))
+    return decode(AgentRunResponse, run_call(client, "ish_ffi_agent_run_completion_v2", composed, None, routes, cancellation, loop, mask))
 
 
 def _stream(client: Client, request: AgentRunRequest, handlers: AgentHandlers, cancellation: Cancellation | None, loop: Any) -> AgentStream:
@@ -90,7 +89,7 @@ def _stream(client: Client, request: AgentRunRequest, handlers: AgentHandlers, c
     opened = client._call(_ops.AGENT_STREAM_OPEN, AgentStreamOpenRequest(), AgentStreamOpenResponse)
     composed, routes, mask = _compose(client, request, handlers)
     session, token = Session(routes, None, loop), NativeToken(cancellation)
-    session.spawn(_RUN_ENTRY, encode({**composed, "stream_handle": opened.stream}), token, 0, mask)
+    session.spawn("ish_ffi_agent_run_completion_v2", encode({**composed, "stream_handle": opened.stream}), token, 0, mask)
     stream = AgentStream.__new__(AgentStream)
     stream._client, stream._stream, stream._session, stream._token, stream._ended = client, HandleCell(opened.stream, True, "", "stream"), session, token, False
     return stream

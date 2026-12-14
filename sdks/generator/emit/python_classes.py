@@ -281,8 +281,8 @@ class ClassesMixin:
             raise SystemExit("python emitter: the agent handler lists are the direct (name-routed) lists, then one selected list")
         primitives = " + ".join(f"[(_primitive({f['fact']!r}, item.descriptor), item.handler) for item in handlers.{f['name']}]" for f in lists)
         count = " + ".join(f"len(handlers.{f['name']})" for f in direct)
-        body = AGENT_BODY.replace("__CONTEXT__", context_methods("AgentStream").lstrip() + "    ").replace("__EVENT__", event_ty).replace("__PRIMITIVES__", primitives).replace("__DIRECT__", count)
-        return (BANNER + "# ruff: noqa\n" + AGENT_HEAD + f"\n_MASKED = {tuple(masked)!r}\n_RUN_ENTRY = {json.dumps(e['run'])}\n\n" + body + classes)
+        body = AGENT_BODY.replace("_RUN_ENTRY", json.dumps(e["run"])).replace("__CONTEXT__", context_methods("AgentStream").lstrip() + "    ").replace("__EVENT__", event_ty).replace("__PRIMITIVES__", primitives).replace("__DIRECT__", count)
+        return (BANNER + "# ruff: noqa\n" + AGENT_HEAD + f"\n_MASKED = {tuple(masked)!r}\n\n" + body + classes)
 
 
 AGENT_HEAD = '''"""The agent entry points (run and stream), the stream, the entry classes (fleet, HTTP server) and the persistence connector."""

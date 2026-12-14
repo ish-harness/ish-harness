@@ -13,7 +13,7 @@ Two layers:
    compiled against the current SDK, so a wrong constructor form or keyword argument fails; a Python block is run
    against a scripted OpenAI-compatible endpoint (``OPENAI_BASE_URL``), so it constructs and runs offline. A block is a
    whole program or a fragment; a fragment defines the context it needs, except the names the checker supplies: Go
-   ``client`` (an ``*ish.Client``), C# ``ish`` (an ``IshClient``) and ``request`` (an ``AgentRequest``).
+   ``client`` (an ``ish.Client``), C# ``ish`` (a ``Client``) and ``request`` (an ``AgentRunRequest``).
    ``--blocks-only`` runs layer 3 alone, ``--lang python`` (or ts, go, csharp, java) narrows it.
 """
 
@@ -534,7 +534,7 @@ def go_source(code: str) -> tuple[str, str]:
         imports = "import (\n" + "".join(f'\t"{name}"\n' for name in names) + ")" if names else ""
     body = body.strip()
     if not re.match(r"(func|type|var|const)\b", body):
-        params = "client *ish.Client" if re.search(r"\bclient\b", body) and not re.search(r"\bclient\s*(?:,\s*\w+\s*)?:?=", body) else ""
+        params = "client ish.Client" if re.search(r"\bclient\b", body) and not re.search(r"\bclient\s*(?:,\s*\w+\s*)?:?=", body) else ""
         body = f"func readmeFragment({params}) {{\n{body}\n}}"
     return "readme", f"package readme\n\n{imports}\n\n{body}\n"
 
@@ -670,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
     require(snippets["TypeScript"], ('import { Client }', "instructions:", "await client.agentRunAsync("), "TypeScript")
     require(snippets["Go"], ("ish.OpenClient(", "client.AgentRun(context.Background(), ish.AgentRunRequest{", "SystemPrompt:", "UserPrompt:"), "Go")
     require(snippets["C#"], ("Client.Open(new ClientOptions())", "client.AgentRun(new AgentRunRequest", "SystemPrompt ="), "C#")
-    require(snippets["Java"], ("new Agent(ish, request)", "new IshClient()", "agent.run()", "io.github.ishharness.Agent"), "Java")
+    require(snippets["Java"], ("Client.open(ClientOptions.builder().build())", "ish.agentRun(request, AgentHandlers.builder().build(), null)", "io.github.ishharness.AgentHandlers"), "Java")
     compile_rust_quickstart(snippets["Rust"])
     compile(snippets["Python"], "README Python quickstart", "exec")
     compile_typescript_quickstart(snippets["TypeScript"])
@@ -680,10 +680,10 @@ def main(argv: list[str] | None = None) -> int:
 
     source_expectations = {
         "sdks/csharp/ish/Agent.g.cs": ("public AgentRunResponse AgentRun(AgentRunRequest request, AgentHandlers handlers", "AgentStreamAsync("),
-        "sdks/java/src/main/java/io/github/ishharness/Agent.java": ("public final class Agent", "JsonNode run()", "IshClient.AgentStream stream("),
-        "sdks/go/ish/agent_gen.go": ("func NewAgent(client *Client, request AgentRequest)", "func (a *Agent) Run(ctx context.Context, prompt string)", "type AgentRequest struct"),
-        "sdks/go/ish/client_gen.go": ("func NewClient(libraryPath string)",),
-        "sdks/typescript/src/index.ts": ("export class Agent", "async runAsync(", "streamAsync(prompt: string"),
+        "sdks/java/src/main/java/io/github/ishharness/Client.java": ("public final class Client", "public AgentRunResponse agentRun(", "public AgentStream agentStream("),
+        "sdks/go/ish/agent.go": ("func (c Client) AgentRun(ctx context.Context, request AgentRunRequest, handlers AgentHandlers)", "func (c Client) AgentStream("),
+        "sdks/go/ish/client.go": ("func OpenClient(options ClientOptions)",),
+        "sdks/typescript/src/client.ts": ("export class Client", "async agentRunAsync(", "agentStream("),
         "sdks/python/src/ish/client.py": ("class Client:", "async def agent_run_async(", "def agent_stream("),
     }
     for relative, symbols in source_expectations.items():

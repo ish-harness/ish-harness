@@ -581,7 +581,10 @@
         "crates/ish-data-plane/src/barrier.rs",
         "crates/ish-engine/src/lib.rs"
       ],
-      "cases": []
+      "cases": [
+        "artifact_barrier_retries_and_reports_missing",
+        "artifact_barrier_accepts_present_artifact"
+      ]
     },
     {
       "id": "budget-circuit-breaker",
@@ -596,7 +599,11 @@
         "crates/ish-engine/src/config.rs",
         "crates/ish-engine/src/lib.rs"
       ],
-      "cases": []
+      "cases": [
+        "token_budget_exceeded",
+        "cost_budget_exceeded",
+        "circuit_breaker_trips_after_repeated_tool_call"
+      ]
     },
     {
       "id": "context-compaction",
@@ -610,7 +617,10 @@
         "crates/ish-engine/src/compaction.rs",
         "crates/ish-engine/src/context_archive.rs"
       ],
-      "cases": []
+      "cases": [
+        "context_compaction_preserves_anchors",
+        "context_compaction_at_threshold_does_not_compact"
+      ]
     },
     {
       "id": "context-document-retrieval",
@@ -662,7 +672,10 @@
         "crates/ish-context/src/search.rs",
         "crates/ish-core/src/ffi.rs"
       ],
-      "cases": []
+      "cases": [
+        "context_document_search_and_line_read",
+        "facade_bm25_index_and_plan"
+      ]
     },
     {
       "id": "cost-accounting",
@@ -676,7 +689,11 @@
         "crates/ish-models/src/usage.rs",
         "crates/ish-data-plane/src/types.rs"
       ],
-      "cases": []
+      "cases": [
+        "cost_budget_exceeded",
+        "usage_and_cost_accounting",
+        "anthropic_cache_write_cost_accounting"
+      ]
     },
     {
       "id": "environment-integrity",
@@ -690,7 +707,10 @@
         "crates/ish-context/src/search.rs",
         "crates/ish-core/src/ffi.rs"
       ],
-      "cases": []
+      "cases": [
+        "agent_checkpoint_fingerprint_requires_run_id",
+        "agent_checkpoint_stream_fingerprint_requires_run_id"
+      ]
     },
     {
       "id": "evaluation",
@@ -706,7 +726,9 @@
         "crates/ish-eval/src/quality.rs",
         "crates/ish-core/src/ffi/eval.rs"
       ],
-      "cases": []
+      "cases": [
+        "evaluation_artifact_gate_and_tag_aggregation"
+      ]
     },
     {
       "id": "events-mailboxes-telemetry",
@@ -1198,7 +1220,9 @@
       "source_files": [
         "crates/ish-context/src/memory.rs"
       ],
-      "cases": []
+      "cases": [
+        "agents_md_load_append_and_pitfall"
+      ]
     },
     {
       "id": "memory-store-tools",
@@ -1212,7 +1236,9 @@
         "crates/ish-context/src/memory.rs",
         "crates/ish-engine/src/native_agent_tools.rs"
       ],
-      "cases": []
+      "cases": [
+        "memory_store_parameters_and_tools"
+      ]
     },
     {
       "id": "model-decisions-api",
@@ -1226,7 +1252,19 @@
         "model.decisions-api"
       ],
       "scope": "portable",
-      "cases": []
+      "cases": [
+        "model_decisions_api_normalizes_all_question_types",
+        "model_decisions_api_anthropic_native_wire_contract",
+        "model_decisions_api_claude_native_wire_contract",
+        "model_decisions_api_gemini_native_wire_contract",
+        "model_decisions_api_jev_native_wire_contract",
+        "model_decisions_api_typesafe_native_wire_contract",
+        "model_decisions_api_retry_default",
+        "model_decisions_api_retry_override",
+        "model_decisions_api_retry_disabled",
+        "model_decisions_api_timeout_override",
+        "model_decisions_api_fractional_retries_rejected"
+      ]
     },
     {
       "id": "model-provider-settings-cascade-members",
@@ -1261,7 +1299,15 @@
         "crates/ish-data-plane/src/blob_table.rs",
         "crates/ish-data-plane/src/object_table.rs"
       ],
-      "cases": []
+      "cases": [
+        "blob_roundtrip_and_scratchpad_lww",
+        "object_table_handle_resolves_tool_reference",
+        "object_table_binary_reference_resolves",
+        "blob_text_reference_resolves",
+        "blob_binary_reference_resolves",
+        "facade_object_and_blob_tables",
+        "facade_scratchpad_merge_default_node"
+      ]
     },
     {
       "id": "observability.metrics-accumulator",
@@ -1293,7 +1339,12 @@
         "crates/ish-engine/src/data_plane.rs",
         "crates/ish-engine/src/lib.rs"
       ],
-      "cases": []
+      "cases": [
+        "tool_output_auto_virtualization",
+        "context_offload_tool_output",
+        "observation_tombstone_preserves_recent_result",
+        "nano_preset_applies_rust_tombstone_defaults"
+      ]
     },
     {
       "id": "otel-exporter-config",
@@ -1312,7 +1363,11 @@
         "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ],
-      "cases": []
+      "cases": [
+        "otel_exporter_preset_resolution",
+        "metrics_interceptor_facade",
+        "otel_interceptor_facade"
+      ]
     },
     {
       "id": "permissions-data-policy-guardrails",
@@ -1329,7 +1384,19 @@
         "crates/ish-data-plane/src/permissions.rs",
         "crates/ish-core/src/ffi/permissions.rs"
       ],
-      "cases": []
+      "cases": [
+        "tool_input_guardrail_blocks_dispatch",
+        "tool_input_guardrail_denies_command",
+        "input_guardrail_blocks_model_dispatch",
+        "tool_output_guardrail_blocks_result_publication",
+        "assistant_output_guardrail_blocks_final_response",
+        "data_policy_handle_sanitizes_source_payload",
+        "permissions_and_data_policy_defaults_and_overrides",
+        "data_policy_engine_methods",
+        "policy_rules_json_round_trip",
+        "facade_guardrail_checker_and_cycle_detector",
+        "rust_owned_guardrail_configuration_error_code"
+      ]
     },
     {
       "id": "persistence-adapters",
@@ -1376,7 +1443,10 @@
       "source_files": [
         "crates/ish-engine/src/plan.rs"
       ],
-      "cases": []
+      "cases": [
+        "plan_state_normalization_and_markdown",
+        "plan_tool_agent_roundtrip"
+      ]
     },
     {
       "id": "portable-rust-helper-operations",
@@ -1431,7 +1501,10 @@
         "crates/ish-engine/src/agent_presets.rs",
         "crates/ish-workflows/src/lib.rs"
       ],
-      "cases": []
+      "cases": [
+        "nano_preset_applies_rust_tombstone_defaults",
+        "otel_exporter_preset_resolution"
+      ]
     },
     {
       "id": "prompt-cache-content-block",
@@ -1445,7 +1518,10 @@
         "crates/ish-models/src/openai.rs",
         "crates/ish-engine/src/plan.rs"
       ],
-      "cases": []
+      "cases": [
+        "anthropic_cache_write_cost_accounting",
+        "system_prompt_assembly_and_cache_block"
+      ]
     },
     {
       "id": "sandbox-web-retrieval",
@@ -1493,7 +1569,13 @@
         "crates/ish-context/src/skills.rs",
         "crates/ish-engine/src/native_agent_tools.rs"
       ],
-      "cases": []
+      "cases": [
+        "skill_catalog_limit_defaults_zero_and_negative",
+        "skill_search_activation_and_lru_capacity",
+        "skill_agent_progressive_activation",
+        "skill_agent_search_read_activate_roundtrip",
+        "skill_catalog_bind_tool"
+      ]
     },
     {
       "id": "source-register-resolution",
@@ -1507,7 +1589,12 @@
         "crates/ish-engine/src/config.rs",
         "crates/ish-engine/src/data_plane.rs"
       ],
-      "cases": []
+      "cases": [
+        "source_register_reference_passthrough_host_tool",
+        "source_register_resolution_rust_default",
+        "source_register_reference_rust_resolution",
+        "source_register_inherited_data_resolution"
+      ]
     },
     {
       "id": "speculative-readonly-prefetch",
@@ -1521,7 +1608,9 @@
         "crates/ish-engine/src/speculative.rs",
         "crates/ish-engine/src/lib.rs"
       ],
-      "cases": []
+      "cases": [
+        "speculative_readonly_prefetch"
+      ]
     },
     {
       "id": "structured-output",
@@ -1535,7 +1624,16 @@
         "crates/ish-engine/src/lib.rs",
         "crates/ish-engine/src/tests.rs"
       ],
-      "cases": []
+      "cases": [
+        "structured_output_repairs_once",
+        "structured_output_valid_without_retry",
+        "structured_output_terminal_invalid",
+        "structured_output_nested_schema_shape",
+        "structured_output_retry_default",
+        "structured_output_retry_negative_defaults",
+        "structured_output_retry_maximum_clamps",
+        "structured_output_invalid_schema_type"
+      ]
     },
     {
       "id": "synchronous-subagents",
@@ -1549,7 +1647,21 @@
       "source_files": [
         "crates/ish-engine/src/subagents.rs"
       ],
-      "cases": []
+      "cases": [
+        "portable_subagent_child_model_return_direct",
+        "portable_subagent_child_tool_allowlist",
+        "portable_nested_subagent_scopes_context",
+        "portable_subagent_depth_and_reference_inheritance",
+        "portable_subagent_defaults_without_child_overrides",
+        "workflow_subagent_portable_operation_matrix",
+        "subagent_invalid_configuration_rejected_before_dispatch",
+        "host_subagent_callback_dispatch",
+        "host_subagent_normalized_arguments_and_aliases",
+        "host_subagent_unknown_name_rust_owned_error",
+        "host_subagent_nested_depth_guard",
+        "facade_compactor_prompt_and_subagent_support",
+        "agent_tools_workflows_subagents_register_as_lists_or_one_at_a_time"
+      ]
     },
     {
       "id": "system-prompt-assembly",
@@ -1563,7 +1675,10 @@
         "crates/ish-engine/src/plan.rs",
         "crates/ish-engine/src/agent.rs"
       ],
-      "cases": []
+      "cases": [
+        "rust_default_system_prompt",
+        "system_prompt_assembly_and_cache_block"
+      ]
     },
     {
       "id": "tool-contracts-array-fanout",
@@ -1577,7 +1692,18 @@
         "crates/ish-engine/src/data_plane.rs",
         "crates/ish-engine/src/lib.rs"
       ],
-      "cases": []
+      "cases": [
+        "tool_array_fanout_unfolds_each_item",
+        "tool_array_fanout_limit_rejects_before_execution",
+        "tool_array_zip_and_cartesian_product",
+        "tool_array_zip_unequal_lengths",
+        "tool_array_invalid_strategy_rejected_by_runtime",
+        "tool_array_empty_rejected_before_dispatch",
+        "tool_metadata_defaults_parallel_safe",
+        "tool_metadata_read_only_true_mutates_true",
+        "tool_metadata_read_only_false_mutates_false",
+        "tool_metadata_parallel_safe_false_override"
+      ]
     },
     {
       "id": "w3c-trace-context",
@@ -1592,7 +1718,10 @@
         "crates/ish-engine/src/lib.rs",
         "crates/ish-engine/src/turn_loop.rs"
       ],
-      "cases": []
+      "cases": [
+        "agent_trace_context_parents_persisted_spans",
+        "agent_trace_context_rejects_malformed_traceparent"
+      ]
     },
     {
       "id": "workflow-graph-validation",

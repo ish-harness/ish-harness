@@ -13680,6 +13680,85 @@
           }
         }
       }
+    },
+    {
+      "id": "host_callback_failures_end_runs_with_rust_codes_in_every_sdk",
+      "kind": "host_failure_codes",
+      "temperature": null,
+      "description": "One host callback fails per scenario and the run ends with the code Rust decides, with the same error type in every SDK: a host tool raising a coded error of a fatal code (ambiguity, source_register_policy_error), a host model reporting trace_error, a failing lifecycle hook (lifecycle_hook_failed), a failing stream handler (stream_handler_failed), and the failure texts Rust classifies itself ('HandlerTimeout:' => handler_timeout, 'Status lookup required but not provided' => status_lookup_not_provided).",
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "host_failure_codes_results": {
+          "ambiguity": {
+            "code": "ambiguity",
+            "error_type": "Ambiguity"
+          },
+          "handler_timeout": {
+            "code": "handler_timeout",
+            "error_type": "HandlerTimeout"
+          },
+          "lifecycle_hook_failed": {
+            "code": "lifecycle_hook_failed",
+            "error_type": "LifecycleHookFailed"
+          },
+          "source_register_policy_error": {
+            "code": "source_register_policy_error",
+            "error_type": "DataPlanePolicy"
+          },
+          "status_lookup_not_provided": {
+            "code": "status_lookup_not_provided",
+            "error_type": "StatusLookupNotProvided"
+          },
+          "stream_handler_failed": {
+            "code": "stream_handler_failed",
+            "error_type": "StreamHandlerFailed"
+          },
+          "trace_error": {
+            "code": "trace_error",
+            "error_type": "Trace"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_owned_guardrail_configuration_error_code",
+      "kind": "basic",
+      "temperature": null,
+      "description": "agent.run refuses a typed speculative_draft_model whose providers list is empty with guardrail_configuration (Rust reports every run-configuration failure that is not a guardrail, cost, schema or checkpoint one under it), before any model call, the same in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "guardrail_configuration",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "speculative_draft_model": {
+              "providers": []
+            }
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "guardrail_configuration": {
+            "error": "GuardrailConfigurationError: speculative_draft_model.providers must not be empty",
+            "code": "guardrail_configuration",
+            "error_type": "GuardrailConfiguration"
+          }
+        }
+      }
     }
   ]
 }

@@ -39,8 +39,8 @@ python3 sdks/conformance/public_api_inventory.py
 
 This reflects Python public declarations, TypeScript declarations, exported C#
 assembly members, Java public classes/members, and Go AST declarations into
-[`public-api-surface.json`](public-api-surface.json). Stable declaration IDs
-are classified in [`public-api-map.json`](public-api-map.json). A portable
+[`public-api-surface.json`](public-api-surface.json). The six API locks
+(`sdks/generator/api/*.txt`) are the declaration inventory. A portable
 mapping must name a Rust operation or feature family, one or more differential
 contracts, error behavior, and side effects. A host-specific mapping must give
 its reason and behavior. Regeneration fails on stale mapping IDs; SDK surface
@@ -324,9 +324,9 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 | Layer | Gate | What it proves |
 | --- | --- | --- |
 | Generated SDKs | `generated_sdks.py` (called by the gates below), `sdks/generator/check_generated.py` | Go, C# and Java are produced by `sdks/generator` from Rust-owned specs: checked-in output equals generator output, every source file carries the generated banner, no kernel spells an operation name, and each SDK's operation table equals the Rust manifest. A banner proves nothing about what the code does: the hard cap below does. |
-| Hand-written code | `check_generated.py` (`HAND_WRITTEN_CAP`), `check_sdk_size_budget.py` | Every SDK's hand-written code, its kernel plus every declared glue line (counted alike by `check_glue.py`), is at most `HAND_WRITTEN_CAP` (150) counted lines. The cap is a constant in code, not a budget file; the budget file can only sit at or below it. |
+| Hand-written code | `check_generated.py` (`HAND_WRITTEN_CAP`), `check_sdk_size_budget.py` | Every SDK's hand-written code, its kernel plus every declared glue line (counted alike by `check_glue.py`), is at most `HAND_WRITTEN_CAP` (0) counted lines. The cap is a constant in code, not a budget file; the budget file can only sit at or below it. |
 | Same rules, six SDKs | `check_wrapper_only.py` | One implementation (tree-sitter) over every non-test source file of Python, TypeScript, Go, C#, Java and Rust (the crate `ish-harness`): no callable (public, private, nested, anonymous; kernel and generated files included) above 3 branches (`&&`, `\|\|`, `??`, switch cases and guards all count), no SDK-worded error, no timer/regex/path-traversal/retry primitive, no written module state. `wrapper_allowlist.json` has one entry per plumbing callable of a kernel/native file, with a category from the fixed list, a reason and a pinned branch count; entries naming a missing symbol or file, a category outside the list, a non-plumbing file or a callable within budget fail. |
-| Generated names | `sdks/c/scripts/generate_sdk_ops.py --check`, `check_sdk_ops_generated.py` | Every SDK reaches operations only through constants generated from `operations.json`; a hand-spelled or invented operation name fails CI. |
+| Generated names | `check_sdk_ops_generated.py`, `generated_sdks.py` | Every SDK names exactly the operations of `operations.json` (no invented name, the same unreached set everywhere) and reaches the native call; every file is generated. |
 | Same signatures | `check_sdk_signature_parity.py` (model: `sdk_signature_model.py`) | From the six API locks (Rust's from the rustdoc inventory of what `ish-harness` re-exports): every public type, member, parameter (name, type category, required/optional), result, blocking and async form, enum shape (open string value), stream API (iterate, async iterate, `result`, `close`), handler type and error class (one per code of `error-codes.json`, single IshError base) is identical. Only casing, the async primitive and the cancellation primitive differ (`ALLOWED` in the model). No allowlist. |
 | One feature set | `check_sdk_feature_parity.py`, `sdks/generator/surface/surface.json` | Every public declaration maps to one feature of the canonical surface and every feature exists in all six SDKs with its call forms and option names (no option is exempt as "SDK-filled"; iteration and enum protocol are compared). Types, optionality and arity are `check_sdk_signature_parity.py`'s. |
 | Whole surface inventoried | `public_api_inventory.py`, `check_conformance_coverage.py` | `public-api-surface.json` inventories all six SDKs (Go, C#, Java and Rust from the API locks, Python and TypeScript also in detail), and the inventory must match the locks. |
@@ -342,7 +342,7 @@ CI runs the whole suite on linux-x86_64 for every change (`.github/actions/sdk-c
 
 Rust is the sixth SDK: the crate `ish-harness` is to be generated from the same surface as the other five. Today it only re-exports `ish_core` internals, so signature parity, the generated-banner check and the feature checks fail for it until it is generated; its hand-written lines (any `crates/ish-harness/src` line without the generated banner, including `bin/ish.rs`) count against the same cap.
 
-Adding a Rust operation: update Rust, run `generate_sdk_ops.py`, add the Python and TypeScript wrapper as a spec entry under `sdks/generator/targets/python_spec/api/` and `typescript_spec/` using the generated constant, run `sdks/generator/generate.py` (Go, C# and Java gain the typed method with no spec entry), add a conformance case, and delete any `untested` entry it resolves.
+Adding a Rust operation: update Rust, run `sdks/generator/generate.py` (every SDK gains the typed method; no spec entry exists), add a conformance case, and delete any `untested` entry it resolves.
 
 ## Closed operation ledger and Python tracing
 

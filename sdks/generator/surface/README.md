@@ -8,7 +8,7 @@ paths, and the classification of every feature found in only one SDK.
 Regenerate both files with:
 
 ```bash
-python3 sdks/generator/surface/build_surface.py
+(surface.json is maintained by hand; build_surface.py was removed with the legacy source-ownership map)
 ```
 
 The builder imports `check_sdk_feature_parity.py`; canonicalization therefore

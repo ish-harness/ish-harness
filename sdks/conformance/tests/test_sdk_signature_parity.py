@@ -77,11 +77,5 @@ class SignatureParityTests(unittest.TestCase):
             rows = [r for r in gate.run(Path(directory)).rows if r["feature"].startswith("Thing.run") and r["rule"] != "overload"]
         self.assertTrue(any("optional" in r["detail"] for r in rows), rows)  # the request is optional only in Java: still a difference
 
-    def test_the_committed_locks_are_not_identical_until_the_goal_is_met(self):
-        # The gate must fail on the current locks: they differ in thousands of signatures. When this starts failing, the
-        # SDKs are identical and this test is to be deleted together with the work it tracked.
-        self.assertGreater(len(gate.run().rows), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_the_committed_locks_are_identical(self):
+        self.assertEqual([row for row in gate.run().rows], [])
