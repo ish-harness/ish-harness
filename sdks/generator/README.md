@@ -95,7 +95,7 @@ Not derivable from the specs, so stored as small tables in `generate.py` (each i
 
 ## Kernel
 
-`kernel/kernel.go`: **155 counted lines** under the one `KERNEL_CAP` (183) of `check_generated.py`, the same cap for every
+`kernel/kernel.go`: **155 counted lines**, which exceeds the one hard `HAND_WRITTEN_CAP` (150, kernel plus glue) of `check_generated.py` and must shrink; the same cap for every
 SDK, 0 lines of C.
 
 It does what the completion model needs and nothing else: carry bytes (`Call`), run one completion session (`Run`: each
@@ -303,7 +303,7 @@ with license, scm, developer, source and javadoc plugins and the `maven-central-
 
 | Path | What | Hand-written? |
 |---|---|---|
-| `java/src/main/java/.../kernel/Kernel.java` | `call`, completion `session`/`retain` with per-request cancellation, cancellation bridge | **yes (the kernel, under the one `KERNEL_CAP` of `check_generated.py`)** |
+| `java/src/main/java/.../kernel/Kernel.java` | `call`, completion `session`/`retain` with per-request cancellation, cancellation bridge | **yes (the kernel, under the one hard `HAND_WRITTEN_CAP` of `check_generated.py`)** |
 | `java/src/main/java/.../ffi/NativeLib.java` | downcall handles and the one completion upcall stub from `ish.h` | generated |
 | `java/src/main/java/.../ffi/NativeLocator.java` | library lookup: explicit path, `ISH_NATIVE_LIBRARY`, `java.library.path`, jar extraction of `native/<os-arch>/` | generated |
 | `java/src/main/java/.../IshClient.java`, `Agent.java`, `ModelCascade.java`, `DataPlanePolicyEngine.java`, `TransactionalSideEffect.java` | the agent-run adapter: `AgentRequest` builder, tool table feeding `registered_tools`, host subagents over `__ish_host_subagent`, delegation propagation, result encoding, run/stream and their `...Async` forms, policy bindings, cancellation token | generated (from `java_templates/`) |

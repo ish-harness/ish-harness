@@ -514221,6 +514221,50 @@
     "python": 8803,
     "typescript": 2293
   },
+  "sdk_locks": {
+    "csharp": {
+      "declarations": 7834,
+      "lock": "sdks/generator/api/csharp.txt",
+      "members": 5926,
+      "sha256": "16c8b646d53f4216ec1de9455a17674091ecbb0b6b1f3415f65218fdbd66332c",
+      "types": 1371
+    },
+    "go": {
+      "declarations": 9485,
+      "lock": "sdks/generator/api/go.txt",
+      "members": 6112,
+      "sha256": "b2efb47375058dd5cc32777bb80cd3c0d4f31f74a0cca3541b21d13a15f4ded5",
+      "types": 1394
+    },
+    "java": {
+      "declarations": 17476,
+      "lock": "sdks/generator/api/java.txt",
+      "members": 6290,
+      "sha256": "e58e828172a692c6b4e619f2a068ca3e364b1cb36411af035e67ef9c45fd0106",
+      "types": 1400
+    },
+    "python": {
+      "declarations": 10579,
+      "lock": "sdks/generator/api/python.txt",
+      "members": 5866,
+      "sha256": "812e74bb1ee81dec75e3e4718edffb96dc5bd4d7266f57aaddead9f9ea730ddb",
+      "types": 1359
+    },
+    "rust": {
+      "declarations": 130,
+      "lock": "sdks/generator/api/rust.txt",
+      "members": 105,
+      "sha256": "c88b58ec7e4765f4336cddea317ad005bfba72cf9670acd1226406149de73395",
+      "types": 20
+    },
+    "typescript": {
+      "declarations": 7677,
+      "lock": "sdks/generator/api/typescript.txt",
+      "members": 5834,
+      "sha256": "3d9e7a6a8716666e4b2528565f94735046de6723b8849f5479977ccd1af5149f",
+      "types": 1369
+    }
+  },
   "structured_parameter_inventory_complete": true,
   "top_level_declaration_count": 287,
   "unclassified_item_count": 0,

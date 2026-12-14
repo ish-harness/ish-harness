@@ -1,4 +1,7 @@
+"""The uniform wrapper-only gate: one implementation, the same rules for Python, TypeScript, Go, C# and Java."""
+
 import importlib.util
+import json
 import sys
 import tempfile
 import unittest
@@ -12,281 +15,102 @@ sys.modules[SPEC.name] = checker
 SPEC.loader.exec_module(checker)
 
 
-class WrapperOnlyRuleTests(unittest.TestCase):
-    def test_null_and_optional_marshal_guards_do_not_count_as_policy(self):
-        body = '''
-        {
-          if (options.value != null) args.put("value", options.value);
-          if (response.TryGetProperty("x", out var value)) args["x"] = value;
-          return client.invoke("agent.run", args);
-        }
-        '''
-        self.assertLessEqual(checker.tree_sitter_branch_count("csharp", body), 3)
+def branches(sdk: str, suffix: str, source: str) -> dict:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / f"x{suffix}"
+        path.write_text(source, encoding="utf-8")
+        rows, _ = checker.callables_of(sdk, path)
+        return {row["symbol"]: row["branches"] for row in rows}
 
-    def test_substantive_routing_and_loops_exceed_budget(self):
-        body = '''
-        {
-          if (mode == "ask") first();
-          if (mode == "readonly") second();
-          if (mode == "auto") third();
-          while (pending) process();
-        }
-        '''
-        self.assertGreater(checker.tree_sitter_branch_count("typescript", body), 3)
 
-    def test_typescript_private_arrow_callbacks_are_scanned(self):
+class BranchCountTests(unittest.TestCase):
+    def test_short_circuit_operators_and_switch_cases_count_in_every_language(self):
+        self.assertEqual(branches("typescript", ".ts", "function f(a, b, c) { return a && b || c ?? 1; }")["f"], 3)
+        self.assertEqual(branches("python", ".py", "def f(a, b, c):\n    return a and b or c\n")["f"], 2)
+        self.assertEqual(branches("csharp", ".cs", "class C { int F(int? a, bool b, bool c) { return (a ?? 1) + (b && c ? 1 : 0); } }")["C.F"], 3)
+        self.assertEqual(branches("java", ".java", "class C { boolean f(boolean a, boolean b) { return a && b || a; } }")["C.f"], 2)
+        self.assertGreaterEqual(branches("typescript", ".ts", "function f(x) { switch (x) { case 1: return 1; case 2: return 2; default: return 3; } }")["f"], 3)
+        self.assertGreaterEqual(branches("go", ".go", "package p\nfunc f(x int) int { switch x { case 1: return 1; case 2: return 2 }; return 0 }")["f"], 2)
+
+    def test_rust_is_the_sixth_sdk_with_the_same_rules(self):
+        src = "pub fn a(x: i32, y: bool) -> i32 { if x > 0 && y { return 1; } for i in 0..3 { if i == 1 || y {} } match x { 1 => 1, _ => 3 } }"
+        self.assertEqual(branches("rust", ".rs", src)["a"], 7)
+
+    def test_guards_count_there_is_no_guard_exemption(self):
+        go = "package p\nfunc f(a, b, c error) error {\n if a != nil { return a }\n if b != nil { return b }\n if c != nil { return c }\n if a == b { return nil }\n return nil\n}\n"
+        self.assertEqual(branches("go", ".go", go)["f"], 4)
+        java = "class C { void f(Object a, Object b) { if (a == null) return; if (b == null) return; if (a == b) return; if (b != a) return; } }"
+        self.assertEqual(branches("java", ".java", java)["C.f"], 4)
+
+    def test_typescript_private_and_anonymous_callables_are_scanned(self):
+        source = ("class K { #hidden(a: number) { if (a) { if (a > 1) { if (a > 2) { if (a > 3) { return 1; } } } } return 0; }\n"
+                  "  private composeRequest(a: number) { return a ? (a > 1 ? (a > 2 ? (a > 3 ? 1 : 2) : 3) : 4) : 5; } }\n"
+                  "const cb = (a: number) => { if (a) { if (a > 1) { if (a > 2) { if (a > 3) { return 1; } } } } };\n")
+        rows = branches("typescript", ".ts", source)
+        self.assertGreater(rows["K.composeRequest"], checker.MAX_BRANCHES)
+        self.assertGreater(rows["K.#hidden"], checker.MAX_BRANCHES)
+        self.assertGreater(rows["cb"], checker.MAX_BRANCHES)
+
+    def test_nested_callables_are_counted_on_their_own(self):
+        rows = branches("python", ".py", "def outer(a):\n    def inner(b):\n        if b:\n            if b > 1:\n                return 1\n    return inner\n")
+        self.assertEqual(rows["outer"], 0)
+        self.assertEqual(rows["outer.inner"], 2)
+
+
+class FindingTests(unittest.TestCase):
+    def test_sdk_worded_errors_are_found_but_rust_envelope_errors_are_not(self):
         with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "wrapper.ts"
-            source.write_text(
-                "const helper = (value: number) => {\n"
-                "  if (value > 0) one();\n"
-                "  if (value > 1) two();\n"
-                "  if (value > 2) three();\n"
-                "  if (value > 3) four();\n"
-                "};\n"
-            )
-            rows = checker.tree_sitter_private_callable_branches("typescript", source)
-            self.assertTrue(any(name == "helper" and branches > 3 for name, _, branches in rows))
+            go = Path(directory) / "x.go"
+            go.write_text('package p\nimport "errors"\nfunc f() error { return errors.New("closed by the SDK") }\n'
+                          'func g(env E) error { return NewIshError(env.Message) }\n', encoding="utf-8")
+            sites = checker.error_sites("go", go)
+            self.assertEqual([s['line'] for s in sites], [3])  # errors.New is the SDK's own; NewIshError(env.Message) is Rust's envelope
+            py = Path(directory) / "x.py"
+            py.write_text("def f():\n    raise ValueError('mine')\ndef g():\n    raise asyncio.CancelledError()\nassert 1\n", encoding="utf-8")
+            self.assertEqual(len(checker.error_sites("python", py)), 2)  # the raise and the assert; cancellation is the primitive's own
+            cs = Path(directory) / "x.cs"
+            cs.write_text("class C { void F(object a) { ArgumentNullException.ThrowIfNull(a); throw new IshException(\"mine\"); } }", encoding="utf-8")
+            self.assertEqual(len(checker.error_sites("csharp", cs)), 2)
 
-    def test_go_function_literals_are_scanned(self):
+    def test_module_state_is_found_when_written_and_lookup_tables_are_not(self):
         with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "wrapper.go"
-            source.write_text(
-                "package wrapper\n"
-                "var helper = func(value int) {\n"
-                "  if value > 0 { one() }\n"
-                "  if value > 1 { two() }\n"
-                "  if value > 2 { three() }\n"
-                "  if value > 3 { four() }\n"
-                "}\n"
-            )
-            rows = checker.tree_sitter_private_callable_branches("go", source)
-            self.assertTrue(any(name.startswith("anonymous_function_at_") and branches > 3 for name, _, branches in rows))
-
-    def test_java_and_csharp_lambdas_are_scanned(self):
-        samples = {
-            "java": "class Wrapper { Runnable helper = () -> { if (a()) b(); if (c()) d(); if (e()) f(); if (g()) h(); }; }",
-            "csharp": "class Wrapper { Action helper = () => { if (A()) B(); if (C()) D(); if (E()) F(); if (G()) H(); }; }",
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            for sdk, text in samples.items():
-                with self.subTest(sdk=sdk):
-                    source = Path(directory) / ("Wrapper.java" if sdk == "java" else "Wrapper.cs")
-                    source.write_text(text)
-                    rows = checker.tree_sitter_private_callable_branches(sdk, source)
-                    self.assertTrue(any(name.startswith("anonymous_function_at_") and branches > 3 for name, _, branches in rows))
-
-    def test_constructed_errors_are_found_in_every_sdk(self):
-        samples = {
-            "python": ("wrapper.py", "def f():\n    raise ValueError('owned')\n"),
-            "typescript": ("wrapper.ts", "function f() { throw new Error('owned'); }\n"),
-            "go": ("wrapper.go", 'package wrapper\nimport "errors"\nfunc f() error { return errors.New("owned") }\n'),
-            "csharp": ("Wrapper.cs", 'class Wrapper { void F() => throw new System.Exception("owned"); }\n'),
-            "java": ("Wrapper.java", 'class Wrapper { void f() { throw new RuntimeException("owned"); } }\n'),
-        }
-        with tempfile.TemporaryDirectory(dir=checker.ROOT) as directory:
-            for sdk, (name, source_text) in samples.items():
-                with self.subTest(sdk=sdk):
-                    source = Path(directory) / name
-                    source.write_text(source_text)
-                    rows = checker.constructed_error_sites(sdk, source)
-                    self.assertEqual(len(rows), 1)
-                    self.assertIn("owned", rows[0]["snippet"])
-
-    def test_existing_error_rethrows_are_not_construction_sites(self):
-        with tempfile.TemporaryDirectory(dir=checker.ROOT) as directory:
-            python = Path(directory) / "wrapper.py"
-            python.write_text("def f(error):\n    raise error\n")
-            java = Path(directory) / "Wrapper.java"
-            java.write_text("class Wrapper { void f(RuntimeException error) { throw error; } }\n")
-            self.assertEqual(checker.constructed_error_sites("python", python), [])
-            self.assertEqual(checker.constructed_error_sites("java", java), [])
-
-    def test_python_branch_budget_uses_python_ast(self):
-        tree = __import__("ast").parse("def f(value):\n    if value is None:\n        return 0\n    if value == 2:\n        return 1\n")
-        self.assertEqual(checker.python_ast_branch_count(tree), 1)
-
-    def test_python_branch_budget_counts_exceptions_and_comprehension_filters(self):
-        tree = __import__("ast").parse(
-            "def f(values):\n"
-            "    try:\n"
-            "        return [value for value in values if value]\n"
-            "    except ValueError:\n"
-            "        return []\n"
-        )
-        self.assertEqual(checker.python_ast_branch_count(tree), 3)
-
-    def test_python_nested_callback_branches_are_counted_on_callback_only(self):
-        source = (
-            "def outer(value):\n"
-            "    if value > 0:\n"
-            "        return None\n"
-            "    def callback(item):\n"
-            "        if item > 0: one()\n"
-            "        if item > 1: two()\n"
-            "        if item > 2: three()\n"
-            "        if item > 3: four()\n"
-            "    return callback(value)\n"
-        )
-        tree = __import__("ast").parse(source)
-        self.assertEqual(checker.python_ast_branch_count(tree), 1)
-        rows = checker.python_private_callable_branches(source)
-        self.assertIn(("outer.callback", 4, 4), rows)
-
-    def test_typescript_nested_callback_branches_are_counted_on_callback_only(self):
-        body = """{
-          if (value > 0) return;
-          const callback = (item: number) => {
-            if (item > 0) one();
-            if (item > 1) two();
-            if (item > 2) three();
-            if (item > 3) four();
-          };
-          callback(value);
-        }"""
-        self.assertEqual(checker.tree_sitter_branch_count("typescript", body), 1)
-
-    def test_allowlist_categories_are_restricted(self):
-        document = {
-            "categories": {
-                "ffi_lifecycle": "ffi", "async_callback": "callback",
-                "http_server": "http", "storage_connector": "storage",
-            },
-            "contracts": [],
-        }
-        self.assertEqual(checker.allowed_contracts(document), {})
-        document["categories"]["business_logic"] = "not permitted"
-        with self.assertRaises(ValueError):
-            checker.allowed_contracts(document)
-
-    def test_comments_do_not_trigger_forbidden_primitive_scan(self):
-        source = "# time.sleep(1)\nvalue = client.invoke('agent.run', {})\n"
-        cleaned = checker.strip_comments_and_literals(source, "python")
-        self.assertIsNone(checker.FORBIDDEN_PATTERNS[0][1].search(cleaned))
-
-    def test_timer_is_detected_in_executable_source(self):
-        source = "asyncio.sleep(delay)\n"
-        self.assertTrue(checker.FORBIDDEN_PATTERNS[0][1].search(source))
-
-    def test_checker_evasion_patterns_are_rejected(self):
-        samples = (
-            "(_ for _ in ()).throw(ValueError())",
-            "_tc(callback)",
-            "_w(callback)",
-            "[items.append(value) for value in values]",
-            "condition and setattr(target, 'value', value)",
-            "hidden = lambda value: items.append(value)",
-            "self.output_payload(setattr(self, 'output_payload', val), None)[-1]",
-        )
-        for source in samples:
-            with self.subTest(source=source):
-                self.assertTrue(
-                    any(pattern.search(source) for _, pattern in checker.FORBIDDEN_PATTERNS),
-                    source,
-                )
-
-    def test_allowlist_branch_budget_has_a_hard_ceiling(self):
-        document = {
-            "categories": {
-                "ffi_lifecycle": "ffi", "async_callback": "callback",
-                "http_server": "http", "storage_connector": "storage",
-            },
-            "contracts": [],
-            "symbols": [{"sdk": "python", "public_path": "example", "branch_budget": 7}],
-        }
-        with self.assertRaises(ValueError):
-            checker.allowed_contracts(document)
-
-    def test_module_mutable_state_finds_python_cache(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "module.py"
-            source.write_text("request_cache = {}\n")
-            self.assertEqual(checker.module_mutable_state_names(source, "python"), ["request_cache"])
-
-    def test_module_mutable_state_finds_typescript_weak_map(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "module.ts"
-            source.write_text("const clientHandles = new WeakMap<object, string>();\n")
-            self.assertEqual(checker.module_mutable_state_names(source, "typescript"), ["clientHandles"])
-
-    def test_module_mutable_state_ignores_java_final_list_of(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "Wrapper.java"
-            source.write_text('class Wrapper { static final java.util.List<String> HANDLER_NAMES = java.util.List.of("x"); }\n')
-            self.assertEqual(checker.module_mutable_state_names(source, "java"), [])
-
-    def test_python_snapshot_property_projection_is_a_native_accessor(self):
-        source = (
-            "class Counters:\n"
-            "    @property\n"
-            "    def metrics(self):\n"
-            "        return self._native.snapshot()\n"
-            "    def call_counts(self):\n"
-            "        return self.metrics['calls']\n"
-        )
-        with tempfile.NamedTemporaryFile("w", suffix=".py", dir=checker.ROOT / "sdks/conformance/tests") as module:
-            module.write(source)
-            module.flush()
-            path = str(Path(module.name).relative_to(checker.ROOT))
-            item = {"sdk": "python", "public_path": "ish.counters.Counters.call_counts"}
-            body = (path, "def call_counts(self):\n    return self.metrics['calls']")
-            self.assertTrue(checker.python_accessor_projects_rust_value(item, body))
-            self.assertFalse(
-                checker.python_accessor_projects_rust_value(
-                    item, (body[0], "def call_counts(self):\n    return self.local_cache['calls']")
-                )
-            )
+            root = Path(directory)
+            (root / "m.py").write_text("_cache = {}\nTABLE = {'a': 1}\ndef put(k, v):\n    _cache[k] = v\n", encoding="utf-8")
+            text = (root / "m.py").read_text()
+            hits = [m.group("name") for m in checker.MUTABLE_STATE["python"].finditer(text)]
+            self.assertEqual(hits, ["_cache"])
 
 
-    def test_generated_native_method_is_a_c_abi_binding_only_when_it_reaches_the_abi(self):
-        source = checker.load_source_checker()
+class AllowlistTests(unittest.TestCase):
+    def base(self, **entry):
+        row = {"sdk": "python", "file": "sdks/python/src/ish/_kernel.py", "symbol": "unwrap", "category": "abi-marshal",
+               "reason": "decodes the envelope", "max_branches": 6}
+        row.update(entry)
+        callables = [{"sdk": "python", "file": "sdks/python/src/ish/_kernel.py", "symbol": "unwrap", "line": 1, "branches": 6}]
+        return {"categories": list(checker.PLUMBING_CATEGORIES), "entries": [row]}, callables
 
-        def item(owner, name):
-            return {"sdk": "python", "type": owner, "name": name, "module": "ish"}
+    def test_a_valid_entry_is_accepted(self):
+        doc, callables = self.base()
+        self.assertEqual(checker.check_allowlist(doc, callables)[0], [])
 
-        # The package no longer re-exports the generated Native* classes (the generated facades are the public
-        # API), so none of them is a public binding of the real package.
-        self.assertFalse(checker.has_direct_c_abi_binding(item("NativeMemoryStore", "search"), source))
-        # Against a package initializer that re-exports them, the generated methods are bindings.
-        original_root = checker.ROOT
-        with tempfile.TemporaryDirectory() as temp:
-            init = Path(temp) / "sdks/python/src/ish/__init__.py"
-            init.parent.mkdir(parents=True)
-            init.write_text(
-                "from . import _ish_core\n"
-                "NativeMemoryStore = _ish_core.NativeMemoryStore\n"
-                "NativeRunner = _ish_core.NativeRunner\n"
-                "NativeSandbox = _ish_core.NativeSandbox\n"
-            )
-            # Everything except the package initializer is the real repository.
-            (Path(temp) / "sdks/c").symlink_to(original_root / "sdks/c")
-            (Path(temp) / "crates").symlink_to(original_root / "crates")
-            checker.ROOT = Path(temp)
-            try:
-                # Names its operation through Op in the exact generated method.
-                self.assertTrue(checker.has_direct_c_abi_binding(item("NativeMemoryStore", "search"), source))
-                # Runs a Rust-exported completion entry point through its generated helper.
-                self.assertTrue(checker.has_direct_c_abi_binding(item("NativeRunner", "run_sync"), source))
-                # Only returns state its generated constructor stored from sandbox.create.
-                self.assertTrue(checker.has_direct_c_abi_binding(item("NativeSandbox", "root_dir"), source))
-                # Absent methods and non-generated classes are never bindings.
-                self.assertFalse(checker.has_direct_c_abi_binding(item("NativeMemoryStore", "no_such_method"), source))
-                self.assertFalse(checker.has_direct_c_abi_binding(item("NativeNotGenerated", "search"), source))
-            finally:
-                checker.ROOT = original_root
+    def test_entries_must_name_a_real_symbol_a_plumbing_file_and_a_category(self):
+        for override, needle in (({"symbol": "nope"}, "no such callable"), ({"category": "behaviour"}, "category"),
+                                 ({"file": "sdks/python/src/ish/client.py"}, "does not exist|only the kernel"),
+                                 ({"max_branches": 5}, "exceed the pinned"), ({"reason": ""}, "no reason")):
+            doc, callables = self.base(**override)
+            problems = " ".join(checker.check_allowlist(doc, callables)[0])
+            self.assertRegex(problems, needle, override)
 
-    def test_c_abi_binding_requires_the_generator_banner(self):
-        source = checker.load_source_checker()
-        original = source.PYTHON_GENERATED_CORE
-        source.generated_python_core.cache_clear()
-        source.PYTHON_GENERATED_CORE = "sdks/conformance/tests/fixtures/handwritten_ish_core.py"
-        try:
-            self.assertFalse(checker.has_direct_c_abi_binding(
-                {"sdk": "python", "type": "NativeMemoryStore", "name": "search", "module": "ish"}, source
-            ))
-        finally:
-            source.PYTHON_GENERATED_CORE = original
-            source.generated_python_core.cache_clear()
+    def test_an_entry_for_a_callable_within_budget_is_stale(self):
+        doc, callables = self.base()
+        callables[0]["branches"] = 2
+        self.assertIn("stale", " ".join(checker.check_allowlist(doc, callables)[0]))
+
+    def test_the_committed_allowlist_has_only_live_plumbing_entries(self):
+        result = checker.scan()
+        problems, _ = checker.check_allowlist(checker.load_allowlist(), result["callables"])
+        self.assertEqual(problems, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,59 @@
+name: SDK conformance
+description: >-
+  Build libish_core and run the full cross-SDK conformance suite (every case in Python, TypeScript, Go, C# and Java, the
+  Rust operation trace, identical requests, every error code, error messages included). Used by ci.yml on every change
+  and by release-all.yml before any package is published. The caller checks out the repository first.
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+    - uses: Swatinem/rust-cache@v2
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+        cache-dependency-glob: sdks/python/uv.lock
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: sdks/typescript/package-lock.json
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: "10.0.x"
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "25"
+        cache: maven
+        cache-dependency-path: sdks/java/pom.xml
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.26"
+        cache: false
+    - name: Build the shared Rust runtime
+      shell: bash
+      run: cargo build -p ish-core --release --locked
+    - name: Install Python SDK and test dependencies
+      shell: bash
+      working-directory: sdks/python
+      run: uv sync --locked --extra dev
+    - name: Install and build TypeScript SDK
+      shell: bash
+      working-directory: sdks/typescript
+      run: |
+        npm ci
+        npm run build
+        npm run build:native
+    - name: The conformance suite itself can prove parity (scope, error codes, families, operations, requests, workflows)
+      shell: bash
+      run: python3 sdks/conformance/check_conformance_coverage.py
+    - name: Run every conformance case in every SDK
+      shell: bash
+      run: python3 sdks/conformance/run.py --sdk all --require-complete --require-surface-complete
+      env:
+        ISH_NATIVE_LIBRARY: ${{ github.workspace }}/target/release/libish_core.so
+        PYTHONUTF8: "1"

@@ -2,9 +2,8 @@
 """Shared evidence for the generated Go, C# and Java SDKs.
 
 sdks/go, sdks/csharp and sdks/java are produced by sdks/generator from the Rust-owned specs; they contain no
-hand-written behaviour except a budgeted kernel. The gates that were written for hand-written SDKs (wrapper-only,
-source ownership, public API inventory, size budget, operation-name generation, README quickstarts, ...) therefore
-retire for these languages and instead assert, through ``verify()``:
+hand-written behaviour except a capped kernel. "Generated" is not taken on trust: wrapper-only, signature parity, the
+public API inventory and the size cap apply to Go, C# and Java exactly as to Python and TypeScript. ``verify()`` adds:
 
 1. sdks/generator/check_generated.py passes (checked-in output equals generator output, a generated banner on every
    non-kernel source file, kernel line budgets, no operation name in a kernel), and

@@ -82,8 +82,12 @@ host SDKs. When you add one:
    `check_unit_test_mutation.py --from cases.json` (the same check against each SDK's own unit tests,
    for the pairs the cases did not prove; write `cases.json` with `--mutate --out cases.json`). A new survivor in
    `mutation_survivors.json` fails CI; add or tighten a test instead of listing it. Hand-written SDK code is capped by
-   `check_sdk_size_budget.py` (every SDK counted alike: its kernel, under the one `KERNEL_CAP` of `check_generated.py`,
-   plus its declared glue as `check_glue.py` counts it); raising a budget is a reviewed change.
+   `check_sdk_size_budget.py` (every SDK counted alike: its kernel plus its declared glue as `check_glue.py` counts it,
+   under the one hard `HAND_WRITTEN_CAP` of `check_generated.py`; no budget can raise it).
+6. The same gates apply to all five SDKs and none has an allowlist of behaviour: `check_sdk_signature_parity.py` (identical
+   signatures from the API locks), `check_wrapper_only.py` (one tree-sitter implementation, kernel and generated files
+   included; `wrapper_allowlist.json` only lists kernel/native plumbing callables by symbol and category) and
+   `check_conformance_coverage.py` (every case in all five SDKs, every error code asserted, identical requests).
 
 Do not add `baseline` entries to `sdks/conformance/operation_exposure.json`. A
 new entry needs a real reason, and removing entries as wrappers land is
