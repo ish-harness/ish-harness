@@ -211,6 +211,49 @@
       ]
     }
   },
+  "fractional_model_options_rejected": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "model",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "model",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "model",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "model",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "rust": [
+        "agent_name",
+        "model",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "typescript": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ]
+    }
+  },
   "host_subagent_callback_dispatch": {
     "prompt.assemble": {
       "csharp": [
@@ -243,6 +286,61 @@
         "context_block",
         "context_projections",
         "subagents"
+      ]
+    }
+  },
+  "host_tool_unregistered_name_rust_owned_error": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "rust": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "typescript": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
       ]
     }
   },
@@ -336,6 +434,50 @@
       ]
     }
   },
+  "http_server_rust_owned_host_decisions": {
+    "agent.run": {
+      "csharp": [
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "go": [
+        "registered_tools",
+        "tools",
+        "user_prompt"
+      ],
+      "java": [
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "python": [
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "rust": [
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "typescript": [
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ]
+    }
+  },
   "json_numbers_are_exact_and_nan_is_rejected_by_rust": {
     "events.poll": {
       "csharp": [
@@ -423,6 +565,122 @@
         "handle",
         "has_handler",
         "name"
+      ]
+    }
+  },
+  "model_gateway_options_rejected_before_dispatch": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "rust": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "typescript": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ]
+    }
+  },
+  "model_output_token_limit_boundaries": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "rust": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "typescript": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
       ]
     }
   },
@@ -677,6 +935,94 @@
       ]
     }
   },
+  "rust_owned_agent_run_configuration_error_codes": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "checkpoint_run_id",
+        "delegation",
+        "guardrails",
+        "max_cost_usd",
+        "model",
+        "registered_tools",
+        "structured_output_schema",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "checkpoint_run_id",
+        "delegation",
+        "guardrails",
+        "max_cost_usd",
+        "model",
+        "registered_tools",
+        "structured_output_schema",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "checkpoint_run_id",
+        "delegation",
+        "guardrails",
+        "max_cost_usd",
+        "model",
+        "registered_tools",
+        "structured_output_schema",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "checkpoint_run_id",
+        "delegation",
+        "guardrails",
+        "max_cost_usd",
+        "model",
+        "registered_tools",
+        "structured_output_schema",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "rust": [
+        "agent_name",
+        "checkpoint_run_id",
+        "delegation",
+        "guardrails",
+        "max_cost_usd",
+        "model",
+        "registered_tools",
+        "structured_output_schema",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "typescript": [
+        "agent_name",
+        "checkpoint_run_id",
+        "delegation",
+        "guardrails",
+        "max_cost_usd",
+        "model",
+        "registered_tools",
+        "structured_output_schema",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ]
+    }
+  },
   "rust_owned_error_codes": {
     "acp.complete_turn": {
       "csharp": [
@@ -739,6 +1085,82 @@
         "handle",
         "key",
         "text"
+      ]
+    }
+  },
+  "rust_owned_run_controls_workflow_handlers_and_fleet_cancel": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "model",
+        "model_config",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "timeout",
+        "tools",
+        "user_prompt",
+        "worker_id"
+      ],
+      "go": [
+        "agent_name",
+        "model",
+        "model_config",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "timeout",
+        "tools",
+        "user_prompt",
+        "worker_id"
+      ],
+      "java": [
+        "agent_name",
+        "model",
+        "model_config",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "timeout",
+        "tools",
+        "user_prompt",
+        "worker_id"
+      ],
+      "python": [
+        "agent_name",
+        "model",
+        "model_config",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "timeout",
+        "tools",
+        "user_prompt",
+        "worker_id"
+      ],
+      "rust": [
+        "agent_name",
+        "model",
+        "model_config",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "timeout",
+        "tools",
+        "user_prompt",
+        "worker_id"
+      ],
+      "typescript": [
+        "agent_name",
+        "model",
+        "model_config",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "timeout",
+        "tools",
+        "user_prompt",
+        "worker_id"
       ]
     }
   },
@@ -840,6 +1262,119 @@
       "typescript": [
         "state",
         "subject"
+      ]
+    }
+  },
+  "structured_output_invalid_schema_type": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "model",
+        "structured_output_schema",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "model",
+        "structured_output_schema",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "model",
+        "structured_output_schema",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "model",
+        "structured_output_schema",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "rust": [
+        "agent_name",
+        "model",
+        "structured_output_schema",
+        "system_prompt",
+        "user_prompt"
+      ],
+      "typescript": [
+        "agent_name",
+        "model",
+        "registered_tools",
+        "structured_output_schema",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ]
+    }
+  },
+  "subagent_invalid_configuration_rejected_before_dispatch": {
+    "agent.run": {
+      "csharp": [
+        "agent_name",
+        "max_turns",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "go": [
+        "agent_name",
+        "max_turns",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "java": [
+        "agent_name",
+        "max_turns",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "python": [
+        "agent_name",
+        "max_turns",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "rust": [
+        "agent_name",
+        "max_turns",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
+      ],
+      "typescript": [
+        "agent_name",
+        "max_turns",
+        "model",
+        "registered_tools",
+        "subagents",
+        "system_prompt",
+        "tools",
+        "user_prompt"
       ]
     }
   }

@@ -2077,6 +2077,9 @@ def main():
         Path(os.environ["ISH_OPERATION_TRACE_DUMP"]).write_text(json.dumps(
             {f"{case}|{sdk}": rows for (case, sdk), rows in TRACES.items()}), encoding="utf-8")
     if args.sdk == "all" and not args.case:
+        if os.environ.get("ISH_CONFORMANCE_DUMP_TRACES"):  # debugging aid: every operation request each SDK sent, per case
+            Path(os.environ["ISH_CONFORMANCE_DUMP_TRACES"]).write_text(
+                json.dumps({f"{case}|{sdk}": rows for (case, sdk), rows in TRACES.items()}), encoding="utf-8")
         for message in operation_exercise.evaluate(TRACES):
             report["errors"].append({"case": "operation_exercise", "sdk": "all", "error": message})
             print(f"FAIL operation_exercise: {message}", file=sys.stderr, flush=True)
