@@ -1035,15 +1035,23 @@ impl StorageConnector for CStorageConnector {
     ) -> Result<Vec<serde_json::Value>, String> {
         if self.scan_mode {
             let response = self.call(json!({"op":"scan","collection":collection}))?;
-            let rows = response
-                .as_array()
-                .cloned()
-                .ok_or("storage scan callback response must be an array")?;
+            // A null answer is an empty collection.
+            let rows = if response.is_null() {
+                Vec::new()
+            } else {
+                response
+                    .as_array()
+                    .cloned()
+                    .ok_or("storage scan callback response must be an array")?
+            };
             return Ok(crate::storage::connector::apply_query(
                 rows, filters, order_by, descending, limit,
             ));
         }
         let response=self.call(json!({"op":"query","collection":collection,"filters":filters,"order_by":order_by,"descending":descending,"limit":limit}))?;
+        if response.is_null() {
+            return Ok(Vec::new());
+        }
         response
             .as_array()
             .cloned()
@@ -1103,6 +1111,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             .and_then(serde_json::Value::as_bool)
             == Some(true)
         {
+            super::storage_rules::check_step_store(&options)?;
             let connector = Arc::new(CStorageConnector {
                 callback: on_storage,
                 release_result,
@@ -4644,6 +4653,84 @@ mod c_policy_callback_tests {
         assert!(text.contains("scan_mode must be a boolean"), "{text}");
     }
 
+    fn open_with(options: &str) -> Value {
+        let options = CString::new(options).unwrap();
+        let opened = unsafe {
+            ish_ffi_persistence_open_connector(
+                options.as_ptr(),
+                Some(scan_only_callback),
+                Some(scan_result_free),
+                Some(scan_close),
+                std::ptr::null_mut(),
+            )
+        };
+        let text = unsafe { CStr::from_ptr(opened) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { ish_ffi_free(opened) };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn open_connector_checks_the_declared_methods() {
+        let ok = open_with(r#"{"connector_methods":["get","put","put_if","delete","scan"]}"#);
+        assert_eq!(ok["ok"], true, "{ok}");
+        let handle = ok["data"]["handle"].as_str().unwrap().to_owned();
+        assert!(global_registry().persistence.contains_key(&handle));
+        global_registry().persistence.remove(&handle);
+        let no_delete = open_with(r#"{"connector_methods":["get","put","put_if","scan"]}"#);
+        assert_eq!(no_delete["code"], "invalid_argument", "{no_delete}");
+        assert!(no_delete["error"]
+            .as_str()
+            .unwrap()
+            .contains("must implement delete"));
+        let no_read = open_with(r#"{"connector_methods":["get","put","put_if","delete"]}"#);
+        assert!(no_read["error"]
+            .as_str()
+            .unwrap()
+            .contains("query(collection"));
+        // The facts the 0.1.5 request carried are not part of it any more: Rust derives them.
+        let step_store =
+            open_with(r#"{"workflow_adapter":true,"connector_methods":["get_step_result"]}"#);
+        assert_eq!(step_store["code"], "invalid_argument", "{step_store}");
+        assert!(step_store["error"]
+            .as_str()
+            .unwrap()
+            .contains("WorkflowStepStore must implement claim_workflow_step"));
+        let complete = open_with(
+            r#"{"workflow_adapter":true,"connector_methods":["get_step_result","claim_workflow_step","save_step_result"]}"#,
+        );
+        assert_eq!(complete["ok"], true, "{complete}");
+        global_registry()
+            .workflow_stores
+            .remove(complete["data"]["handle"].as_str().unwrap());
+    }
+
+    unsafe extern "C" fn null_answer_callback(
+        _request: *const c_char,
+        result: *mut *const c_char,
+        _user_data: *mut c_void,
+    ) -> i32 {
+        *result = CString::new("null").unwrap().into_raw();
+        0
+    }
+
+    #[test]
+    fn a_null_scan_or_query_answer_is_an_empty_collection() {
+        let connector = |scan_mode| CStorageConnector {
+            callback: null_answer_callback,
+            release_result: scan_result_free,
+            on_close: scan_close,
+            user_data: 0,
+            scan_mode,
+        };
+        let filters = std::collections::BTreeMap::new();
+        for scan_mode in [true, false] {
+            let rows = connector(scan_mode).query("c", &filters, None, false, None);
+            assert_eq!(rows, Ok(Vec::new()), "scan_mode {scan_mode}");
+        }
+    }
+
     #[test]
     fn c_workflow_callback_step_run_owns_retry_and_replay() {
         let handle = "wal_callback_step_ffi_test";
@@ -5700,9 +5787,20 @@ mod c_host_handler_tests {
     }
 
     fn mcp_call_request() -> Value {
+        let created: Value =
+            serde_json::from_str(&ish_invoke_json("mcp.server.create", "{}")).unwrap();
+        let handle = created["data"]["handle"].as_str().unwrap().to_owned();
+        for name in ["echo", "fails", "garbage", "silent"] {
+            let out = ish_invoke_json(
+                "mcp.server.register",
+                &json!({"handle": handle, "kind": "tool", "descriptor": {"name": name}, "has_handler": true})
+                    .to_string(),
+            );
+            assert!(out.contains("\"ok\":true"), "{out}");
+        }
         json!({"operation": "mcp.server.handle", "payload": {
             "request": {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{}}},
-            "tools": [{"name": "echo"}, {"name": "fails"}, {"name": "garbage"}, {"name": "silent"}],
+            "handle": handle,
         }})
     }
 

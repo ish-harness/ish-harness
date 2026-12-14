@@ -109,6 +109,12 @@ pub struct UniversalHandleRegistry {
     pub workflow_stores: DashMap<String, Arc<dyn crate::workflows::DurableStepStore>>,
     pub(crate) workflow_positions:
         DashMap<String, crate::workflows::sequence::WorkflowStepPositions>,
+    /// MCP servers and their catalogs (`mcp.server.create`).
+    pub(crate) mcp_servers: DashMap<String, super::mcp::McpServerCatalog>,
+    /// Workflow graphs being built (`workflow.graph.create`).
+    pub(crate) workflow_graphs: DashMap<String, super::workflow_graph::GraphDraft>,
+    /// Runner register scopes (`runner.registers.*`).
+    pub(crate) runner_registers: DashMap<String, super::runner_registers::RunnerRegisters>,
     pub contexts: DashMap<String, ContextStore>,
     pub(crate) document_indexes: DashMap<String, DocumentIndex>,
     pub context_persistence: DashMap<String, DurableStateBinding>,
@@ -162,6 +168,9 @@ impl Default for UniversalHandleRegistry {
             durable_state_locks: DashMap::new(),
             workflow_stores: DashMap::new(),
             workflow_positions: DashMap::new(),
+            runner_registers: DashMap::new(),
+            workflow_graphs: DashMap::new(),
+            mcp_servers: DashMap::new(),
             contexts: DashMap::new(),
             document_indexes: DashMap::new(),
             context_persistence: DashMap::new(),
@@ -222,6 +231,9 @@ enum HandleKind {
     ApprovalSession,
     WorkflowStore,
     WorkflowPositions,
+    RunnerRegisters,
+    WorkflowGraph,
+    McpServer,
     Context,
     DocumentIndex,
     Memory,
@@ -260,6 +272,9 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("approval_session_", HandleKind::ApprovalSession),
         ("workflow_store_", HandleKind::WorkflowStore),
         ("workflow_positions_", HandleKind::WorkflowPositions),
+        ("runner_registers_", HandleKind::RunnerRegisters),
+        ("workflow_graph_", HandleKind::WorkflowGraph),
+        ("mcp_server_", HandleKind::McpServer),
         ("context_", HandleKind::Context),
         ("document_index_", HandleKind::DocumentIndex),
         ("mem_", HandleKind::Memory),
@@ -347,6 +362,9 @@ pub(super) fn close_registered_handle(
         HandleKind::Masker => reg.maskers.remove(handle).is_some(),
         HandleKind::WorkflowStore => reg.workflow_stores.remove(handle).is_some(),
         HandleKind::WorkflowPositions => reg.workflow_positions.remove(handle).is_some(),
+        HandleKind::RunnerRegisters => reg.runner_registers.remove(handle).is_some(),
+        HandleKind::WorkflowGraph => reg.workflow_graphs.remove(handle).is_some(),
+        HandleKind::McpServer => reg.mcp_servers.remove(handle).is_some(),
         HandleKind::Persistence => {
             if let Some(logger) = reg.persistence.get(handle) {
                 // Closing a persistence handle is a durability boundary. Flush

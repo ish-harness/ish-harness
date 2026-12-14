@@ -188,11 +188,13 @@ fn staged_tool_runs_every_stage_in_rust_order() {
     };
     let prepare = stage("prepare");
     assert_eq!(prepare["tool"], "echo");
-    // Rust mints the invocation token and sends it with `prepare`.
+    assert_eq!(prepare["arguments"], json!({"x": 1}));
+    // Rust mints the invocation token and sends it with the prepare request; a token the host
+    // answers with ("tok-1" here) is ignored.
     let token = prepare["token"].as_str().unwrap().to_string();
     assert!(token.starts_with("ish-inv-"), "{token}");
-    assert_eq!(prepare["arguments"], json!({"x": 1}));
-    // The prepared (normalized) arguments and the adapter token flow to every later stage.
+    assert_ne!(token, "tok-1");
+    // The prepared (normalized) arguments and the token flow to every later stage.
     for name in ["normalize", "before", "invoke", "after"] {
         let request = stage(name);
         assert_eq!(request["token"], token.as_str(), "{name}");
@@ -203,6 +205,17 @@ fn staged_tool_runs_every_stage_in_rust_order() {
     // The model saw the after-stage output as the tool observation.
     let last = host.requests("__ish_model").pop().unwrap();
     assert!(last.to_string().contains("after:invoked"), "{last}");
+}
+
+#[test]
+fn every_staged_invocation_gets_its_own_token() {
+    let first = super::mint_invocation_token();
+    let second = super::mint_invocation_token();
+    assert_ne!(first, second);
+    for token in [&first, &second] {
+        let number = token.strip_prefix("ish-inv-").expect("ish-inv- prefix");
+        assert!(number.parse::<u64>().unwrap() >= 1, "{token}");
+    }
 }
 
 #[test]

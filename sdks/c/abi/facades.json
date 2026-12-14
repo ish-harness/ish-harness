@@ -1312,7 +1312,16 @@
         "workflow.positions.create": "Sequence-workflow position bookkeeping used by the Python and TypeScript decorator workflows, not by the graph workflow facade.",
         "workflow.positions.next": "Sequence-workflow position bookkeeping used by the Python and TypeScript decorator workflows, not by the graph workflow facade.",
         "workflow.step_cache_key": "Step memoisation key for the Python and TypeScript decorator workflows; the facade's steps are keyed by step_key.",
-        "workflow.step_input_matches": "Replay comparison Rust performs inside run_step and the callback step entry point; the client method remains for direct use."
+        "workflow.step_input_matches": "Replay comparison Rust performs inside run_step and the callback step entry point; the client method remains for direct use.",
+        "workflow.graph.add_conditional": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.graph.add_edge": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.graph.add_node": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.graph.add_parallel": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.graph.build": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.graph.configure": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.graph.create": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.graph.set_reducer": "Rust-held builder of the graph definition (workflow_graph handle): the graph builder (WorkflowGraphBuilder) and the Condition builders call it; it is not a DurableWorkflow method.",
+        "workflow.condition.build": "Rust builds and checks a condition predicate for the Condition builders; it is not a DurableWorkflow method."
       }
     },
     "RunnerCheckpointStore": {

@@ -16,27 +16,168 @@ const REGISTRATION_KINDS: [(&str, &str); 4] = [
     ("prompt", "name"),
 ];
 
-/// `mcp.server.register`: a host adds a tool, resource, template or prompt. Rust decides that the
-/// descriptor names itself with a string and that a handler was given (`has_handler` is the host
-/// fact), and names the host handler (`<kind>:<key>`) that serves the entry.
-fn register_entry(args: &Value) -> Result<Value, String> {
+/// The catalog and identity of one MCP server (`mcp.server.create`): Rust keeps the descriptors the
+/// host registered, so a host keeps only the callables and `mcp.server.handle` and
+/// `mcp.server.serve_stdio` take just the server handle.
+#[derive(Default, Clone)]
+pub(crate) struct McpServerCatalog {
+    server_name: Option<String>,
+    server_version: Option<String>,
+    instructions: Option<String>,
+    catalog_page_size: Option<usize>,
+    tools: Vec<Value>,
+    resources: Vec<Value>,
+    resource_templates: Vec<Value>,
+    prompts: Vec<Value>,
+}
+
+impl McpServerCatalog {
+    /// The list a registration `kind` appends to.
+    fn list(&mut self, kind: &str) -> &mut Vec<Value> {
+        match kind {
+            "tool" => &mut self.tools,
+            "resource" => &mut self.resources,
+            "template" => &mut self.resource_templates,
+            _ => &mut self.prompts,
+        }
+    }
+
+    /// Applies the identity members present in `args`: a present member replaces the stored one (an
+    /// empty or null name, version or instructions text and a null page size clear it, so Rust's
+    /// default applies).
+    fn configure(&mut self, op: &str, args: &Value) -> Result<(), String> {
+        let text = |field: &str| -> Result<Option<Option<String>>, String> {
+            match args.get(field) {
+                None => Ok(None),
+                Some(Value::Null) => Ok(Some(None)),
+                Some(Value::String(text)) => Ok(Some(Some(text.clone()).filter(|t| !t.is_empty()))),
+                Some(_) => Err(super::invalid_argument(format!(
+                    "{op} {field} must be a string or null"
+                ))),
+            }
+        };
+        let (name, version, instructions) = (
+            text("server_name")?,
+            text("server_version")?,
+            text("instructions")?,
+        );
+        let page_size = match args.get("catalog_page_size") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(_) => Some(super::overrides::positive_usize(args, "catalog_page_size")?),
+        };
+        if let Some(name) = name {
+            self.server_name = name;
+        }
+        if let Some(version) = version {
+            self.server_version = version;
+        }
+        if let Some(instructions) = instructions {
+            self.instructions = instructions;
+        }
+        if let Some(page_size) = page_size {
+            self.catalog_page_size = page_size;
+        }
+        Ok(())
+    }
+
+    /// The server as the request of `mcp.server.handle` (and the message handler of
+    /// `mcp.server.serve_stdio`) reads it: descriptor lists and identity.
+    fn as_request(&self) -> Value {
+        let mut request = json!({
+            "tools": self.tools,
+            "resources": self.resources,
+            "resource_templates": self.resource_templates,
+            "prompts": self.prompts,
+        });
+        let members = [
+            ("server_name", self.server_name.as_deref().map(Value::from)),
+            (
+                "server_version",
+                self.server_version.as_deref().map(Value::from),
+            ),
+            (
+                "instructions",
+                self.instructions.as_deref().map(Value::from),
+            ),
+            ("catalog_page_size", self.catalog_page_size.map(Value::from)),
+        ];
+        for (member, value) in members {
+            if let Some(value) = value {
+                request[member] = value;
+            }
+        }
+        request
+    }
+}
+
+const INVALID_SERVER_HANDLE: &str = "Invalid MCP server handle";
+
+fn server_handle<'a>(op: &str, args: &'a Value) -> Result<&'a str, String> {
+    match args.get("handle") {
+        Some(Value::String(handle)) if !handle.is_empty() => Ok(handle),
+        _ => Err(super::invalid_argument(format!(
+            "{op} needs a string handle"
+        ))),
+    }
+}
+
+/// The request an `mcp.server.handle` or `mcp.server.serve_stdio` call runs: the call's own members
+/// (`request`, `registered_handlers`, `max_line_bytes`) over the catalog of its `handle`. A
+/// descriptor list in the call itself is not read.
+pub(super) fn server_call_request(
+    op: &str,
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Result<Value, String> {
+    let handle = server_handle(op, args)?;
+    let mut request = reg
+        .mcp_servers
+        .get(handle)
+        .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?
+        .as_request();
+    for member in ["request", "registered_handlers", "max_line_bytes"] {
+        if let Some(value) = args.get(member) {
+            request[member] = value.clone();
+        }
+    }
+    Ok(request)
+}
+
+/// `mcp.server.register`: a host adds a tool, resource, template or prompt to a server. Rust decides
+/// that the descriptor names itself with a string and that a handler was given (`has_handler` is the
+/// host fact), keeps the descriptor in the server's catalog (the first descriptor of a key wins: a
+/// repeated key is not added) and names the host handler (`<kind>:<key>`) that serves the entry.
+fn register_entry(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
     let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
     let Some((_, member)) = REGISTRATION_KINDS.iter().find(|(known, _)| *known == kind) else {
         return Err(super::invalid_argument(
             "mcp.server.register kind must be tool, resource, template, or prompt",
         ));
     };
-    let key = args
-        .get("descriptor")
+    let descriptor = args.get("descriptor").filter(|value| value.is_object());
+    let key = descriptor
         .and_then(|descriptor| descriptor.get(*member))
         .and_then(Value::as_str);
     let has_handler = args.get("has_handler").and_then(Value::as_bool) == Some(true);
-    match key {
-        Some(key) if has_handler => Ok(json!({"handler": format!("{kind}:{key}")})),
-        _ => Err(super::invalid_argument(format!(
+    let (Some(descriptor), Some(key), true) = (descriptor, key, has_handler) else {
+        return Err(super::invalid_argument(format!(
             "{kind} needs a string {member} and a handler"
-        ))),
+        )));
+    };
+    let handle = server_handle("mcp.server.register", args)?;
+    let mut server = reg
+        .mcp_servers
+        .get_mut(handle)
+        .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?;
+    let list = server.list(kind);
+    let added = !list
+        .iter()
+        .any(|entry| entry.get(*member).and_then(Value::as_str) == Some(key));
+    if added {
+        list.push(descriptor.clone());
     }
+    Ok(json!({"handler": format!("{kind}:{key}"), "added": added}))
 }
 
 pub(super) fn dispatch(
@@ -60,6 +201,8 @@ pub(super) fn dispatch(
             | "mcp.server.complete_result"
             | "mcp.server.error"
             | "mcp.server.register"
+            | "mcp.server.create"
+            | "mcp.server.configure"
             | "mcp.transport.start_stdio"
             | "mcp.transport.start_http"
             | "mcp.transport.call"
@@ -372,7 +515,26 @@ pub(super) fn dispatch(
                 server_text(args, "server_version", env!("CARGO_PKG_VERSION")),
             )
         }
-        "mcp.server.register" => register_entry(args),
+        "mcp.server.register" => register_entry(args, reg),
+        "mcp.server.create" => {
+            let mut server = McpServerCatalog::default();
+            server.configure(op, args)?;
+            let handle = super::next_handle("mcp_server");
+            reg.mcp_servers.insert(handle.clone(), server);
+            Ok(json!({"handle": handle}))
+        }
+        "mcp.server.configure" => {
+            let handle = server_handle(op, args)?;
+            let mut server = reg
+                .mcp_servers
+                .get_mut(handle)
+                .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?;
+            // Validated on a copy: a refused call changes nothing.
+            let mut updated = server.clone();
+            updated.configure(op, args)?;
+            *server = updated;
+            Ok(json!({}))
+        }
         "mcp.server.error" => {
             let id = args
                 .get("id")
@@ -758,6 +920,7 @@ pub(crate) fn mcp_agent_tool_descriptors(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use serde_json::{json, Value};
 
     #[test]
@@ -799,7 +962,11 @@ mod tests {
 
     #[test]
     fn register_names_the_handler_and_refuses_a_nameless_or_handlerless_entry() {
-        let invoke = |payload: Value| {
+        let created: Value =
+            serde_json::from_str(&crate::ffi::ish_invoke_json("mcp.server.create", "{}")).unwrap();
+        let server = created["data"]["handle"].as_str().unwrap().to_owned();
+        let invoke = |mut payload: Value| {
+            payload["handle"] = json!(server);
             serde_json::from_str::<Value>(&crate::ffi::ish_invoke_json(
                 "mcp.server.register",
                 &payload.to_string(),
@@ -1218,5 +1385,249 @@ mod tests {
         let closed = invoke("handle.close", json!({"handle":handle}));
         assert_eq!(closed["data"]["closed"], true);
         server.join().unwrap();
+    }
+
+    fn server_op(reg: &UniversalHandleRegistry, op: &str, args: Value) -> Result<Value, String> {
+        dispatch(op, &args, reg).expect("an mcp.server operation")
+    }
+
+    fn new_server(reg: &UniversalHandleRegistry, args: Value) -> String {
+        server_op(reg, "mcp.server.create", args).unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    fn register(
+        reg: &UniversalHandleRegistry,
+        handle: &str,
+        kind: &str,
+        descriptor: Value,
+    ) -> Result<Value, String> {
+        server_op(
+            reg,
+            "mcp.server.register",
+            json!({"handle": handle, "kind": kind, "descriptor": descriptor, "has_handler": true}),
+        )
+    }
+
+    #[test]
+    fn a_server_keeps_its_catalog_and_the_first_descriptor_of_a_key_wins() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = new_server(&reg, json!({"server_name": "srv", "instructions": "hi"}));
+        let first = register(
+            &reg,
+            &handle,
+            "tool",
+            json!({"name": "echo", "description": "1"}),
+        );
+        assert_eq!(
+            first.unwrap(),
+            json!({"handler": "tool:echo", "added": true})
+        );
+        let again = register(
+            &reg,
+            &handle,
+            "tool",
+            json!({"name": "echo", "description": "2"}),
+        );
+        assert_eq!(
+            again.unwrap(),
+            json!({"handler": "tool:echo", "added": false})
+        );
+        // Each kind is keyed by its own member and handler prefix.
+        for (kind, descriptor, handler) in [
+            (
+                "resource",
+                json!({"uri": "file:///a"}),
+                "resource:file:///a",
+            ),
+            (
+                "template",
+                json!({"uriTemplate": "file:///{id}"}),
+                "template:file:///{id}",
+            ),
+            ("prompt", json!({"name": "greet"}), "prompt:greet"),
+            ("prompt", json!({"name": "echo"}), "prompt:echo"),
+        ] {
+            let out = register(&reg, &handle, kind, descriptor).unwrap();
+            assert_eq!(out, json!({"handler": handler, "added": true}));
+        }
+        let request =
+            server_call_request("mcp.server.handle", &json!({"handle": handle}), &reg).unwrap();
+        assert_eq!(
+            request["tools"],
+            json!([{"name": "echo", "description": "1"}])
+        );
+        assert_eq!(request["resources"], json!([{"uri": "file:///a"}]));
+        assert_eq!(
+            request["resource_templates"],
+            json!([{"uriTemplate": "file:///{id}"}])
+        );
+        assert_eq!(
+            request["prompts"],
+            json!([{"name": "greet"}, {"name": "echo"}])
+        );
+        assert_eq!(request["server_name"], "srv");
+        assert_eq!(request["instructions"], "hi");
+        assert!(request.get("server_version").is_none());
+        assert!(request.get("catalog_page_size").is_none());
+    }
+
+    #[test]
+    fn a_call_reads_the_catalog_of_its_handle_and_keeps_its_own_members() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = new_server(&reg, json!({}));
+        register(&reg, &handle, "tool", json!({"name": "t"})).unwrap();
+        let args = json!({
+            "handle": handle,
+            "request": {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+            "registered_handlers": ["tool:t"],
+            "max_line_bytes": 9,
+            "tools": [{"name": "inline"}],
+            "server_name": "inline",
+        });
+        let request = server_call_request("mcp.server.serve_stdio", &args, &reg).unwrap();
+        assert_eq!(request["tools"], json!([{"name": "t"}]));
+        assert_eq!(request["registered_handlers"], json!(["tool:t"]));
+        assert_eq!(request["max_line_bytes"], 9);
+        assert_eq!(request["request"]["method"], "ping");
+        assert!(request.get("server_name").is_none());
+    }
+
+    #[test]
+    fn configure_sets_clears_and_refuses_without_changing_anything() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = new_server(
+            &reg,
+            json!({"server_name": "n", "server_version": "v", "instructions": "i", "catalog_page_size": 5}),
+        );
+        let read = |reg: &UniversalHandleRegistry| {
+            server_call_request("mcp.server.handle", &json!({"handle": handle}), reg).unwrap()
+        };
+        let before = read(&reg);
+        assert_eq!(before["catalog_page_size"], 5);
+        // Absent members stay; null or empty text and a null page size clear.
+        let set = |args: Value| {
+            let mut args = args;
+            args["handle"] = json!(handle);
+            server_op(&reg, "mcp.server.configure", args)
+        };
+        assert_eq!(set(json!({"instructions": "j"})).unwrap(), json!({}));
+        assert_eq!(read(&reg)["instructions"], "j");
+        assert_eq!(read(&reg)["server_name"], "n");
+        set(json!({"server_name": "", "server_version": null, "catalog_page_size": null})).unwrap();
+        let after = read(&reg);
+        for member in ["server_name", "server_version", "catalog_page_size"] {
+            assert!(after.get(member).is_none(), "{member}: {after}");
+        }
+        // A refused call changes nothing, even for the members before the bad one.
+        for bad in [
+            json!({"instructions": "k", "server_name": 3}),
+            json!({"instructions": "k", "server_version": []}),
+            json!({"instructions": "k", "instructions_": 1, "catalog_page_size": 0}),
+            json!({"instructions": "k", "catalog_page_size": "9"}),
+            json!({"instructions": "k", "catalog_page_size": 1.5}),
+        ] {
+            let error = set(bad).unwrap_err();
+            assert!(
+                error.starts_with(crate::ffi::INVALID_ARGUMENT_PREFIX),
+                "{error}"
+            );
+        }
+        assert_eq!(read(&reg)["instructions"], "j");
+    }
+
+    #[test]
+    fn create_refuses_bad_identity_members() {
+        let reg = UniversalHandleRegistry::default();
+        for bad in [
+            json!({"server_name": 1}),
+            json!({"server_version": {}}),
+            json!({"instructions": false}),
+            json!({"catalog_page_size": 0}),
+            json!({"catalog_page_size": -2}),
+        ] {
+            let error = server_op(&reg, "mcp.server.create", bad.clone()).unwrap_err();
+            assert!(
+                error.starts_with(crate::ffi::INVALID_ARGUMENT_PREFIX),
+                "{bad}: {error}"
+            );
+        }
+        assert!(reg.mcp_servers.is_empty());
+    }
+
+    #[test]
+    fn register_refuses_every_malformed_entry_and_unknown_servers() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = new_server(&reg, json!({}));
+        let refused = |args: Value, needle: &str| {
+            let error = server_op(&reg, "mcp.server.register", args).unwrap_err();
+            assert!(
+                error.starts_with(crate::ffi::INVALID_ARGUMENT_PREFIX),
+                "{error}"
+            );
+            assert!(error.contains(needle), "{error}");
+        };
+        refused(
+            json!({"handle": handle, "kind": "other", "descriptor": {}, "has_handler": true}),
+            "kind must be tool, resource, template, or prompt",
+        );
+        refused(
+            json!({"handle": handle, "kind": "tool", "descriptor": {"description": "x"}, "has_handler": true}),
+            "tool needs a string name and a handler",
+        );
+        refused(
+            json!({"handle": handle, "kind": "resource", "descriptor": {"uri": 3}, "has_handler": true}),
+            "resource needs a string uri and a handler",
+        );
+        refused(
+            json!({"handle": handle, "kind": "template", "descriptor": "uriTemplate", "has_handler": true}),
+            "template needs a string uriTemplate and a handler",
+        );
+        refused(
+            json!({"handle": handle, "kind": "prompt", "descriptor": {"name": "p"}, "has_handler": false}),
+            "prompt needs a string name and a handler",
+        );
+        refused(
+            json!({"handle": handle, "kind": "prompt", "descriptor": {"name": "p"}}),
+            "prompt needs a string name and a handler",
+        );
+        refused(
+            json!({"kind": "tool", "descriptor": {"name": "t"}, "has_handler": true}),
+            "needs a string handle",
+        );
+        refused(
+            json!({"handle": "mcp_server_missing", "kind": "tool", "descriptor": {"name": "t"}, "has_handler": true}),
+            "Invalid MCP server handle",
+        );
+        let configure = server_op(
+            &reg,
+            "mcp.server.configure",
+            json!({"handle": "mcp_server_missing"}),
+        )
+        .unwrap_err();
+        assert!(
+            configure.contains("Invalid MCP server handle"),
+            "{configure}"
+        );
+        let configure = server_op(&reg, "mcp.server.configure", json!({})).unwrap_err();
+        assert!(configure.contains("needs a string handle"), "{configure}");
+        // Nothing was stored by a refused call.
+        let request =
+            server_call_request("mcp.server.handle", &json!({"handle": handle}), &reg).unwrap();
+        assert_eq!(request["tools"], json!([]));
+        assert_eq!(request["prompts"], json!([]));
+    }
+
+    #[test]
+    fn the_server_handle_closes_through_handle_close() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = new_server(&reg, json!({}));
+        assert!(crate::ffi::handles::close_registered_handle(&reg, &handle).unwrap());
+        let error =
+            server_call_request("mcp.server.handle", &json!({"handle": handle}), &reg).unwrap_err();
+        assert!(error.contains("Invalid MCP server handle"), "{error}");
+        assert!(!crate::ffi::handles::close_registered_handle(&reg, &handle).unwrap());
     }
 }

@@ -595,20 +595,30 @@
           "scan_mode": {
             "type": "boolean",
             "default": false,
-            "description": "When true Rust never sends op \"query\": it sends op \"scan\" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query."
-          },
-          "connector_query": {
-            "type": "boolean",
-            "description": "Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'."
-          },
-          "connector_scan": {
-            "type": "boolean",
-            "description": "Host fact: the host connector implements scan. Required when the handle is opened in scan mode."
+            "description": "When true Rust never sends op \"query\": it sends op \"scan\" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does not implement query."
           },
           "workflow_adapter": {
             "type": "boolean",
             "default": false,
             "description": "When true the handle is a workflow step store served by op \"workflow_adapter\" requests instead of a persistence handle; the other options are ignored."
+          },
+          "connector_methods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "get",
+                "put",
+                "put_if",
+                "query",
+                "scan",
+                "delete",
+                "get_step_result",
+                "claim_workflow_step",
+                "save_step_result"
+              ]
+            },
+            "description": "Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked."
           }
         },
         "additionalProperties": false
@@ -1238,7 +1248,7 @@
           "approval_resume",
           "on_approval_required"
         ],
-        "description": "Every call carries the HTTP request's request_id. run {prompt} returns the agent result (any JSON); it asks for approval with a failure report of code approval_required and details {snapshot_id,reason,action} (the SDK's ApprovalRequired error) or the result {approval_required:{...}}; an approval with a missing, null or empty snapshot_id is answered 500. stream {prompt, ndjson} and events {topic} open a producer; then each stream_next {max_events: 1} answers {\"events\": [item], \"done\": bool} (the one Rust pull contract) (Rust asks for the next item only after the previous frame was written: the host buffers nothing), and stream_close {} is called once after an opened producer ended, failed or its client left. A failing stream_next ends the stream (agent stream or event feed) with Rust's error frame. approval_lookup {snapshot_id} and approval_resume {snapshot_id, approved, feedback} return the 200 body. on_approval_required {snapshot_id, reason, action, message} is an optional notification. Rust alone times the default handler deadline of run, approval_lookup and approval_resume (handler_deadline_ms, unless handler_timeout_ms is set): the host arms no timer; once it passes Rust abandons the call and answers 500 {\"error\":\"context deadline exceeded\"} (as it answers a handler that fails on its own after it). Rust abandons a running handler when its client leaves, when the deadline or the hard handler timeout is spent or when the server stops, and answers the request itself (503 cancelled, 500 context deadline exceeded, 504 handler_timeout).",
+        "description": "Every call carries the HTTP request's request_id. run {prompt} returns the agent result (any JSON); it asks for approval with a failure report of code approval_required and details {snapshot_id,reason,action} (the SDK's ApprovalRequired error) or the result {approval_required:{...}}; an approval with a missing, null or empty snapshot_id is answered 500. stream {prompt, ndjson} and events {topic} open a producer; then each stream_next {max_events: 1} answers {\"events\": [item], \"done\": bool} (the one Rust pull contract) (Rust asks for the next item only after the previous frame was written: the host buffers nothing), and stream_close {} is called once after an opened producer ended, failed or its client left. A failing stream_next ends the stream (agent stream or event feed) with Rust's error frame. approval_lookup {snapshot_id} and approval_resume {snapshot_id, approved, feedback} return the 200 body. on_approval_required {snapshot_id, reason, action, message, details} (details: the details object of the ApprovalRequired error the host raises, {kind: \"approval_required\", snapshot_id, reason, action}) is an optional notification. Rust alone times the default handler deadline of run, approval_lookup and approval_resume (handler_deadline_ms, unless handler_timeout_ms is set): the host arms no timer; once it passes Rust abandons the call and answers 500 {\"error\":\"context deadline exceeded\"} (as it answers a handler that fails on its own after it). Rust abandons a running handler when its client leaves, when the deadline or the hard handler timeout is spent or when the server stops, and answers the request itself (503 cancelled, 500 context deadline exceeded, 504 handler_timeout).",
         "reserved_names": {
           "__ish_cancel": {
             "description": "Called from another thread when Rust abandons the running handler of one request: the host cancels that request's handlers and producer. The result and status are ignored; Rust no longer waits for the abandoned call.",
@@ -1864,7 +1874,8 @@
           "method": "SaveStepResult",
           "result": "ack"
         }
-      }
+      },
+      "plan": "Operation storage.callback.plan: Rust names the connector method, positional arguments and result kind of each request, so a host holds no operation switch. Answer the callback with the method's JSON result untouched; a null scan or query answer is an empty list. This table is the same as the plan."
     },
     "host_subagent": {
       "request_schema": {
