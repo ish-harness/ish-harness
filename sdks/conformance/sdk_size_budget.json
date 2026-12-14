@@ -2,12 +2,12 @@
   "schema_version": 2,
   "unit": "non-blank non-comment, non-documentation lines of hand-written SDK source",
   "budget": {
-    "go": 150,
-    "csharp": 150,
-    "java": 150,
-    "python": 150,
-    "typescript": 150,
-    "rust": 150
+    "go": 0,
+    "csharp": 0,
+    "java": 0,
+    "python": 0,
+    "typescript": 0,
+    "rust": 0
   },
-  "note": "Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue lines (glue.json, as check_glue.py counts them)."
+  "note": "Every SDK is counted the same way and has none: the native-library loader and the raw FFI binding are generated too (HAND_WRITTEN_CAP is 0 in check_generated.py)."
 }

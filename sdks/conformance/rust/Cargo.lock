@@ -1230,6 +1230,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ish-harness"
+version = "0.1.6"
+dependencies = [
+ "ish-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "ish-models"
 version = "0.1.6"
 dependencies = [
@@ -1327,7 +1338,7 @@ version = "0.1.6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "ish-core",
+ "ish-harness",
  "parking_lot",
  "reqwest",
  "serde",

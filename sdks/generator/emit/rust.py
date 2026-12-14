@@ -477,3 +477,33 @@ def render_files(description: dict) -> dict[str, str]:
         "facades.rs": e.facades_rs(),
         "agent.rs": e.agent_rs(),
     }
+
+
+def dispatch_rs(description: dict) -> str:
+    """Conformance support: the typed client method of an operation, called from an operation name and a JSON payload."""
+    arms = []
+    for m in description["client_methods"]:
+        rq = m["request"] or "Json"
+        arms.append(f"        {json.dumps(m['op'])} => Some(from_value::<{rq}>(payload).and_then(|request| client.{ident(m['name'])}(request)).and_then(into_value)),\n")
+    return (BANNER + """#![allow(clippy::all)]
+//! Typed dispatch of the conformance runner: an operation name and a JSON payload become one call of the SDK's typed
+//! client method and its typed response again as JSON. Every request and response passes through the SDK's types.
+
+use ish_harness::*;
+use serde_json::Value;
+
+fn from_value<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, Error> {
+    serde_json::from_value(payload).map_err(|e| Error::new(Some("invalid_argument"), e.to_string()))
+}
+
+fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {
+    serde_json::to_value(response).map_err(|e| Error::new(None, e.to_string()))
+}
+
+/// The answer of the typed client method of `operation`; None when the SDK has no client method for it.
+pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<Value, Error>> {
+    match operation {
+""" + "".join(arms) + """        _ => None,
+    }
+}
+""")

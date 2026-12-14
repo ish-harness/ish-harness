@@ -3,7 +3,7 @@
 
 1. checked-in output differs from what the generator produces (generate.py --check);
 2. a source file next to generated code lacks the generated banner, i.e. someone put hand-written code there;
-3. an SDK's hand-written code exceeds HAND_WRITTEN_CAP counted lines. Hand-written code is the kernel PLUS every line of
+3. an SDK has any hand-written line (HAND_WRITTEN_CAP is 0). Hand-written code is the kernel PLUS every line of
    glue (hand-authored behaviour templates declared in glue.json, and the Python glue blocks): the same hard cap for every
    SDK, counted by the one rule of check_glue.py (non-blank lines that are not comments or documentation). The cap is a
    constant of this file, not a budget file: nothing raises it except a reviewed change here, and a banner alone does not
@@ -32,10 +32,9 @@ CS = ROOT / "sdks/csharp"
 TS = ROOT / "sdks/typescript/src"
 JAVA_GEN = ROOT / "sdks/java/src/main/java/io/github/ishharness"
 PY = ROOT / "sdks/python/src/ish"
-# One cap for every SDK kernel: the ABI call, callback sessions and the cancellation bridge (library lookup, loading and
-# the FFI signatures are generated). The Python and TypeScript kernels also run host handlers on their event loops
-# (asyncio, Node), which sets the cap; Go, C# and Java kernels are under 150.
-HAND_WRITTEN_CAP = 150
+# Zero for every SDK: the native-library loader and the raw FFI binding are generated too (from sdks/c/include/ish.h, the ABI
+# manifest and the runtime description), so no line of any SDK is hand-written.
+HAND_WRITTEN_CAP = 0
 KERNEL_CAP = HAND_WRITTEN_CAP  # the kernel alone can never exceed the cap either
 KERNELS = {
     "go": lambda: sorted(p for p in (GO / "internal" / "kernel").glob("*") if p.suffix in (".go", ".c", ".h")),

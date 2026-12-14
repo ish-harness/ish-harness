@@ -2,7 +2,7 @@
 """Cap and ratchet the amount of hand-written code each host SDK may contain.
 
 Every behaviour lives in Rust. The hard cap is HAND_WRITTEN_CAP (sdks/generator/check_generated.py, the same for every
-SDK, 150 counted lines); the budget file can only sit at or below it and ratchets down. Every SDK is counted the same
+SDK, 0 counted lines); the budget file can only sit at or below it and ratchets down. Every SDK is counted the same
 way: its hand-written kernel plus its declared glue
 (sdks/generator/glue.json, counted as sdks/generator/check_glue.py counts it), both by the one counting rule of
 check_glue.py (non-blank lines that are not comments or documentation). The check fails when a count exceeds the

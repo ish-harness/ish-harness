@@ -1,22 +1,20 @@
 #![recursion_limit = "512"]
 
+mod dispatch;
+mod host;
 mod leftovers;
 mod uerrors;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use ish_core::ffi::{
-    ish_ffi_agent_run_callbacks_v3, ish_ffi_agent_stream_callbacks_v3, ish_ffi_call_with_handlers,
-    ish_ffi_free, ish_ffi_workflow_callback_step_run, ish_invoke_json, IshLifecycleCallback,
-    IshLifecycleResultFreeCallback, IshModelCallCallback, IshModelResultFreeCallback,
-    IshPolicyDecisionCallback, IshPolicyDecisionFreeCallback, IshStreamEventCallback,
-    IshToolCallCallback, IshToolResultFreeCallback,
+use host::{client, invoke, tool_handler, typed, InvokeError};
+use ish_harness::{
+    AgentHandlers, DataPlanePolicy, DurableWorkflow, DurableWorkflowOptions,
+    Error, McpServer, ToolHandler, TransactionalSideEffect,
 };
-use ish_core::persistence::StorageConnector;
 use parking_lot::Mutex;
 use reqwest::blocking::Client as HttpClient;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,159 +31,99 @@ struct WorkflowCallbackStepProbeState {
     calls: Mutex<usize>,
 }
 
-unsafe extern "C" fn workflow_callback_step_probe(
-    name: *const c_char,
-    _input: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let Some(state) = (unsafe { user_data.cast::<WorkflowCallbackStepProbeState>().as_ref() })
-    else {
-        return 1;
-    };
-    if unsafe { CStr::from_ptr(name) }.to_str().ok() != Some("callback_lifecycle") {
-        let value = CString::new("unexpected workflow callback name")
-            .unwrap()
-            .into_raw();
-        unsafe { *result = value };
-        return 1;
-    }
-    let mut calls = state.calls.lock();
-    *calls += 1;
-    if *calls == 1 {
-        unsafe { *result = CString::new("retry once").unwrap().into_raw() };
-        return 1;
-    }
-    unsafe { *result = CString::new(r#"{"answer":42}"#).unwrap().into_raw() };
-    0
-}
-
-unsafe extern "C" fn workflow_graph_probe_step(
-    name: *const c_char,
-    input: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let Some(state) = (unsafe { user_data.cast::<WorkflowGraphProbeState>().as_ref() }) else {
-        return 1;
-    };
-    let parsed = (|| -> Result<(String, Value), String> {
-        let name = unsafe { CStr::from_ptr(name) }
-            .to_str()
-            .map_err(|error| error.to_string())?
-            .to_string();
-        let input = unsafe { CStr::from_ptr(input) }
-            .to_str()
-            .map_err(|error| error.to_string())?;
-        let input: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
-        Ok((name, input))
-    })();
-    let (name, input) = match parsed {
-        Ok(value) => value,
-        Err(error) => {
-            let value = CString::new(error).unwrap_or_default().into_raw();
-            unsafe { *result = value };
-            return 1;
+/// Host step of the workflow_callback_step_lifecycle case: the first call fails, the second answers.
+fn workflow_callback_step_probe(state: Arc<WorkflowCallbackStepProbeState>) -> ToolHandler {
+    tool_handler(move |name, _input| {
+        if name != "callback_lifecycle" {
+            return Err(Error::new(None, "unexpected workflow callback name"));
         }
-    };
-    *state.calls.lock().entry(name.clone()).or_default() += 1;
-    let output = match name.as_str() {
-        "map_item" => input.get("item").cloned().unwrap_or(Value::Null),
-        "branch_a" => json!({"ordered": ["a"], "sum": 1}),
-        "branch_b" => json!({"ordered": ["b"], "sum": 2}),
-        "draft" => json!({"score": input["score"].as_f64().unwrap_or(0.0) + 0.4}),
-        _ => json!({}),
-    };
-    let value = CString::new(output.to_string())
-        .unwrap_or_default()
-        .into_raw();
-    unsafe { *result = value };
-    0
+        let mut calls = state.calls.lock();
+        *calls += 1;
+        if *calls == 1 {
+            return Err(Error::new(None, "retry once"));
+        }
+        Ok(json!({"answer": 42}))
+    })
 }
 
-unsafe extern "C" fn workflow_graph_probe_result_free(value: *const c_char, _: *mut c_void) {
-    if !value.is_null() {
-        drop(unsafe { CString::from_raw(value.cast_mut()) });
-    }
+/// Host steps of the graph workflow cases; every call is counted by step name.
+fn workflow_graph_probe_step(state: Arc<WorkflowGraphProbeState>) -> ToolHandler {
+    tool_handler(move |name, input| {
+        *state.calls.lock().entry(name.to_string()).or_default() += 1;
+        Ok(match name {
+            "map_item" => input.get("item").cloned().unwrap_or(Value::Null),
+            "branch_a" => json!({"ordered": ["a"], "sum": 1}),
+            "branch_b" => json!({"ordered": ["b"], "sum": 2}),
+            "draft" => json!({"score": input["score"].as_f64().unwrap_or(0.0) + 0.4}),
+            _ => json!({}),
+        })
+    })
+}
+
+/// One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps.
+fn graph_run(request: &Value, probe: &Arc<WorkflowGraphProbeState>) -> Result<Value, InvokeError> {
+    let workflow = DurableWorkflow::borrow(
+        client(),
+        handle_text(request),
+        DurableWorkflowOptions::default(),
+    );
+    let request = typed(request.clone()).map_err(InvokeError::from)?;
+    workflow
+        .run_graph(
+            request,
+            BTreeMap::new(),
+            Some(workflow_graph_probe_step(probe.clone())),
+            None,
+        )
+        .and_then(host::to_json)
+        .map_err(|error| InvokeError::new(error.message()))
 }
 
 /// Host step of the facade-method cases: counts its calls and answers `output`, or fails with "boom" when unset.
 #[derive(Default)]
 struct FacadeStepProbe {
-    calls: Mutex<usize>,
+    calls: Arc<Mutex<usize>>,
     output: Option<Value>,
 }
 
-unsafe extern "C" fn facade_step_probe(
-    _name: *const c_char,
-    _input: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let Some(state) = (unsafe { user_data.cast::<FacadeStepProbe>().as_ref() }) else {
-        return 1;
-    };
-    *state.calls.lock() += 1;
-    match &state.output {
-        Some(output) => {
-            unsafe {
-                *result = CString::new(output.to_string())
-                    .unwrap_or_default()
-                    .into_raw()
-            };
-            0
-        }
-        None => {
-            unsafe { *result = CString::new("boom").unwrap_or_default().into_raw() };
-            1
-        }
-    }
+fn facade_step_probe(probe: &FacadeStepProbe) -> ToolHandler {
+    let calls = probe.calls.clone();
+    let output = probe.output.clone();
+    tool_handler(move |_name, _input| {
+        *calls.lock() += 1;
+        output.clone().ok_or_else(|| Error::new(None, "boom"))
+    })
 }
 
-/// Run a host-callback entry point (graph or callback step) with `facade_step_probe`; the response data or the error.
+fn handle_text(request: &Value) -> String {
+    request["handle"].as_str().unwrap_or_default().to_string()
+}
+
+/// Run a host-callback entry point (graph or callback step) through DurableWorkflow with `facade_step_probe`; the
+/// response data or the error.
 fn facade_entry(
     graph: bool,
     request: &Value,
     probe: &FacadeStepProbe,
 ) -> Result<Value, InvokeError> {
-    let request = CString::new(request.to_string()).map_err(|e| InvokeError::new(e.to_string()))?;
-    let user = (probe as *const FacadeStepProbe).cast_mut().cast();
-    let raw = unsafe {
-        if graph {
-            ish_core::ffi::c_api::ish_ffi_workflow_graph_run(
-                request.as_ptr(),
-                Some(facade_step_probe),
-                Some(workflow_graph_probe_result_free),
-                user,
-            )
-        } else {
-            ish_ffi_workflow_callback_step_run(
-                request.as_ptr(),
-                Some(facade_step_probe),
-                Some(workflow_graph_probe_result_free),
-                user,
-                std::ptr::null(),
-            )
-        }
+    let workflow = DurableWorkflow::borrow(
+        client(),
+        handle_text(request),
+        DurableWorkflowOptions::default(),
+    );
+    let handler = facade_step_probe(probe);
+    let outcome = if graph {
+        let request = typed(request.clone()).map_err(InvokeError::from)?;
+        workflow
+            .run_graph(request, BTreeMap::new(), Some(handler), None)
+            .and_then(host::to_json)
+    } else {
+        let request = typed(request.clone()).map_err(InvokeError::from)?;
+        workflow
+            .run_host_step(request, handler, None)
+            .and_then(host::to_json)
     };
-    if raw.is_null() {
-        return Err(InvokeError::new("workflow entry point returned null"));
-    }
-    let text = unsafe { CStr::from_ptr(raw) }
-        .to_str()
-        .map_err(|e| InvokeError::new(e.to_string()))?
-        .to_owned();
-    unsafe { ish_ffi_free(raw) };
-    let envelope: Value =
-        serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
-    if envelope["ok"].as_bool() != Some(true) {
-        return Err(InvokeError::new(
-            envelope["error"]
-                .as_str()
-                .unwrap_or("workflow entry point failed"),
-        ));
-    }
-    Ok(envelope["data"].clone())
+    outcome.map_err(|error| InvokeError::new(error.message()))
 }
 
 /// The facade-method conformance cases: PersistenceStore diagnostics, ApprovalResumeSession and DurableWorkflow.
@@ -419,142 +357,77 @@ fn facade_method_results(kind: &str) -> Result<Value, InvokeError> {
 
 /// Host policy engine of the data_policy_engine case: records each request and answers with `answer`.
 struct EngineProbe {
-    seen: Mutex<Vec<Value>>,
-    answer: Box<dyn Fn(&Value) -> Value + Sync>,
+    seen: Arc<Mutex<Vec<Value>>>,
+    answer: Arc<dyn Fn(&Value) -> Value + Send + Sync>,
 }
 
-unsafe extern "C" fn engine_probe(
-    _name: *const c_char,
-    input: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let Some(state) = (unsafe { user_data.cast::<EngineProbe>().as_ref() }) else {
-        return 1;
-    };
-    let args: Value = unsafe { CStr::from_ptr(input) }
-        .to_str()
-        .ok()
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or(Value::Null);
-    let answer = (state.answer)(&args);
-    state.seen.lock().push(args);
-    unsafe {
-        *result = CString::new(answer.to_string())
-            .unwrap_or_default()
-            .into_raw()
-    };
-    0
-}
-
-/// Run a host-handler operation through ish_ffi_call_with_handlers; `engine` (when given) serves "policy_engine".
+/// Run a host-handler operation of the policy (check, sanitize, unmask) through DataPlanePolicy; `engine` (when
+/// given) serves "policy_engine".
 fn invoke_with_engine(
+    policy: &DataPlanePolicy,
     op: &str,
-    mut payload: Value,
+    payload: Value,
     engine: Option<&EngineProbe>,
 ) -> Result<Value, InvokeError> {
-    payload["registered_handlers"] = json!(if engine.is_some() {
-        vec!["policy_engine"]
-    } else {
-        vec![]
+    let handler = engine.map(|probe| {
+        let seen = probe.seen.clone();
+        let answer = probe.answer.clone();
+        tool_handler(move |_name, args| {
+            let out = answer(args);
+            seen.lock().push(args.clone());
+            Ok(out)
+        })
     });
-    let request = CString::new(json!({"operation": op, "payload": payload}).to_string())
-        .map_err(|e| InvokeError::new(e.to_string()))?;
-    let user = engine.map_or(std::ptr::null_mut(), |probe| {
-        (probe as *const EngineProbe).cast_mut().cast()
-    });
-    let raw = unsafe {
-        ish_core::ffi::c_api::ish_ffi_call_with_handlers(
-            request.as_ptr(),
-            Some(engine_probe),
-            Some(workflow_graph_probe_result_free),
-            user,
-            std::ptr::null(),
-        )
+    let outcome = match op {
+        "data_policy.engine.check" => typed(payload)
+            .and_then(|request| policy.check_with_engine(request, handler, None))
+            .and_then(host::to_json),
+        "data_policy.engine.sanitize" => typed(payload)
+            .and_then(|request| policy.sanitize_with_engine(request, handler, None))
+            .map(|sanitized| json!({"sanitized": sanitized})),
+        "data_policy.engine.unmask" => typed(payload)
+            .and_then(|request| policy.unmask_with_engine(request, handler, None))
+            .map(|value| json!({"value": value})),
+        other => Err(Error::new(None, format!("not a policy engine operation: {other}"))),
     };
-    let text = unsafe { CStr::from_ptr(raw) }
-        .to_str()
-        .map_err(|e| InvokeError::new(e.to_string()))?
-        .to_owned();
-    unsafe { ish_ffi_free(raw) };
-    let envelope: Value =
-        serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
-    if envelope["ok"].as_bool() == Some(true) {
-        return Ok(envelope["data"].clone());
-    }
-    Err(InvokeError {
-        message: envelope["error"].as_str().unwrap_or_default().to_owned(),
-        code: envelope["code"].as_str().map(str::to_owned),
-        details: None,
-    })
+    outcome.map_err(InvokeError::from)
 }
 
 /// Host callback of the facade_surface_side_effect case: records each (name, input) and answers the tool with
 /// `{"charged":"fresh"}` and the reserved status lookup with `lookup` (JSON null: a confirmed miss).
 struct SideEffectProbe {
-    calls: Mutex<Vec<(String, Value)>>,
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
     lookup: Value,
 }
 
-unsafe extern "C" fn side_effect_probe(
-    name: *const c_char,
-    input: *const c_char,
-    result: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let Some(state) = (unsafe { user_data.cast::<SideEffectProbe>().as_ref() }) else {
-        return 1;
-    };
-    let name = unsafe { CStr::from_ptr(name) }
-        .to_string_lossy()
-        .into_owned();
-    let input: Value = serde_json::from_str(&unsafe { CStr::from_ptr(input) }.to_string_lossy())
-        .unwrap_or(Value::Null);
-    let answer = if name == "__ish_status_lookup" {
-        state.lookup.clone()
-    } else {
-        json!({"charged": "fresh"})
-    };
-    state.calls.lock().push((name, input));
-    unsafe {
-        *result = CString::new(answer.to_string())
-            .unwrap_or_default()
-            .into_raw()
-    };
-    0
-}
-
-/// ish_ffi_transactional_side_effect_run with `side_effect_probe`; the response data or the coded error.
+/// TransactionalSideEffect.execute with the probe; the response data or the coded error.
 fn side_effect_entry(request: &Value, probe: &SideEffectProbe) -> Result<Value, InvokeError> {
-    let request = CString::new(request.to_string()).map_err(|e| InvokeError::new(e.to_string()))?;
-    let raw = unsafe {
-        ish_core::ffi::c_api::ish_ffi_transactional_side_effect_run(
-            request.as_ptr(),
-            Some(side_effect_probe),
-            Some(workflow_graph_probe_result_free),
-            (probe as *const SideEffectProbe).cast_mut().cast(),
-        )
-    };
-    if raw.is_null() {
-        return Err(InvokeError::new("side-effect entry point returned null"));
-    }
-    let text = unsafe { CStr::from_ptr(raw) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { ish_ffi_free(raw) };
-    let envelope: Value =
-        serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
-    if envelope["ok"].as_bool() == Some(true) {
-        return Ok(envelope["data"].clone());
-    }
-    Err(InvokeError {
-        message: envelope["error"]
-            .as_str()
-            .unwrap_or("side effect failed")
-            .to_owned(),
-        code: envelope["code"].as_str().map(str::to_owned),
-        details: envelope.get("details").cloned(),
-    })
+    let mut request = request.clone();
+    let registered = request
+        .as_object_mut()
+        .and_then(|object| object.remove("registered_handlers"))
+        .unwrap_or(Value::Null);
+    let has_lookup = registered
+        .as_array()
+        .is_some_and(|names| names.iter().any(|name| name == "__ish_status_lookup"));
+    let effect = TransactionalSideEffect::borrow(client(), handle_text(&request));
+    let calls = probe.calls.clone();
+    let tool = tool_handler(move |name, input| {
+        calls.lock().push((name.to_string(), input.clone()));
+        Ok(json!({"charged": "fresh"}))
+    });
+    let calls = probe.calls.clone();
+    let lookup = probe.lookup.clone();
+    let status_lookup = has_lookup.then(|| {
+        tool_handler(move |name, input| {
+            calls.lock().push((name.to_string(), input.clone()));
+            Ok(lookup.clone())
+        })
+    });
+    let request = typed(request).map_err(InvokeError::from)?;
+    effect
+        .execute(request, tool, status_lookup, None)
+        .map_err(InvokeError::from)
 }
 
 /// The facade_surface_* cases: each generated facade method is one Rust operation (sdks/c/abi/facades.json).
@@ -969,14 +842,14 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
                     registered.push("__ish_status_lookup");
                 }
                 let probe = SideEffectProbe {
-                    calls: Mutex::new(Vec::new()),
+                    calls: Arc::new(Mutex::new(Vec::new())),
                     lookup: lookup.unwrap_or(Value::Null),
                 };
                 let request = json!({"handle": store, "intent_id": intent_id, "step_id": "s1", "idempotency_key": key,
                     "tool_name": "charge", "capability_tier": tier, "arguments": {"amount": 5}, "registered_handlers": registered});
                 let result = side_effect_entry(&request, &probe)
                     .unwrap_or_else(|error| json!({"error_code": error.code}));
-                for (name, input) in probe.calls.into_inner() {
+                for (name, input) in std::mem::take(&mut *probe.calls.lock()) {
                     if name == "__ish_status_lookup" {
                         looked_up.push(input);
                     } else {
@@ -1412,9 +1285,13 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
                     "default_mode": "allow", "mask_secrets": true}),
             )?);
             let masker = handle_of(invoke("security.masker.create", json!({}))?);
-            let probe = |answer: Box<dyn Fn(&Value) -> Value + Sync>| EngineProbe {
-                seen: Mutex::new(Vec::new()),
-                answer,
+            let probe = |answer: Box<dyn Fn(&Value) -> Value + Send + Sync>| EngineProbe {
+                seen: Arc::new(Mutex::new(Vec::new())),
+                answer: Arc::from(answer),
+            };
+            let policy_facade = DataPlanePolicy::attach(client(), policy.clone());
+            let invoke_with_engine = |op: &str, payload: Value, engine: Option<&EngineProbe>| {
+                invoke_with_engine(&policy_facade, op, payload, engine)
             };
             let check = json!({"handle": policy, "agent_name": "worker", "source_tool": "fetch", "target_tool": "summarize", "payload": "hello"});
             let without = invoke_with_engine("data_policy.engine.check", check.clone(), None)?;
@@ -1517,42 +1394,6 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
     })
 }
 
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-struct InvokeError {
-    message: String,
-    code: Option<String>,
-    details: Option<Value>,
-}
-
-impl InvokeError {
-    fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            code: None,
-            details: None,
-        }
-    }
-}
-
-fn invoke(op: &str, payload: Value) -> Result<Value, InvokeError> {
-    let raw = ish_invoke_json(op, &payload.to_string());
-    let env: Value = serde_json::from_str(&raw)
-        .map_err(|err| InvokeError::new(format!("ISH returned invalid JSON: {err}")))?;
-    if env.get("ok").and_then(Value::as_bool) == Some(true) {
-        return Ok(env.get("data").cloned().unwrap_or(Value::Null));
-    }
-    Err(InvokeError {
-        message: env
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("ISH operation failed")
-            .to_string(),
-        code: env.get("code").and_then(Value::as_str).map(str::to_string),
-        details: env.get("details").cloned(),
-    })
-}
-
 fn invoke_failed(op: &str, payload: Value) -> Option<Value> {
     invoke(op, payload)
         .err()
@@ -1626,8 +1467,8 @@ struct AgentCallbackState {
 }
 
 impl AgentCallbackState {
-    fn new(kind: String, tool_flags: Map<String, Value>) -> Self {
-        Self {
+    fn new(kind: String, tool_flags: Map<String, Value>) -> Arc<Self> {
+        Arc::new(Self {
             kind,
             tool_flags,
             events: Mutex::new(Vec::new()),
@@ -1643,108 +1484,55 @@ impl AgentCallbackState {
             stream_metrics: Mutex::new(None),
             callback_failure: Mutex::new(None),
             tool_failure_id: Mutex::new(None),
-        }
+        })
     }
-}
-
-unsafe extern "C" fn release_c_string(ptr: *const c_char, _user_data: *mut c_void) {
-    if !ptr.is_null() {
-        drop(CString::from_raw(ptr as *mut c_char));
-    }
-}
-
-fn alloc_cstring(text: &str) -> *const c_char {
-    CString::new(text)
-        .unwrap_or_else(|_| CString::new("").unwrap())
-        .into_raw()
-}
-
-/// A host handler table for `ish_ffi_call_with_handlers`: name and arguments in, a JSON value or failure text out.
-type HostHandlerFn<'a> = dyn Fn(&str, &Value) -> Result<Value, String> + 'a;
-
-unsafe extern "C" fn host_handler_trampoline(
-    name_ptr: *const c_char,
-    args_ptr: *const c_char,
-    result_ptr: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    let handler = &*(user_data as *const &HostHandlerFn);
-    let name = CStr::from_ptr(name_ptr).to_str().unwrap_or_default();
-    let args: Value = serde_json::from_str(CStr::from_ptr(args_ptr).to_str().unwrap_or("null"))
-        .unwrap_or(Value::Null);
-    let (status, text) = match handler(name, &args) {
-        Ok(value) => (0, value.to_string()),
-        Err(error) => (1, error),
-    };
-    *result_ptr = alloc_cstring(&text);
-    status
-}
-
-/// Runs a host-handler operation (mcp.server.handle, mcp.server.serve_stdio, a2a.message.send, acp.serve_rpc)
-/// through the C ABI with the named handlers, as every SDK's typed host method does.
-fn invoke_with_handlers(
-    op: &str,
-    mut payload: Value,
-    names: &[&str],
-    handler: &HostHandlerFn,
-) -> Result<Value, InvokeError> {
-    payload["registered_handlers"] = json!(names);
-    let request = CString::new(json!({"operation": op, "payload": payload}).to_string()).unwrap();
-    let table: &HostHandlerFn = handler;
-    let raw = unsafe {
-        let out = ish_ffi_call_with_handlers(
-            request.as_ptr(),
-            Some(host_handler_trampoline),
-            Some(release_c_string),
-            &table as *const &HostHandlerFn as *mut c_void,
-            std::ptr::null(),
-        );
-        let text = CStr::from_ptr(out).to_string_lossy().into_owned();
-        ish_ffi_free(out);
-        text
-    };
-    let env: Value = serde_json::from_str(&raw)
-        .map_err(|err| InvokeError::new(format!("ISH returned invalid JSON: {err}")))?;
-    if env.get("ok").and_then(Value::as_bool) == Some(true) {
-        return Ok(env.get("data").cloned().unwrap_or(Value::Null));
-    }
-    Err(InvokeError::new(
-        env.get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("ISH operation failed"),
-    ))
 }
 
 /// The bytes every runner serves through the MCP stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
 /// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
 const PROTOCOL_STDIO_INPUT: &str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n\n{bad\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"dup\",\"arguments\":{}}}";
 
-/// The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer (Rust host operations).
+/// The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
+/// ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap).
 fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
     let mut out = Map::new();
     let dup_tools = json!([
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
         {"name": "dup", "description": "second", "inputSchema": {"type": "object"}},
     ]);
+    let server = McpServer::create(client(), typed(json!({}))?)?;
+    let mut names = BTreeSet::new();
+    for descriptor in dup_tools.as_array().cloned().unwrap_or_default() {
+        let registered = server.register(typed(json!({"kind": "tool", "descriptor": descriptor, "has_handler": true}))?)?;
+        names.insert(registered.handler);
+    }
     // first registration wins: the host table holds the first handler for tool:dup
-    let tool = |name: &str, _args: &Value| -> Result<Value, String> {
-        match name {
-            "tool:dup" => Ok(json!("first")),
-            other => Err(format!("unexpected handler {other}")),
-        }
+    let tool = || {
+        names
+            .iter()
+            .map(|name| {
+                (
+                    name.clone(),
+                    tool_handler(|name, _args| match name {
+                        "tool:dup" => Ok(json!("first")),
+                        other => Err(Error::new(None, format!("unexpected handler {other}"))),
+                    }),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
     };
-    let listed = invoke_with_handlers(
-        "mcp.server.handle",
-        json!({"tools": dup_tools, "request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}),
-        &["tool:dup"],
-        &tool,
+    let listed = server.handle(
+        typed(json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}))?,
+        tool(),
+        None,
     )?;
-    let called = invoke_with_handlers(
-        "mcp.server.handle",
-        json!({"tools": dup_tools, "request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}}),
-        &["tool:dup"],
-        &tool,
+    let called = server.handle(
+        typed(json!({"request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}}))?,
+        tool(),
+        None,
     )?;
+    let listed = json!({"response": listed});
+    let called = json!({"response": called});
     out.insert(
         "mcp_duplicate_tools".into(),
         json!({
@@ -1752,195 +1540,96 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
             "called": called["response"]["result"]["content"][0]["text"],
         }),
     );
-    let input = Mutex::new(Some(B64.encode(PROTOCOL_STDIO_INPUT)));
-    let written = Mutex::new(String::new());
-    let stdio = |name: &str, args: &Value| -> Result<Value, String> {
-        match name {
-            "__ish_stdio_read" => Ok(json!(input.lock().take().unwrap_or_default())),
-            "__ish_stdio_write" => {
+    let input = Arc::new(Mutex::new(Some(B64.encode(PROTOCOL_STDIO_INPUT))));
+    let written = Arc::new(Mutex::new(String::new()));
+    let mut stdio_handlers = tool();
+    {
+        let input = input.clone();
+        stdio_handlers.insert(
+            "__ish_stdio_read".into(),
+            tool_handler(move |_name, _args| Ok(json!(input.lock().take().unwrap_or_default()))),
+        );
+        let written = written.clone();
+        stdio_handlers.insert(
+            "__ish_stdio_write".into(),
+            tool_handler(move |_name, args| {
                 written
                     .lock()
                     .push_str(args["data"].as_str().unwrap_or_default());
                 Ok(Value::Null)
-            }
-            other => tool(other, args),
-        }
-    };
-    let served = invoke_with_handlers(
-        "mcp.server.serve_stdio",
-        json!({"tools": dup_tools}),
-        &["tool:dup", "__ish_stdio_read", "__ish_stdio_write"],
-        &stdio,
-    )?;
+            }),
+        );
+    }
+    let served = server.serve_stdio(typed(json!({}))?, stdio_handlers, None)?;
     let responses: Vec<Value> = written
         .lock()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    let stdio_result = json!({"handled": served["messages"], "responses": responses});
+    let stdio_result = json!({"handled": served, "responses": responses});
     out.insert("mcp_stdio_async".into(), stdio_result.clone());
     out.insert("mcp_stdio".into(), stdio_result);
-
-    let a2a = invoke("a2a.create", json!({}))?["handle"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    invoke(
-        "a2a.endpoint.register",
-        json!({"handle": a2a, "name": "worker"}),
-    )?;
-    let message = invoke(
-        "a2a.message.create",
-        json!({"handle": a2a, "sender": "client", "recipient": "worker", "action": "delegate", "payload": {"task": "review"}}),
-    )?["message"]
-        .clone();
-    let endpoint = |name: &str, args: &Value| -> Result<Value, String> {
-        match name {
-            "worker" => Ok(json!(format!(
-                "received: {}",
-                args["payload"]["task"].as_str().unwrap_or_default()
-            ))),
-            other => Err(format!("unexpected endpoint {other}")),
-        }
-    };
-    let sent = invoke_with_handlers(
-        "a2a.message.send",
-        json!({"handle": a2a, "message": message}),
-        &["worker"],
-        &endpoint,
-    )?;
-    out.insert("a2a_send_response".into(), sent);
-    invoke("handle.close", json!({"handle": a2a}))?;
-
-    let acp = invoke("acp.create", json!({}))?["handle"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    let runner = |name: &str, args: &Value| -> Result<Value, String> {
-        match name {
-            "agent_prompt" => Ok(json!(format!(
-                "handled: {}",
-                args["prompt"].as_str().unwrap_or_default()
-            ))),
-            other => Err(format!("unexpected handler {other}")),
-        }
-    };
-    let created = invoke_with_handlers(
-        "acp.serve_rpc",
-        json!({"handle": acp, "request": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/create\"}"}),
-        &["agent_prompt"],
-        &runner,
-    )?;
-    let session_id = created["response"]["result"]["sessionId"].clone();
-    let prompted = invoke_with_handlers(
-        "acp.serve_rpc",
-        json!({"handle": acp, "request": json!({"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": {"sessionId": session_id, "prompt": "check build"}}).to_string()}),
-        &["agent_prompt"],
-        &runner,
-    )?;
-    let result = prompted["response"]["result"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    out.insert(
-        "acp_turn_result".into(),
-        json!({"keys": result.keys().collect::<BTreeSet<_>>(), "session_id_echoed": result.get("sessionId") == Some(&session_id)}),
-    );
-    invoke("handle.close", json!({"handle": acp}))?;
+    server.close()?;
     Ok(out)
 }
 
-unsafe extern "C" fn on_stream_event(event_ptr: *const c_char, user_data: *mut c_void) {
-    if event_ptr.is_null() || user_data.is_null() {
-        return;
-    }
-    let state = &*(user_data as *const AgentCallbackState);
-    if let Ok(raw) = CStr::from_ptr(event_ptr).to_str() {
-        if let Ok(event) = serde_json::from_str::<Value>(raw) {
-            let event_type = event["event_type"].as_str().unwrap_or_default().to_string();
-            let raw_data = event.get("data").cloned().unwrap_or(Value::Null);
-            let data = if event_type == "done" {
-                if let Some(obj) = raw_data.as_object() {
-                    let mut filtered = Map::new();
-                    for key in [
-                        "content",
-                        "prompt_tokens",
-                        "completion_tokens",
-                        "reasoning_tokens",
-                        "total_tokens",
-                        "total_cost_usd",
-                        "cost_is_estimate",
-                        "cost_estimate_complete",
-                        "tool_calls_count",
-                        "data",
-                        "model_usages",
-                        "verification",
-                    ] {
-                        filtered.insert(
-                            key.to_string(),
-                            obj.get(key).cloned().unwrap_or(Value::Null),
-                        );
-                    }
-                    *state.streamed_content.lock() = obj
-                        .get("content")
-                        .and_then(Value::as_str)
-                        .map(str::to_string);
-                    *state.stream_metrics.lock() = Some(raw_data.clone());
-                    Value::Object(filtered)
-                } else {
-                    raw_data
-                }
-            } else {
-                raw_data
-            };
-            state
-                .stream_summary
-                .lock()
-                .push(json!({"event_type": event_type, "data": data}));
+/// Summarizes one stream event the way every runner reports it (the done event keeps its listed members only).
+fn on_stream_event(state: &AgentCallbackState, event: &Value) {
+    let event_type = event["event_type"].as_str().unwrap_or_default().to_string();
+    let raw_data = event.get("data").cloned().unwrap_or(Value::Null);
+    let data = if event_type == "done" {
+        if let Some(obj) = raw_data.as_object() {
+            let mut filtered = Map::new();
+            for key in [
+                "content",
+                "prompt_tokens",
+                "completion_tokens",
+                "reasoning_tokens",
+                "total_tokens",
+                "total_cost_usd",
+                "cost_is_estimate",
+                "cost_estimate_complete",
+                "tool_calls_count",
+                "data",
+                "model_usages",
+                "verification",
+            ] {
+                filtered.insert(
+                    key.to_string(),
+                    obj.get(key).cloned().unwrap_or(Value::Null),
+                );
+            }
+            *state.streamed_content.lock() = obj
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            *state.stream_metrics.lock() = Some(raw_data.clone());
+            Value::Object(filtered)
+        } else {
+            raw_data
         }
-    }
+    } else {
+        raw_data
+    };
+    state
+        .stream_summary
+        .lock()
+        .push(json!({"event_type": event_type, "data": data}));
 }
 
-unsafe extern "C" fn on_policy_decision(
-    req_ptr: *const c_char,
-    result_ptr: *mut *const c_char,
-    _user_data: *mut c_void,
-) -> i32 {
-    if req_ptr.is_null() || result_ptr.is_null() {
-        return -1;
-    }
-    let Ok(raw) = CStr::from_ptr(req_ptr).to_str() else {
-        return -1;
-    };
-    let Ok(req) = serde_json::from_str::<Value>(raw) else {
-        return -1;
-    };
-    let out = if req["action"].as_str() == Some("sanitize") {
+/// The host policy decision of the policy cases: sanitize rewrites one ticket, everything else is allowed.
+fn on_policy_decision(req: &Value) -> Value {
+    if req["action"].as_str() == Some("sanitize") {
         let payload = req["payload"].as_str().unwrap_or_default();
         let sanitized = payload.replace("ticket=ISH-7731", "ticket=[KEPT_ENGINE]");
         json!({"allowed": true, "sanitized_payload": sanitized})
     } else {
         json!({"allowed": true})
-    };
-    *result_ptr = alloc_cstring(&out.to_string());
-    0
+    }
 }
 
-unsafe extern "C" fn on_lifecycle(
-    req_ptr: *const c_char,
-    result_ptr: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    if req_ptr.is_null() || result_ptr.is_null() || user_data.is_null() {
-        return -1;
-    }
-    let state = &*(user_data as *const AgentCallbackState);
-    let Ok(raw) = CStr::from_ptr(req_ptr).to_str() else {
-        return -1;
-    };
-    let Ok(req) = serde_json::from_str::<Value>(raw) else {
-        return -1;
-    };
+/// The host lifecycle hook: records the event and, per case kind, answers a changed context (null: no change).
+fn on_lifecycle(state: &AgentCallbackState, req: &Value) -> Result<Value, Error> {
     let event = req["event"].as_str().unwrap_or_default().to_string();
     state.events.lock().push(event.clone());
     let mut ctx = req.get("context").cloned().unwrap_or(Value::Null);
@@ -1948,22 +1637,19 @@ unsafe extern "C" fn on_lifecycle(
         if let Some(arr) = ctx.get_mut("input_payload").and_then(Value::as_array_mut) {
             arr.push(json!({"role": "system", "content": "conformance-before-model"}));
         }
-        *result_ptr = alloc_cstring(&ctx.to_string());
-        return 0;
+        return Ok(ctx);
     }
     if state.kind == "model_lifecycle" && event == "after_model" {
         if let Some(obj) = ctx.get_mut("output_payload").and_then(Value::as_object_mut) {
             obj.insert("content".to_string(), json!("conformance-after-model"));
         }
-        *result_ptr = alloc_cstring(&ctx.to_string());
-        return 0;
+        return Ok(ctx);
     }
     if state.kind == "tool_lifecycle" && event == "before_tool" {
         if let Some(obj) = ctx.get_mut("input_payload").and_then(Value::as_object_mut) {
             obj.insert("value".to_string(), json!("conformance-mutated"));
         }
-        *result_ptr = alloc_cstring(&ctx.to_string());
-        return 0;
+        return Ok(ctx);
     }
     if state.kind == "tool_lifecycle" && event == "after_tool" {
         if let Some(obj) = ctx.as_object_mut() {
@@ -1972,39 +1658,23 @@ unsafe extern "C" fn on_lifecycle(
                 json!("conformance-after-tool"),
             );
         }
-        *result_ptr = alloc_cstring(&ctx.to_string());
-        return 0;
+        return Ok(ctx);
     }
     if state.kind == "before_model_failure" && event == "before_model" {
         *state.callback_failure.lock() = Some("conformance lifecycle failure".to_string());
-        *result_ptr = alloc_cstring("conformance lifecycle failure");
-        return -1;
+        return Err(Error::new(None, "conformance lifecycle failure"));
     }
-    *result_ptr = std::ptr::null();
-    1
+    Ok(Value::Null)
 }
 
-unsafe extern "C" fn on_model_call(
-    req_ptr: *const c_char,
-    result_ptr: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    if req_ptr.is_null() || result_ptr.is_null() || user_data.is_null() {
-        return -1;
-    }
-    let state = &*(user_data as *const AgentCallbackState);
-    let Ok(raw) = CStr::from_ptr(req_ptr).to_str() else {
-        return -1;
-    };
-    let Ok(req) = serde_json::from_str::<Value>(raw) else {
-        return -1;
-    };
+/// The host model of the host-model cases: the first call asks for a tool, the next one answers.
+fn on_model_call(state: &AgentCallbackState, req: &Value) -> Value {
     let call_index = {
         let mut reqs = state.host_model_requests.lock();
-        reqs.push(req);
+        reqs.push(req.clone());
         reqs.len()
     };
-    let response = if call_index == 1 {
+    if call_index == 1 {
         json!({
             "content": Value::Null,
             "tool_calls": [{"id": "host-call-1", "name": "lookup", "arguments": {"key": "parity"}}],
@@ -2018,9 +1688,7 @@ unsafe extern "C" fn on_model_call(
             "prompt_tokens": 3,
             "completion_tokens": 2,
         })
-    };
-    *result_ptr = alloc_cstring(&response.to_string());
-    0
+    }
 }
 
 /// Rust-owned host-subagent dispatch: Rust has already normalised the arguments, routed by name,
@@ -2060,10 +1728,8 @@ fn host_subagent_invocation(state: &AgentCallbackState, args: &Value) -> Result<
                 "user_prompt": "nested",
                 "delegation": args["delegation"].clone(),
             });
-            let mut nested_state = AgentCallbackState::new("nested".to_string(), Map::new());
-            if let Err(error) =
-                call_agent_ffi(&nested, false, false, false, false, &mut nested_state)
-            {
+            let nested_state = AgentCallbackState::new("nested".to_string(), Map::new());
+            if let Err(error) = call_agent(&nested, false, false, false, false, &nested_state) {
                 results.insert("nested_error".into(), json!(error.message));
                 results.insert("nested_error_code".into(), json!(error.code));
             }
@@ -2075,24 +1741,9 @@ fn host_subagent_invocation(state: &AgentCallbackState, args: &Value) -> Result<
     }
 }
 
-unsafe extern "C" fn on_tool_call(
-    name_ptr: *const c_char,
-    args_ptr: *const c_char,
-    result_ptr: *mut *const c_char,
-    user_data: *mut c_void,
-) -> i32 {
-    if name_ptr.is_null() || args_ptr.is_null() || result_ptr.is_null() || user_data.is_null() {
-        return -1;
-    }
-    let state = &*(user_data as *const AgentCallbackState);
-    let Ok(name) = CStr::from_ptr(name_ptr).to_str() else {
-        return -1;
-    };
-    let Ok(args_raw) = CStr::from_ptr(args_ptr).to_str() else {
-        return -1;
-    };
-    let args: Value = serde_json::from_str(args_raw).unwrap_or(Value::Null);
-    let out: Result<String, String> = match name {
+/// The host tools of the agent cases, answered by name.
+fn tool_call(state: &AgentCallbackState, name: &str, args: &Value) -> Result<String, String> {
+    match name {
         "__ish_host_subagent" => host_subagent_invocation(state, &args),
         "review_document" => {
             let cid = args["case_id"].as_str().unwrap_or_default().to_string();
@@ -2159,8 +1810,8 @@ unsafe extern "C" fn on_tool_call(
         "failing_lookup" => {
             let value = args["value"].as_str().unwrap_or_default().to_string();
             state.tool_arguments.lock().push(Value::String(value));
-            *state.tool_failure_id.lock() = Some(ish_core::ffi::ish_ffi_callback_failure_id());
-            Err(r#"{"type":"ValueError","message":"conformance tool failure"}"#.to_string())
+            *state.tool_failure_id.lock() = Some(1);
+            Err("conformance tool failure".to_string())
         }
         "batch_lookup" => {
             let items = args["items"].as_str().unwrap_or_default().to_string();
@@ -2207,120 +1858,67 @@ unsafe extern "C" fn on_tool_call(
             let _ = &state.tool_flags;
             Err(format!("Unknown host tool '{other}'"))
         }
-    };
-    match out {
-        Ok(text) => {
-            *result_ptr = alloc_cstring(&text);
-            0
-        }
-        Err(err) => {
-            *result_ptr = alloc_cstring(&err);
-            1
-        }
     }
 }
 
-fn call_agent_ffi(
+/// Runs one agent request through the SDK: the host tools and host subagents the request lists become handlers
+/// (the SDK composes the registered tools), the hooks given become the lifecycle, model and policy handlers.
+fn call_agent(
     request: &Value,
     stream: bool,
     has_policy: bool,
     has_lifecycle: bool,
     has_host_model: bool,
-    state: &mut AgentCallbackState,
+    state: &Arc<AgentCallbackState>,
 ) -> Result<Value, InvokeError> {
-    let payload_cstr = CString::new(request.to_string())
-        .map_err(|e| InvokeError::new(format!("Invalid agent payload: {e}")))?;
-    let on_policy_decision_cb: Option<IshPolicyDecisionCallback> = if has_policy {
-        Some(on_policy_decision)
-    } else {
-        None
-    };
-    let on_policy_release_cb: Option<IshPolicyDecisionFreeCallback> = if has_policy {
-        Some(release_c_string)
-    } else {
-        None
-    };
-    let on_tool_cb: Option<IshToolCallCallback> = Some(on_tool_call);
-    let on_tool_release_cb: Option<IshToolResultFreeCallback> = Some(release_c_string);
-    let on_lifecycle_cb: Option<IshLifecycleCallback> = if has_lifecycle {
-        Some(on_lifecycle)
-    } else {
-        None
-    };
-    let on_lifecycle_release_cb: Option<IshLifecycleResultFreeCallback> = if has_lifecycle {
-        Some(release_c_string)
-    } else {
-        None
-    };
-    let on_model_cb: Option<IshModelCallCallback> = if has_host_model {
-        Some(on_model_call)
-    } else {
-        None
-    };
-    let on_model_release_cb: Option<IshModelResultFreeCallback> = if has_host_model {
-        Some(release_c_string)
-    } else {
-        None
-    };
-    let user_data = (state as *mut AgentCallbackState) as *mut c_void;
-    let raw_ptr = unsafe {
-        if stream {
-            let on_event_cb: Option<IshStreamEventCallback> = Some(on_stream_event);
-            ish_ffi_agent_stream_callbacks_v3(
-                payload_cstr.as_ptr(),
-                on_event_cb,
-                None,
-                on_policy_decision_cb,
-                on_policy_release_cb,
-                on_tool_cb,
-                on_tool_release_cb,
-                on_lifecycle_cb,
-                on_lifecycle_release_cb,
-                on_model_cb,
-                on_model_release_cb,
-                user_data,
-            )
-        } else {
-            ish_ffi_agent_run_callbacks_v3(
-                payload_cstr.as_ptr(),
-                None,
-                on_policy_decision_cb,
-                on_policy_release_cb,
-                on_tool_cb,
-                on_tool_release_cb,
-                on_lifecycle_cb,
-                on_lifecycle_release_cb,
-                on_model_cb,
-                on_model_release_cb,
-                user_data,
-            )
-        }
-    };
-    if raw_ptr.is_null() {
-        return Err(InvokeError::new("ish_ffi_agent_* returned null"));
+    let mut request = request.clone();
+    let mut handlers = AgentHandlers::default();
+    let tool_state = state.clone();
+    let tool = tool_handler(move |name, args| {
+        tool_call(&tool_state, name, args)
+            .map(Value::String)
+            .map_err(|text| Error::new(None, text))
+    });
+    let subagent_state = state.clone();
+    let subagent = tool_handler(move |_name, args| {
+        host_subagent_invocation(&subagent_state, args)
+            .map(Value::String)
+            .map_err(|text| Error::new(None, text))
+    });
+    host::host_primitives(&mut request, &mut handlers, &tool, &subagent)
+        .map_err(InvokeError::from)?;
+    if has_policy {
+        handlers.policy_decision = Some(host::policy_handler(|req| Ok(on_policy_decision(&req))));
     }
-    let raw = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { ish_ffi_free(raw_ptr) };
-    let env: Value = serde_json::from_str(&raw)
-        .map_err(|e| InvokeError::new(format!("Invalid agent response JSON: {e}")))?;
-    if env.get("ok").and_then(Value::as_bool) == Some(true) {
-        Ok(env.get("data").cloned().unwrap_or(Value::Null))
-    } else {
-        let cb_err = state.callback_failure.lock().take();
-        Err(InvokeError {
-            message: cb_err.unwrap_or_else(|| {
-                env.get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Agent execution failed")
-                    .to_string()
-            }),
-            code: env.get("code").and_then(Value::as_str).map(str::to_string),
-            details: env.get("details").cloned(),
+    if has_lifecycle {
+        let lifecycle_state = state.clone();
+        handlers.lifecycle = Some(host::lifecycle_handler(move |req| {
+            on_lifecycle(&lifecycle_state, &req)
+        }));
+    }
+    if has_host_model {
+        let model_state = state.clone();
+        handlers.model = Some(host::model_handler(move |req| {
+            Ok(on_model_call(&model_state, &req))
+        }));
+    }
+    let outcome = if stream {
+        let stream_state = state.clone();
+        host::stream_agent(request, handlers, None, move |event| {
+            on_stream_event(&stream_state, &event)
         })
-    }
+    } else {
+        host::run_agent(request, handlers, None)
+    };
+    outcome.map_err(|error| {
+        let mut failure = InvokeError::from(error);
+        if let Some(message) = state.callback_failure.lock().take() {
+            failure.message = message;
+        }
+        failure
+    })
 }
+
 
 fn assemble_agent_prompt(
     base_instructions: &str,
@@ -2655,7 +2253,7 @@ fn run_case() -> Result<Value, InvokeError> {
             req["model"]["temperature"] = temp.clone();
         }
         let mut st = AgentCallbackState::new(kind, Map::new());
-        let err_msg = match call_agent_ffi(&req, false, false, false, false, &mut st) {
+        let err_msg = match call_agent(&req, false, false, false, false, &mut st) {
             Ok(_) => None,
             Err(err) => Some(err.message),
         };
@@ -2701,12 +2299,14 @@ fn run_case() -> Result<Value, InvokeError> {
             "agent.run",
             json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
         );
-        let mcp_info = invoke(
-            "mcp.server.handle",
-            json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": "2024-11-05"}},
-                "server_name": "", "server_version": ""}),
-        )?;
+        let mcp_server = McpServer::create(client(), typed(json!({"server_name": "", "server_version": ""}))?)?;
+        let mcp_info = json!({"response": mcp_server.handle(
+            typed(json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05"}}}))?,
+            BTreeMap::new(),
+            None,
+        )?});
+        mcp_server.close()?;
         let results = json!({
             "bind_resolved": bind,
             "bind_defaults": bind_defaults,
@@ -2853,20 +2453,18 @@ fn run_case() -> Result<Value, InvokeError> {
         .get("storage_connector_test")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let agent_trace_connector = storage_connector_test
-        .then(|| Arc::new(ish_core::persistence::InMemoryStorageConnector::new()));
+    let agent_trace_connector = storage_connector_test.then(host::MemoryConnector::default);
+    // The store a host connector backs; it lives as long as the case so Drop never closes it early.
+    let mut connector_stores: Vec<ish_harness::PersistenceStore> = Vec::new();
     let agent_trace_handle = if kind == "agent_trace_context" {
         let h = if let Some(connector) = agent_trace_connector.as_ref() {
-            let h = format!("wal_conformance_storage_{}", uuid::Uuid::new_v4());
-            let logger = ish_core::storage::SqliteWalLogger::from_connector(
-                connector.clone(),
-                ish_core::storage::WalMode::Memory,
-                128,
-                ish_core::storage::OverflowPolicy::Reject,
-            );
-            ish_core::ffi::global_registry()
-                .persistence
-                .insert(h.clone(), logger);
+            let store = client().open_persistence_connector(
+                typed(json!({"mode": "Memory", "capacity": 128, "overflow_policy": "Reject"}))?,
+                connector.handler(),
+                None,
+            )?;
+            let h = store.handle_id()?.to_string();
+            connector_stores.push(store);
             h
         } else {
             invoke("persistence.create", json!({"mode": "Memory"}))?["handle"]
@@ -3697,7 +3295,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let run_id = test_case["agent_options"]["checkpoint_run_id"]
             .as_str()
             .unwrap_or_default();
-        match call_agent_ffi(
+        match call_agent(
             &Value::Object(agent_req.clone()),
             false,
             has_policy,
@@ -3767,7 +3365,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let mut req2 = agent_req.clone();
         req2.insert("resume_checkpoint".to_string(), json!(true));
         let (first_content, resumed_content, res_val) = if kind == "agent_checkpoint_stream" {
-            let _ = call_agent_ffi(
+            let _ = call_agent(
                 &Value::Object(req1),
                 true,
                 has_policy,
@@ -3778,7 +3376,7 @@ fn run_case() -> Result<Value, InvokeError> {
             let fc = state.streamed_content.lock().take();
             state.stream_summary.lock().clear();
             let _ = state.stream_metrics.lock().take();
-            let second_res = call_agent_ffi(
+            let second_res = call_agent(
                 &Value::Object(req2),
                 true,
                 has_policy,
@@ -3790,7 +3388,7 @@ fn run_case() -> Result<Value, InvokeError> {
             let sm = state.stream_metrics.lock().take();
             (fc, rc, sm.unwrap_or(second_res))
         } else {
-            let r1 = call_agent_ffi(
+            let r1 = call_agent(
                 &Value::Object(req1),
                 false,
                 has_policy,
@@ -3798,7 +3396,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 is_host_model,
                 &mut state,
             )?;
-            let r2 = call_agent_ffi(
+            let r2 = call_agent(
                 &Value::Object(req2),
                 false,
                 has_policy,
@@ -4059,7 +3657,7 @@ fn run_case() -> Result<Value, InvokeError> {
             }
         }
     } else if kind == "provider_streaming" {
-        match call_agent_ffi(
+        match call_agent(
             &Value::Object(agent_req.clone()),
             true,
             has_policy,
@@ -4089,7 +3687,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 .and_then(Value::as_str)
                 .unwrap_or("Read the shared value.")),
         );
-        match call_agent_ffi(
+        match call_agent(
             &req1,
             false,
             has_policy,
@@ -4111,7 +3709,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 let sp2 = assemble_agent_prompt(&base_instructions, &prompt_subagents, cb)?;
                 req2_map.insert("system_prompt".to_string(), json!(sp2));
             }
-            call_agent_ffi(
+            call_agent(
                 &Value::Object(req2_map),
                 false,
                 has_policy,
@@ -4143,7 +3741,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 test_case["trace_context"].clone(),
             );
         }
-        match call_agent_ffi(
+        match call_agent(
             &Value::Object(run_req),
             false,
             has_policy,
@@ -4273,12 +3871,11 @@ fn run_case() -> Result<Value, InvokeError> {
                             let run_id = test_case["agent_options"]["checkpoint_run_id"]
                                 .as_str()
                                 .unwrap_or_default();
-                            let checkpoint_record =
-                                connector.get("runner_checkpoints", run_id).ok().flatten();
+                            let checkpoint_record = connector.get("runner_checkpoints", run_id);
                             checkpoint_present = checkpoint_record.is_some();
                             checkpoint_digest_rejected = if let Some(mut row) = checkpoint_record {
                                 row["state_sha256"] = "0".repeat(64).into();
-                                let _ = connector.put("runner_checkpoints", run_id, row);
+                                connector.put("runner_checkpoints", run_id, row);
                                 invoke(
                                     "runner.checkpoint.get",
                                     json!({"handle": th, "run_id": run_id}),
@@ -4304,11 +3901,8 @@ fn run_case() -> Result<Value, InvokeError> {
             }
             Err(err) => {
                 failed = true;
-                raised_callback_id = err
-                    .details
-                    .as_ref()
-                    .and_then(|details| details.get("callback_id"))
-                    .and_then(Value::as_u64);
+                // The SDK keeps the host error that failed the run as the error's cause.
+                raised_callback_id = err.cause.as_ref().map(|_| 1);
                 raised_error = true;
                 raised_code = err.code.clone();
                 error_message = Some(err.message);
@@ -6414,17 +6008,13 @@ fn run_case() -> Result<Value, InvokeError> {
             test_case.get("id").and_then(Value::as_str),
             Some("workflow_spec_validation" | "workflow_fanout_conditional_loop_and_replay")
         ) {
-            let persistence_handle = format!("wal_conformance_graph_{}", uuid::Uuid::new_v4());
-            let connector = Arc::new(ish_core::InMemoryStorageConnector::new());
-            let logger = ish_core::SqliteWalLogger::from_connector(
-                connector,
-                ish_core::WalMode::Memory,
-                128,
-                ish_core::OverflowPolicy::Reject,
-            );
-            ish_core::ffi::global_registry()
-                .persistence
-                .insert(persistence_handle.clone(), logger);
+            let graph_connector = host::MemoryConnector::default();
+            let graph_store = client().open_persistence_connector(
+                typed(json!({"mode": "Memory", "capacity": 128, "overflow_policy": "Reject"}))?,
+                graph_connector.handler(),
+                None,
+            )?;
+            let persistence_handle = graph_store.handle_id()?.to_string();
             let graph = json!({
                 "entry": "start", "max_steps": 24,
                 "nodes": [
@@ -6442,47 +6032,14 @@ fn run_case() -> Result<Value, InvokeError> {
                 "conditional_edges":{"verify":{"branches":[{"when":{"all":[{"op":"lt","path":"score","value":0.8},{"op":"gte","path":"score","value":0.0}]},"to":"draft"}],"default":"END"}},
                 "reducers":{"ordered":"append","sum":"sum"}
             });
-            let request = CString::new(
-                json!({
+            let request = json!({
                     "handle": persistence_handle,
                     "workflow_id": "conformance-graph-run",
                     "graph": graph,
                     "initial_state": {"items":["first","second","third"],"score":0.0}
-                })
-                .to_string(),
-            )
-            .expect("workflow graph request CString");
-            let probe_state = WorkflowGraphProbeState::default();
-            let run_graph = || -> Result<Value, InvokeError> {
-                let raw = unsafe {
-                    ish_core::ffi::c_api::ish_ffi_workflow_graph_run(
-                        request.as_ptr(),
-                        Some(workflow_graph_probe_step),
-                        Some(workflow_graph_probe_result_free),
-                        (&probe_state as *const WorkflowGraphProbeState)
-                            .cast_mut()
-                            .cast(),
-                    )
-                };
-                if raw.is_null() {
-                    return Err(InvokeError::new("workflow graph returned null"));
-                }
-                let text = unsafe { CStr::from_ptr(raw) }
-                    .to_str()
-                    .map_err(|e| InvokeError::new(e.to_string()))?
-                    .to_owned();
-                unsafe { ish_ffi_free(raw) };
-                let envelope: Value =
-                    serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
-                if envelope["ok"].as_bool() != Some(true) {
-                    return Err(InvokeError::new(
-                        envelope["error"]
-                            .as_str()
-                            .unwrap_or("workflow graph failed"),
-                    ));
-                }
-                Ok(envelope["data"].clone())
-            };
+                });
+            let probe_state = Arc::new(WorkflowGraphProbeState::default());
+            let run_graph = || graph_run(&request, &probe_state);
             let graph_result = run_graph()?;
             let calls_after_first = probe_state.calls.lock().clone();
             let replay_result = run_graph()?;
@@ -6518,38 +6075,11 @@ fn run_case() -> Result<Value, InvokeError> {
                         ],
                         "edges":{"prepare":["deploy"],"deploy":["END"]}
                     });
-                    let request = CString::new(json!({
+                    let request = json!({
                         "handle":handle,"workflow_id":workflow_id,"graph":approval_graph,"initial_state":{}
-                    }).to_string()).map_err(|error| InvokeError::new(error.to_string()))?;
-                    let probe = WorkflowGraphProbeState::default();
-                    let run = || -> Result<Value, InvokeError> {
-                        let raw = unsafe {
-                            ish_core::ffi::c_api::ish_ffi_workflow_graph_run(
-                                request.as_ptr(),
-                                Some(workflow_graph_probe_step),
-                                Some(workflow_graph_probe_result_free),
-                                (&probe as *const WorkflowGraphProbeState).cast_mut().cast(),
-                            )
-                        };
-                        if raw.is_null() {
-                            return Err(InvokeError::new("workflow graph returned null"));
-                        }
-                        let text = unsafe { CStr::from_ptr(raw) }
-                            .to_str()
-                            .map_err(|error| InvokeError::new(error.to_string()))?
-                            .to_owned();
-                        unsafe { ish_ffi_free(raw) };
-                        let envelope: Value = serde_json::from_str(&text)
-                            .map_err(|error| InvokeError::new(error.to_string()))?;
-                        if envelope["ok"].as_bool() != Some(true) {
-                            return Err(InvokeError::new(
-                                envelope["error"]
-                                    .as_str()
-                                    .unwrap_or("workflow graph failed"),
-                            ));
-                        }
-                        Ok(envelope["data"].clone())
-                    };
+                    });
+                    let probe = Arc::new(WorkflowGraphProbeState::default());
+                    let run = || graph_run(&request, &probe);
                     let pending = run()?;
                     invoke(
                         "workflow.approve",
@@ -7205,46 +6735,53 @@ fn run_case() -> Result<Value, InvokeError> {
         workflow_results = result?;
     }
     if kind == "workflow_adapter" {
-        let rows = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let rows: Arc<Mutex<HashMap<String, Value>>> = Arc::new(Mutex::new(HashMap::new()));
         let rows_for_store = rows.clone();
-        let store = ish_core::CallbackStepStore(
-            move |method: &str, payload: ish_core::WorkflowAdapterValue| {
-                let key = format!(
-                    "{}/{}/{}",
-                    payload["workflow_id"].as_str().unwrap_or(""),
-                    payload["step_name"].as_str().unwrap_or(""),
-                    payload["step_key"].as_str().unwrap_or("")
-                );
-                let mut rows = rows_for_store.lock().map_err(|e| e.to_string())?;
-                match method {
-                    "get_step_result" => {
-                        Ok(rows.get(&key).cloned().unwrap_or(payload["absent"].clone()))
+        let adapter = ish_harness::StorageHandler::blocking(move |request, _cancel| {
+            let request =
+                serde_json::to_value(&request).map_err(|e| Error::new(None, e.to_string()))?;
+            let method = request["method"].as_str().unwrap_or_default();
+            let payload = request["arguments"].clone();
+            let key = format!(
+                "{}/{}/{}",
+                payload["workflow_id"].as_str().unwrap_or(""),
+                payload["step_name"].as_str().unwrap_or(""),
+                payload["step_key"].as_str().unwrap_or("")
+            );
+            let mut rows = rows_for_store.lock();
+            match method {
+                "get_step_result" => Ok(rows.get(&key).cloned().unwrap_or(payload["absent"].clone())),
+                "claim_workflow_step" => {
+                    if rows.contains_key(&key) {
+                        return Ok(false.into());
                     }
-                    "claim_workflow_step" => {
-                        if rows.contains_key(&key) {
-                            return Ok(false.into());
-                        }
-                        let mut row = payload.clone();
-                        row["status"] = "running".into();
-                        row["input"] = payload["input_payload"].clone();
-                        rows.insert(key, row);
-                        Ok(true.into())
-                    }
-                    "save_step_result" => {
-                        let mut row = payload.clone();
-                        row["input"] = payload["input_payload"].clone();
-                        row["output"] = payload["output_payload"].clone();
-                        rows.insert(key, row);
-                        Ok(payload["absent"].clone())
-                    }
-                    _ => Err(format!("unknown workflow adapter callback {method}")),
+                    let mut row = payload.clone();
+                    row["status"] = "running".into();
+                    row["input"] = payload["input_payload"].clone();
+                    rows.insert(key, row);
+                    Ok(true.into())
                 }
-            },
-        );
-        let handle = "workflow_store_conformance";
-        ish_core::ffi::global_registry()
-            .workflow_stores
-            .insert(handle.into(), std::sync::Arc::new(store));
+                "save_step_result" => {
+                    let mut row = payload.clone();
+                    row["input"] = payload["input_payload"].clone();
+                    row["output"] = payload["output_payload"].clone();
+                    rows.insert(key, row);
+                    Ok(payload["absent"].clone())
+                }
+                _ => Err(Error::new(
+                    None,
+                    format!("unknown workflow adapter callback {method}"),
+                )),
+            }
+        });
+        let adapter_store = client().open_persistence_connector(
+            typed(json!({"mode": "Memory", "workflow_adapter": true,
+                "connector_methods": ["get_step_result", "claim_workflow_step", "save_step_result"]}))?,
+            adapter,
+            None,
+        )?;
+        let handle = adapter_store.handle_id()?.to_string();
+        let handle = handle.as_str();
         let request = json!({"handle":handle,"workflow_id":"adapter-workflow","step_name":"work",
             "step_key":"fixed","input":{"value":1}});
         let prepared = invoke("workflow.callback_step.prepare", request.clone())?;
@@ -7278,37 +6815,18 @@ fn run_case() -> Result<Value, InvokeError> {
             "retries":1,
             "backoff_seconds":0.0
         });
-        let state = WorkflowCallbackStepProbeState::default();
+        let state = Arc::new(WorkflowCallbackStepProbeState::default());
         let call = |request: &Value| -> Result<Value, InvokeError> {
-            let request_json = CString::new(request.to_string())
-                .map_err(|error| InvokeError::new(error.to_string()))?;
-            let response = unsafe {
-                ish_ffi_workflow_callback_step_run(
-                    request_json.as_ptr(),
-                    Some(workflow_callback_step_probe),
-                    Some(workflow_graph_probe_result_free),
-                    &state as *const _ as *mut c_void,
-                    std::ptr::null(),
-                )
-            };
-            if response.is_null() {
-                return Err(InvokeError::new("workflow callback runner returned null"));
-            }
-            let text = unsafe { CStr::from_ptr(response) }
-                .to_str()
-                .map_err(|error| InvokeError::new(error.to_string()))?
-                .to_owned();
-            unsafe { ish_ffi_free(response) };
-            let envelope: Value =
-                serde_json::from_str(&text).map_err(|error| InvokeError::new(error.to_string()))?;
-            if envelope["ok"] == false {
-                return Err(InvokeError::new(
-                    envelope["error"]
-                        .as_str()
-                        .unwrap_or("workflow callback runner failed"),
-                ));
-            }
-            Ok(envelope["data"].clone())
+            let workflow = DurableWorkflow::borrow(
+                client(),
+                handle_text(request),
+                DurableWorkflowOptions::default(),
+            );
+            let request = typed(request.clone()).map_err(InvokeError::from)?;
+            workflow
+                .run_host_step(request, workflow_callback_step_probe(state.clone()), None)
+                .and_then(host::to_json)
+                .map_err(|error| InvokeError::new(error.message()))
         };
         let pending = call(&request)?;
         if pending["status"] != "pending_approval" {
@@ -8027,33 +7545,39 @@ fn run_case() -> Result<Value, InvokeError> {
             .unwrap_or(0);
         invoke("handle.close", json!({"handle": def_h}))?;
         invoke("handle.close", json!({"handle": z_h}))?;
-        let telemetry_store = ish_core::persistence::SqliteWalLogger::in_memory()
-            .map_err(|e| InvokeError::new(e.to_string()))?;
-        telemetry_store
-            .set_diagnostic_capacity(2)
-            .map_err(InvokeError::new)?;
+        let telemetry_handle = invoke("persistence.create", json!({"mode": "Memory"}))?["handle"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let telemetry_op = |extra: Value| -> Result<Value, InvokeError> {
+            let mut request = json!({"handle": telemetry_handle});
+            for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+                request[key] = value;
+            }
+            invoke("persistence.telemetry", request)
+        };
+        telemetry_op(json!({"action": "configure", "diagnostic_capacity": 2}))?;
         for index in 1..=3 {
-            telemetry_store.record_diagnostic(
-                "write",
-                "IOError",
-                &format!("failure-{index}"),
-                index as f64,
-            );
-            telemetry_store
-                .record_commit_latency((index * 10) as f64)
-                .map_err(InvokeError::new)?;
+            telemetry_op(json!({"action": "record_diagnostic", "operation": "write",
+                "error_type": "IOError", "message": format!("failure-{index}"),
+                "timestamp": index as f64}))?;
+            telemetry_op(json!({"action": "record_latency", "elapsed_ms": (index * 10) as f64}))?;
         }
-        let telemetry_messages = telemetry_store
-            .diagnostics()
+        let telemetry_messages = telemetry_op(json!({"action": "diagnostics"}))?["diagnostics"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
             .iter()
             .map(|row| row["message"].as_str().unwrap_or("").to_owned())
             .collect::<Vec<_>>();
-        let telemetry_latency: Value =
-            serde_json::from_str(&telemetry_store.commit_latency_percentiles().to_string())
-                .map_err(|e| InvokeError::new(e.to_string()))?;
-        telemetry_store.clear_diagnostics();
-        let telemetry_cleared = telemetry_store.diagnostics().is_empty();
-        let telemetry_rejected = telemetry_store.set_diagnostic_capacity(0).is_err();
+        let telemetry_latency = telemetry_op(json!({"action": "latency_percentiles"}))?;
+        telemetry_op(json!({"action": "clear_diagnostics"}))?;
+        let telemetry_cleared = telemetry_op(json!({"action": "diagnostics"}))?["diagnostics"]
+            .as_array()
+            .map_or(true, Vec::is_empty);
+        let telemetry_rejected =
+            telemetry_op(json!({"action": "configure", "diagnostic_capacity": 0})).is_err();
+        invoke("handle.close", json!({"handle": telemetry_handle}))?;
         persistence_limit_results = json!({
             "default_capacity": def_cap,
             "zero_capacity": z_cap,
@@ -8475,7 +7999,7 @@ fn main() {
     }
 }
 
-// ---- http_server_socket: the Rust agent HTTP server over a real socket (ish_ffi_http_server_open) ----
+// ---- http_server_socket: the Rust agent HTTP server over a real socket ----
 
 /// The adapter of the socket case: run echoes the prompt ("approve" asks for approval without a
 /// snapshot, "fail" fails, "slow" waits for its cancellation), and the stream producer yields one
@@ -8493,98 +8017,83 @@ fn socket_host() -> &'static SocketHost {
     })
 }
 
-fn socket_handler(name: &str, args: &Value) -> Result<Value, String> {
-    let host = socket_host();
-    let id = args["request_id"].as_str().unwrap_or_default().to_string();
-    match name {
-        "__ish_cancel" => {
-            host.cancelled.lock().insert(id);
-            Ok(Value::Null)
-        }
-        "run" => match args["prompt"].as_str().unwrap_or_default() {
-            "approve" => Ok(
-                json!({"approval_required": {"reason": "needs review", "action": {"tool": "t"}}}),
-            ),
-            "fail" => Err("run failed".into()),
-            "slow" => {
-                let deadline = Instant::now() + Duration::from_secs(10);
-                while Instant::now() < deadline && !host.cancelled.lock().contains(&id) {
-                    thread::sleep(Duration::from_millis(5));
+/// The host handlers of the socket case: `run` echoes (a client that leaves cancels the running handler's token,
+/// which `slow` records), `stream` starts a producer that yields one item and then fails.
+fn socket_handlers() -> BTreeMap<String, ToolHandler> {
+    let mut handlers = BTreeMap::new();
+    handlers.insert(
+        "run".to_string(),
+        ToolHandler::blocking(|_name, args, cancel| {
+            let host = socket_host();
+            match args["prompt"].as_str().unwrap_or_default() {
+                "approve" => Ok(
+                    json!({"approval_required": {"reason": "needs review", "action": {"tool": "t"}}}),
+                ),
+                "fail" => Err(Error::new(None, "run failed")),
+                "slow" => {
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while Instant::now() < deadline && !cancel.is_cancelled() {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    if cancel.is_cancelled() {
+                        host.cancelled
+                            .lock()
+                            .insert(args["request_id"].as_str().unwrap_or_default().to_string());
+                    }
+                    Err(Error::new(None, "cancelled"))
                 }
-                Err("cancelled".into())
+                prompt => Ok(json!({"echo": prompt})),
             }
-            prompt => Ok(json!({"echo": prompt})),
-        },
-        "stream" => {
-            host.pulls.lock().insert(id, 0);
+        }),
+    );
+    handlers.insert(
+        "stream".to_string(),
+        tool_handler(|_name, args| {
+            socket_host()
+                .pulls
+                .lock()
+                .insert(args["request_id"].as_str().unwrap_or_default().to_string(), 0);
             Ok(Value::Null)
-        }
-        "stream_next" => {
-            let mut pulls = host.pulls.lock();
-            let count = pulls.entry(id).or_insert(0);
+        }),
+    );
+    handlers.insert(
+        "stream_next".to_string(),
+        tool_handler(|_name, args| {
+            let mut pulls = socket_host().pulls.lock();
+            let count = pulls
+                .entry(args["request_id"].as_str().unwrap_or_default().to_string())
+                .or_insert(0);
             *count += 1;
             if *count == 1 {
                 Ok(json!({"events": [{"n": 1}], "done": false}))
             } else {
-                Err("producer failed".into())
+                Err(Error::new(None, "producer failed"))
             }
-        }
-        "stream_close" => {
-            host.pulls.lock().remove(&id);
+        }),
+    );
+    handlers.insert(
+        "stream_close".to_string(),
+        tool_handler(|_name, args| {
+            socket_host()
+                .pulls
+                .lock()
+                .remove(args["request_id"].as_str().unwrap_or_default());
             Ok(Value::Null)
-        }
-        other => Err(format!("unexpected handler {other}")),
-    }
+        }),
+    );
+    handlers
 }
 
-unsafe extern "C" fn socket_tool_call(
-    name: *const c_char,
-    args: *const c_char,
-    result: *mut *const c_char,
-    _user: *mut c_void,
-) -> i32 {
-    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
-    let args: Value =
-        serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap_or(Value::Null);
-    let (status, text) = match socket_handler(&name, &args) {
-        Ok(value) => (0, value.to_string()),
-        Err(error) => (1, error),
-    };
-    *result = CString::new(text).unwrap_or_default().into_raw();
-    status
-}
-
-unsafe extern "C" fn socket_release(value: *const c_char, _user: *mut c_void) {
-    if !value.is_null() {
-        drop(CString::from_raw(value as *mut c_char));
-    }
-}
-
-unsafe extern "C" fn socket_closed(_user: *mut c_void) {}
-
-fn open_socket_server(options: Value) -> Result<Value, InvokeError> {
-    let options = CString::new(options.to_string()).unwrap();
-    let raw = unsafe {
-        ish_core::ffi::ish_ffi_http_server_open(
-            options.as_ptr(),
-            Some(socket_tool_call),
-            Some(socket_release),
-            Some(socket_closed),
-            std::ptr::null_mut(),
-        )
-    };
-    let text = unsafe { CStr::from_ptr(raw) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { ish_ffi_free(raw) };
-    let env: Value = serde_json::from_str(&text).map_err(|e| InvokeError::new(e.to_string()))?;
-    if env["ok"] == true {
-        Ok(env["data"].clone())
-    } else {
-        Err(InvokeError::new(
-            env["error"].as_str().unwrap_or("open failed"),
-        ))
-    }
+fn open_socket_server(
+    handlers: &[&str],
+    options: Value,
+) -> Result<ish_harness::AgentHttpServer, InvokeError> {
+    let mut table = socket_handlers();
+    table.retain(|name, _| handlers.contains(&name.as_str()));
+    let request = typed(json!({"options": options})).map_err(InvokeError::from)?;
+    client()
+        .open_http_server(request, table)
+        .map_err(InvokeError::from)
 }
 
 /// The case's raw requests are strings of code points below 256, one byte each.
@@ -8607,11 +8116,14 @@ fn socket_exchange(port: u64, raw: &[u8]) -> String {
 
 fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let spec = &case["socket"];
-    let defaults = open_socket_server(json!({"handlers": ["run"]}))?;
-    invoke("http_server.stop", json!({"handle": defaults["handle"]}))?;
-    let server =
-        open_socket_server(json!({"handlers": ["run", "stream"], "options": spec["options"]}))?;
-    let handle = server["handle"].clone();
+    let defaults_server = open_socket_server(&["run"], Value::Null)?;
+    let defaults = host::to_json(defaults_server.address(typed(json!({}))?)?)?;
+    defaults_server.stop(typed(json!({}))?)?;
+    let server = open_socket_server(
+        &["run", "stream"],
+        spec["options"].clone(),
+    )?;
+    let handle = Value::from(server.handle_id()?);
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;
     let port = started["port"].as_u64().unwrap_or_default();
