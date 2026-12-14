@@ -867,9 +867,10 @@ def prepare_managed_runners(sdks):
 
 
 def normalize_for_cross_sdk_comparison(value):
-    """Ignore per-process identifiers in secret markers during semantic comparison."""
+    """Ignore per-process identifiers (secret markers, the ephemeral port of each SDK's own mock server) during semantic comparison."""
     if isinstance(value, str):
-        return re.sub(r"\[SECRET:[0-9a-fA-F]+\]", "[SECRET:<id>]", value)
+        value = re.sub(r"\[SECRET:[0-9a-fA-F]+\]", "[SECRET:<id>]", value)
+        return re.sub(r"\b127\.0\.0\.1:\d+", "127.0.0.1:<port>", value)
     if isinstance(value, list):
         return [normalize_for_cross_sdk_comparison(item) for item in value]
     if isinstance(value, dict):
@@ -2034,6 +2035,9 @@ def main():
         for sdk in sdks:
             if sdk not in case_sdks(case["id"]):
                 continue
+            if case.get("fresh_storage_per_sdk") and case.get("storage_path") and Path(case["storage_path"]).exists():
+                # Durable stores the case opens (SQLite files) start empty in every SDK instead of carrying the previous SDK's rows.
+                shutil.rmtree(case["storage_path"])
             try:
                 results[sdk] = run_one(sdk, case)
                 print(f"PASS {case['id']} {sdk}", flush=True)

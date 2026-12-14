@@ -940,22 +940,44 @@ function sequence_field(value, path) {
   return found;
 }
 
+/** An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo` ("done: <prompt>") or
+ * fail (`fail`); the later steps address it by its handle. */
+function open_sequence_fleet(spec) {
+  const handlers = {};
+  for (const [name, behaviour] of Object.entries(as_object(at(spec, "handlers")) ?? {})) {
+    handlers[name] = behaviour === "echo"
+      ? tool_handler((_name, args) => `done: ${str(at(args, "prompt"))}`)
+      : tool_handler(() => { throw new Error("subagent failed"); });
+  }
+  const fleet = client().openAsyncFleet({}, handlers);
+  return [fleet, { handle: fleet.handleId() }];
+}
+
 /** Calls each operation_sequence step through the SDK and records its answer. `expect_error` true records the error
  * message; a string records `error_contains` when the message contains it. `fields` records only those dotted paths;
- * `record: false` keeps a step for later `$ref`s. */
-function run_operation_sequence(test_case) {
+ * `record: false` keeps a step for later `$ref`s. Steps are awaited (a fleet's host subagents run on this thread). An `open_async_fleet` step opens a fleet over host subagents (see
+ * open_sequence_fleet) and answers its handle. */
+async function run_operation_sequence(test_case) {
   const steps = as_array(at(test_case, "operation_sequence"));
   if (steps === null) return null;
   const results = {};
   const recorded = {};
+  const opened = [];
   for (const step of steps) {
     const key = str(at(step, "key"));
+    if (at(step, "open_async_fleet") !== null) {
+      const [fleet, answer] = open_sequence_fleet(at(step, "open_async_fleet"));
+      opened.push(fleet);
+      results[key] = answer;
+      if (at(step, "record") !== false) recorded[key] = clone(answer);
+      continue;
+    }
     const operation = str(at(step, "operation"));
     const payload = sequence_ref(at(step, "payload") ?? {}, results, test_case);
     const raw_expect = at(step, "expect_error");
     const expect = raw_expect === null || raw_expect === false ? null : raw_expect;
     let value;
-    const outcome = attempt(() => invoke(operation, payload));
+    const outcome = await attempt_async(() => invoke_async(operation, payload));
     if (outcome.ok && expect === null) {
       value = outcome.value ?? null;
     } else if (outcome.ok) {
@@ -982,6 +1004,7 @@ function run_operation_sequence(test_case) {
     }
     results[key] = value;
   }
+  for (const fleet of opened) fleet.close();
   return recorded;
 }
 
@@ -6005,7 +6028,7 @@ async function run_case() {
     var total_cost_usd = metric_member("total_cost_usd", 0);
     var trace_id = as_object(result) && result.trace_id !== undefined ? result.trace_id : null;
     var verification = metric_member("verification", null);
-    var operation_sequence_results = run_operation_sequence(test_case);
+    var operation_sequence_results = await run_operation_sequence(test_case);
     var abi = invoke("abi.schema", {});
     var events_out = [...state.events];
 

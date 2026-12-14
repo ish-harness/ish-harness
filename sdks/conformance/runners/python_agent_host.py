@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ish import IshError, McpServer, McpServerCreateRequest, McpServerHandleRequest, McpServerRegisterRequest
-from ish import McpServerServeStdioRequest, AgentHandlers
+from ish import McpServerServeStdioRequest, AgentHandlers, AsyncJobsOpenFleetRequest
 
 import python_host
 from python_host import InvokeError, client, invoke, tool_handler, typed
@@ -678,10 +678,26 @@ def sequence_field(value: Any, path: str) -> Any:
     return found
 
 
+def open_sequence_fleet(spec: Any) -> Any:
+    """An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo` ("done: <prompt>") or
+    fail (`fail`); the later steps address it by its handle."""
+    handlers = {}
+    for name, behaviour in (_get(spec, "handlers") or {}).items():
+        if behaviour == "echo":
+            handlers[name] = tool_handler(lambda _name, args: f"done: {_str(_get(args, 'prompt'))}")
+        else:
+            def failing(_name: str, _args: Any) -> Any:
+                raise RuntimeError("subagent failed")
+            handlers[name] = tool_handler(failing)
+    fleet = client().open_async_fleet(AsyncJobsOpenFleetRequest(), handlers)
+    return fleet, {"handle": fleet.handle_id()}
+
+
 def run_operation_sequence(test_case: Any) -> Any:
     """Calls each operation_sequence step through the ABI and records its answer. `expect_error`
     true records the error message; a string records `error_contains` when the message contains
-    it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s."""
+    it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s.
+    An `open_async_fleet` step opens a fleet over host subagents (see open_sequence_fleet) and answers its handle."""
     # python_probes ports uerrors.rs (error_type) and imports this module, so it is imported here, at call time.
     from python_probes import error_type
 
@@ -690,8 +706,16 @@ def run_operation_sequence(test_case: Any) -> Any:
         return None
     results: dict = {}
     recorded: dict = {}
+    opened: list = []
     for step in steps:
         key = _str(_get(step, "key"))
+        if step.get("open_async_fleet") is not None:
+            fleet, answer = open_sequence_fleet(step["open_async_fleet"])
+            opened.append(fleet)
+            results[key] = answer
+            if step.get("record") is not False:
+                recorded[key] = answer
+            continue
         operation = _str(_get(step, "operation"))
         payload = sequence_ref(step.get("payload", {}), results, test_case)
         expect = step.get("expect_error")
@@ -722,4 +746,6 @@ def run_operation_sequence(test_case: Any) -> Any:
                 shown = value
             recorded[key] = shown
         results[key] = value
+    for fleet in opened:
+        fleet.close()
     return recorded

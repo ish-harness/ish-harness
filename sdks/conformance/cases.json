@@ -13787,6 +13787,3590 @@
           }
         }
       }
+    },
+    {
+      "id": "a2a_endpoint_routing_and_acp_serve_rpc_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust owns the A2A router and the ACP JSON-RPC server, the same in every SDK: a2a.message.route and a2a.message.send both deliver to a registered recipient and report unknown_recipient for a recipient that was unregistered (a2a.endpoint.unregister reports whether it removed one; the refused message stays in the history), a2a.clear empties the history, and acp.serve_rpc answers initialize and session/create requests without a host handler.",
+      "operation_sequence": [
+        {
+          "key": "router",
+          "operation": "a2a.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "register_worker",
+          "operation": "a2a.endpoint.register",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "name": "worker"
+          }
+        },
+        {
+          "key": "register_helper",
+          "operation": "a2a.endpoint.register",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "name": "helper"
+          }
+        },
+        {
+          "key": "worker_message",
+          "operation": "a2a.message.create",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "sender": "client",
+            "recipient": "worker",
+            "action": "delegate",
+            "payload": {
+              "task": "review"
+            },
+            "correlation_id": "corr-1"
+          },
+          "fields": [
+            "message.sender",
+            "message.recipient",
+            "message.action",
+            "message.payload",
+            "message.correlation_id"
+          ]
+        },
+        {
+          "key": "route_to_worker",
+          "operation": "a2a.message.route",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "message": "$ref:worker_message.message"
+          }
+        },
+        {
+          "key": "unregister_worker",
+          "operation": "a2a.endpoint.unregister",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "name": "worker"
+          }
+        },
+        {
+          "key": "unregister_worker_again",
+          "operation": "a2a.endpoint.unregister",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "name": "worker"
+          }
+        },
+        {
+          "key": "route_after_unregister",
+          "operation": "a2a.message.route",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "message": "$ref:worker_message.message"
+          }
+        },
+        {
+          "key": "send_after_unregister",
+          "operation": "a2a.message.send",
+          "payload": {
+            "handle": "$ref:router.handle",
+            "message": "$ref:worker_message.message",
+            "registered_handlers": []
+          }
+        },
+        {
+          "key": "history_before_clear",
+          "operation": "a2a.history",
+          "payload": {
+            "handle": "$ref:router.handle"
+          },
+          "fields": [
+            "messages.0.recipient",
+            "messages.0.correlation_id",
+            "messages.1"
+          ]
+        },
+        {
+          "key": "clear",
+          "operation": "a2a.clear",
+          "payload": {
+            "handle": "$ref:router.handle"
+          }
+        },
+        {
+          "key": "history_after_clear",
+          "operation": "a2a.history",
+          "payload": {
+            "handle": "$ref:router.handle"
+          }
+        },
+        {
+          "key": "acp",
+          "operation": "acp.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "acp_initialize",
+          "operation": "acp.serve_rpc",
+          "payload": {
+            "handle": "$ref:acp.handle",
+            "request": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\"}",
+            "registered_handlers": [
+              "agent_prompt"
+            ]
+          }
+        },
+        {
+          "key": "acp_session_create",
+          "operation": "acp.serve_rpc",
+          "payload": {
+            "handle": "$ref:acp.handle",
+            "request": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/create\"}",
+            "registered_handlers": [
+              "agent_prompt"
+            ]
+          },
+          "fields": [
+            "response.id",
+            "response.jsonrpc"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "register_worker": {
+            "registered": true
+          },
+          "register_helper": {
+            "registered": true
+          },
+          "worker_message": {
+            "message.sender": "client",
+            "message.recipient": "worker",
+            "message.action": "delegate",
+            "message.payload": {
+              "task": "review"
+            },
+            "message.correlation_id": "corr-1"
+          },
+          "route_to_worker": {
+            "status": "dispatched"
+          },
+          "unregister_worker": {
+            "removed": true
+          },
+          "unregister_worker_again": {
+            "removed": false
+          },
+          "route_after_unregister": {
+            "error": "A2A Router: Recipient agent 'worker' not found.",
+            "status": "unknown_recipient"
+          },
+          "send_after_unregister": {
+            "error": "A2A Router: Recipient agent 'worker' not found.",
+            "status": "unknown_recipient"
+          },
+          "history_before_clear": {
+            "messages.0.recipient": "worker",
+            "messages.0.correlation_id": "corr-1",
+            "messages.1": null
+          },
+          "clear": {
+            "cleared": true
+          },
+          "history_after_clear": {
+            "messages": []
+          },
+          "acp_initialize": {
+            "response": {
+              "id": 3,
+              "jsonrpc": "2.0",
+              "result": {
+                "capabilities": {
+                  "sessions": true,
+                  "streaming": true
+                },
+                "protocolVersion": "0.1.0",
+                "serverInfo": {
+                  "name": "ish-acp",
+                  "version": "0.1.0"
+                }
+              }
+            }
+          },
+          "acp_session_create": {
+            "response.id": 4,
+            "response.jsonrpc": "2.0"
+          }
+        }
+      }
+    },
+    {
+      "id": "agent_request_layering_and_stream_demand_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust merges agent request layers (later layers win, null layers are skipped) and keeps the demand of an agent stream: agent.stream.demand reports what was requested and what is pending, and agent.stream.event refuses a stream that has no current event (nothing was pulled yet), the same in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "layered",
+          "operation": "agent.request.layer",
+          "payload": {
+            "layers": [
+              {
+                "model": "layer-one",
+                "max_turns": 3
+              },
+              null,
+              {
+                "max_turns": 5,
+                "user_prompt": "hello"
+              }
+            ]
+          }
+        },
+        {
+          "key": "stream",
+          "operation": "agent.stream.open",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "demand_two",
+          "operation": "agent.stream.demand",
+          "payload": {
+            "stream": "$ref:stream.stream",
+            "n": 2
+          }
+        },
+        {
+          "key": "demand_three_more",
+          "operation": "agent.stream.demand",
+          "payload": {
+            "stream": "$ref:stream.stream",
+            "n": 3
+          }
+        },
+        {
+          "key": "no_current_event",
+          "operation": "agent.stream.event",
+          "payload": {
+            "stream": "$ref:stream.stream"
+          },
+          "expect_error": "the stream has no current event"
+        },
+        {
+          "key": "close_stream",
+          "operation": "agent.stream.close",
+          "payload": {
+            "stream": "$ref:stream.stream"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "layered": {
+            "request": {
+              "max_turns": 5,
+              "model": "layer-one",
+              "user_prompt": "hello"
+            }
+          },
+          "demand_two": {
+            "pending": 2,
+            "requested": 2
+          },
+          "demand_three_more": {
+            "pending": 5,
+            "requested": 3
+          },
+          "no_current_event": {
+            "error_contains": "the stream has no current event",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "close_stream": {
+            "closed": true
+          }
+        }
+      }
+    },
+    {
+      "id": "async_jobs_lifecycle_and_leased_claim_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust owns the async subagent job store and its leased claims, the same in every SDK: a job is updated with guidance, cancelled, completed or failed by id; a worker claims the oldest running job with a lease (one claim at a time), renews it and completes it; a claimed update or an expired-lease write releases or refuses the claim; claimed fail and cancel finish a job, and a write with a finished claim is refused. Claims need the durable store, so the store is file-backed.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "jobs",
+          "operation": "async_jobs.create",
+          "payload": {
+            "db_path": "$case:storage_path/jobs.db"
+          },
+          "record": false
+        },
+        {
+          "key": "launch_cancelled",
+          "operation": "async_jobs.launch",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "subagent_name": "worker",
+            "prompt": "first"
+          },
+          "record": false
+        },
+        {
+          "key": "update",
+          "operation": "async_jobs.update",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:launch_cancelled.job.job_id",
+            "message": "focus"
+          },
+          "fields": [
+            "job.status",
+            "job.prompt"
+          ]
+        },
+        {
+          "key": "cancel",
+          "operation": "async_jobs.cancel",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:launch_cancelled.job.job_id"
+          },
+          "fields": [
+            "job.status",
+            "job.result"
+          ]
+        },
+        {
+          "key": "launch_completed",
+          "operation": "async_jobs.launch",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "subagent_name": "worker",
+            "prompt": "second"
+          },
+          "record": false
+        },
+        {
+          "key": "complete",
+          "operation": "async_jobs.complete",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:launch_completed.job.job_id",
+            "result": "done"
+          },
+          "fields": [
+            "job.status",
+            "job.result",
+            "job.error"
+          ]
+        },
+        {
+          "key": "launch_failed",
+          "operation": "async_jobs.launch",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "subagent_name": "worker",
+            "prompt": "third"
+          },
+          "record": false
+        },
+        {
+          "key": "fail",
+          "operation": "async_jobs.fail",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:launch_failed.job.job_id",
+            "error": "boom"
+          },
+          "fields": [
+            "job.status",
+            "job.result",
+            "job.error"
+          ]
+        },
+        {
+          "key": "launch_claimed",
+          "operation": "async_jobs.launch",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "subagent_name": "worker",
+            "prompt": "fourth"
+          },
+          "record": false
+        },
+        {
+          "key": "claim",
+          "operation": "async_jobs.claim",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "worker_id": "w1",
+            "lease_seconds": 30
+          },
+          "fields": [
+            "job.status",
+            "job.prompt",
+            "job.claim.attempt",
+            "job.claim.worker_id"
+          ]
+        },
+        {
+          "key": "claim_while_claimed",
+          "operation": "async_jobs.claim",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "worker_id": "w2",
+            "lease_seconds": 30
+          }
+        },
+        {
+          "key": "renew",
+          "operation": "async_jobs.renew",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:claim.job.job_id",
+            "worker_id": "w1",
+            "claim_token": "$ref:claim.job.claim.token",
+            "lease_seconds": 60
+          },
+          "fields": [
+            "job.status",
+            "job.claim.attempt",
+            "job.claim.worker_id"
+          ]
+        },
+        {
+          "key": "complete_claimed",
+          "operation": "async_jobs.complete_claimed",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:claim.job.job_id",
+            "worker_id": "w1",
+            "claim_token": "$ref:claim.job.claim.token",
+            "result": "claimed done"
+          },
+          "fields": [
+            "job.status",
+            "job.result"
+          ]
+        },
+        {
+          "key": "complete_claimed_again",
+          "operation": "async_jobs.complete_claimed",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:claim.job.job_id",
+            "worker_id": "w1",
+            "claim_token": "$ref:claim.job.claim.token",
+            "result": "late"
+          },
+          "expect_error": "is expired or no longer owned by this worker"
+        },
+        {
+          "key": "launch_updated",
+          "operation": "async_jobs.launch",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "subagent_name": "worker",
+            "prompt": "fifth"
+          },
+          "record": false
+        },
+        {
+          "key": "claim_updated",
+          "operation": "async_jobs.claim",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "worker_id": "w2",
+            "lease_seconds": 30
+          },
+          "record": false
+        },
+        {
+          "key": "update_claimed",
+          "operation": "async_jobs.update_claimed",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:claim_updated.job.job_id",
+            "worker_id": "w2",
+            "claim_token": "$ref:claim_updated.job.claim.token",
+            "message": "more"
+          },
+          "fields": [
+            "job.status",
+            "job.prompt"
+          ]
+        },
+        {
+          "key": "claim_after_update",
+          "operation": "async_jobs.claim",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "worker_id": "w3",
+            "lease_seconds": 30
+          },
+          "fields": [
+            "job.status",
+            "job.prompt",
+            "job.claim.attempt",
+            "job.claim.worker_id"
+          ]
+        },
+        {
+          "key": "fail_claimed",
+          "operation": "async_jobs.fail_claimed",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:claim_after_update.job.job_id",
+            "worker_id": "w3",
+            "claim_token": "$ref:claim_after_update.job.claim.token",
+            "error": "claimed boom"
+          },
+          "fields": [
+            "job.status",
+            "job.error"
+          ]
+        },
+        {
+          "key": "launch_cancel_claimed",
+          "operation": "async_jobs.launch",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "subagent_name": "worker",
+            "prompt": "sixth"
+          },
+          "record": false
+        },
+        {
+          "key": "claim_cancel",
+          "operation": "async_jobs.claim",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "worker_id": "w4",
+            "lease_seconds": 30
+          },
+          "record": false
+        },
+        {
+          "key": "cancel_claimed",
+          "operation": "async_jobs.cancel_claimed",
+          "payload": {
+            "handle": "$ref:jobs.handle",
+            "job_id": "$ref:claim_cancel.job.job_id",
+            "worker_id": "w4",
+            "claim_token": "$ref:claim_cancel.job.claim.token"
+          },
+          "fields": [
+            "job.status",
+            "job.result"
+          ]
+        },
+        {
+          "key": "list",
+          "operation": "async_jobs.list",
+          "payload": {
+            "handle": "$ref:jobs.handle"
+          },
+          "fields": [
+            "jobs.0.status",
+            "jobs.1.status",
+            "jobs.2.status",
+            "jobs.3.status",
+            "jobs.4.status",
+            "jobs.5.status",
+            "jobs.6"
+          ]
+        },
+        {
+          "key": "close_jobs",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:jobs.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "update": {
+            "job.status": "running",
+            "job.prompt": "first\n\n[Updated Guidance]: focus"
+          },
+          "cancel": {
+            "job.status": "cancelled",
+            "job.result": "Job was cancelled by supervisor."
+          },
+          "complete": {
+            "job.status": "completed",
+            "job.result": "done",
+            "job.error": null
+          },
+          "fail": {
+            "job.status": "failed",
+            "job.result": null,
+            "job.error": "boom"
+          },
+          "claim": {
+            "job.status": "running",
+            "job.prompt": "fourth",
+            "job.claim.attempt": 1,
+            "job.claim.worker_id": "w1"
+          },
+          "claim_while_claimed": {
+            "job": null
+          },
+          "renew": {
+            "job.status": "running",
+            "job.claim.attempt": 1,
+            "job.claim.worker_id": "w1"
+          },
+          "complete_claimed": {
+            "job.status": "completed",
+            "job.result": "claimed done"
+          },
+          "complete_claimed_again": {
+            "error_contains": "is expired or no longer owned by this worker",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "update_claimed": {
+            "job.status": "running",
+            "job.prompt": "fifth\n\n[Updated Guidance]: more"
+          },
+          "claim_after_update": {
+            "job.status": "running",
+            "job.prompt": "fifth\n\n[Updated Guidance]: more",
+            "job.claim.attempt": 2,
+            "job.claim.worker_id": "w3"
+          },
+          "fail_claimed": {
+            "job.status": "failed",
+            "job.error": "claimed boom"
+          },
+          "cancel_claimed": {
+            "job.status": "cancelled",
+            "job.result": "Job was cancelled by supervisor."
+          },
+          "list": {
+            "jobs.0.status": "cancelled",
+            "jobs.1.status": "completed",
+            "jobs.2.status": "failed",
+            "jobs.3.status": "completed",
+            "jobs.4.status": "failed",
+            "jobs.5.status": "cancelled",
+            "jobs.6": null
+          }
+        }
+      }
+    },
+    {
+      "id": "async_fleet_operations_over_host_subagents",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust owns the async delegation fleet, the same in every SDK: the runner opens a fleet whose host subagents are `worker` (answers `done: <prompt>`) and `broken` (fails); the fleet reports its model tool definitions, registers a further subagent name, launches a job per subagent, drains until idle, reports each job by id and in the list, answers the fleet tool actions (listing, launching and cancelling jobs), then closes and refuses a later launch.",
+      "operation_sequence": [
+        {
+          "key": "fleet",
+          "open_async_fleet": {
+            "handlers": {
+              "worker": "echo",
+              "broken": "fail"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "definitions",
+          "operation": "async_fleet.tool_definitions",
+          "payload": {
+            "handle": "$ref:fleet.handle"
+          },
+          "fields": [
+            "tools.0.name",
+            "tools.1.name",
+            "tools.2.name",
+            "tools.3.name",
+            "tools.4.name",
+            "tools.5.name",
+            "tools.6"
+          ]
+        },
+        {
+          "key": "register",
+          "operation": "async_fleet.register_subagent",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "name": "extra"
+          },
+          "fields": [
+            "registered"
+          ]
+        },
+        {
+          "key": "launch_worker",
+          "operation": "async_fleet.launch",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "subagent_name": "worker",
+            "prompt": "p1"
+          },
+          "fields": [
+            "job.subagent_name",
+            "job.prompt"
+          ]
+        },
+        {
+          "key": "drain",
+          "operation": "async_fleet.drain",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "timeout_seconds": 10
+          }
+        },
+        {
+          "key": "get_worker",
+          "operation": "async_fleet.get",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "job_id": "$ref:launch_worker.job.job_id"
+          },
+          "fields": [
+            "job.status",
+            "job.result",
+            "job.subagent_name"
+          ]
+        },
+        {
+          "key": "list",
+          "operation": "async_fleet.list",
+          "payload": {
+            "handle": "$ref:fleet.handle"
+          },
+          "fields": [
+            "jobs.0.status",
+            "jobs.0.subagent_name",
+            "jobs.1"
+          ]
+        },
+        {
+          "key": "launch_broken",
+          "operation": "async_fleet.launch",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "subagent_name": "broken",
+            "prompt": "p2"
+          },
+          "record": false
+        },
+        {
+          "key": "drain_broken",
+          "operation": "async_fleet.drain",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "timeout_seconds": 10
+          }
+        },
+        {
+          "key": "get_broken",
+          "operation": "async_fleet.get",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "job_id": "$ref:launch_broken.job.job_id"
+          },
+          "fields": [
+            "job.status",
+            "job.subagent_name"
+          ]
+        },
+        {
+          "key": "action_launch",
+          "operation": "async_fleet.tool_action",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "tool_name": "launch_subagent",
+            "arguments": {
+              "subagent_name": "worker",
+              "prompt": "p3"
+            }
+          },
+          "fields": [
+            "action",
+            "job.subagent_name",
+            "job.prompt"
+          ]
+        },
+        {
+          "key": "drain_again",
+          "operation": "async_fleet.drain",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "timeout_seconds": 10
+          }
+        },
+        {
+          "key": "action_check",
+          "operation": "async_fleet.tool_action",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "tool_name": "check_subagent",
+            "arguments": {
+              "job_id": "$ref:action_launch.job.job_id"
+            }
+          },
+          "fields": [
+            "action"
+          ]
+        },
+        {
+          "key": "action_cancel_finished",
+          "operation": "async_fleet.tool_action",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "tool_name": "cancel_subagent",
+            "arguments": {
+              "job_id": "$ref:action_launch.job.job_id"
+            }
+          },
+          "expect_error": "is not running"
+        },
+        {
+          "key": "close",
+          "operation": "async_fleet.close",
+          "payload": {
+            "handle": "$ref:fleet.handle"
+          }
+        },
+        {
+          "key": "launch_after_close",
+          "operation": "async_fleet.launch",
+          "payload": {
+            "handle": "$ref:fleet.handle",
+            "subagent_name": "worker",
+            "prompt": "late"
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "definitions": {
+            "tools.0.name": "launch_subagent",
+            "tools.1.name": "check_subagent",
+            "tools.2.name": "update_subagent",
+            "tools.3.name": "cancel_subagent",
+            "tools.4.name": "list_subagents",
+            "tools.5.name": "reconcile_subagent",
+            "tools.6": null
+          },
+          "register": {
+            "registered": true
+          },
+          "launch_worker": {
+            "job.subagent_name": "worker",
+            "job.prompt": "p1"
+          },
+          "drain": {
+            "idle": true,
+            "running": 0
+          },
+          "get_worker": {
+            "job.status": "completed",
+            "job.result": "done: p1",
+            "job.subagent_name": "worker"
+          },
+          "list": {
+            "jobs.0.status": "completed",
+            "jobs.0.subagent_name": "worker",
+            "jobs.1": null
+          },
+          "drain_broken": {
+            "idle": true,
+            "running": 0
+          },
+          "get_broken": {
+            "job.status": "failed",
+            "job.subagent_name": "broken"
+          },
+          "action_launch": {
+            "action": "launch",
+            "job.subagent_name": "worker",
+            "job.prompt": "p3"
+          },
+          "drain_again": {
+            "idle": true,
+            "running": 0
+          },
+          "action_check": {
+            "action": "respond"
+          },
+          "action_cancel_finished": {
+            "error_contains": "is not running",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "close": {
+            "cancelled": 0,
+            "closed": true
+          },
+          "launch_after_close": {
+            "error": "Invalid async fleet handle",
+            "code": null,
+            "error_type": "IshError"
+          }
+        }
+      }
+    },
+    {
+      "id": "eval_helpers_run_claims_and_assertions",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust owns the evaluation helpers and the durable evaluation run claims, the same in every SDK: case ids are derived from the input unless given, concurrency is normalized to at least one, cases are validated and aggregated, assertions report each failed expectation, and a file-backed store claims an evaluation run once, refuses a second claim, releases an unfinished claim (once) and saves a finished artifact by consuming its claim.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "case_id_from_input",
+          "operation": "eval.case_id",
+          "payload": {
+            "input": "What is 2+2?"
+          }
+        },
+        {
+          "key": "case_id_given",
+          "operation": "eval.case_id",
+          "payload": {
+            "input": "anything",
+            "id": "mine"
+          }
+        },
+        {
+          "key": "concurrency_zero",
+          "operation": "eval.normalize_concurrency",
+          "payload": {
+            "concurrency": 0
+          }
+        },
+        {
+          "key": "concurrency_four",
+          "operation": "eval.normalize_concurrency",
+          "payload": {
+            "concurrency": 4
+          }
+        },
+        {
+          "key": "validated_cases",
+          "operation": "eval.validate_cases",
+          "payload": {
+            "cases": [
+              {
+                "input": "a"
+              },
+              {
+                "input": "b",
+                "id": "x"
+              }
+            ]
+          }
+        },
+        {
+          "key": "invalid_case",
+          "operation": "eval.validate_cases",
+          "payload": {
+            "cases": [
+              {
+                "nope": 1
+              }
+            ]
+          },
+          "expect_error": "requires string input"
+        },
+        {
+          "key": "aggregate",
+          "operation": "eval.aggregate",
+          "payload": {
+            "results": [
+              {
+                "passed": true,
+                "duration_ms": 10,
+                "tokens": 5,
+                "cost_usd": 0.5
+              },
+              {
+                "passed": false,
+                "duration_ms": 30,
+                "tokens": 7,
+                "cost_usd": 0.25
+              }
+            ]
+          }
+        },
+        {
+          "key": "assert_passes",
+          "operation": "eval.assert",
+          "payload": {
+            "content": "hello world",
+            "turns": 2,
+            "tools_called": [
+              "a"
+            ],
+            "expected_tools": [
+              "a"
+            ],
+            "expected_output_contains": "hello",
+            "max_turns": 3
+          }
+        },
+        {
+          "key": "assert_fails",
+          "operation": "eval.assert",
+          "payload": {
+            "content": "hello world",
+            "turns": 5,
+            "forbidden_tools": [
+              "a"
+            ],
+            "tools_called": [
+              "a"
+            ],
+            "expected_output_contains": "bye",
+            "max_turns": 3
+          }
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "DiskSync",
+            "path": "$case:storage_path/evals.db"
+          },
+          "record": false
+        },
+        {
+          "key": "claim",
+          "operation": "eval.run.claim",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "run_id": "run-1",
+            "claimed_at": 10
+          }
+        },
+        {
+          "key": "claim_again",
+          "operation": "eval.run.claim",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "run_id": "run-1",
+            "claimed_at": 11
+          },
+          "expect_error": "is already in progress"
+        },
+        {
+          "key": "save_claimed",
+          "operation": "eval.run.save_claimed",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "run_id": "run-1",
+            "artifact_json": "{\"artifact_version\":2,\"source_cases\":[{\"id\":\"c1\",\"input\":\"hello\",\"observed\":{\"content\":\"hello world\",\"history\":[],\"total_tokens\":2,\"duration_ms\":1.5},\"expected\":{\"expected_output_contains\":\"hello\"}}]}",
+            "created_at": 12
+          },
+          "fields": [
+            "saved",
+            "run_id"
+          ]
+        },
+        {
+          "key": "claim_other",
+          "operation": "eval.run.claim",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "run_id": "run-2",
+            "claimed_at": 13
+          }
+        },
+        {
+          "key": "release",
+          "operation": "eval.run.release",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "run_id": "run-2"
+          }
+        },
+        {
+          "key": "release_again",
+          "operation": "eval.run.release",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "run_id": "run-2"
+          }
+        },
+        {
+          "key": "run_list",
+          "operation": "eval.run.list",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "fields": [
+            "runs.0.run_id",
+            "runs.0.total",
+            "runs.0.passed",
+            "runs.0.failed",
+            "runs.1"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "case_id_from_input": {
+            "id": "case_52cb6b5e"
+          },
+          "case_id_given": {
+            "id": "mine"
+          },
+          "concurrency_zero": {
+            "concurrency": 1
+          },
+          "concurrency_four": {
+            "concurrency": 4
+          },
+          "validated_cases": {
+            "cases": [
+              {
+                "id": "case_ca978112",
+                "input": "a"
+              },
+              {
+                "id": "x",
+                "input": "b"
+              }
+            ]
+          },
+          "invalid_case": {
+            "error_contains": "requires string input",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "aggregate": {
+            "accuracy_pct": 50.0,
+            "avg_duration_ms": 20.0,
+            "failed": 1,
+            "passed": 1,
+            "total": 2,
+            "total_cost_usd": 0.75,
+            "total_tokens": 12
+          },
+          "assert_passes": {
+            "failures": [],
+            "passed": true
+          },
+          "assert_fails": {
+            "failures": [
+              "Invoked forbidden tool: 'a'",
+              "Output missing substring: 'bye'",
+              "Exceeded max turns: 5 > 3"
+            ],
+            "passed": false
+          },
+          "claim": {
+            "claimed": true,
+            "run_id": "run-1"
+          },
+          "claim_again": {
+            "error_contains": "is already in progress",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "save_claimed": {
+            "saved": true,
+            "run_id": "run-1"
+          },
+          "claim_other": {
+            "claimed": true,
+            "run_id": "run-2"
+          },
+          "release": {
+            "released": true,
+            "run_id": "run-2"
+          },
+          "release_again": {
+            "released": false,
+            "run_id": "run-2"
+          },
+          "run_list": {
+            "runs.0.run_id": "run-1",
+            "runs.0.total": 1,
+            "runs.0.passed": 1,
+            "runs.0.failed": 0,
+            "runs.1": null
+          }
+        }
+      }
+    },
+    {
+      "id": "event_bus_callbacks_failures_and_durable_mailbox_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust owns the event bus bookkeeping and the durable mailbox, the same in every SDK: callback registrations plan the callbacks whose pattern matches a topic, host callback failures are recorded (with the CallbackError type filled in), listed and cleared, history is cleared, the publish tool action answers the published topic, and a durable mailbox claims its oldest message under a lease token, acknowledges it, pops the next one and then reports an empty mailbox.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "storage",
+          "operation": "context.storage.create",
+          "payload": {
+            "storage_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "bus",
+          "operation": "events.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "register",
+          "operation": "events.callback.register",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "callback_id": "cb1",
+            "pattern": "orders.*",
+            "handler_label": "audit"
+          },
+          "record": false
+        },
+        {
+          "key": "plan_match",
+          "operation": "events.callback.plan",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "topic": "orders.created"
+          }
+        },
+        {
+          "key": "plan_miss",
+          "operation": "events.callback.plan",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "topic": "billing.created"
+          }
+        },
+        {
+          "key": "publish",
+          "operation": "events.publish",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "topic": "orders.created",
+            "payload": {
+              "id": 1
+            }
+          },
+          "fields": [
+            "delivered",
+            "event.topic",
+            "event.payload",
+            "event.source"
+          ]
+        },
+        {
+          "key": "callback_failure",
+          "operation": "events.callback.failure",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "event_id": "evt-1",
+            "topic": "orders.created",
+            "handler_label": "audit"
+          }
+        },
+        {
+          "key": "record_failure",
+          "operation": "events.record_failure",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "failure": {
+              "event_id": "evt-2",
+              "topic": "orders.created",
+              "handler": "audit",
+              "error": "boom"
+            }
+          }
+        },
+        {
+          "key": "failures",
+          "operation": "events.failures",
+          "payload": {
+            "handle": "$ref:bus.handle"
+          },
+          "fields": [
+            "failures.0.event_id",
+            "failures.0.handler",
+            "failures.0.error_type",
+            "failures.1.event_id",
+            "failures.1.error",
+            "failures.1.error_type",
+            "failures.2"
+          ]
+        },
+        {
+          "key": "clear_failures",
+          "operation": "events.clear_failures",
+          "payload": {
+            "handle": "$ref:bus.handle"
+          }
+        },
+        {
+          "key": "failures_after_clear",
+          "operation": "events.failures",
+          "payload": {
+            "handle": "$ref:bus.handle"
+          }
+        },
+        {
+          "key": "history",
+          "operation": "events.history",
+          "payload": {
+            "handle": "$ref:bus.handle"
+          },
+          "fields": [
+            "events.0.topic",
+            "events.0.payload",
+            "events.1"
+          ]
+        },
+        {
+          "key": "clear_history",
+          "operation": "events.clear_history",
+          "payload": {
+            "handle": "$ref:bus.handle"
+          }
+        },
+        {
+          "key": "history_after_clear",
+          "operation": "events.history",
+          "payload": {
+            "handle": "$ref:bus.handle"
+          }
+        },
+        {
+          "key": "tool_action",
+          "operation": "events.tool_action",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "name": "publish_event",
+            "arguments": {
+              "topic": "orders.paid",
+              "message": "paid"
+            },
+            "agent_name": "auditor"
+          },
+          "fields": [
+            "text",
+            "event.topic",
+            "event.source"
+          ]
+        },
+        {
+          "key": "unregister",
+          "operation": "events.callback.unregister",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "registration_id": "$ref:register.registration_id"
+          }
+        },
+        {
+          "key": "plan_after_unregister",
+          "operation": "events.callback.plan",
+          "payload": {
+            "handle": "$ref:bus.handle",
+            "topic": "orders.created"
+          }
+        },
+        {
+          "key": "mailbox",
+          "operation": "events.durable_mailbox.open",
+          "payload": {
+            "path": "$case:storage_path/mailbox.db"
+          },
+          "record": false
+        },
+        {
+          "key": "send_first",
+          "operation": "events.durable_mailbox.send",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "topic": "t",
+            "payload": {
+              "n": 1
+            }
+          }
+        },
+        {
+          "key": "send_second",
+          "operation": "events.durable_mailbox.send",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "topic": "t",
+            "payload": {
+              "n": 2
+            }
+          }
+        },
+        {
+          "key": "claim",
+          "operation": "events.durable_mailbox.claim",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "lease_seconds": 30
+          },
+          "fields": [
+            "claim.message.seq",
+            "claim.message.topic",
+            "claim.message.payload"
+          ]
+        },
+        {
+          "key": "ack",
+          "operation": "events.durable_mailbox.ack",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "seq": "$ref:claim.claim.message.seq",
+            "lease_token": "$ref:claim.claim.lease_token"
+          }
+        },
+        {
+          "key": "ack_again",
+          "operation": "events.durable_mailbox.ack",
+          "payload": {
+            "handle": "$ref:mailbox.handle",
+            "seq": "$ref:claim.claim.message.seq",
+            "lease_token": "$ref:claim.claim.lease_token"
+          }
+        },
+        {
+          "key": "pop",
+          "operation": "events.durable_mailbox.pop",
+          "payload": {
+            "handle": "$ref:mailbox.handle"
+          },
+          "fields": [
+            "message.seq",
+            "message.payload"
+          ]
+        },
+        {
+          "key": "pop_empty",
+          "operation": "events.durable_mailbox.pop",
+          "payload": {
+            "handle": "$ref:mailbox.handle"
+          }
+        },
+        {
+          "key": "close_mailbox",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:mailbox.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "plan_match": {
+            "callbacks": [
+              {
+                "callback_id": "cb1",
+                "handler_label": "audit"
+              }
+            ]
+          },
+          "plan_miss": {
+            "callbacks": []
+          },
+          "publish": {
+            "delivered": 0,
+            "event.topic": "orders.created",
+            "event.payload": "{\"id\":1}",
+            "event.source": "system"
+          },
+          "callback_failure": {
+            "recorded": true
+          },
+          "record_failure": {
+            "recorded": true
+          },
+          "failures": {
+            "failures.0.event_id": "evt-1",
+            "failures.0.handler": "audit",
+            "failures.0.error_type": "CallbackError",
+            "failures.1.event_id": "evt-2",
+            "failures.1.error": "boom",
+            "failures.1.error_type": "CallbackError",
+            "failures.2": null
+          },
+          "clear_failures": {
+            "cleared": true
+          },
+          "failures_after_clear": {
+            "failures": []
+          },
+          "history": {
+            "events.0.topic": "orders.created",
+            "events.0.payload": "{\"id\":1}",
+            "events.1": null
+          },
+          "clear_history": {
+            "cleared": true
+          },
+          "history_after_clear": {
+            "events": []
+          },
+          "tool_action": {
+            "text": "Published to orders.paid",
+            "event.topic": "orders.paid",
+            "event.source": "auditor"
+          },
+          "unregister": {
+            "unregistered": true
+          },
+          "plan_after_unregister": {
+            "callbacks": []
+          },
+          "send_first": {
+            "sequence": 1
+          },
+          "send_second": {
+            "sequence": 2
+          },
+          "claim": {
+            "claim.message.seq": 1,
+            "claim.message.topic": "t",
+            "claim.message.payload": "{\"n\":1}"
+          },
+          "ack": {
+            "acknowledged": true
+          },
+          "ack_again": {
+            "acknowledged": false
+          },
+          "pop": {
+            "message.seq": 2,
+            "message.payload": "{\"n\":2}"
+          },
+          "pop_empty": {
+            "message": null
+          }
+        }
+      }
+    },
+    {
+      "id": "mcp_client_catalog_and_server_result_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust shapes the MCP client and server messages, the same in every SDK: a client reads tool catalogs (whole and paged with the next cursor), builds notifications, routes a JSON-RPC response (result or error) and extracts a tool call's text; a configured server answers initialize with its name, version and instructions, completes a resource read with the contents the host produced and reports a failed callback as a JSON-RPC error.",
+      "operation_sequence": [
+        {
+          "key": "catalog",
+          "operation": "mcp.client.catalog",
+          "payload": {
+            "kind": "tools",
+            "result": {
+              "tools": [
+                {
+                  "name": "a",
+                  "description": "d",
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "catalog_page",
+          "operation": "mcp.client.catalog_page",
+          "payload": {
+            "kind": "tools",
+            "result": {
+              "tools": [
+                {
+                  "name": "a"
+                }
+              ],
+              "nextCursor": "c2"
+            }
+          }
+        },
+        {
+          "key": "notification",
+          "operation": "mcp.client.notification",
+          "payload": {
+            "method": "notifications/progress",
+            "params": {
+              "token": "t"
+            }
+          }
+        },
+        {
+          "key": "route_result",
+          "operation": "mcp.client.route_response",
+          "payload": {
+            "response_json": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"ok\":true}}"
+          }
+        },
+        {
+          "key": "route_error",
+          "operation": "mcp.client.route_response",
+          "payload": {
+            "response_json": "{\"jsonrpc\":\"2.0\",\"id\":6,\"error\":{\"code\":-1,\"message\":\"bad\"}}"
+          }
+        },
+        {
+          "key": "tool_text",
+          "operation": "mcp.client.tool_text",
+          "payload": {
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "hello"
+                }
+              ],
+              "isError": false
+            }
+          }
+        },
+        {
+          "key": "server",
+          "operation": "mcp.server.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "configure",
+          "operation": "mcp.server.configure",
+          "payload": {
+            "handle": "$ref:server.handle",
+            "server_name": "conformance",
+            "server_version": "2.0",
+            "instructions": "be nice",
+            "catalog_page_size": 1
+          }
+        },
+        {
+          "key": "initialize",
+          "operation": "mcp.server.handle",
+          "payload": {
+            "handle": "$ref:server.handle",
+            "request": {
+              "jsonrpc": "2.0",
+              "id": 1,
+              "method": "initialize"
+            }
+          }
+        },
+        {
+          "key": "read_resource",
+          "operation": "mcp.server.dispatch",
+          "payload": {
+            "request": {
+              "jsonrpc": "2.0",
+              "id": 2,
+              "method": "resources/read",
+              "params": {
+                "uri": "file:///a.txt"
+              }
+            },
+            "server_name": "conformance",
+            "server_version": "2.0",
+            "tools": [],
+            "resources": [
+              {
+                "uri": "file:///a.txt",
+                "name": "a"
+              }
+            ],
+            "resource_templates": [],
+            "prompts": []
+          }
+        },
+        {
+          "key": "complete_resource",
+          "operation": "mcp.server.complete_result",
+          "payload": {
+            "id": 2,
+            "result": {
+              "contents": [
+                {
+                  "uri": "file:///a.txt",
+                  "text": "hi"
+                }
+              ]
+            },
+            "kind": "resource",
+            "resource_uri": "file:///a.txt",
+            "server_name": "conformance",
+            "server_version": "2.0"
+          }
+        },
+        {
+          "key": "resource_error",
+          "operation": "mcp.server.error",
+          "payload": {
+            "id": 3,
+            "code": -32002,
+            "message": "nope",
+            "failure_kind": "resource"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "catalog": {
+            "items": [
+              {
+                "description": "d",
+                "inputSchema": {
+                  "type": "object"
+                },
+                "name": "a"
+              }
+            ]
+          },
+          "catalog_page": {
+            "items": [
+              {
+                "name": "a"
+              }
+            ],
+            "next_cursor": "c2"
+          },
+          "notification": {
+            "jsonrpc": "2.0",
+            "method": "notifications/progress",
+            "params": {
+              "token": "t"
+            }
+          },
+          "route_result": {
+            "id": 5,
+            "result": {
+              "ok": true
+            }
+          },
+          "route_error": {
+            "error": "bad",
+            "id": 6
+          },
+          "tool_text": {
+            "text": "hello"
+          },
+          "configure": {},
+          "initialize": {
+            "response": {
+              "id": 1,
+              "jsonrpc": "2.0",
+              "result": {
+                "capabilities": {
+                  "completions": {},
+                  "tools": {
+                    "listChanged": false
+                  }
+                },
+                "instructions": "be nice",
+                "protocolVersion": "2025-11-25",
+                "serverInfo": {
+                  "name": "conformance",
+                  "version": "2.0"
+                }
+              }
+            }
+          },
+          "read_resource": {
+            "action": "read_resource",
+            "arguments": {},
+            "callback_id": "resource:file:///a.txt",
+            "id": 2,
+            "mime_type": null,
+            "modern": false,
+            "name": "a",
+            "uri": "file:///a.txt"
+          },
+          "complete_resource": {
+            "id": 2,
+            "jsonrpc": "2.0",
+            "result": {
+              "contents": [
+                {
+                  "text": "hi",
+                  "uri": "file:///a.txt"
+                }
+              ]
+            }
+          },
+          "resource_error": {
+            "error": {
+              "code": -32603,
+              "message": "Resource read failed"
+            },
+            "id": 3,
+            "jsonrpc": "2.0"
+          }
+        }
+      }
+    },
+    {
+      "id": "context_documents_cycle_detector_and_runner_registers_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust owns shared context documents, loop detection and the runner registers, the same in every SDK: a context lists its entries (by key, with their author and revision), inspects and reads an indexed document while counting the tool calls, validates a storage path (a path outside the storage directory is refused) and clears; a cycle detector reports a repeated tool call once it reaches the threshold; runner registers hold source and inherited values per worker, defer a tool output until finish publishes it, and a clone starts from the root registers.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "context",
+          "operation": "context.create",
+          "payload": {
+            "storage_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "storage_path_ok",
+          "operation": "context.check_storage_path",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "filename": "notes.txt"
+          },
+          "record": false
+        },
+        {
+          "key": "storage_path_escape",
+          "operation": "context.check_storage_path",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "filename": "../escape.txt"
+          },
+          "expect_error": "Access outside storage_dir is denied."
+        },
+        {
+          "key": "set_report",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "report",
+            "value": "# Title\nline one\nline two\n\n## Sec\nbody text here\n",
+            "author": "analyst",
+            "description": "report",
+            "timestamp": 1.0
+          },
+          "record": false
+        },
+        {
+          "key": "set_other",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "other",
+            "value": {
+              "n": 1
+            },
+            "timestamp": 2.0
+          },
+          "record": false
+        },
+        {
+          "key": "list",
+          "operation": "context.list",
+          "payload": {
+            "handle": "$ref:context.handle"
+          }
+        },
+        {
+          "key": "inspect",
+          "operation": "context.document.inspect",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "report"
+          }
+        },
+        {
+          "key": "read",
+          "operation": "context.document.read",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "report",
+            "start_line": 1,
+            "end_line": 2
+          },
+          "record": false
+        },
+        {
+          "key": "stats",
+          "operation": "context.document.stats",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "report"
+          }
+        },
+        {
+          "key": "clear",
+          "operation": "context.clear",
+          "payload": {
+            "handle": "$ref:context.handle"
+          }
+        },
+        {
+          "key": "list_after_clear",
+          "operation": "context.list",
+          "payload": {
+            "handle": "$ref:context.handle"
+          }
+        },
+        {
+          "key": "detector",
+          "operation": "cycle_detector.create",
+          "payload": {
+            "max_repeated_calls": 2,
+            "window_size": 5
+          },
+          "record": false
+        },
+        {
+          "key": "first_call",
+          "operation": "cycle_detector.before_tool",
+          "payload": {
+            "handle": "$ref:detector.handle",
+            "tool_name": "search",
+            "payload": {
+              "q": "x"
+            }
+          },
+          "fields": [
+            "cycle",
+            "repeated_calls"
+          ]
+        },
+        {
+          "key": "second_call",
+          "operation": "cycle_detector.before_tool",
+          "payload": {
+            "handle": "$ref:detector.handle",
+            "tool_name": "search",
+            "payload": {
+              "q": "x"
+            }
+          },
+          "fields": [
+            "cycle",
+            "repeated_calls",
+            "record.count",
+            "record.tool_name",
+            "record.payload"
+          ]
+        },
+        {
+          "key": "other_call",
+          "operation": "cycle_detector.before_tool",
+          "payload": {
+            "handle": "$ref:detector.handle",
+            "tool_name": "search",
+            "payload": {
+              "q": "y"
+            }
+          },
+          "fields": [
+            "cycle",
+            "repeated_calls"
+          ]
+        },
+        {
+          "key": "registers",
+          "operation": "runner.registers.create",
+          "payload": {
+            "source": {
+              "a": 1
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get_source",
+          "operation": "runner.registers.get",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "register": "source"
+          }
+        },
+        {
+          "key": "set_worker_inherited",
+          "operation": "runner.registers.set",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "register": "inherited",
+            "value": {
+              "b": 2
+            },
+            "worker_id": 1
+          }
+        },
+        {
+          "key": "get_worker_inherited",
+          "operation": "runner.registers.get",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "register": "inherited",
+            "worker_id": 1
+          }
+        },
+        {
+          "key": "get_root_inherited",
+          "operation": "runner.registers.get",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "register": "inherited"
+          }
+        },
+        {
+          "key": "defer",
+          "operation": "runner.registers.defer",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "key": "tool",
+            "value": "out"
+          }
+        },
+        {
+          "key": "get_before_finish",
+          "operation": "runner.registers.get",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "register": "source"
+          }
+        },
+        {
+          "key": "finish",
+          "operation": "runner.registers.finish",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "key": "tool",
+            "publish": true
+          }
+        },
+        {
+          "key": "publish_worker",
+          "operation": "runner.registers.publish",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "key": "t2",
+            "value": 3,
+            "worker_id": 2
+          }
+        },
+        {
+          "key": "get_worker_source",
+          "operation": "runner.registers.get",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "register": "source",
+            "worker_id": 2
+          }
+        },
+        {
+          "key": "get_root_source",
+          "operation": "runner.registers.get",
+          "payload": {
+            "handle": "$ref:registers.handle",
+            "register": "source"
+          }
+        },
+        {
+          "key": "clone",
+          "operation": "runner.registers.clone",
+          "payload": {
+            "handle": "$ref:registers.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "get_clone_source",
+          "operation": "runner.registers.get",
+          "payload": {
+            "handle": "$ref:clone.handle",
+            "register": "source"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "storage_path_escape": {
+            "error_contains": "Access outside storage_dir is denied.",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "list": {
+            "entries": [
+              {
+                "author": "system",
+                "description": "",
+                "key": "other",
+                "revision": 1,
+                "timestamp": 2.0,
+                "value": {
+                  "n": 1
+                }
+              },
+              {
+                "author": "analyst",
+                "description": "report",
+                "key": "report",
+                "revision": 1,
+                "timestamp": 1.0,
+                "value": "# Title\nline one\nline two\n\n## Sec\nbody text here\n"
+              }
+            ]
+          },
+          "inspect": {
+            "output": "format=markdown\ncharacters=49\nlines=6\nindexed_passages=2\nsections=section:Title, section:Sec\npreview=\"# Title\\nline one\\nline two\\n\\n## Sec\\nbody text here\\n\""
+          },
+          "stats": {
+            "format": "markdown",
+            "full_read_calls": 0,
+            "full_read_characters": 0,
+            "indexed_passages": 2,
+            "inspect_calls": 1,
+            "read_calls": 1,
+            "returned_characters": 214,
+            "search_calls": 0,
+            "search_no_hits": 0,
+            "source_characters": 49
+          },
+          "clear": {
+            "cleared": true
+          },
+          "list_after_clear": {
+            "entries": []
+          },
+          "first_call": {
+            "cycle": false,
+            "repeated_calls": 1
+          },
+          "second_call": {
+            "cycle": true,
+            "repeated_calls": 2,
+            "record.count": 2,
+            "record.tool_name": "search",
+            "record.payload": {
+              "q": "x"
+            }
+          },
+          "other_call": {
+            "cycle": false,
+            "repeated_calls": 1
+          },
+          "get_source": {
+            "value": {
+              "a": 1
+            }
+          },
+          "set_worker_inherited": {},
+          "get_worker_inherited": {
+            "value": {
+              "b": 2
+            }
+          },
+          "get_root_inherited": {
+            "value": {}
+          },
+          "defer": {
+            "pending": 1
+          },
+          "get_before_finish": {
+            "value": {
+              "a": 1
+            }
+          },
+          "finish": {
+            "published": true
+          },
+          "publish_worker": {
+            "count": 3
+          },
+          "get_worker_source": {
+            "value": {
+              "a": 1,
+              "t2": 3,
+              "tool": "out"
+            }
+          },
+          "get_root_source": {
+            "value": {
+              "a": 1,
+              "tool": "out"
+            }
+          },
+          "get_clone_source": {
+            "value": {
+              "a": 1,
+              "tool": "out"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "persistence_side_effect_intents_and_approval_resume_claim_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust owns the side-effect intent log and the approval resume claim, the same in every SDK: a prepared intent is committed and executes once, finishing it records the result so a second prepare answers completed, a status-lookup intent resolves from a looked-up result, and the log waits for the durable acknowledgement of a write; an approval snapshot is inspected (its revision, no drift), begun with a claim token and finished under that claim.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "DiskSync",
+            "path": "$case:storage_path/intents.db"
+          },
+          "record": false
+        },
+        {
+          "key": "prepare",
+          "operation": "persistence.side_effect.prepare",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent": {
+              "intent_id": "intent-1",
+              "step_id": "step-1",
+              "idempotency_key": "key-1",
+              "tool_name": "charge",
+              "arguments_json": "{\"amount\":5}",
+              "capability_tier": "StableIdempotency",
+              "status": "PendingIntent",
+              "created_at": 1.0,
+              "updated_at": 1.0
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "prepare_answer",
+          "operation": "persistence.side_effect.prepare",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent": {
+              "intent_id": "intent-0",
+              "step_id": "step-0",
+              "idempotency_key": "key-0",
+              "tool_name": "noop",
+              "arguments_json": "{}",
+              "capability_tier": "StableIdempotency",
+              "status": "PendingIntent",
+              "created_at": 1.0,
+              "updated_at": 1.0
+            }
+          }
+        },
+        {
+          "key": "intent_committed",
+          "operation": "persistence.intent.get",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent_id": "intent-1"
+          },
+          "fields": [
+            "intent.intent_id",
+            "intent.status",
+            "intent.tool_name",
+            "intent.arguments_json",
+            "intent.capability_tier",
+            "intent.result_json"
+          ]
+        },
+        {
+          "key": "intent_by_key",
+          "operation": "persistence.intent.get_by_key",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "idempotency_key": "key-1"
+          },
+          "fields": [
+            "intent.intent_id",
+            "intent.status"
+          ]
+        },
+        {
+          "key": "finish",
+          "operation": "persistence.side_effect.finish",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent_id": "intent-1",
+            "result_json": "{\"ok\":true}"
+          }
+        },
+        {
+          "key": "intent_completed",
+          "operation": "persistence.intent.get",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent_id": "intent-1"
+          },
+          "fields": [
+            "intent.status",
+            "intent.result_json"
+          ]
+        },
+        {
+          "key": "prepare_again",
+          "operation": "persistence.side_effect.prepare",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent": {
+              "intent_id": "intent-1",
+              "step_id": "step-1",
+              "idempotency_key": "key-1",
+              "tool_name": "charge",
+              "arguments_json": "{\"amount\":5}",
+              "capability_tier": "StableIdempotency",
+              "status": "PendingIntent",
+              "created_at": 1.0,
+              "updated_at": 1.0
+            }
+          }
+        },
+        {
+          "key": "prepare_lookup",
+          "operation": "persistence.side_effect.prepare",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent": {
+              "intent_id": "intent-2",
+              "step_id": "step-2",
+              "idempotency_key": "key-2",
+              "tool_name": "lookup",
+              "arguments_json": "{}",
+              "capability_tier": "StatusLookup",
+              "status": "PendingIntent",
+              "created_at": 1.0,
+              "updated_at": 1.0
+            }
+          },
+          "fields": [
+            "action",
+            "intent_id"
+          ]
+        },
+        {
+          "key": "resolve_status",
+          "operation": "persistence.side_effect.resolve_status",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "intent_id": "intent-2",
+            "result_json": "{\"found\":true}"
+          }
+        },
+        {
+          "key": "durable_ack",
+          "operation": "persistence.await_durable_ack",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "seq": 1,
+            "timeout_ms": 1000
+          }
+        },
+        {
+          "key": "snapshot",
+          "operation": "persistence.snapshot.save",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-a",
+            "payload": {
+              "snapshot_id": "snap-a",
+              "status": "pending_approval",
+              "history": [
+                {
+                  "role": "assistant",
+                  "content": "",
+                  "tool_calls": [
+                    {
+                      "id": "call-1",
+                      "name": "deploy",
+                      "arguments": {
+                        "env": "prod"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "pending_actions": [
+                {
+                  "id": "call-1",
+                  "name": "deploy",
+                  "arguments": {
+                    "env": "prod"
+                  }
+                }
+              ],
+              "snapshot_data": {
+                "snapshot_id": "snap-a"
+              }
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "inspect",
+          "operation": "approval.resume.inspect",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-a"
+          },
+          "fields": [
+            "revision",
+            "blocked",
+            "warning",
+            "drift",
+            "snapshot.status",
+            "snapshot.pending_actions"
+          ]
+        },
+        {
+          "key": "begin",
+          "operation": "approval.resume.begin",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-a",
+            "expected_revision": 1,
+            "approved": true
+          },
+          "fields": [
+            "plan.approved",
+            "plan.snapshot_id",
+            "plan.actions"
+          ]
+        },
+        {
+          "key": "begin_again",
+          "operation": "approval.resume.begin",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-a",
+            "expected_revision": 1,
+            "approved": true
+          },
+          "expect_error": true
+        },
+        {
+          "key": "finish_resume",
+          "operation": "approval.resume.finish",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-a",
+            "claim_token": "$ref:begin.claim_token",
+            "status": "completed"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "prepare_answer": {
+            "action": "execute",
+            "intent_id": "intent-0"
+          },
+          "intent_committed": {
+            "intent.intent_id": "intent-1",
+            "intent.status": "CommittedIntent",
+            "intent.tool_name": "charge",
+            "intent.arguments_json": "{\"amount\":5}",
+            "intent.capability_tier": "StableIdempotency",
+            "intent.result_json": null
+          },
+          "intent_by_key": {
+            "intent.intent_id": "intent-1",
+            "intent.status": "CommittedIntent"
+          },
+          "finish": {
+            "finished": true
+          },
+          "intent_completed": {
+            "intent.status": "Completed",
+            "intent.result_json": "{\"ok\":true}"
+          },
+          "prepare_again": {
+            "action": "completed",
+            "intent_id": "intent-1",
+            "result_json": "{\"ok\":true}"
+          },
+          "prepare_lookup": {
+            "action": "execute",
+            "intent_id": "intent-2"
+          },
+          "resolve_status": {
+            "action": "completed",
+            "intent_id": "intent-2",
+            "result_json": "{\"found\":true}"
+          },
+          "durable_ack": {
+            "acknowledged": true,
+            "seq": 1
+          },
+          "inspect": {
+            "revision": 1,
+            "blocked": false,
+            "warning": null,
+            "drift": {},
+            "snapshot.status": "pending_approval",
+            "snapshot.pending_actions": [
+              {
+                "arguments": {
+                  "env": "prod"
+                },
+                "id": "call-1",
+                "name": "deploy"
+              }
+            ]
+          },
+          "begin": {
+            "plan.approved": true,
+            "plan.snapshot_id": "snap-a",
+            "plan.actions": [
+              {
+                "arguments": {
+                  "env": "prod"
+                },
+                "id": "call-1",
+                "idempotency_key": "approval:snap-a:call-1",
+                "intent_id": "approval:snap-a:call-1",
+                "name": "deploy"
+              }
+            ]
+          },
+          "begin_again": {
+            "error": "Approval snapshot 'snap-a' changed or is already claimed/consumed; reload and reconcile before retrying",
+            "code": null,
+            "error_type": "IshError"
+          },
+          "finish_resume": {
+            "finished": true
+          }
+        }
+      }
+    },
+    {
+      "id": "permission_sandbox_secret_and_skill_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust decides tool-call permissions, sandbox profiles, secret capabilities and skill activation, the same in every SDK: a deny-by-default permission set allows only the matching rule and explains a denied call; a sandbox profile is accepted or refused (naming each limit the host cannot enforce) against the capabilities the host reports; a secret capability unmasks only for its principal and target and stops unmasking once revoked; skills are listed with their records and activated or deactivated by name, and the activation transition evicts the oldest skill beyond the limit.",
+      "operation_sequence": [
+        {
+          "key": "permissions",
+          "operation": "permissions.create",
+          "payload": {
+            "default_mode": "deny",
+            "rules": [
+              {
+                "paths": [
+                  "/ok/*"
+                ],
+                "operations": [
+                  "read"
+                ],
+                "mode": "allow"
+              }
+            ]
+          },
+          "record": false
+        },
+        {
+          "key": "tool_allowed",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:permissions.handle",
+            "tool_name": "read_file",
+            "input_payload": {
+              "path": "/ok/a"
+            }
+          }
+        },
+        {
+          "key": "tool_denied",
+          "operation": "permissions.check_tool_call",
+          "payload": {
+            "handle": "$ref:permissions.handle",
+            "tool_name": "write_file",
+            "input_payload": {
+              "path": "/no/a"
+            }
+          }
+        },
+        {
+          "key": "sandbox_accepted",
+          "operation": "sandbox.assess",
+          "payload": {
+            "profile": {
+              "network": "deny",
+              "read_roots": [
+                "/a"
+              ],
+              "write_roots": [],
+              "required_isolation": "process"
+            },
+            "capabilities": {
+              "backend": "fixture",
+              "isolation_level": "process",
+              "read_roots": true,
+              "write_roots": true,
+              "deny_network": true,
+              "wall_time_limit": true,
+              "cpu_time_limit": false,
+              "memory_limit": false,
+              "output_limit": true
+            }
+          }
+        },
+        {
+          "key": "sandbox_refused",
+          "operation": "sandbox.assess",
+          "payload": {
+            "profile": {
+              "network": "deny",
+              "limits": {
+                "memory_bytes": 1000
+              }
+            },
+            "capabilities": {
+              "backend": "fixture",
+              "isolation_level": "process",
+              "read_roots": true,
+              "write_roots": true,
+              "deny_network": true,
+              "wall_time_limit": true,
+              "cpu_time_limit": false,
+              "memory_limit": false,
+              "output_limit": true
+            }
+          },
+          "fields": [
+            "accepted",
+            "unsupported",
+            "backend"
+          ]
+        },
+        {
+          "key": "masker",
+          "operation": "security.masker.create",
+          "payload": {
+            "known_secrets": [],
+            "session_id": "session-1"
+          },
+          "record": false
+        },
+        {
+          "key": "capability",
+          "operation": "security.masker.register_capability",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "secret": "sk-live-0123456789abcdef",
+            "provenance": "conformance",
+            "calling_principal": "agent",
+            "allowed_targets": [
+              "send"
+            ],
+            "ttl_secs": 60
+          },
+          "record": false
+        },
+        {
+          "key": "unmask_allowed",
+          "operation": "security.masker.unmask",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "text": "$ref:capability.reference",
+            "principal": "agent",
+            "target_tool": "send"
+          }
+        },
+        {
+          "key": "unmask_wrong_target",
+          "operation": "security.masker.unmask",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "text": "$ref:capability.reference",
+            "principal": "agent",
+            "target_tool": "other"
+          },
+          "record": false
+        },
+        {
+          "key": "revoke",
+          "operation": "security.masker.revoke",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "token": "$ref:capability.reference"
+          }
+        },
+        {
+          "key": "unmask_revoked",
+          "operation": "security.masker.unmask",
+          "payload": {
+            "handle": "$ref:masker.handle",
+            "text": "$ref:capability.reference",
+            "principal": "agent",
+            "target_tool": "send"
+          },
+          "record": false
+        },
+        {
+          "key": "skills",
+          "operation": "skills.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "register_review",
+          "operation": "skills.register",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "name": "review",
+            "description": "Review code",
+            "content": "# Review\nDo it"
+          }
+        },
+        {
+          "key": "list",
+          "operation": "skills.list",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "records": true
+          }
+        },
+        {
+          "key": "activate",
+          "operation": "skills.activate",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "name": "review"
+          }
+        },
+        {
+          "key": "deactivate",
+          "operation": "skills.deactivate",
+          "payload": {
+            "handle": "$ref:skills.handle",
+            "name": "review"
+          }
+        },
+        {
+          "key": "transition_evicts",
+          "operation": "skills.activation.transition",
+          "payload": {
+            "action": "activate",
+            "active_skills": [
+              "a",
+              "b"
+            ],
+            "skill_name": "c",
+            "max_active": 2
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "tool_allowed": {
+            "allowed": true,
+            "message": "",
+            "reason": "allowed by rule 0 matching '/ok/*'",
+            "target": "/ok/a"
+          },
+          "tool_denied": {
+            "allowed": false,
+            "message": "Access denied for tool 'write_file' at '/no/a': denied by default mode 'deny' (no rule matched).",
+            "reason": "denied by default mode 'deny' (no rule matched)",
+            "target": "/no/a"
+          },
+          "sandbox_accepted": {
+            "accepted": true,
+            "backend": "fixture",
+            "isolation_level": "process",
+            "profile": {
+              "limits": {
+                "cpu_time_seconds": null,
+                "memory_bytes": null,
+                "output_bytes": null,
+                "wall_time_ms": null
+              },
+              "network": "deny",
+              "read_roots": [
+                "/a"
+              ],
+              "required_isolation": "process",
+              "write_roots": []
+            },
+            "unsupported": []
+          },
+          "sandbox_refused": {
+            "accepted": false,
+            "unsupported": [
+              "memory_limit"
+            ],
+            "backend": "fixture"
+          },
+          "unmask_allowed": {
+            "text": "sk-live-0123456789abcdef"
+          },
+          "revoke": {
+            "revoked": true
+          },
+          "register_review": {
+            "registered": true
+          },
+          "list": {
+            "records": [
+              {
+                "content": "# Review\nDo it",
+                "description": "Review code",
+                "directory": null,
+                "name": "review"
+              }
+            ],
+            "skills": [
+              [
+                "review",
+                "Review code"
+              ]
+            ]
+          },
+          "activate": {
+            "active_skills": [
+              "review"
+            ],
+            "content": "# Review\nDo it",
+            "description": "Review code",
+            "evicted": [],
+            "name": "review"
+          },
+          "deactivate": {
+            "active_skills": []
+          },
+          "transition_evicts": {
+            "active_skills": [
+              "b",
+              "c"
+            ],
+            "evicted": [
+              "a"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "workflow_graph_builder_and_condition_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust builds workflow graphs from host calls, the same in every SDK: a graph is created and configured, nodes (a join node, an output key), a conditional branch whose condition Rust built from comparison parts, a parallel fan-out, edges and a reducer are added, and building the graph answers the normalized definition and the distinct handler names in node order.",
+      "operation_sequence": [
+        {
+          "key": "graph",
+          "operation": "workflow.graph.create",
+          "payload": {
+            "entry": "start",
+            "max_steps": 10
+          },
+          "record": false
+        },
+        {
+          "key": "configure",
+          "operation": "workflow.graph.configure",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "max_steps": 20,
+            "compensate_on_failure": true
+          }
+        },
+        {
+          "key": "node_start",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "node": {
+              "id": "start",
+              "handler": "plan"
+            }
+          }
+        },
+        {
+          "key": "node_a",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "node": {
+              "id": "a",
+              "handler": "work_a",
+              "output_key": "a_out"
+            }
+          }
+        },
+        {
+          "key": "node_b",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "node": {
+              "id": "b",
+              "handler": "work_b",
+              "output_key": "b_out"
+            }
+          }
+        },
+        {
+          "key": "node_merge",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "node": {
+              "id": "merge",
+              "handler": "merge",
+              "join": true
+            }
+          }
+        },
+        {
+          "key": "node_done",
+          "operation": "workflow.graph.add_node",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "node": {
+              "id": "done",
+              "handler": "finish"
+            }
+          }
+        },
+        {
+          "key": "condition",
+          "operation": "workflow.condition.build",
+          "payload": {
+            "op": "all",
+            "conditions": [
+              {
+                "op": "eq",
+                "path": "mode",
+                "value": "fast"
+              },
+              {
+                "op": "exists",
+                "path": "input"
+              }
+            ]
+          }
+        },
+        {
+          "key": "conditional",
+          "operation": "workflow.graph.add_conditional",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "from": "start",
+            "branches": [
+              {
+                "when": "$ref:condition.condition",
+                "to": "done"
+              }
+            ],
+            "default": "a"
+          }
+        },
+        {
+          "key": "parallel",
+          "operation": "workflow.graph.add_parallel",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "from": "a",
+            "targets": [
+              "b"
+            ]
+          }
+        },
+        {
+          "key": "edge_b",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "from": "b",
+            "to": "merge"
+          }
+        },
+        {
+          "key": "edge_merge",
+          "operation": "workflow.graph.add_edge",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "from": "merge",
+            "to": "done"
+          }
+        },
+        {
+          "key": "reducer",
+          "operation": "workflow.graph.set_reducer",
+          "payload": {
+            "handle": "$ref:graph.handle",
+            "field": "a_out",
+            "reducer": "append"
+          }
+        },
+        {
+          "key": "build",
+          "operation": "workflow.graph.build",
+          "payload": {
+            "handle": "$ref:graph.handle"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "configure": {},
+          "node_start": {
+            "handler": "plan",
+            "id": "start"
+          },
+          "node_a": {
+            "handler": "work_a",
+            "id": "a"
+          },
+          "node_b": {
+            "handler": "work_b",
+            "id": "b"
+          },
+          "node_merge": {
+            "handler": "merge",
+            "id": "merge"
+          },
+          "node_done": {
+            "handler": "finish",
+            "id": "done"
+          },
+          "condition": {
+            "condition": {
+              "all": [
+                {
+                  "op": "eq",
+                  "path": "mode",
+                  "value": "fast"
+                },
+                {
+                  "op": "exists",
+                  "path": "input"
+                }
+              ]
+            }
+          },
+          "conditional": {
+            "branches": 1
+          },
+          "parallel": {},
+          "edge_b": {
+            "targets": 1
+          },
+          "edge_merge": {
+            "targets": 1
+          },
+          "reducer": {},
+          "build": {
+            "graph": {
+              "compensate_on_failure": true,
+              "conditional_edges": {
+                "start": {
+                  "branches": [
+                    {
+                      "to": "done",
+                      "when": {
+                        "all": [
+                          {
+                            "op": "eq",
+                            "path": "mode",
+                            "value": "fast"
+                          },
+                          {
+                            "op": "exists",
+                            "path": "input"
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "default": "a"
+                }
+              },
+              "edges": {
+                "b": [
+                  "merge"
+                ],
+                "merge": [
+                  "done"
+                ]
+              },
+              "entry": "start",
+              "max_steps": 20,
+              "nodes": [
+                {
+                  "handler": "plan",
+                  "id": "start",
+                  "kind": "step"
+                },
+                {
+                  "handler": "work_a",
+                  "id": "a",
+                  "kind": "step",
+                  "output_key": "a_out"
+                },
+                {
+                  "handler": "work_b",
+                  "id": "b",
+                  "kind": "step",
+                  "output_key": "b_out"
+                },
+                {
+                  "handler": "merge",
+                  "id": "merge",
+                  "join": true,
+                  "kind": "step"
+                },
+                {
+                  "handler": "finish",
+                  "id": "done",
+                  "kind": "step"
+                }
+              ],
+              "parallel_edges": {
+                "a": [
+                  "b"
+                ]
+              },
+              "reducers": {
+                "a_out": "append"
+              }
+            },
+            "handlers": [
+              "plan",
+              "work_a",
+              "work_b",
+              "merge",
+              "finish"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "remote_agent_run_posts_the_prompt_to_the_agent_url",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust runs a remote agent over HTTP, the same in every SDK: remote_agent.run posts the prompt to <url>/run and answers the JSON object the agent returned.",
+      "mock_script": [
+        {
+          "match": "remote-agent-probe prompt",
+          "body": {
+            "answer": "remote done",
+            "steps": 2
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "remote",
+          "operation": "remote_agent.run",
+          "payload": {
+            "url": "$env:ISH_CONFORMANCE_MOCK_URL",
+            "prompt": "remote-agent-probe prompt",
+            "api_key": "test-key",
+            "timeout": 10
+          }
+        }
+      ],
+      "expected": {
+        "request_temperatures": [
+          0.7,
+          null
+        ],
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "remote": {
+            "result": {
+              "answer": "remote done",
+              "steps": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "crypto_id_blob_trace_tool_model_and_telemetry_helper_operations",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust answers the small stateless helpers the same in every SDK: the hash backend information (its algorithm and payload size are portable; the backend and CPU features depend on the machine and are not recorded), generated ids (with and without a prefix), deleting a stored blob by reference (once), tracing headers (parse, format and child span), tool descriptors and secret input paths, subagent definition normalization, the host storage callback plan, the model temperature support and cascade normalization, and the OpenTelemetry span and value projection.",
+      "operation_sequence": [
+        {
+          "key": "crypto",
+          "operation": "crypto.info",
+          "payload": {
+            "payload_bytes": 1024
+          },
+          "fields": [
+            "hash_algorithm",
+            "payload_bytes"
+          ]
+        },
+        {
+          "key": "prefixed_id",
+          "operation": "id.generate",
+          "payload": {
+            "prefix": "run",
+            "hex_chars": 8
+          },
+          "record": false
+        },
+        {
+          "key": "plain_id",
+          "operation": "id.generate",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "blob",
+          "operation": "data.blob.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "blob_store",
+          "operation": "data.blob.store",
+          "payload": {
+            "handle": "$ref:blob.handle",
+            "text": "hello",
+            "mime_type": "text/plain"
+          },
+          "record": false
+        },
+        {
+          "key": "blob_delete",
+          "operation": "data.blob.delete",
+          "payload": {
+            "handle": "$ref:blob.handle",
+            "reference": "$ref:blob_store.reference"
+          }
+        },
+        {
+          "key": "blob_delete_again",
+          "operation": "data.blob.delete",
+          "payload": {
+            "handle": "$ref:blob.handle",
+            "reference": "$ref:blob_store.reference"
+          }
+        },
+        {
+          "key": "trace_parse",
+          "operation": "trace.context.parse",
+          "payload": {
+            "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "tracestate": "a=b"
+          }
+        },
+        {
+          "key": "trace_format",
+          "operation": "trace.context.format",
+          "payload": {
+            "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "parent_id": "00f067aa0ba902b7",
+            "trace_flags": "01"
+          }
+        },
+        {
+          "key": "trace_child",
+          "operation": "trace.context.child",
+          "payload": {
+            "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "child_span_id": "b7ad6b7169203331"
+          }
+        },
+        {
+          "key": "tool_from_descriptors",
+          "operation": "tool.from_descriptors",
+          "payload": {
+            "descriptors": [
+              {
+                "name": "echo",
+                "description": "Echo"
+              }
+            ]
+          }
+        },
+        {
+          "key": "secret_path_accepted",
+          "operation": "tool.accepts_secret_path",
+          "payload": {
+            "secret_input_paths": [
+              "api_key"
+            ],
+            "schema": {
+              "type": "object",
+              "properties": {
+                "api_key": {
+                  "type": "string"
+                }
+              }
+            },
+            "path": "api_key"
+          }
+        },
+        {
+          "key": "secret_path_refused",
+          "operation": "tool.accepts_secret_path",
+          "payload": {
+            "secret_input_paths": [
+              "api_key"
+            ],
+            "schema": {
+              "type": "object",
+              "properties": {
+                "api_key": {
+                  "type": "string"
+                }
+              }
+            },
+            "path": "other"
+          }
+        },
+        {
+          "key": "subagent_definition",
+          "operation": "subagent.definition.normalize",
+          "payload": {
+            "definition": {
+              "name": "reviewer",
+              "description": "d",
+              "instructions": null,
+              "tools": [
+                "a"
+              ],
+              "return_direct": false,
+              "subagents": []
+            }
+          }
+        },
+        {
+          "key": "storage_plan",
+          "operation": "storage.callback.plan",
+          "payload": {
+            "request": {
+              "op": "get",
+              "collection": "c",
+              "key": "k"
+            }
+          }
+        },
+        {
+          "key": "temperature_supported",
+          "operation": "model.supports_temperature",
+          "payload": {
+            "model": "gpt-4.1"
+          }
+        },
+        {
+          "key": "temperature_unsupported",
+          "operation": "model.supports_temperature",
+          "payload": {
+            "model": "o3"
+          }
+        },
+        {
+          "key": "cascade",
+          "operation": "model.cascade.normalize",
+          "payload": {
+            "providers": [
+              {
+                "model": "gpt-4.1-mini"
+              },
+              {
+                "model": "gpt-4.1"
+              }
+            ]
+          }
+        },
+        {
+          "key": "span",
+          "operation": "otel.build_span",
+          "payload": {
+            "entity_type": "tool",
+            "entity_name": "lookup",
+            "trace_id": "tr_a",
+            "span_id": "sp_a",
+            "parent_span_id": "sp_p",
+            "duration_ms": 12,
+            "now_ns": 1700000000000000000,
+            "attributes": {
+              "k": "v"
+            }
+          }
+        },
+        {
+          "key": "projection",
+          "operation": "otel.project",
+          "payload": {
+            "value": {
+              "a": "secret text"
+            },
+            "mode": "digest"
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "crypto": {
+            "hash_algorithm": "SHA-256",
+            "payload_bytes": 1024
+          },
+          "blob_delete": {
+            "deleted": true
+          },
+          "blob_delete_again": {
+            "deleted": false
+          },
+          "trace_parse": {
+            "traceparent": {
+              "parent_id": "00f067aa0ba902b7",
+              "trace_flags": "01",
+              "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "version": "00"
+            },
+            "tracestate": "a=b"
+          },
+          "trace_format": {
+            "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+          },
+          "trace_child": {
+            "traceparent": {
+              "parent_id": "b7ad6b7169203331",
+              "trace_flags": "01",
+              "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+              "version": "00"
+            },
+            "tracestate": null
+          },
+          "tool_from_descriptors": {
+            "tools": [
+              {
+                "description": "Echo",
+                "name": "echo"
+              }
+            ]
+          },
+          "secret_path_accepted": {
+            "accepted": true
+          },
+          "secret_path_refused": {
+            "accepted": false
+          },
+          "subagent_definition": {
+            "definition": {
+              "description": "d",
+              "name": "reviewer",
+              "tools": [
+                "a"
+              ]
+            }
+          },
+          "storage_plan": {
+            "args": [
+              "c",
+              "k"
+            ],
+            "method": "get",
+            "op": "get",
+            "result": "record_or_null"
+          },
+          "temperature_supported": {
+            "supported": true
+          },
+          "temperature_unsupported": {
+            "supported": false
+          },
+          "cascade": {
+            "providers": [
+              {
+                "model": "gpt-4.1-mini"
+              },
+              {
+                "model": "gpt-4.1"
+              }
+            ]
+          },
+          "span": {
+            "attributes": [
+              {
+                "key": "k",
+                "value": {
+                  "stringValue": "v"
+                }
+              }
+            ],
+            "endTimeUnixNano": "1700000000000000000",
+            "kind": 1,
+            "name": "tool:lookup",
+            "parentSpanId": "5b7c0f61bce53439",
+            "spanId": "920a74d74d7e41b4",
+            "startTimeUnixNano": "1699999999988000000",
+            "status": {
+              "code": 1
+            },
+            "traceId": "945bd598e18cadde31e9e32742394687"
+          },
+          "projection": {
+            "projected": {
+              "a": "secret text"
+            }
+          }
+        }
+      }
     }
   ]
 }

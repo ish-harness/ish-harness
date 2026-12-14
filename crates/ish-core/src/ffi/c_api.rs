@@ -3389,6 +3389,10 @@ unsafe fn ffi_agent_completion_v2(
     if handlers & !known != 0 {
         return ffi_error(format!("unknown completion handler bits in {handlers:#x}"));
     }
+    if !payload_ptr.is_null() {
+        // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
+        super::trace_abi_operation("agent.run", &CStr::from_ptr(payload_ptr).to_string_lossy());
+    }
     let token = token_arg(token);
     let token = token.as_deref();
     let host_events = handlers & completion_mode::HANDLER_EVENT != 0;

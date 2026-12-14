@@ -1876,9 +1876,27 @@ public final class Probes {
     return found;
   }
 
+  /** An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo` ("done: <prompt>")
+   * or fail (`fail`); the later steps address it by its handle. */
+  private static AsyncDelegationFleet openSequenceFleet(JsonNode spec) {
+    Map<String, ToolHandler> handlers = new TreeMap<>();
+    JsonNode named = spec.get("handlers");
+    if (named != null && named.isObject()) {
+      named.fields().forEachRemaining(entry -> handlers.put(
+          entry.getKey(),
+          "echo".equals(entry.getValue().asText())
+              ? toolHandler((name, args) -> F.textNode("done: " + s(g(args, "prompt"))))
+              : toolHandler((name, args) -> {
+                throw new IllegalStateException("subagent failed");
+              })));
+    }
+    return client().openAsyncFleet(Host.typed(AsyncJobsOpenFleetRequest.class, obj()), handlers);
+  }
+
   /** Calls each operation_sequence step through the ABI and records its answer. `expect_error` true records the error
    * message; a string records `error_contains` when the message contains it. `fields` records only those dotted
-   * paths; `record: false` keeps a step for later `$ref`s. */
+   * paths; `record: false` keeps a step for later `$ref`s. An `open_async_fleet` step opens a fleet over host
+   * subagents (see openSequenceFleet) and answers its handle. */
   public static JsonNode runOperationSequence(JsonNode testCase) {
     JsonNode steps = testCase.get("operation_sequence");
     if (steps == null || !steps.isArray()) {
@@ -1886,8 +1904,21 @@ public final class Probes {
     }
     ObjectNode results = F.objectNode();
     ObjectNode recorded = F.objectNode();
+    List<AsyncDelegationFleet> opened = new ArrayList<>();
+    try {
     for (JsonNode step : steps) {
       String key = s(g(step, "key"));
+      if (step.get("open_async_fleet") != null) {
+        AsyncDelegationFleet fleet = openSequenceFleet(step.get("open_async_fleet"));
+        opened.add(fleet);
+        ObjectNode answer = obj("handle", fleet.handleId());
+        results.set(key, answer);
+        JsonNode fleetRecord = step.get("record");
+        if (!(fleetRecord != null && fleetRecord.isBoolean() && !fleetRecord.asBoolean())) {
+          recorded.set(key, answer.deepCopy());
+        }
+        continue;
+      }
       String operation = s(g(step, "operation"));
       JsonNode payload = sequenceRef(step.has("payload") ? step.get("payload") : obj(), results, testCase);
       JsonNode expect = step.get("expect_error");
@@ -1934,6 +1965,11 @@ public final class Probes {
         }
       }
       results.set(key, value);
+    }
+    } finally {
+      for (AsyncDelegationFleet fleet : opened) {
+        fleet.close();
+      }
     }
     return recorded;
   }

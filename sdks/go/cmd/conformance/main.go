@@ -805,10 +805,37 @@ func sequenceField(value any, path string) any {
 	return value
 }
 
+// openSequenceFleet is an open_async_fleet step: it opens an async delegation fleet whose host
+// subagents answer "echo" ("done: <prompt>") or fail ("fail"); the later steps address it by its handle.
+func openSequenceFleet(client *IshClient, spec map[string]any) (*gen.AsyncDelegationFleet, map[string]any, error) {
+	handlers := map[string]gen.ToolHandler{}
+	for name, behaviour := range asMap(spec["handlers"]) {
+		if behaviour == "echo" {
+			handlers[name] = hostToolHandler(func(_ context.Context, args map[string]any) (any, error) {
+				return "done: " + asString(args["prompt"]), nil
+			})
+		} else {
+			handlers[name] = hostToolHandler(func(_ context.Context, _ map[string]any) (any, error) {
+				return nil, errors.New("subagent failed")
+			})
+		}
+	}
+	fleet, err := client.c.OpenAsyncFleet(gen.AsyncJobsOpenFleetRequest{}, handlers)
+	if err != nil {
+		return nil, nil, err
+	}
+	handle, err := fleet.HandleID()
+	if err != nil {
+		return nil, nil, err
+	}
+	return fleet, map[string]any{"handle": handle}, nil
+}
+
 // runOperationSequence calls each operation_sequence step through the public Client.Invoke entry
 // point and records its answer. expect_error true records the error message; a string records
 // error_contains when the message contains it. fields records only those dotted paths;
-// record: false keeps a step for later $ref placeholders without recording it.
+// record: false keeps a step for later $ref placeholders without recording it. An open_async_fleet
+// step opens a fleet over host subagents (see openSequenceFleet) and answers its handle.
 func runOperationSequence(client *IshClient, testCase map[string]any) (any, error) {
 	steps, ok := testCase["operation_sequence"].([]any)
 	if !ok {
@@ -816,9 +843,27 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 	}
 	results := map[string]any{}
 	recorded := map[string]any{}
+	var opened []*gen.AsyncDelegationFleet
+	defer func() {
+		for _, fleet := range opened {
+			_ = fleet.Close()
+		}
+	}()
 	for _, raw := range steps {
 		step := asMap(raw)
 		key := asString(step["key"])
+		if spec, isFleet := step["open_async_fleet"].(map[string]any); isFleet {
+			fleet, answer, err := openSequenceFleet(client, spec)
+			if err != nil {
+				return nil, err
+			}
+			opened = append(opened, fleet)
+			results[key] = answer
+			if record, isBool := step["record"].(bool); !isBool || record {
+				recorded[key] = answer
+			}
+			continue
+		}
 		operation := asString(step["operation"])
 		payload := asMap(sequenceRef(step["payload"], results, testCase))
 		expect := step["expect_error"]
@@ -2405,8 +2450,8 @@ func runCase() (_ map[string]any, closeErr error) {
 					storageConnectorResults = map[string]any{
 						"trace_count": len(traces.Traces), "span_count": len(storedSpans.Spans), "session_message_count": len(messages.Messages),
 						"snapshot_first_claim_saved": first.Saved, "snapshot_stale_claim_rejected": !stale.Saved,
-						"approval_resume_claimed": approvalClaimed, "approval_resume_duplicate_rejected": !approvalDuplicate.Claimed,
-						"approval_resume_finished": approvalFinished,
+						"approval_resume_claimed": approvalClaimed.Claimed, "approval_resume_duplicate_rejected": !approvalDuplicate.Claimed,
+						"approval_resume_finished": approvalFinished.Finished,
 					}
 					runID := asString(asMap(testCase["agent_options"])["checkpoint_run_id"])
 					checkpoint, checkpointPresent, _ := agentTraceConnector.Get("runner_checkpoints", runID)

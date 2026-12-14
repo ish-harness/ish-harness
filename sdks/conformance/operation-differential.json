@@ -1,1285 +1,63 @@
 {
-  "a_missing_handler_or_generate_function_is_refused_by_rust_in_every_sdk": {
-    "host.handlers.add": {
-      "csharp": [
-        "names",
-        "table"
-      ],
-      "java": [
-        "names",
-        "table"
-      ],
-      "python": [
-        "names"
-      ],
-      "typescript": [
-        "names"
-      ]
-    },
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "a_value_the_host_cannot_hand_rust_is_refused_by_rust_in_every_sdk": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ]
-    }
-  },
   "accepted_tool_result_published_to_context": {
-    "context.agent_tools": {
+    "prompt.assemble": {
       "csharp": [
-        "agent_name",
-        "default_key",
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "go": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "java": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "python": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "rust": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "typescript": [
+        "base_instructions",
+        "context_block",
+        "context_projections",
+        "subagents"
+      ]
+    }
+  },
+  "custom_storage_connector_roundtrip_and_cas": {
+    "persistence.trace.list": {
+      "csharp": [
         "handle",
-        "storage_dir"
+        "limit"
       ],
       "go": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "java": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "python": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "typescript": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ]
-    },
-    "context.prompt": {
-      "csharp": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "go": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "java": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "python": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "typescript": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ]
-    }
-  },
-  "agent_calls_have_blocking_and_async_forms": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_checkpoint_resumes_completed_run_without_model_replay": {
-    "persistence.create": {
-      "csharp": [
-        "path"
-      ],
-      "go": [
-        "mode",
-        "path"
-      ],
-      "java": [
-        "path"
-      ],
-      "python": [
-        "path"
-      ],
-      "typescript": [
-        "path"
-      ]
-    }
-  },
-  "agent_checkpoint_stream_resumes_completed_run_without_model_replay": {
-    "persistence.create": {
-      "csharp": [
-        "path"
-      ],
-      "go": [
-        "mode",
-        "path"
-      ],
-      "java": [
-        "path"
-      ],
-      "python": [
-        "path"
-      ],
-      "typescript": [
-        "path"
-      ]
-    }
-  },
-  "agent_policy_calls_are_on_agent_and_client_in_every_form": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_run_history_reaches_the_model": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_runner_option_and_transcript_helpers": {
-    "agent.host_runner.prepare": {
-      "csharp": [
-        "config",
-        "host_model_options",
-        "host_model_provider",
-        "model_config",
-        "model_timeout_override"
-      ],
-      "go": [
-        "config",
-        "host_model_options",
-        "host_model_provider",
-        "model_config",
-        "model_timeout_override"
-      ],
-      "java": [
-        "config",
-        "host_model_options",
-        "host_model_provider",
-        "model_config",
-        "model_timeout_override"
-      ],
-      "python": [
-        "artifact_barrier",
-        "config",
-        "expected_artifacts",
-        "handles",
-        "host_model_options",
-        "host_model_provider",
-        "max_artifact_retries",
-        "model_config",
-        "model_timeout_override",
-        "speculative_draft_model",
-        "tools"
-      ],
-      "typescript": [
-        "config",
-        "host_model_options",
-        "host_model_provider",
-        "model_config",
-        "model_timeout_override"
-      ]
-    }
-  },
-  "agent_sse_every_stream_form": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_sse_frames_sync_and_async": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_stream_with_policy_sanitizes": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_streams_have_every_form_on_agent_and_client": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_tools_workflows_subagents_register_as_lists_or_one_at_a_time": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "agent_trace_context_parents_persisted_spans": {
-    "persistence.create": {
-      "csharp": [
-        "mode"
-      ],
-      "go": [
-        "mode"
-      ],
-      "java": [
-        "mode"
-      ],
-      "python": [
-        "path"
-      ],
-      "typescript": [
-        "mode"
-      ]
-    }
-  },
-  "agent_trace_context_rejects_malformed_traceparent": {
-    "persistence.create": {
-      "csharp": [
-        "mode"
-      ],
-      "go": [
-        "mode"
-      ],
-      "java": [
-        "mode"
-      ],
-      "python": [
-        "path"
-      ],
-      "typescript": [
-        "mode"
-      ]
-    }
-  },
-  "agent_workflows_are_workflow_tools": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "blob_binary_reference_resolves": {
-    "data.blob.store": {
-      "csharp": [
-        "bytes",
-        "handle"
-      ],
-      "go": [
-        "bytes",
         "handle"
       ],
       "java": [
-        "bytes",
         "handle",
-        "mime_type"
-      ],
-      "python": [
-        "bytes",
-        "handle"
-      ],
-      "typescript": [
-        "bytes",
-        "handle"
-      ]
-    },
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "matches",
-        "rule"
-      ]
-    }
-  },
-  "blob_roundtrip_and_scratchpad_lww": {
-    "data.blob.create": {
-      "csharp": [
-        "cache_capacity_bytes",
-        "directory"
-      ],
-      "go": [
-        "cache_capacity_bytes",
-        "directory"
-      ],
-      "java": [
-        "cache_capacity_bytes",
-        "directory"
-      ],
-      "python": [
-        "cache_capacity_bytes",
-        "directory"
-      ],
-      "typescript": [
-        "cache_capacity_bytes",
-        "directory"
-      ]
-    }
-  },
-  "blob_text_reference_resolves": {
-    "data.blob.store": {
-      "csharp": [
-        "handle",
-        "text"
-      ],
-      "go": [
-        "handle",
-        "text"
-      ],
-      "java": [
-        "bytes",
-        "handle",
-        "mime_type"
+        "limit"
       ],
       "python": [
         "handle",
-        "text"
+        "limit"
+      ],
+      "rust": [
+        "handle",
+        "limit"
       ],
       "typescript": [
         "handle",
-        "text"
-      ]
-    },
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "matches",
-        "rule"
-      ]
-    }
-  },
-  "blocking_calls_from_async_code_run_and_refuse_only_async_handlers_in_every_sdk": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "cancel_reaches_rust_and_the_host_callback_with_one_code": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "context_document_search_and_line_read": {
-    "context.agent_tools": {
-      "csharp": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "go": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "java": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "python": [
-        "agent_name",
-        "default_key",
-        "handle"
-      ],
-      "typescript": [
-        "agent_name",
-        "default_key",
-        "handle"
-      ]
-    },
-    "context.blackboard.action": {
-      "csharp": [
-        "action",
-        "agent_name",
-        "content",
-        "default_key",
-        "handle",
-        "key"
-      ],
-      "go": [
-        "action",
-        "agent_name",
-        "content",
-        "default_key",
-        "handle",
-        "key"
-      ],
-      "java": [
-        "action",
-        "agent_name",
-        "content",
-        "default_key",
-        "handle",
-        "key"
-      ],
-      "python": [
-        "action",
-        "agent_name",
-        "content",
-        "default_key",
-        "handle",
-        "key"
-      ],
-      "typescript": [
-        "action",
-        "agent_name",
-        "content",
-        "default_key",
-        "handle",
-        "key"
-      ]
-    },
-    "context.create": {
-      "csharp": [],
-      "go": [],
-      "java": [],
-      "python": [
-        "storage_dir"
-      ],
-      "typescript": [
-        "storage_dir"
-      ]
-    },
-    "context.document.compare": {
-      "csharp": [
-        "handle",
-        "key",
-        "limit_each",
-        "queries"
-      ],
-      "go": [
-        "handle",
-        "key",
-        "limit_each",
-        "queries"
-      ],
-      "java": [
-        "handle",
-        "key",
-        "limit_each",
-        "queries"
-      ],
-      "python": [
-        "handle",
-        "key",
-        "limit_each",
-        "queries"
-      ],
-      "typescript": [
-        "handle",
-        "key",
-        "limit_each",
-        "queries"
-      ]
-    },
-    "context.document.read": {
-      "csharp": [
-        "end_line",
-        "full",
-        "handle",
-        "key",
-        "start_line"
-      ],
-      "go": [
-        "end_line",
-        "full",
-        "handle",
-        "key",
-        "start_line"
-      ],
-      "java": [
-        "end_line",
-        "full",
-        "handle",
-        "key",
-        "start_line"
-      ],
-      "python": [
-        "end_line",
-        "full",
-        "handle",
-        "key",
-        "start_line"
-      ],
-      "typescript": [
-        "end_line",
-        "full",
-        "handle",
-        "key",
-        "start_line"
-      ]
-    },
-    "context.document.search": {
-      "csharp": [
-        "handle",
-        "key",
-        "limit",
-        "query"
-      ],
-      "go": [
-        "handle",
-        "key",
-        "limit",
-        "query"
-      ],
-      "java": [
-        "handle",
-        "key",
-        "limit",
-        "query"
-      ],
-      "python": [
-        "handle",
-        "key",
-        "limit",
-        "query"
-      ],
-      "typescript": [
-        "handle",
-        "key",
-        "limit",
-        "query"
-      ]
-    },
-    "context.file.read": {
-      "csharp": [
-        "filename",
-        "storage_dir"
-      ],
-      "go": [
-        "filename",
-        "storage_dir"
-      ],
-      "java": [
-        "filename",
-        "storage_dir"
-      ],
-      "python": [
-        "filename",
-        "handle"
-      ],
-      "typescript": [
-        "filename",
-        "handle"
-      ]
-    },
-    "context.file.write": {
-      "csharp": [
-        "content",
-        "filename",
-        "storage_dir"
-      ],
-      "go": [
-        "content",
-        "filename",
-        "storage_dir"
-      ],
-      "java": [
-        "content",
-        "filename",
-        "storage_dir"
-      ],
-      "python": [
-        "content",
-        "filename",
-        "handle"
-      ],
-      "typescript": [
-        "content",
-        "filename",
-        "handle"
-      ]
-    },
-    "context.grep": {
-      "csharp": [
-        "context_lines",
-        "handle",
-        "key",
-        "max_matches",
-        "pattern"
-      ],
-      "go": [
-        "context_lines",
-        "handle",
-        "key",
-        "max_matches",
-        "pattern"
-      ],
-      "java": [
-        "context_lines",
-        "handle",
-        "key",
-        "max_matches",
-        "pattern"
-      ],
-      "python": [
-        "context_lines",
-        "handle",
-        "key",
-        "max_matches",
-        "pattern"
-      ],
-      "typescript": [
-        "context_lines",
-        "handle",
-        "key",
-        "max_matches",
-        "pattern"
-      ]
-    },
-    "context.patch": {
-      "csharp": [
-        "author",
-        "content",
-        "expected_rev",
-        "handle",
-        "key",
-        "path"
-      ],
-      "go": [
-        "author",
-        "content",
-        "expected_rev",
-        "handle",
-        "key",
-        "path"
-      ],
-      "java": [
-        "author",
-        "content",
-        "expected_rev",
-        "handle",
-        "key",
-        "path"
-      ],
-      "python": [
-        "author",
-        "content",
-        "expected_rev",
-        "handle",
-        "key",
-        "path"
-      ],
-      "typescript": [
-        "author",
-        "content",
-        "expected_rev",
-        "handle",
-        "key",
-        "path"
-      ]
-    },
-    "context.replace_lines": {
-      "csharp": [
-        "author",
-        "end_line",
-        "expected_rev",
-        "handle",
-        "key",
-        "replacement",
-        "start_line"
-      ],
-      "go": [
-        "author",
-        "end_line",
-        "expected_rev",
-        "handle",
-        "key",
-        "replacement",
-        "start_line"
-      ],
-      "java": [
-        "author",
-        "end_line",
-        "expected_rev",
-        "handle",
-        "key",
-        "replacement",
-        "start_line"
-      ],
-      "python": [
-        "author",
-        "end_line",
-        "expected_rev",
-        "handle",
-        "key",
-        "replacement",
-        "start_line"
-      ],
-      "typescript": [
-        "author",
-        "end_line",
-        "expected_rev",
-        "handle",
-        "key",
-        "replacement",
-        "start_line"
-      ]
-    },
-    "context.search_formatted": {
-      "csharp": [
-        "handle",
-        "key",
-        "max_matches",
-        "query",
-        "use_regex"
-      ],
-      "go": [
-        "handle",
-        "key",
-        "max_matches",
-        "query",
-        "use_regex"
-      ],
-      "java": [
-        "handle",
-        "key",
-        "max_matches",
-        "query",
-        "use_regex"
-      ],
-      "python": [
-        "handle",
-        "key",
-        "max_matches",
-        "query"
-      ],
-      "typescript": [
-        "handle",
-        "key",
-        "max_matches",
-        "query",
-        "use_regex"
-      ]
-    },
-    "context.section": {
-      "csharp": [
-        "handle",
-        "heading",
-        "key",
-        "max_depth"
-      ],
-      "go": [
-        "handle",
-        "heading",
-        "key",
-        "max_depth"
-      ],
-      "java": [
-        "handle",
-        "heading",
-        "key",
-        "max_depth"
-      ],
-      "python": [
-        "handle",
-        "heading",
-        "key",
-        "max_depth"
-      ],
-      "typescript": [
-        "handle",
-        "heading",
-        "key",
-        "max_depth"
-      ]
-    },
-    "context.set": {
-      "csharp": [
-        "expected_rev",
-        "handle",
-        "key",
-        "value"
-      ],
-      "go": [
-        "expected_rev",
-        "handle",
-        "key",
-        "value"
-      ],
-      "java": [
-        "author",
-        "description",
-        "expected_rev",
-        "handle",
-        "key",
-        "value"
-      ],
-      "python": [
-        "expected_rev",
-        "handle",
-        "key",
-        "value"
-      ],
-      "typescript": [
-        "expected_rev",
-        "handle",
-        "key",
-        "value"
-      ]
-    }
-  },
-  "context_state_roundtrip": {
-    "context.set": {
-      "csharp": [
-        "handle",
-        "key",
-        "value"
-      ],
-      "go": [
-        "handle",
-        "key",
-        "value"
-      ],
-      "java": [
-        "author",
-        "description",
-        "handle",
-        "key",
-        "value"
-      ],
-      "python": [
-        "author",
-        "handle",
-        "key",
-        "value"
-      ],
-      "typescript": [
-        "handle",
-        "key",
-        "value"
-      ]
-    },
-    "persistence.create": {
-      "csharp": [
-        "mode",
-        "path"
-      ],
-      "go": [
-        "mode",
-        "path"
-      ],
-      "java": [
-        "mode",
-        "overflow_policy",
-        "path"
-      ],
-      "python": [
-        "path"
-      ],
-      "typescript": [
-        "mode",
-        "path"
-      ]
-    }
-  },
-  "data_policy_engine_methods": {
-    "host.handlers.add": {
-      "csharp": [
-        "names",
-        "table"
-      ],
-      "go": [
-        "names"
-      ],
-      "java": [
-        "names",
-        "table"
-      ],
-      "typescript": [
-        "names"
-      ]
-    },
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "durable_workflow_facade_methods": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
+        "limit"
       ]
     }
   },
@@ -1300,6 +78,10 @@
         "before_artifact_json"
       ],
       "python": [
+        "after_artifact_json",
+        "before_artifact_json"
+      ],
+      "rust": [
         "after_artifact_json",
         "before_artifact_json"
       ],
@@ -1324,9 +106,18 @@
         "run_id"
       ],
       "java": [
+        "capture_artifact",
+        "capture_inputs",
+        "captures",
         "cases"
       ],
       "python": [
+        "capture_artifact",
+        "capture_inputs",
+        "captures",
+        "cases"
+      ],
+      "rust": [
         "capture_artifact",
         "capture_inputs",
         "captures",
@@ -1348,6 +139,7 @@
       ],
       "java": [],
       "python": [],
+      "rust": [],
       "typescript": []
     },
     "events.poll": {
@@ -1364,261 +156,97 @@
         "subscription"
       ],
       "python": [
-        "handle",
+        "limit",
+        "subscription"
+      ],
+      "rust": [
         "limit",
         "subscription"
       ],
       "typescript": [
-        "handle",
+        "cancellation_token",
         "limit",
         "subscription"
       ]
     }
   },
-  "event_bus_wait_is_cancellable": {
+  "facade_event_bus_grammar_and_wait_poll": {
     "events.poll": {
       "csharp": [
-        "cancellation_token",
+        "handle",
+        "limit",
         "subscription",
         "wait_ms"
       ],
       "go": [
-        "cancellation_token",
+        "handle",
+        "limit",
         "subscription",
         "wait_ms"
       ],
       "java": [
-        "cancellation_token",
+        "handle",
+        "limit",
         "subscription",
         "wait_ms"
       ],
       "python": [
+        "handle",
+        "limit",
+        "subscription",
+        "wait_ms"
+      ],
+      "rust": [
+        "handle",
+        "limit",
+        "subscription",
+        "wait_ms"
+      ],
+      "typescript": [
         "cancellation_token",
         "handle",
+        "limit",
         "subscription",
         "wait_ms"
-      ],
-      "typescript": [
-        "cancellation_token",
-        "handle",
-        "subscription",
-        "wait_ms"
-      ]
-    }
-  },
-  "facade_object_and_blob_tables": {
-    "data.blob.create": {
-      "csharp": [
-        "directory"
-      ],
-      "go": [
-        "directory"
-      ],
-      "java": [
-        "directory"
-      ],
-      "python": [
-        "directory"
-      ],
-      "typescript": [
-        "directory"
-      ]
-    }
-  },
-  "facade_workflow_graph_builder": {
-    "workflow.graph.validate": {
-      "csharp": [
-        "graph"
-      ],
-      "go": [
-        "graph",
-        "registered_handlers"
-      ],
-      "java": [
-        "graph",
-        "registered_handlers"
-      ],
-      "python": [
-        "graph",
-        "registered_handlers"
-      ],
-      "typescript": [
-        "graph",
-        "registered_handlers"
-      ]
-    }
-  },
-  "host_model_callback": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
       ]
     }
   },
   "host_subagent_callback_dispatch": {
-    "subagent.task.schema": {
+    "prompt.assemble": {
       "csharp": [
-        "host_subagents",
-        "include_description"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "go": [
+        "base_instructions",
+        "context_projections",
         "subagents"
       ],
       "java": [
-        "host_subagents",
-        "include_description"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "python": [
-        "host_subagents",
-        "include_description"
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "rust": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "typescript": [
-        "host_subagents",
-        "include_description"
-      ]
-    }
-  },
-  "host_tool_approval_pauses_the_run_in_every_sdk": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
+        "base_instructions",
+        "context_block",
+        "context_projections",
+        "subagents"
       ]
     }
   },
   "http_server_policy": {
-    "server.response_plan": {
-      "csharp": [
-        "action",
-        "data",
-        "error",
-        "outcome",
-        "path",
-        "reason",
-        "resume_url",
-        "snapshot_id",
-        "status"
-      ],
-      "go": [
-        "action",
-        "data",
-        "error",
-        "outcome",
-        "path",
-        "reason",
-        "snapshot_id",
-        "status"
-      ],
-      "java": [
-        "action",
-        "data",
-        "error",
-        "outcome",
-        "path",
-        "reason",
-        "snapshot_id",
-        "status"
-      ],
-      "python": [
-        "action",
-        "data",
-        "error",
-        "outcome",
-        "path",
-        "reason",
-        "resume_url",
-        "snapshot_id",
-        "status"
-      ],
-      "typescript": [
-        "action",
-        "data",
-        "error",
-        "outcome",
-        "path",
-        "reason",
-        "resume_url",
-        "snapshot_id",
-        "status"
-      ]
-    },
-    "server.route": {
-      "csharp": [
-        "accept",
-        "body",
-        "method",
-        "target"
-      ],
-      "go": [
-        "accept",
-        "body",
-        "method",
-        "target"
-      ],
-      "java": [
-        "accept",
-        "body",
-        "method",
-        "target"
-      ],
-      "python": [
-        "accept",
-        "body",
-        "method",
-        "target"
-      ],
-      "typescript": [
-        "accept",
-        "body",
-        "method",
-        "target"
-      ]
-    },
     "server.stream_record": {
       "csharp": [
         "comment",
@@ -1644,38 +272,17 @@
         "event_source",
         "format"
       ],
+      "rust": [
+        "comment",
+        "data",
+        "event_source",
+        "format"
+      ],
       "typescript": [
         "comment",
         "data",
         "event_source",
         "format"
-      ]
-    },
-    "server.validate_bind": {
-      "csharp": [
-        "has_auth_token",
-        "host",
-        "request_timeout_seconds"
-      ],
-      "go": [
-        "has_auth_token",
-        "host",
-        "request_timeout_seconds"
-      ],
-      "java": [
-        "has_auth_token",
-        "host",
-        "request_timeout_seconds"
-      ],
-      "python": [
-        "has_auth_token",
-        "host",
-        "request_timeout_seconds"
-      ],
-      "typescript": [
-        "has_auth_token",
-        "host",
-        "request_timeout_seconds"
       ]
     },
     "server.validate_request": {
@@ -1711,6 +318,14 @@
         "max_body_bytes",
         "transfer_encoding"
       ],
+      "rust": [
+        "auth_token",
+        "authorization",
+        "content_length",
+        "has_content_length",
+        "max_body_bytes",
+        "transfer_encoding"
+      ],
       "typescript": [
         "auth_token",
         "authorization",
@@ -1733,32 +348,49 @@
         "subscription"
       ],
       "python": [
-        "handle",
+        "subscription"
+      ],
+      "rust": [
         "subscription"
       ],
       "typescript": [
-        "handle",
+        "cancellation_token",
         "subscription"
       ]
     }
   },
-  "literal_argument_sanitization_is_shared": {
-    "host.value.require": {
+  "mailbox_a2a_numeric_limit_validation": {
+    "mcp.server.register": {
       "csharp": [
-        "kind",
-        "name",
-        "rule"
+        "descriptor",
+        "has_handler",
+        "kind"
       ],
       "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
+        "descriptor",
+        "handle",
+        "has_handler",
+        "kind"
       ],
       "java": [
-        "kind",
-        "name",
-        "rule"
+        "descriptor",
+        "has_handler",
+        "kind"
+      ],
+      "python": [
+        "descriptor",
+        "has_handler",
+        "kind"
+      ],
+      "rust": [
+        "descriptor",
+        "has_handler",
+        "kind"
+      ],
+      "typescript": [
+        "descriptor",
+        "has_handler",
+        "kind"
       ]
     }
   },
@@ -1771,7 +403,6 @@
       ],
       "go": [
         "handle",
-        "has_handler",
         "name"
       ],
       "java": [
@@ -1781,6 +412,10 @@
       ],
       "python": [
         "handle",
+        "name"
+      ],
+      "rust": [
+        "handle",
         "has_handler",
         "name"
       ],
@@ -1788,545 +423,6 @@
         "handle",
         "has_handler",
         "name"
-      ]
-    },
-    "agui.event.validate": {
-      "csharp": [
-        "data",
-        "event_type"
-      ],
-      "go": [
-        "data",
-        "event_type",
-        "timestamp"
-      ],
-      "java": [
-        "data",
-        "event_type",
-        "timestamp"
-      ]
-    },
-    "host.handlers.add": {
-      "csharp": [
-        "names",
-        "table"
-      ],
-      "go": [
-        "names"
-      ],
-      "java": [
-        "names",
-        "table"
-      ],
-      "typescript": [
-        "names"
-      ]
-    },
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    },
-    "mcp.server.handle": {
-      "csharp": [
-        "prompts",
-        "registered_handlers",
-        "request",
-        "resource_templates",
-        "resources",
-        "server_name",
-        "server_version",
-        "tools"
-      ],
-      "go": [
-        "registered_handlers",
-        "request",
-        "server_name",
-        "server_version",
-        "tools"
-      ],
-      "java": [
-        "registered_handlers",
-        "request",
-        "server_name",
-        "server_version",
-        "tools"
-      ],
-      "python": [
-        "prompts",
-        "registered_handlers",
-        "request",
-        "resource_templates",
-        "resources",
-        "server_name",
-        "server_version",
-        "tools"
-      ],
-      "typescript": [
-        "prompts",
-        "registered_handlers",
-        "request",
-        "resource_templates",
-        "resources",
-        "server_name",
-        "server_version",
-        "tools"
-      ]
-    },
-    "mcp.server.serve_stdio": {
-      "csharp": [
-        "prompts",
-        "registered_handlers",
-        "resource_templates",
-        "resources",
-        "tools"
-      ],
-      "go": [
-        "registered_handlers",
-        "server_name",
-        "server_version",
-        "tools"
-      ],
-      "java": [
-        "registered_handlers",
-        "tools"
-      ],
-      "python": [
-        "prompts",
-        "registered_handlers",
-        "resource_templates",
-        "resources",
-        "tools"
-      ],
-      "typescript": [
-        "prompts",
-        "registered_handlers",
-        "resource_templates",
-        "resources",
-        "tools"
-      ]
-    },
-    "mcp.transport.call": {
-      "csharp": [
-        "action",
-        "handle",
-        "params"
-      ],
-      "go": [
-        "action",
-        "handle",
-        "params"
-      ],
-      "java": [
-        "action",
-        "handle",
-        "params"
-      ]
-    }
-  },
-  "memory_store_parameters_and_tools": {
-    "persistence.create": {
-      "csharp": [
-        "mode",
-        "path"
-      ],
-      "go": [
-        "mode",
-        "path"
-      ],
-      "java": [
-        "mode",
-        "overflow_policy",
-        "path"
-      ],
-      "python": [
-        "path"
-      ],
-      "typescript": [
-        "mode",
-        "path"
-      ]
-    }
-  },
-  "object_table_binary_reference_resolves": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "matches",
-        "rule"
-      ]
-    }
-  },
-  "object_table_handle_resolves_tool_reference": {
-    "data.object.store": {
-      "csharp": [
-        "handle",
-        "text"
-      ],
-      "go": [
-        "handle",
-        "text"
-      ],
-      "java": [
-        "bytes",
-        "handle"
-      ],
-      "python": [
-        "bytes",
-        "handle"
-      ],
-      "typescript": [
-        "handle",
-        "text"
-      ]
-    },
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "matches",
-        "rule"
-      ]
-    }
-  },
-  "otel_exporter_preset_resolution": {
-    "otel.exporter.create": {
-      "csharp": [
-        "api_key",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "preset",
-        "service_name",
-        "trace_export_data"
-      ],
-      "java": [
-        "api_key",
-        "disabled",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "preset",
-        "service_name",
-        "trace_export_data"
-      ],
-      "python": [
-        "api_key",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "preset",
-        "service_name",
-        "trace_export_data"
-      ],
-      "typescript": [
-        "api_key",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "preset",
-        "service_name",
-        "trace_export_data"
-      ]
-    },
-    "otel.resolve_exporter": {
-      "csharp": [
-        "api_key",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "langfuse_host",
-        "preset",
-        "secret_key",
-        "service_name",
-        "trace_export_data"
-      ],
-      "go": [
-        "api_key",
-        "endpoint",
-        "headers",
-        "langfuse_host",
-        "preset",
-        "secret_key"
-      ],
-      "java": [
-        "api_key",
-        "disabled",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "langfuse_host",
-        "preset",
-        "secret_key",
-        "service_name",
-        "trace_export_data"
-      ],
-      "python": [
-        "api_key",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "langfuse_host",
-        "preset",
-        "secret_key",
-        "service_name",
-        "trace_export_data"
-      ],
-      "typescript": [
-        "api_key",
-        "endpoint",
-        "export_to_memory",
-        "genai",
-        "headers",
-        "langfuse_host",
-        "preset",
-        "secret_key",
-        "service_name",
-        "trace_export_data"
-      ]
-    }
-  },
-  "permissions_and_data_policy_defaults_and_overrides": {
-    "security.masker.create": {
-      "csharp": [
-        "default_ttl_secs",
-        "session_id",
-        "tenant_id"
-      ],
-      "go": [
-        "default_ttl_secs",
-        "known_secrets",
-        "session_id",
-        "tenant_id"
-      ],
-      "java": [
-        "default_ttl_secs",
-        "session_id",
-        "tenant_id"
-      ],
-      "python": [
-        "default_ttl_secs",
-        "session_id",
-        "tenant_id"
-      ],
-      "typescript": [
-        "default_ttl_secs",
-        "known_secrets",
-        "session_id",
-        "tenant_id"
-      ]
-    },
-    "security.masker.resolve": {
-      "csharp": [
-        "handle",
-        "token"
-      ],
-      "go": [
-        "argument_path",
-        "handle",
-        "principal",
-        "target_tool",
-        "token"
-      ],
-      "java": [
-        "handle",
-        "token"
-      ],
-      "python": [
-        "handle",
-        "token"
-      ],
-      "typescript": [
-        "handle",
-        "token"
-      ]
-    }
-  },
-  "persistence_irreversible_claim_and_completed_replay": {
-    "persistence.create": {
-      "csharp": [
-        "mode"
-      ],
-      "go": [],
-      "java": [],
-      "python": [
-        "path"
-      ],
-      "typescript": []
-    },
-    "persistence.step.save": {
-      "csharp": [
-        "duration_ms",
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_key",
-        "step_name",
-        "workflow_id"
-      ],
-      "go": [
-        "duration_ms",
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_key",
-        "step_name",
-        "workflow_id"
-      ],
-      "java": [
-        "duration_ms",
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "status",
-        "step_key",
-        "step_name",
-        "workflow_id"
-      ],
-      "python": [
-        "duration_ms",
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_key",
-        "step_name",
-        "workflow_id"
-      ],
-      "typescript": [
-        "duration_ms",
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_key",
-        "step_name",
-        "workflow_id"
-      ]
-    },
-    "persistence.trace.finish": {
-      "csharp": [
-        "handle",
-        "trace_id"
-      ],
-      "go": [
-        "handle",
-        "status",
-        "trace_id"
-      ],
-      "java": [
-        "handle",
-        "trace_id"
-      ],
-      "python": [
-        "handle",
-        "trace_id"
-      ],
-      "typescript": [
-        "handle",
-        "trace_id"
-      ]
-    },
-    "persistence.trace.list": {
-      "csharp": [
-        "handle"
-      ],
-      "go": [
-        "handle",
-        "limit"
-      ],
-      "java": [
-        "handle"
-      ],
-      "python": [
-        "handle"
-      ],
-      "typescript": [
-        "handle"
-      ]
-    },
-    "persistence.trace.start": {
-      "csharp": [
-        "handle",
-        "trace_id"
-      ],
-      "go": [
-        "agent_name",
-        "handle",
-        "input_prompt",
-        "trace_id"
-      ],
-      "java": [
-        "handle",
-        "trace_id"
-      ],
-      "python": [
-        "handle",
-        "trace_id"
-      ],
-      "typescript": [
-        "handle",
-        "trace_id"
-      ]
-    },
-    "persistence.workflow.list": {
-      "csharp": [
-        "handle"
-      ],
-      "go": [
-        "handle",
-        "limit"
-      ],
-      "java": [
-        "handle"
-      ],
-      "python": [
-        "handle"
-      ],
-      "typescript": [
-        "handle"
       ]
     }
   },
@@ -2347,1085 +443,403 @@
       ],
       "python": [
         "capacity",
-        "mode",
-        "path"
+        "mode"
+      ],
+      "rust": [
+        "capacity",
+        "mode"
       ],
       "typescript": [
         "capacity",
         "mode"
-      ]
-    },
-    "persistence.step.save": {
-      "csharp": [
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_name",
-        "workflow_id"
-      ],
-      "go": [
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_name",
-        "workflow_id"
-      ],
-      "java": [
-        "duration_ms",
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "status",
-        "step_name",
-        "workflow_id"
-      ],
-      "python": [
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_name",
-        "workflow_id"
-      ],
-      "typescript": [
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "step_name",
-        "workflow_id"
-      ]
-    },
-    "persistence.trace.finish": {
-      "csharp": [
-        "handle",
-        "trace_id"
-      ],
-      "go": [
-        "handle",
-        "status",
-        "trace_id"
-      ],
-      "java": [
-        "handle",
-        "trace_id"
-      ],
-      "python": [
-        "handle",
-        "trace_id"
-      ],
-      "typescript": [
-        "handle",
-        "trace_id"
-      ]
-    },
-    "persistence.trace.list": {
-      "csharp": [
-        "handle",
-        "limit"
-      ],
-      "go": [
-        "handle",
-        "limit"
-      ],
-      "java": [
-        "handle",
-        "limit"
-      ],
-      "python": [
-        "handle",
-        "limit"
-      ],
-      "typescript": [
-        "handle",
-        "limit"
-      ]
-    },
-    "persistence.trace.start": {
-      "csharp": [
-        "handle",
-        "trace_id"
-      ],
-      "go": [
-        "agent_name",
-        "handle",
-        "input_prompt",
-        "trace_id"
-      ],
-      "java": [
-        "handle",
-        "trace_id"
-      ],
-      "python": [
-        "handle",
-        "trace_id"
-      ],
-      "typescript": [
-        "handle",
-        "trace_id"
-      ]
-    },
-    "persistence.workflow.list": {
-      "csharp": [
-        "handle",
-        "limit"
-      ],
-      "go": [
-        "handle",
-        "limit"
-      ],
-      "java": [
-        "handle",
-        "limit"
-      ],
-      "python": [
-        "handle",
-        "limit"
-      ],
-      "typescript": [
-        "handle",
-        "limit"
-      ]
-    }
-  },
-  "portable_nested_subagent_scopes_context": {
-    "context.agent_tools": {
-      "csharp": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "go": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "java": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "python": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ],
-      "typescript": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
-      ]
-    },
-    "context.prompt": {
-      "csharp": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "go": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "java": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "python": [
-        "handle",
-        "include_context",
-        "storage_dir"
-      ],
-      "typescript": [
-        "handle",
-        "include_context",
-        "storage_dir"
       ]
     }
   },
   "portable_rust_helper_apis": {
-    "agent.host_runner.prepare": {
+    "abi.validate": {
       "csharp": [
-        "artifact_barrier",
-        "config",
-        "handles",
-        "host_model_options",
-        "host_model_provider",
-        "max_turns",
-        "model_config",
-        "model_timeout_override",
-        "speculative_draft_model",
-        "tools"
+        "operation",
+        "payload"
       ],
       "go": [
-        "artifact_barrier",
-        "config",
-        "handles",
-        "host_model_options",
-        "host_model_provider",
-        "max_turns",
-        "model_config",
-        "model_timeout_override",
-        "speculative_draft_model",
-        "tools"
+        "operation",
+        "payload"
       ],
       "java": [
-        "artifact_barrier",
-        "config",
-        "handles",
-        "host_model_options",
-        "host_model_provider",
-        "max_turns",
-        "model_config",
-        "model_timeout_override",
-        "speculative_draft_model",
-        "tools"
+        "operation",
+        "payload"
       ],
       "python": [
-        "artifact_barrier",
-        "config",
-        "expected_artifacts",
-        "handles",
-        "host_model_options",
-        "host_model_provider",
-        "max_artifact_retries",
-        "max_turns",
-        "model_config",
-        "model_timeout_override",
-        "speculative_draft_model",
-        "tools"
+        "operation",
+        "payload"
+      ],
+      "rust": [
+        "operation",
+        "payload"
       ],
       "typescript": [
-        "artifact_barrier",
-        "config",
-        "handles",
-        "host_model_options",
-        "host_model_provider",
-        "max_turns",
-        "model_config",
-        "model_timeout_override",
-        "speculative_draft_model",
-        "tools"
-      ]
-    },
-    "bm25.search": {
-      "csharp": [
-        "handle",
-        "query"
-      ],
-      "go": [
-        "handle",
-        "query",
-        "top_k"
-      ],
-      "java": [
-        "handle",
-        "query"
-      ],
-      "python": [
-        "handle",
-        "query"
-      ],
-      "typescript": [
-        "handle",
-        "query"
-      ]
-    },
-    "context.offload_output": {
-      "csharp": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "go": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "java": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "python": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "typescript": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
+        "operation",
+        "payload"
       ]
     }
   },
-  "portable_subagent_depth_and_reference_inheritance": {
-    "context.agent_tools": {
+  "portable_subagent_child_model_return_direct": {
+    "prompt.assemble": {
       "csharp": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "go": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "java": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "python": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "rust": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "typescript": [
-        "agent_name",
-        "default_key",
-        "handle",
-        "storage_dir"
+        "base_instructions",
+        "context_block",
+        "context_projections",
+        "subagents"
       ]
-    },
-    "context.prompt": {
+    }
+  },
+  "portable_subagent_child_tool_allowlist": {
+    "prompt.assemble": {
       "csharp": [
-        "handle",
-        "include_context",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "go": [
-        "handle",
-        "include_context",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "java": [
-        "handle",
-        "include_context",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "python": [
-        "handle",
-        "include_context",
-        "storage_dir"
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "rust": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
       ],
       "typescript": [
-        "handle",
-        "include_context",
-        "storage_dir"
+        "base_instructions",
+        "context_block",
+        "context_projections",
+        "subagents"
+      ]
+    }
+  },
+  "portable_subagent_defaults_without_child_overrides": {
+    "prompt.assemble": {
+      "csharp": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "go": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "java": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "python": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "rust": [
+        "base_instructions",
+        "context_projections",
+        "subagents"
+      ],
+      "typescript": [
+        "base_instructions",
+        "context_block",
+        "context_projections",
+        "subagents"
       ]
     }
   },
   "protocol_and_telemetry_formatting_helpers": {
-    "tool.schema_from_signature": {
+    "acp.complete_turn": {
       "csharp": [
-        "description",
-        "function",
-        "name"
+        "id",
+        "request",
+        "response",
+        "session_id"
       ],
       "go": [
-        "description",
-        "function",
-        "name"
+        "id",
+        "request",
+        "response",
+        "session_id"
       ],
       "java": [
-        "description",
-        "function",
-        "name"
+        "id",
+        "request",
+        "response",
+        "session_id"
       ],
       "python": [
-        "description",
-        "entity_type",
-        "function",
-        "name",
-        "parameters_schema"
+        "id",
+        "request",
+        "response",
+        "session_id"
+      ],
+      "rust": [
+        "id",
+        "request",
+        "response",
+        "session_id"
       ],
       "typescript": [
-        "description",
-        "function",
-        "name"
-      ]
-    }
-  },
-  "runner_checkpoint_store_reconciles_uncertain_state": {
-    "persistence.create": {
-      "csharp": [
-        "path"
-      ],
-      "go": [
-        "mode",
-        "path"
-      ],
-      "java": [
-        "path"
-      ],
-      "python": [
-        "path"
-      ],
-      "typescript": [
-        "path"
-      ]
-    }
-  },
-  "rust_codes_helper_mcp_catalog_and_resume_errors": {
-    "agent.options.validate": {
-      "csharp": [],
-      "go": [],
-      "java": [],
-      "python": [
-        "options"
-      ],
-      "typescript": []
-    }
-  },
-  "rust_default_overrides_pass_through": {
-    "data.object.create": {
-      "csharp": [
-        "capacity_bytes"
-      ],
-      "go": [
-        "capacity_bytes"
-      ],
-      "java": [
-        "capacity_bytes"
-      ],
-      "python": [
-        "capacity_bytes"
-      ],
-      "typescript": [
-        "capacity_bytes"
-      ]
-    }
-  },
-  "sandbox_kernel_isolation_fails_closed": {
-    "sandbox.create": {
-      "csharp": [
-        "root_dir"
-      ],
-      "go": [
-        "root_dir"
-      ],
-      "java": [
-        "root_dir"
-      ],
-      "python": [
-        "kernel_isolation",
-        "network",
-        "root_dir"
-      ],
-      "typescript": [
-        "root_dir"
+        "id",
+        "request",
+        "response",
+        "session_id"
       ]
     },
-    "sandbox.process.execute": {
+    "sqlite.path_is_memory": {
       "csharp": [
-        "command",
-        "handle",
-        "kernel_isolation",
-        "network",
-        "timeout_ms"
+        "path"
       ],
       "go": [
-        "command",
-        "handle",
-        "kernel_isolation",
-        "network",
-        "process_sandbox",
-        "timeout_ms"
+        "path"
       ],
       "java": [
-        "command",
-        "handle",
-        "kernel_isolation",
-        "network",
-        "timeout_ms"
+        "path"
+      ],
+      "python": [
+        "path"
+      ],
+      "rust": [
+        "path"
       ],
       "typescript": [
-        "command",
+        "path"
+      ]
+    }
+  },
+  "protocol_event_wire_state_boundaries": {
+    "events.poll": {
+      "csharp": [
+        "limit",
+        "subscription"
+      ],
+      "go": [
+        "limit",
+        "subscription"
+      ],
+      "java": [
+        "limit",
+        "subscription"
+      ],
+      "python": [
+        "limit",
+        "subscription"
+      ],
+      "rust": [
+        "limit",
+        "subscription"
+      ],
+      "typescript": [
+        "cancellation_token",
+        "limit",
+        "subscription"
+      ]
+    }
+  },
+  "rust_owned_error_codes": {
+    "acp.complete_turn": {
+      "csharp": [
+        "error",
+        "id_json",
+        "response",
+        "session_id"
+      ],
+      "go": [
+        "error",
+        "id_json",
+        "session_id"
+      ],
+      "java": [
+        "error",
+        "id_json",
+        "response",
+        "session_id"
+      ],
+      "python": [
+        "error",
+        "id_json",
+        "session_id"
+      ],
+      "rust": [
+        "error",
+        "id_json",
+        "response",
+        "session_id"
+      ],
+      "typescript": [
+        "error",
+        "id_json",
+        "response",
+        "session_id"
+      ]
+    },
+    "context.append": {
+      "csharp": [
         "handle",
-        "kernel_isolation",
-        "network",
-        "timeout_ms"
+        "key"
+      ],
+      "go": [
+        "handle",
+        "key"
+      ],
+      "java": [
+        "handle",
+        "key"
+      ],
+      "python": [
+        "handle",
+        "key"
+      ],
+      "rust": [
+        "handle",
+        "key"
+      ],
+      "typescript": [
+        "handle",
+        "key",
+        "text"
       ]
     }
   },
   "sandbox_web_tool_catalog_and_local_url_rejection": {
-    "host.value.require": {
+    "sandbox.wasm.execute": {
       "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "matches",
-        "rule"
-      ]
-    },
-    "sandbox.create": {
-      "csharp": [
-        "root_dir"
+        "args",
+        "env",
+        "module_b64",
+        "stdin_b64"
       ],
       "go": [
-        "root_dir"
+        "module_b64"
       ],
       "java": [
-        "root_dir"
+        "args",
+        "env",
+        "module_b64",
+        "stdin_b64"
       ],
       "python": [
-        "max_cpu_seconds",
-        "process_sandbox",
-        "root_dir"
+        "args",
+        "env",
+        "module_b64",
+        "stdin_b64"
+      ],
+      "rust": [
+        "args",
+        "env",
+        "module_b64",
+        "stdin_b64"
       ],
       "typescript": [
-        "root_dir"
-      ]
-    },
-    "sandbox.delete": {
-      "csharp": [
-        "handle",
-        "path",
-        "recursive"
-      ],
-      "go": [
-        "handle",
-        "path",
-        "recursive"
-      ],
-      "java": [
-        "handle",
-        "path",
-        "recursive"
-      ],
-      "python": [
-        "handle",
-        "path",
-        "recursive"
-      ],
-      "typescript": [
-        "handle",
-        "path",
-        "recursive"
-      ]
-    },
-    "sandbox.grep": {
-      "csharp": [
-        "handle",
-        "path",
-        "query"
-      ],
-      "go": [
-        "case_sensitive",
-        "handle",
-        "path",
-        "query"
-      ],
-      "java": [
-        "handle",
-        "path",
-        "query"
-      ],
-      "python": [
-        "handle",
-        "path",
-        "query"
-      ],
-      "typescript": [
-        "handle",
-        "path",
-        "query"
-      ]
-    },
-    "sandbox.process.execute": {
-      "csharp": [
-        "command",
-        "handle",
-        "process_sandbox",
-        "timeout_ms"
-      ],
-      "go": [
-        "command",
-        "cpu_time_seconds",
-        "handle",
-        "process_sandbox",
-        "timeout_ms"
-      ],
-      "java": [
-        "command",
-        "cpu_time_seconds",
-        "handle",
-        "process_sandbox",
-        "timeout_ms"
-      ],
-      "typescript": [
-        "command",
-        "cpu_time_seconds",
-        "handle",
-        "process_sandbox",
-        "timeout_ms"
-      ]
-    },
-    "sandbox.read_file": {
-      "csharp": [
-        "handle",
-        "limit",
-        "offset",
-        "path"
-      ],
-      "go": [
-        "handle",
-        "limit",
-        "offset",
-        "path"
-      ],
-      "java": [
-        "handle",
-        "limit",
-        "offset",
-        "path"
-      ],
-      "python": [
-        "handle",
-        "limit",
-        "offset",
-        "path"
-      ],
-      "typescript": [
-        "handle",
-        "limit",
-        "offset",
-        "path"
-      ]
-    },
-    "sandbox.tools": {
-      "csharp": [],
-      "go": [],
-      "java": [],
-      "python": [
-        "handle"
-      ],
-      "typescript": [
-        "handle"
-      ]
-    },
-    "security.check_domain": {
-      "csharp": [
-        "allowed_domains",
-        "default_allow",
-        "url"
-      ],
-      "go": [
-        "allowed_domains",
-        "default_allow",
-        "url"
-      ],
-      "java": [
-        "allowed_domains",
-        "default_allow",
-        "url"
-      ],
-      "python": [
-        "allowed_domains",
-        "default_allow",
-        "url"
-      ],
-      "typescript": [
-        "allowed_domains",
-        "default_allow",
-        "url"
+        "args",
+        "env",
+        "module_b64",
+        "stdin_b64"
       ]
     }
   },
-  "skill_agent_progressive_activation": {
-    "skills.prompt": {
+  "server_webhook_settings_are_rust_owned": {
+    "server.notify_webhook": {
       "csharp": [
-        "catalog_format",
-        "handle",
-        "max_items"
+        "allow_private_hosts",
+        "max_redirects",
+        "url"
       ],
       "go": [
-        "catalog_format",
-        "handle",
-        "max_items"
+        "allow_private_hosts",
+        "max_redirects",
+        "url"
       ],
       "java": [
-        "catalog_format",
-        "handle",
-        "max_items"
+        "allow_private_hosts",
+        "max_redirects",
+        "url"
       ],
       "python": [
-        "catalog_format",
-        "handle",
-        "max_items"
+        "allow_private_hosts",
+        "max_redirects",
+        "url"
+      ],
+      "rust": [
+        "allow_private_hosts",
+        "max_redirects",
+        "url"
       ],
       "typescript": [
-        "catalog_format",
-        "handle",
-        "max_items"
-      ]
-    }
-  },
-  "skill_agent_search_read_activate_roundtrip": {
-    "skills.prompt": {
-      "csharp": [
-        "catalog_format",
-        "handle",
-        "max_items"
-      ],
-      "go": [
-        "catalog_format",
-        "handle",
-        "max_items"
-      ],
-      "java": [
-        "catalog_format",
-        "handle",
-        "max_items"
-      ],
-      "python": [
-        "catalog_format",
-        "handle",
-        "max_items"
-      ],
-      "typescript": [
-        "catalog_format",
-        "handle",
-        "max_items"
-      ]
-    }
-  },
-  "skill_catalog_limit_defaults_zero_and_negative": {
-    "skills.search": {
-      "csharp": [
-        "handle",
-        "limit",
-        "query"
-      ],
-      "go": [
-        "handle",
-        "limit",
-        "query"
-      ],
-      "java": [
-        "handle",
-        "limit",
-        "query"
-      ],
-      "python": [
-        "handle",
-        "limit",
-        "query"
-      ],
-      "typescript": [
-        "handle",
-        "limit",
-        "query"
-      ]
-    }
-  },
-  "skill_search_activation_and_lru_capacity": {
-    "skills.list_files": {
-      "csharp": [
-        "skill_dir"
-      ],
-      "go": [
-        "skill_dir",
-        "subdir"
-      ],
-      "java": [
-        "skill_dir",
-        "subdir"
-      ],
-      "python": [
-        "skill_dir"
-      ],
-      "typescript": [
-        "skill_dir"
+        "allow_private_hosts",
+        "max_redirects",
+        "payload",
+        "url"
       ]
     }
   },
   "stream_pull_is_one_rust_pull_stream": {
-    "host.value.require": {
+    "host.state.require": {
       "csharp": [
-        "kind",
         "name",
-        "rule"
+        "state",
+        "subject"
       ],
       "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
+        "state",
+        "subject"
       ],
       "java": [
-        "kind",
-        "name",
-        "rule"
+        "state",
+        "subject"
       ],
       "python": [
-        "kind",
-        "name",
-        "rule"
+        "state",
+        "subject"
+      ],
+      "rust": [
+        "state",
+        "subject"
       ],
       "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    }
-  },
-  "workflow_fanout_conditional_loop_and_replay": {
-    "bm25.search": {
-      "csharp": [
-        "handle",
-        "query"
-      ],
-      "go": [
-        "handle",
-        "query",
-        "top_k"
-      ],
-      "java": [
-        "handle",
-        "query"
-      ],
-      "python": [
-        "handle",
-        "query"
-      ],
-      "typescript": [
-        "handle",
-        "query"
-      ]
-    },
-    "context.offload_output": {
-      "csharp": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "go": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "java": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "python": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "typescript": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ]
-    },
-    "persistence.create": {
-      "csharp": [
-        "mode"
-      ],
-      "go": [
-        "mode"
-      ],
-      "java": [
-        "capacity",
-        "mode",
-        "overflow_policy"
-      ],
-      "python": [
-        "mode"
-      ],
-      "typescript": [
-        "mode"
-      ]
-    },
-    "persistence.step.save": {
-      "python": [
-        "duration_ms",
-        "handle",
-        "input",
-        "snapshot_id",
-        "status",
-        "step_key",
-        "step_name",
-        "workflow_id"
-      ],
-      "typescript": [
-        "duration_ms",
-        "error",
-        "handle",
-        "input",
-        "output",
-        "snapshot_id",
-        "status",
-        "step_key",
-        "step_name",
-        "workflow_id"
-      ]
-    }
-  },
-  "workflow_pending_approval_raise_is_rust_owned": {
-    "host.value.require": {
-      "csharp": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "go": [
-        "kind",
-        "matches",
-        "name",
-        "rule"
-      ],
-      "java": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "python": [
-        "kind",
-        "name",
-        "rule"
-      ],
-      "typescript": [
-        "kind",
-        "name",
-        "rule"
-      ]
-    },
-    "persistence.create": {
-      "csharp": [
-        "mode"
-      ],
-      "go": [
-        "mode"
-      ],
-      "java": [
-        "mode"
-      ],
-      "python": [
-        "mode"
-      ],
-      "typescript": []
-    }
-  },
-  "workflow_spec_validation": {
-    "bm25.search": {
-      "csharp": [
-        "handle",
-        "query"
-      ],
-      "go": [
-        "handle",
-        "query",
-        "top_k"
-      ],
-      "java": [
-        "handle",
-        "query"
-      ],
-      "python": [
-        "handle",
-        "query"
-      ],
-      "typescript": [
-        "handle",
-        "query"
-      ]
-    },
-    "context.offload_output": {
-      "csharp": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "go": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "java": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "python": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
-      ],
-      "typescript": [
-        "directory",
-        "entity_name",
-        "max_bytes",
-        "output",
-        "preview_chars",
-        "span_id"
+        "state",
+        "subject"
       ]
     }
   }

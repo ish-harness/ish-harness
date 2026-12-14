@@ -921,9 +921,28 @@ public static partial class Runner
         return found;
     }
 
+    /// <summary>An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo`
+    /// ("done: &lt;prompt&gt;") or fail (`fail`); the later steps address it by its handle.</summary>
+    static (AsyncDelegationFleet Fleet, JsonNode Answer) OpenSequenceFleet(JsonNode? spec)
+    {
+        var handlers = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal);
+        if (Js.At(spec, "handlers") is JsonObject named)
+        {
+            foreach (var (name, behaviour) in named)
+            {
+                handlers[name] = Js.Str(behaviour) == "echo"
+                    ? Host.ToolHandlerOf((_name, args) => JsonValue.Create($"done: {Js.Str(Js.At(args, "prompt")) ?? ""}"))
+                    : Host.ToolHandlerOf((_name, _args) => throw new InvalidOperationException("subagent failed"));
+            }
+        }
+        var fleet = Host.SharedClient().OpenAsyncFleet(Host.Typed<AsyncJobsOpenFleetRequest>(Js.Obj()), handlers);
+        return (fleet, Js.Obj(("handle", fleet.HandleId())));
+    }
+
     /// <summary>Calls each operation_sequence step through the ABI and records its answer. `expect_error`
     /// true records the error message; a string records `error_contains` when the message contains
-    /// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s.</summary>
+    /// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s. An
+    /// `open_async_fleet` step opens a fleet over host subagents (see OpenSequenceFleet) and answers its handle.</summary>
     public static JsonNode? RunOperationSequence(JsonNode? testCase)
     {
         if (Js.At(testCase, "operation_sequence") is not JsonArray steps)
@@ -932,9 +951,23 @@ public static partial class Runner
         }
         var results = new JsonObject();
         var recorded = new JsonObject();
+        var opened = new List<AsyncDelegationFleet>();
+        try
+        {
         foreach (var step in steps)
         {
             var key = Js.Str(Js.At(step, "key")) ?? "";
+            if (Js.At(step, "open_async_fleet") is { } fleetSpec)
+            {
+                var (fleet, answer) = OpenSequenceFleet(fleetSpec);
+                opened.Add(fleet);
+                results[key] = Js.Clone(answer);
+                if (Js.Bool(Js.At(step, "record")) != false)
+                {
+                    recorded[key] = Js.Clone(answer);
+                }
+                continue;
+            }
             var operation = Js.Str(Js.At(step, "operation")) ?? "";
             var payloadSource = step is JsonObject so && so.TryGetPropertyValue("payload", out var p) ? p : Js.Obj();
             var payload = SequenceRef(payloadSource, results, testCase);
@@ -1002,6 +1035,14 @@ public static partial class Runner
                 recorded[key] = shownValue;
             }
             results[key] = value;
+        }
+        }
+        finally
+        {
+            foreach (var fleet in opened)
+            {
+                fleet.Close();
+            }
         }
         return recorded;
     }

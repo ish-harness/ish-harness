@@ -2190,9 +2190,35 @@ fn sequence_field(value: &Value, path: &str) -> Value {
     found
 }
 
+/// An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo`
+/// ("done: <prompt>") or fail (`fail`); the later steps address it by its handle.
+fn open_sequence_fleet(spec: &Value) -> Result<(ish_harness::AsyncDelegationFleet, Value), InvokeError> {
+    let mut handlers = BTreeMap::new();
+    for (name, behaviour) in spec["handlers"].as_object().into_iter().flatten() {
+        let handler = if behaviour.as_str() == Some("echo") {
+            tool_handler(|_name, args| {
+                Ok(json!(format!("done: {}", args["prompt"].as_str().unwrap_or_default())))
+            })
+        } else {
+            tool_handler(|_name, _args| Err(Error::new("subagent failed", None, None, None)))
+        };
+        handlers.insert(name.clone(), handler);
+    }
+    let fleet = client()
+        .open_async_fleet(typed(json!({}))?, handlers)
+        .map_err(|error| InvokeError::new(error.message()))?;
+    let handle = fleet
+        .handle_id()
+        .map_err(|error| InvokeError::new(error.message()))?
+        .to_string();
+    Ok((fleet, json!({"handle": handle})))
+}
+
 /// Calls each operation_sequence step through the ABI and records its answer. `expect_error`
 /// true records the error message; a string records `error_contains` when the message contains
 /// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s.
+/// An `open_async_fleet` step opens a fleet over host subagents (see open_sequence_fleet) and
+/// answers its handle.
 fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
     let Some(steps) = test_case
         .get("operation_sequence")
@@ -2202,8 +2228,18 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
     };
     let mut results = Map::new();
     let mut recorded = Map::new();
+    let mut opened = Vec::new();
     for step in steps {
         let key = step["key"].as_str().unwrap_or_default().to_string();
+        if let Some(spec) = step.get("open_async_fleet") {
+            let (fleet, answer) = open_sequence_fleet(spec)?;
+            opened.push(fleet);
+            if step.get("record").and_then(Value::as_bool) != Some(false) {
+                recorded.insert(key.clone(), answer.clone());
+            }
+            results.insert(key, answer);
+            continue;
+        }
         let operation = step["operation"].as_str().unwrap_or_default();
         let payload = sequence_ref(
             step.get("payload").unwrap_or(&json!({})),
@@ -2249,6 +2285,9 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
             recorded.insert(key.clone(), shown);
         }
         results.insert(key, value);
+    }
+    for fleet in &opened {
+        let _ = fleet.close();
     }
     Ok(Value::Object(recorded))
 }
