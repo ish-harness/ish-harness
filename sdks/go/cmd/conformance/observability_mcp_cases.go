@@ -78,7 +78,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err := metrics.Close(); err != nil {
 			return nil, err
 		}
-		_, closedErr := metrics.Snapshot(gen.MetricsSnapshotRequest{})
+		_, closedErr := invoke(client, "metrics.snapshot", map[string]any{"handle": metricsHandle})
 		return map[string]any{
 			"snapshot": plain(snapshot), "metrics": plain(full), "call_counts": plain(calls),
 			"errors_count": errorsCount, "total_duration_ms": total,
@@ -190,10 +190,11 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err := mcp.Notify(gen.McpTransportNotifyRequest{Method: ref("notifications/progress"), Params: map[string]any{"token": "facade"}}); err != nil {
 			return nil, err
 		}
+		mcpHandle := hid(mcp)
 		if err := mcp.Close(); err != nil {
 			return nil, err
 		}
-		_, closedErr := mcp.ListTools(gen.McpTransportListToolsRequest{})
+		_, closedErr := invoke(client, "mcp.transport.list_tools", map[string]any{"handle": mcpHandle})
 		resourceContents := asSlice(asMap(resource.Resource)["contents"])
 		promptMessages := asSlice(asMap(prompt.Prompt)["messages"])
 		return map[string]any{

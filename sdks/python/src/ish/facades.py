@@ -2162,7 +2162,7 @@ class DurableWorkflow:
         return await in_thread(self.validate_graph, request)
 
     def _run_graph_impl(self, request: WorkflowGraphRunRequest, handlers: dict[str, ToolHandler], fallback: ToolHandler | None, cancellation: Cancellation | None, loop: Any) -> WorkflowGraphRunResponse:
-        request = dataclasses.replace(filled(request, {"handle": self.handle_id()}, self._options, (("workflow_id", "workflow_id"),)), registered_handlers=None if fallback is not None else list(handlers))
+        request = dataclasses.replace(filled(request, {"handle": self.handle_id()}, self._options, (("workflow_id", "workflow_id"),)), registered_handlers=None if fallback is not None else sorted(handlers))
         data = run_call(self._client, "ish_ffi_workflow_graph_run_completion", request, route_or_none(fallback), routes_of(handlers), cancellation, loop)
         return decode(WorkflowGraphRunResponse, data)
 

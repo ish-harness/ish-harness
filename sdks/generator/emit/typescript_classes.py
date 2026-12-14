@@ -324,7 +324,7 @@ class ClassesMixin:
         stream_event = self.tty(self.member("AgentStreamAdvanceResponse", "event")["type"])
         text = BANNER + f'''import type {{ Client }} from "./client.js";
 import type {{ AgentHandlers, ToolHandler }} from "./handlers.js";
-import {{ Core, HandleCell, NativeToken, decode, drain, fill, openEnvelope, pump, selectedRoute, spawn, type Call, type Handlers, type JsonObject, type Routable, makeCall }} from "./runtime.js";
+import {{ Core, HandleCell, NativeToken, decode, drain, fill, openEnvelope, selectedRoute, spawn, StreamPump, type Call, type Handlers, type JsonObject, type Routable, makeCall }} from "./runtime.js";
 
 /** One primitive the host reports to `agent.request.compose`. */
 interface Primitive {{ kind: string; name: string | undefined; has_executor: boolean; descriptor: unknown }}
@@ -385,9 +385,8 @@ export function composeAgent(composed: JsonObject, handlers: AgentHandlers): Com
 export class AgentStream {{
   private readonly cell: HandleCell;
   private token: NativeToken | undefined;
-  private events: Generator<string, string> | undefined;
+  private pumped: StreamPump | undefined;
   private run: Promise<string> | undefined;
-  private buffer: unknown[] = [];
   private ended = false;
 
   /** @internal */
@@ -407,10 +406,13 @@ export class AgentStream {{
     return undefined;
   }}
 
-  private pullPump(): unknown {{
-    this.events ??= pump(this.client.core, this.call, this.start());
-    const step = this.events.next();
-    return step.done ? this.finish(step.value) : decode(step.value);
+  private finishPumped(pumped: StreamPump): undefined {{
+    this.pumped = undefined;
+    try {{
+      return this.finish(pumped.finish());
+    }} finally {{
+      pumped.release();
+    }}
   }}
 
   private advance(response: {{ event?: unknown }}): unknown {{
@@ -424,13 +426,19 @@ export class AgentStream {{
 
   private pull(): unknown {{
     this.cell.id();
-    if (this.buffer.length > 0) return this.buffer.shift();
     if (this.ended) return undefined;
-    return this.run === undefined ? this.pullPump() : this.advance(this.client.call("agent.stream.advance", {{ stream: this.cell.id() }}) as {{ event?: unknown }});
+    return this.run === undefined ? this.pullPumped() : this.advance(this.client.call("agent.stream.advance", {{ stream: this.cell.id() }}) as {{ event?: unknown }});
+  }}
+
+  private pullPumped(): unknown {{
+    this.client.requireOpen();
+    const pumped = (this.pumped ??= new StreamPump(this.client.core, this.call, this.start()));
+    const response = pumped.take("agent.stream.advance", {{ stream: this.cell.id() }}, "event") as {{ event?: unknown }};
+    return response.event ?? this.finishPumped(pumped);
   }}
 
   private direct(): boolean {{
-    return this.buffer.length > 0 || this.ended || this.events !== undefined;
+    return this.ended || this.pumped !== undefined;
   }}
 
   private launch(): void {{
@@ -451,10 +459,6 @@ export class AgentStream {{
     this.token?.release();
     openEnvelope((await this.run) as string, this.call.session);
     return undefined;
-  }}
-
-  private settle(): void {{
-    while (this.events !== undefined && !this.ended) this.buffer.push(this.pullPump());
   }}
 
   /** Takes the next event (`agent.stream.advance`); the first call starts the run. undefined at the end. */
@@ -489,9 +493,7 @@ export class AgentStream {{
 
   /** Waits for the run and returns its response; undefined after an early stop (`agent.stream.result`). */
   result(): AgentRunResponse | undefined {{
-    const stream = this.cell.id();
-    this.settle();
-    const response = this.client.call("agent.stream.result", {{ stream }}) as {{ result?: AgentRunResponse | null }};
+    const response = this.client.call("agent.stream.result", {{ stream: this.cell.id() }}) as {{ result?: AgentRunResponse | null }};
     return response.result ?? undefined;
   }}
 
@@ -504,7 +506,8 @@ export class AgentStream {{
   /** Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent. */
   close(): void {{
     this.cell.closed() || this.client.call("agent.stream.close", {{ stream: this.cell.id() }});
-    this.events !== undefined && drain(this.events);
+    this.pumped?.release();
+    this.pumped = undefined;
     this.ended = true;
     this.token?.release();
     this.cell.close();
@@ -513,6 +516,8 @@ export class AgentStream {{
   /** The asynchronous counterpart of `close`. */
   async closeAsync(): Promise<void> {{
     this.cell.closed() || (await this.client.callAsync("agent.stream.close", {{ stream: this.cell.id() }}));
+    this.pumped?.release();
+    this.pumped = undefined;
     this.token?.release();
     await this.cell.closeAsync();
   }}

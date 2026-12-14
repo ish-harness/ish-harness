@@ -206,7 +206,7 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 	case "host_subagent_unknown_name":
 		s.hostSubagentResults = map[string]any{"host_invocations": 0}
 		s.hostSubagents = []AgentSubagent{{
-			Name: "reviewer", Description: "Review source evidence",
+			Name: "reviewer", Description: "Review source evidence", ReturnDirect: ref(false),
 			HostExecute: func(context.Context, map[string]any) (any, error) {
 				s.mu.Lock()
 				defer s.mu.Unlock()
@@ -217,7 +217,7 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 	case "host_subagent_nested_depth":
 		s.hostSubagentResults = map[string]any{"outer_invocations": 0}
 		s.hostSubagents = []AgentSubagent{{
-			Name: "reviewer", Description: "Review source evidence",
+			Name: "reviewer", Description: "Review source evidence", ReturnDirect: ref(false),
 			HostExecute: func(ctx context.Context, args map[string]any) (any, error) {
 				s.mu.Lock()
 				s.hostSubagentResults["outer_invocations"] = s.hostSubagentResults["outer_invocations"].(int) + 1
@@ -950,7 +950,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 		_, negativeTimeout := invoke(client, "server.validate_bind", map[string]any{"handler_timeout_ms": -1})
 		var missingTool any
-		if _, err := rawProbe(client, "agent.run", map[string]any{"user_prompt": "x", "tools": []any{map[string]any{"name": "lookup"}}, "registered_tools": []any{}}); err != nil {
+		if _, err := invoke(client, "agent.run", map[string]any{"user_prompt": "x", "tools": []any{map[string]any{"name": "lookup"}}, "registered_tools": []any{}}); err != nil {
 			missingTool = map[string]any{"code": errorCode(err), "error": err.Error()}
 		}
 		mcpServer, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{ServerName: ref(""), ServerVersion: ref("")})
@@ -1136,6 +1136,8 @@ func runCase() (_ map[string]any, closeErr error) {
 			}
 			agentTraceStore = store
 			agentTraceHandle = hid(store)
+			// The store object's own teardown: the host closes the handle it opened once the case is done.
+			defer func() { _ = store.Close() }()
 		} else {
 			res, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
 			if err != nil {
@@ -1176,9 +1178,29 @@ func runCase() (_ map[string]any, closeErr error) {
 		ownedHandles = append(ownedHandles, planningHandle)
 	}
 
+	var durableMemoryPersistence string
+	if v, ok := asBool(testCase["durable_memory"]); ok && v {
+		dbDir, err := uniqueTempDir("ish-conformance-memory-db-")
+		if err != nil {
+			return nil, err
+		}
+		tempDirs = append(tempDirs, dbDir)
+		res, err := invoke(client, "persistence.create", map[string]any{"path": filepath.Join(dbDir, "memory.sqlite3"), "mode": "DiskSync"})
+		if err != nil {
+			return nil, err
+		}
+		durableMemoryPersistence = asString(res["handle"])
+		ownedHandles = append(ownedHandles, durableMemoryPersistence)
+	}
+
 	var portableMemoryHandle string
 	if v, ok := asBool(testCase["memory_store"]); ok && v {
-		res, err := invoke(client, "memory.create", map[string]any{"default_scope": "team"})
+		memoryArgs := map[string]any{"default_scope": "team"}
+		if durableMemoryPersistence != "" {
+			memoryArgs["persistence_handle"] = durableMemoryPersistence
+			memoryArgs["namespace"] = "conformance-memory-user-a"
+		}
+		res, err := invoke(client, "memory.create", memoryArgs)
 		if err != nil {
 			return nil, err
 		}
@@ -2434,7 +2456,7 @@ func runCase() (_ map[string]any, closeErr error) {
 					if err != nil {
 						return nil, err
 					}
-					traces, err := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{})
+					traces, err := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{Limit: ref(int64(100))})
 					if err != nil {
 						return nil, err
 					}
@@ -2462,10 +2484,10 @@ func runCase() (_ map[string]any, closeErr error) {
 						_, checkpointErr := invoke(client, "runner.checkpoint.get", map[string]any{"handle": agentTraceHandle, "run_id": runID})
 						checkpointDigestRejected = checkpointErr != nil
 					}
-					if err := agentTraceStore.Close(); err != nil {
+					if _, err := invoke(client, "handle.close", map[string]any{"handle": agentTraceHandle}); err != nil {
 						return nil, err
 					}
-					_, postCloseErr := agentTraceStore.ListTraces(gen.PersistenceTraceListRequest{})
+					_, postCloseErr := invoke(client, "persistence.trace.list", map[string]any{"handle": agentTraceHandle, "limit": 10})
 					storageConnectorResults.(map[string]any)["checkpoint_present"] = checkpointPresent
 					storageConnectorResults.(map[string]any)["checkpoint_digest_rejected"] = checkpointDigestRejected
 					storageConnectorResults.(map[string]any)["post_close_rejected"] = postCloseErr != nil
@@ -2487,7 +2509,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 	}
 
-	sec, err := runConformanceSections(client, testCase, kind, mockURL, planningHandle, portableMemoryHandle, skillCatalogHandle, isHostModel, state, &tempDirs)
+	sec, err := runConformanceSections(client, testCase, kind, mockURL, planningHandle, portableMemoryHandle, durableMemoryPersistence, skillCatalogHandle, isHostModel, state, &tempDirs)
 	if err != nil {
 		return nil, err
 	}

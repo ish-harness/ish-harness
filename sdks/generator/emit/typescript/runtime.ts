@@ -346,6 +346,79 @@ function serveItem(core: Core, call: Call, item: Item): void {
   id === 0n ? core.host.notice(session, item.name as string, item.args as string) : serveInline(core.host, session, id, item.name as string, item.args as string);
 }
 
+/**
+ * The pump of one agent run consumed by blocking pulls. Node runs the host on one thread, so while a pull blocks the host
+ * answers every callback of the run from this pump: the run and each `agent.stream.advance` it is pulled with run on Rust
+ * threads, and what they notify (a request of the host, a notice) queues here until the blocked thread takes it. It lives
+ * from the first pull until the end of the run, so a callback that comes between two pulls is not lost.
+ */
+export class StreamPump {
+  private readonly id: unknown;
+  private done: string | undefined;
+
+  constructor(private readonly core: Core, private readonly call: Call, tokenId: bigint) {
+    const native = core.native;
+    this.id = native.ish_ffi_pump_create();
+    try {
+      if (call.routed) native.ish_ffi_pump_route(this.id, core.host.trampoline, call.routed.id);
+      const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, call.mask) as number;
+      if (status !== 0) spawnFailed(core, call.session, status);
+    } catch (error) {
+      native.ish_ffi_pump_release(this.id);
+      throw error;
+    }
+  }
+
+  private next(): Item {
+    const text = this.core.native.ish_ffi_pump_next(this.id) as string | null;
+    return text === null ? (failure({ error: "the pump of the stream was released" }, undefined) as never) : (decode(text) as Item);
+  }
+
+  private serve(item: Item): void {
+    if (item.name === "__ish_done" && !item.routed) this.done = item.args;
+    else serveItem(this.core, this.call, item);
+  }
+
+  private spawnCall(operation: string, request: object): void {
+    const payload = `{"operation":${JSON.stringify(operation)},"payload":${encode(request)}}`;
+    const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, 0n, 0, 0) as number;
+    if (status !== 0) spawnFailed(this.core, this.call.session, status);
+  }
+
+  /** The response envelope of the item when it is the answer of the operation (it has the member `answer`), else undefined. */
+  private answerOf(item: Item, answer: string): string | undefined {
+    const mine = item.name === "__ish_done" && !item.routed && answers(item.args as string, answer);
+    return mine ? item.args : undefined;
+  }
+
+  /** One operation of the stream, answered when its own response (the one that has the member `answer`) arrives. */
+  take(operation: string, request: object, answer: string): unknown {
+    this.spawnCall(operation, request);
+    for (;;) {
+      const item = this.next();
+      const text = this.answerOf(item, answer);
+      if (text !== undefined) return openEnvelope(text);
+      this.serve(item);
+    }
+  }
+
+  /** The run's response envelope, once the run has ended. */
+  finish(): string {
+    while (this.done === undefined) this.serve(this.next());
+    return this.done;
+  }
+
+  /** Ends the pump: what it still holds for a retained session goes back to that session. */
+  release(): void {
+    this.core.native.ish_ffi_pump_release(this.id);
+  }
+}
+
+function answers(envelope: string, member: string): boolean {
+  const answer = decode(envelope) as Envelope | null;
+  return answer?.ok === true && typeof answer.data === "object" && answer.data !== null && member in answer.data;
+}
+
 /** Runs a generator to its return value. */
 export function drain<T>(items: Generator<unknown, T>): T {
   let step = items.next();
@@ -470,9 +543,9 @@ function routesOf(handlers: Handlers): Map<string, Route> {
   return new Map(given.map(([name, handler]) => [name, (handler as Routable).route()]));
 }
 
-/** The names of the handlers given, without the `except` ones (served like the others, but never declared to Rust). */
+/** The names of the handlers given, sorted (Rust's own order), without the `except` ones (served like the others, but never declared to Rust). */
 export function namesOf(handlers: Handlers, except: string[] = []): string[] {
-  return Object.keys(handlers).filter((name) => handlers[name] !== undefined && !except.includes(name));
+  return Object.keys(handlers).filter((name) => handlers[name] !== undefined && !except.includes(name)).sort();
 }
 
 /** One route serving every callback name from a table of handlers (a name that is not in the table is not registered). */

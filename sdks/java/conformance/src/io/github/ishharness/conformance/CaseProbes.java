@@ -2528,10 +2528,10 @@ public final class CaseProbes {
     }
   }
 
-  /** Compact JSON text (Value::to_string). */
+  /** Compact JSON text (Value::to_string): object members in sorted order, like serde_json without preserve_order. */
   static String text(JsonNode value) {
     try {
-      return Host.MAPPER.writeValueAsString(value);
+      return Host.MAPPER.writeValueAsString(Probes.canonicalJson(value));
     } catch (IOException error) {
       throw new UncheckedIOException(error);
     }

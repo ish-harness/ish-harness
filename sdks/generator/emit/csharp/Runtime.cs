@@ -545,6 +545,9 @@ internal sealed class HandleCell
         _label = label;
     }
 
+    /// <summary>Whether the handle was closed (a local read: no ABI call).</summary>
+    internal bool IsClosed => Volatile.Read(ref _closed) != 0;
+
     internal string Id() => Volatile.Read(ref _closed) != 0 ? Runtime.Require<string>("handle", "closed", _label) : _id;
 
     /// <summary>The id of a stream; a closed stream is Rust's stream_closed state.</summary>

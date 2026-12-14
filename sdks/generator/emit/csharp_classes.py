@@ -445,15 +445,7 @@ public sealed class AgentStream : IEnumerable<{event_ty}>, IAsyncEnumerable<{eve
     /// <summary>Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.</summary>
     public void Close()
     {{
-        string? id = null;
-        try
-        {{
-            id = _stream.Id();
-        }}
-        catch (IshException)
-        {{
-        }}
-        if (id is not null) _client.Call<AgentStreamCloseResponse>("agent.stream.close", new AgentStreamCloseRequest {{ Stream = id }}, default);
+        if (!_stream.IsClosed) _client.Call<AgentStreamCloseResponse>("agent.stream.close", new AgentStreamCloseRequest {{ Stream = _stream.Id() }}, default);
         _stream.Close();
     }}
 

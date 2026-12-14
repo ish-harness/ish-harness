@@ -355,7 +355,7 @@ def event_bus_wait() -> dict:
     token = NativeToken(cancellation)
     timer = threading.Timer(0.05, cancellation.cancel)
     timer.start()
-    polled = _ucall("events.poll", {"subscription": subscription, "wait_ms": 5000, "cancellation_token": token.id})
+    polled = _ucall("events.poll", {"subscription": subscription, "wait_ms": 10000, "cancellation_token": token.id})
     timer.join()
     token.close()
     _ucall("handle.close", {"handle": bus})

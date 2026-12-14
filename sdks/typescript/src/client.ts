@@ -77,6 +77,7 @@ export class Client {
   /** @internal Runs a call whose request carries a native cancellation token that follows `signal`. */
   cancellable(request: object, signal: AbortSignal | undefined, run: (filled: object) => unknown): unknown {
     this.requireOpen();
+    if (signal === undefined) return run(request);
     const token = new NativeToken(this.core.native, signal);
     try {
       return run({ ...request, cancellation_token: token.id });
@@ -88,6 +89,7 @@ export class Client {
   /** @internal The asynchronous counterpart of `cancellable`. */
   async cancellableAsync(request: object, signal: AbortSignal | undefined, run: (filled: object) => Promise<unknown>): Promise<unknown> {
     this.requireOpen();
+    if (signal === undefined) return await run(request);
     const token = new NativeToken(this.core.native, signal);
     try {
       return await run({ ...request, cancellation_token: token.id });

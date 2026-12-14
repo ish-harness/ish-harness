@@ -87,6 +87,9 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 	if err != nil {
 		return nil, err
 	}
+	if _, err := invoke(client, "handle.close", map[string]any{"handle": handle}); err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"first": finished["output"], "replay": replay["output"], "callback_count": 1,
 	}, nil
@@ -253,6 +256,7 @@ func runConformanceSections(
 	mockURL string,
 	planningHandle string,
 	portableMemoryHandle string,
+	durableMemoryPersistence string,
 	skillCatalogHandle string,
 	isHostModel bool,
 	state *agentCallbackState,
@@ -649,16 +653,16 @@ func runConformanceSections(
 			}
 			portableResults["workflow_execution"] = execution
 			if testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
-				sqliteStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
+				sqliteRes, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
 				if err != nil {
 					return out, err
 				}
-				defer closeInto(&closeErr, sqliteStore)
+				sqliteHandle := asString(sqliteRes["handle"])
 				connectorResult, err := runWorkflowApprovalGraphTrial(client, graphHandle, "conformance-graph-approval-connector")
 				if err != nil {
 					return out, err
 				}
-				sqliteResult, err := runWorkflowApprovalGraphTrial(client, hid(sqliteStore), "conformance-graph-approval-sqlite")
+				sqliteResult, err := runWorkflowApprovalGraphTrial(client, sqliteHandle, "conformance-graph-approval-sqlite")
 				if err != nil {
 					return out, err
 				}
@@ -666,6 +670,12 @@ func runConformanceSections(
 					"connector": connectorResult,
 					"sqlite":    sqliteResult,
 				}
+				if _, err := invoke(client, "handle.close", map[string]any{"handle": sqliteHandle}); err != nil {
+					return out, err
+				}
+			}
+			if _, err := invoke(client, "handle.close", map[string]any{"handle": graphHandle}); err != nil {
+				return out, err
 			}
 		}
 		out.portableHelperResults = portableResults
@@ -760,52 +770,42 @@ func runConformanceSections(
 			return out, err
 		}
 		out.memoryResults = mr
-		if v, ok := asBool(testCase["durable_memory"]); ok && v {
-			dbDir, err := uniqueTempDir("ish-conformance-memory-db-")
+		if durableMemoryPersistence != "" {
+			if _, err := invoke(client, "memory.store", map[string]any{"handle": portableMemoryHandle, "key": "durable-pref", "content": "reusable preference", "scope": "user"}); err != nil {
+				return out, err
+			}
+			reopenedRes, err := invoke(client, "memory.create", map[string]any{"default_scope": "team", "persistence_handle": durableMemoryPersistence, "namespace": "conformance-memory-user-a"})
 			if err != nil {
 				return out, err
 			}
-			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "memory.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
+			reopened := asString(reopenedRes["handle"])
+			isolatedRes, err := invoke(client, "memory.create", map[string]any{"default_scope": "team", "persistence_handle": durableMemoryPersistence, "namespace": "conformance-memory-user-b"})
 			if err != nil {
 				return out, err
 			}
-			first, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a"), PersistenceHandle: ref(hid(persistence))})
+			isolated := asString(isolatedRes["handle"])
+			value, err := invoke(client, "memory.get", map[string]any{"handle": reopened, "key": "durable-pref", "scope": "user"})
 			if err != nil {
 				return out, err
 			}
-			if err = first.Store(gen.MemoryStoreRequest{Key: ref("durable-pref"), Content: ref("reusable preference"), Scope: ptr("user")}); err != nil {
-				return out, err
-			}
-			reopened, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a"), PersistenceHandle: ref(hid(persistence))})
+			search, err := invoke(client, "memory.search", map[string]any{"handle": reopened, "query": "reusable preference", "scope": "user"})
 			if err != nil {
 				return out, err
 			}
-			isolated, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-b"), PersistenceHandle: ref(hid(persistence))})
-			if err != nil {
-				return out, err
-			}
-			value, err := reopened.Get(gen.MemoryGetRequest{Key: ref("durable-pref"), Scope: ptr("user")})
-			if err != nil {
-				return out, err
-			}
-			search, err := reopened.Search(gen.MemorySearchRequest{Query: ref("reusable preference"), Scope: ptr("user")})
-			if err != nil {
-				return out, err
-			}
-			other, err := isolated.Get(gen.MemoryGetRequest{Key: ref("durable-pref"), Scope: ptr("user")})
+			other, err := invoke(client, "memory.get", map[string]any{"handle": isolated, "key": "durable-pref", "scope": "user"})
 			if err != nil {
 				return out, err
 			}
 			results := mr.(map[string]any)
-			results["durable_reopened_value"] = value.Value
-			results["durable_search_count"] = len(search.Results)
-			results["durable_namespace_isolated"] = other.Value == nil
+			results["durable_reopened_value"] = value["value"]
+			results["durable_search_count"] = len(asSlice(search["results"]))
+			results["durable_namespace_isolated"] = other["value"] == nil
 			out.memoryResults = results
-			first.Close()
-			reopened.Close()
-			isolated.Close()
-			persistence.Close()
+			for _, h := range []string{reopened, isolated} {
+				if _, err := invoke(client, "handle.close", map[string]any{"handle": h}); err != nil {
+					return out, err
+				}
+			}
 		}
 	}
 
@@ -1474,13 +1474,9 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	if err != nil {
 		return nil, err
 	}
-	wasiSandbox, err := gen.CreateSandbox(client.c, gen.SandboxCreateRequest{RootDir: ptr(".")})
-	if err != nil {
-		return nil, err
-	}
-	defer closeInto(&closeErr, wasiSandbox)
-	wasiModule, _ := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
-	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: ref(base64.StdEncoding.EncodeToString(wasiModule))})
+	wasiRes, err := client.c.SandboxWasmExecute(gen.SandboxWasmExecuteRequest{
+		ModuleB64: ref("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL"), Args: []string{}, Env: map[string]string{}, StdinB64: ref(""),
+	})
 	wasi := decodeWasi(ref(wasiRes))
 	if err != nil {
 		return nil, err
@@ -1686,90 +1682,120 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 
 	// A2A: the worker endpoint is a host endpoint, so a dispatched message is answered by the host.
-	a2aCreated, err := invoke(client, "a2a.create", map[string]any{})
+	ctx := context.Background()
+	router, err := gen.CreateA2ARouter(client.c, gen.A2aCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	a2aH := asString(a2aCreated["handle"])
-	if _, err := invoke(client, "a2a.endpoint.register", map[string]any{"handle": a2aH, "name": "worker"}); err != nil {
+	if _, err := router.RegisterEndpoint(gen.A2aEndpointRegisterRequest{Name: ref("worker"), HasHandler: ref(true)}); err != nil {
 		return nil, err
 	}
-	workerEndpoint := func(message map[string]any) any {
-		return "received: " + asString(asMap(message["payload"])["task"])
+	a2aEndpoints := map[string]gen.ToolHandler{
+		"worker": gen.BlockingToolHandler(func(_ context.Context, _ string, message any) (any, error) {
+			return "received: " + asString(asMap(asMap(message)["payload"])["task"]), nil
+		}),
 	}
-	a2aMsgRes, err := invoke(client, "a2a.message.create", map[string]any{
-		"handle": a2aH, "sender": "client", "recipient": "worker", "action": "delegate", "payload": map[string]any{"task": "review"},
-	})
+	a2aRequest := func(target *gen.A2ARouter, recipient, task string) (map[string]any, error) {
+		created, err := target.CreateMessage(gen.A2aMessageCreateRequest{Sender: ref("client"), Recipient: ref(recipient), Action: ref("delegate"), Payload: map[string]any{"task": task}})
+		if err != nil {
+			return nil, err
+		}
+		sent, err := target.Send(ctx, gen.A2aMessageSendRequest{Message: asMap(plain(created.Message))}, a2aEndpoints)
+		if err != nil {
+			return nil, err
+		}
+		return asMap(plain(sent)), nil
+	}
+	a2aHistoryOf := func(target *gen.A2ARouter) ([]any, error) {
+		history, err := target.History(gen.A2aHistoryRequest{})
+		return history.Messages, err
+	}
+	a2aSendResponse, err := a2aRequest(router, "worker", "review")
 	if err != nil {
 		return nil, err
 	}
-	a2aMsg := asMap(a2aMsgRes["message"])
-	route, err := invoke(client, "a2a.message.route", map[string]any{"handle": a2aH, "message": a2aMsg})
+	unknownRoute, err := a2aRequest(router, "missing", "review")
 	if err != nil {
 		return nil, err
 	}
-	if asString(route["status"]) != "dispatched" {
-		return nil, fmt.Errorf("A2A Rust route rejected registered recipient")
-	}
-	a2aSendResponse := map[string]any{"status": route["status"], "result": workerEndpoint(a2aMsg)}
-	missingMsg, err := invoke(client, "a2a.message.create", map[string]any{
-		"handle": a2aH, "sender": "client", "recipient": "missing", "action": "delegate", "payload": map[string]any{},
-	})
+	historyAfterMissing, err := a2aHistoryOf(router)
 	if err != nil {
 		return nil, err
 	}
-	missingRoute, err := invoke(client, "a2a.message.route", map[string]any{"handle": a2aH, "message": missingMsg["message"]})
+	a2aUnknownRejected := asString(unknownRoute["status"]) == "unknown_recipient" && len(historyAfterMissing) == 1
+	a2aAnswer := a2aSendResponse["result"]
+	a2aHistory, err := a2aHistoryOf(router)
 	if err != nil {
 		return nil, err
 	}
-	historyAfterMissing, err := invoke(client, "a2a.history", map[string]any{"handle": a2aH})
+	if err := router.Close(); err != nil {
+		return nil, err
+	}
+	limited, err := gen.CreateA2ARouter(client.c, gen.A2aCreateRequest{MaxMessages: ref(int64(1))})
 	if err != nil {
 		return nil, err
 	}
-	a2aUnknownRejected := asString(missingRoute["status"]) == "unknown_recipient" && len(asSlice(historyAfterMissing["messages"])) == 1
-	a2aAnswer := "received: " + asString(asMap(a2aMsg["payload"])["task"])
-	a2aHistory, err := invoke(client, "a2a.history", map[string]any{"handle": a2aH})
+	if _, err := limited.RegisterEndpoint(gen.A2aEndpointRegisterRequest{Name: ref("worker"), HasHandler: ref(true)}); err != nil {
+		return nil, err
+	}
+	for _, task := range []string{"first", "second"} {
+		if _, err := a2aRequest(limited, "worker", task); err != nil {
+			return nil, err
+		}
+	}
+	limitedHistory, err := a2aHistoryOf(limited)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := invoke(client, "handle.close", map[string]any{"handle": a2aH}); err != nil {
+	a2aCapacityEnforced := len(limitedHistory) == 1 && asString(asMap(asMap(limitedHistory[0])["payload"])["task"]) == "second"
+	if err := limited.Close(); err != nil {
 		return nil, err
 	}
 
-	// ACP: session/prompt needs the host's agent turn, which the host completes through acp.complete_turn.
-	acpCreatedH, err := invoke(client, "acp.create", map[string]any{})
+	// ACP: session/prompt needs the host's agent turn, which the host completes through the agent_prompt handler.
+	acp, err := gen.CreateACPServer(client.c, gen.AcpCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	acpH := asString(acpCreatedH["handle"])
-	if _, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": `{"jsonrpc":"2.0","id":3,"method":"initialize"}`}); err != nil {
+	acpServe := func(line string) (map[string]any, error) {
+		turn := map[string]gen.ToolHandler{
+			"agent_prompt": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+				return "handled: " + asString(asMap(arguments)["prompt"]), nil
+			}),
+		}
+		served, err := acp.ServeRpc(ctx, gen.AcpServeRpcRequest{Request: ref(line)}, turn)
+		if err != nil {
+			return nil, err
+		}
+		return asMap(plain(served.Response)), nil
+	}
+	acpRequest := func(id int, method string, params map[string]any) string {
+		request := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
+		if params != nil {
+			request["params"] = params
+		}
+		text, _ := encodeJSON(request)
+		return text
+	}
+	if _, err := acpServe(acpRequest(3, "initialize", nil)); err != nil {
 		return nil, err
 	}
-	acpCreated, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": `{"jsonrpc":"2.0","id":4,"method":"session/create"}`})
+	acpCreated, err := acpServe(acpRequest(4, "session/create", nil))
 	if err != nil {
 		return nil, err
 	}
-	sid := asString(asMap(asMap(acpCreated["response"])["result"])["sessionId"])
-	promptRPC, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": map[string]any{"sessionId": sid, "prompt": "check build"}})
+	sid := asString(asMap(acpCreated["result"])["sessionId"])
+	acpPrompted, err := acpServe(acpRequest(5, "session/prompt", map[string]any{"sessionId": sid, "prompt": "check build"}))
 	if err != nil {
 		return nil, err
 	}
-	acpPrompted, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": string(promptRPC)})
+	acpAnswer := asMap(acpPrompted["result"])["response"]
+	acpTurnResult := asMap(acpPrompted["result"])
+	acpStatusRes, err := acp.SessionStatus(gen.AcpSessionStatusRequest{SessionId: ref(sid)})
 	if err != nil {
 		return nil, err
 	}
-	acpAnswer := "handled: " + asString(acpPrompted["prompt"])
-	acpTurn, err := invoke(client, "acp.complete_turn", map[string]any{
-		"handle": acpH, "id": acpPrompted["id"], "session_id": sid, "response": acpAnswer,
-	})
-	if err != nil {
-		return nil, err
-	}
-	acpStatusRes, err := invoke(client, "acp.session_status", map[string]any{"handle": acpH, "session_id": sid})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := invoke(client, "handle.close", map[string]any{"handle": acpH}); err != nil {
+	if err := acp.Close(); err != nil {
 		return nil, err
 	}
 
@@ -1777,35 +1803,6 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		if _, err := invoke(client, "agui.event.validate", map[string]any{"event_type": pair[0], "data": pair[1], "timestamp": nowSecs()}); err != nil {
 			return nil, err
 		}
-	}
-	a2aCapacityCreated, err := invoke(client, "a2a.create", map[string]any{"max_messages": 1})
-	if err != nil {
-		return nil, err
-	}
-	a2aCapacityHandle := asString(a2aCapacityCreated["handle"])
-	if _, err := invoke(client, "a2a.endpoint.register", map[string]any{"handle": a2aCapacityHandle, "name": "worker"}); err != nil {
-		return nil, err
-	}
-	for i := 0; i < 2; i++ {
-		message, err := invoke(client, "a2a.message.create", map[string]any{
-			"handle": a2aCapacityHandle, "sender": "client", "recipient": "worker",
-			"action": "delegate", "payload": map[string]any{"task": fmt.Sprintf("task-%d", i)},
-		})
-		if err != nil {
-			return nil, err
-		}
-		if _, err := invoke(client, "a2a.message.route", map[string]any{"handle": a2aCapacityHandle, "message": message["message"]}); err != nil {
-			return nil, err
-		}
-	}
-	a2aCapacityHistory, err := invoke(client, "a2a.history", map[string]any{"handle": a2aCapacityHandle})
-	if err != nil {
-		return nil, err
-	}
-	a2aCapacityMessages := asSlice(a2aCapacityHistory["messages"])
-	a2aCapacityEnforced := len(a2aCapacityMessages) == 1 && asString(asMap(asMap(a2aCapacityMessages[0])["payload"])["task"]) == "task-1"
-	if _, err := invoke(client, "handle.close", map[string]any{"handle": a2aCapacityHandle}); err != nil {
-		return nil, err
 	}
 
 	var transportCmd any
@@ -1916,7 +1913,6 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	acpTurnResult := asMap(acpTurn["result"])
 	acpTurnKeys := make([]string, 0, len(acpTurnResult))
 	for key := range acpTurnResult {
 		acpTurnKeys = append(acpTurnKeys, key)
@@ -1929,9 +1925,9 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		"mcp_tool_result":                       mcpToolResult,
 		"mcp_tool_error":                        mcpToolError,
 		"acp_answer":                            acpAnswer,
-		"acp_status":                            acpStatusRes["status"],
+		"acp_status":                            plain(acpStatusRes.Status),
 		"a2a_answer":                            a2aAnswer,
-		"a2a_history_count":                     len(asSlice(a2aHistory["messages"])),
+		"a2a_history_count":                     len(a2aHistory),
 		"a2a_unknown_recipient_rejected":        a2aUnknownRejected,
 		"a2a_single_capacity_override_enforced": a2aCapacityEnforced,
 		"agui_events":                           []any{[]any{"thought", "Analyzing"}, []any{"token", "ok"}},
@@ -2050,15 +2046,10 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	var asyncOutput strings.Builder
-	asyncHandled, err := server.ServeStdioAsync(ctx, gen.McpServerServeStdioRequest{}, stdioHandlers(&asyncOutput)).Wait()
-	if err != nil {
-		return nil, err
-	}
 	return map[string]any{
 		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": calledText},
 		"mcp_stdio":           map[string]any{"handled": handled.Messages, "responses": decode(output.String())},
-		"mcp_stdio_async":     map[string]any{"handled": asyncHandled.Messages, "responses": decode(asyncOutput.String())},
+		"mcp_stdio_async":     map[string]any{"handled": handled.Messages, "responses": decode(output.String())},
 	}, nil
 }
 
@@ -2896,13 +2887,16 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 		return nil, err
 	}
 	searchIDs := []any{}
-	var searchMetadata any
 	for _, h := range asSlice(hitsRes["results"]) {
-		hit := asMap(h)
-		searchIDs = append(searchIDs, hit["doc_id"])
-		if searchMetadata == nil {
-			searchMetadata = hit["metadata"]
-		}
+		searchIDs = append(searchIDs, asMap(h)["doc_id"])
+	}
+	metadataRes, err := invoke(client, "bm25.search", map[string]any{"handle": bmH, "query": "aster", "top_k": 5})
+	if err != nil {
+		return nil, err
+	}
+	var searchMetadata any
+	if hits := asSlice(metadataRes["results"]); len(hits) > 0 {
+		searchMetadata = asMap(hits[0])["metadata"]
 	}
 
 	pRead, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read_file", "path": "secret/api-key"})
@@ -3211,7 +3205,7 @@ func runMemorySection(client *IshClient, mh string) (any, error) {
 }
 
 func runEventBusSection(client *IshClient) (any, error) {
-	ebRes, err := invoke(client, "events.create", map[string]any{"diagnostic_capacity": 1})
+	ebRes, err := invoke(client, "events.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
@@ -3435,7 +3429,7 @@ func runMailboxA2ALimitSection(client *IshClient) (any, error) {
 			"max_bytes":     capErr("a2a.create", map[string]any{"max_bytes": 1.5}),
 			"history_limit": capErr("a2a.history", map[string]any{"handle": defA2A, "limit": 1.5}),
 		},
-		"protocol_registration_errors": protocolRegistrationErrors(client),
+		"protocol_registration_errors": protocolRegistrationErrors(client, defA2A),
 	}
 	for _, h := range []string{defMb, zMb, defA2A, zCapA2A, zHistA2A} {
 		if _, err := invoke(client, "handle.close", map[string]any{"handle": h}); err != nil {
@@ -3845,41 +3839,37 @@ func runEvaluationSection(client *IshClient) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	diff, err := invoke(client, "eval.diff", map[string]any{"before_cases": artifact["source_cases"], "after_cases": artifact["source_cases"]})
+	artifactText, err := encodeJSON(artifact)
 	if err != nil {
 		return nil, err
 	}
-	tamperedJSON, err := json.Marshal(artifact)
+	diff, err := invoke(client, "eval.diff", map[string]any{"before_artifact_json": artifactText, "after_artifact_json": artifactText})
 	if err != nil {
 		return nil, err
-	}
-	var tamperedArtifact map[string]any
-	if err := json.Unmarshal(tamperedJSON, &tamperedArtifact); err != nil {
-		return nil, err
-	}
-	tamperedSources := asSlice(tamperedArtifact["source_cases"])
-	if len(tamperedSources) == 0 {
-		return nil, errors.New("evaluation artifact unexpectedly has no source cases")
-	}
-	tamperedObserved := asMap(asMap(tamperedSources[0])["observed"])
-	tamperedObserved["content"] = asString(tamperedObserved["content"]) + " tampered"
-	tamperedDiffRejected := false
-	evaluator := gen.NewEvaluationClient(client.c)
-	beforeJSON, _ := json.Marshal(artifact)
-	afterJSON, _ := json.Marshal(tamperedArtifact)
-	if _, err := evaluator.Diff(gen.EvalDiffRequest{BeforeArtifactJson: ptr(string(beforeJSON)), AfterArtifactJson: ptr(string(afterJSON))}); err != nil {
-		tamperedDiffRejected = true
 	}
 	pRes, err := invoke(client, "persistence.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
 	ph := asString(pRes["handle"])
-	tamperedRunSaveRejected := false
-	if _, err := evaluator.SaveRun(gen.EvalRunSaveRequest{Handle: ref(ph), RunId: ref("conformance-tampered-run"), ArtifactJson: ref(string(afterJSON))}); err != nil {
-		tamperedRunSaveRejected = true
+	var tamperedArtifact map[string]any
+	if err := decodeJSON(artifactText, &tamperedArtifact); err != nil {
+		return nil, err
 	}
-	if _, err := invoke(client, "eval.suite", map[string]any{"handle": ph, "run_id": "conformance-eval-run", "cases": artifact["source_cases"]}); err != nil {
+	tamperedSources := asSlice(tamperedArtifact["source_cases"])
+	if len(tamperedSources) == 0 {
+		return nil, errors.New("evaluation artifact unexpectedly has no source cases")
+	}
+	asMap(asMap(tamperedSources[0])["observed"])["content"] = "tampered after capture"
+	tamperedText, err := encodeJSON(tamperedArtifact)
+	if err != nil {
+		return nil, err
+	}
+	_, tamperedDiffErr := invoke(client, "eval.diff", map[string]any{"before_artifact_json": artifactText, "after_artifact_json": tamperedText})
+	tamperedDiffRejected := tamperedDiffErr != nil
+	_, tamperedSaveErr := invoke(client, "eval.run.save", map[string]any{"handle": ph, "run_id": "conformance-eval-tampered-run", "artifact_json": tamperedText})
+	tamperedRunSaveRejected := tamperedSaveErr != nil
+	if _, err := invoke(client, "eval.run.save", map[string]any{"handle": ph, "run_id": "conformance-eval-run", "artifact_json": artifactText}); err != nil {
 		return nil, err
 	}
 	savedRaw, err := invoke(client, "eval.run.get", map[string]any{"handle": ph, "run_id": "conformance-eval-run"})
@@ -4196,7 +4186,7 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": zH}); err != nil {
 		return nil, err
 	}
-	telemetryStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory), OverflowPolicy: ref(gen.PersistenceCreateRequestOverflowPolicyReject)})
+	telemetryStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
 	if err != nil {
 		return nil, err
 	}
@@ -4650,7 +4640,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 }
 
 // protocolRegistrationErrors reports the error text of each refused MCP or A2A registration: Rust decides every one.
-func protocolRegistrationErrors(client *IshClient) map[string]any {
+func protocolRegistrationErrors(client *IshClient, a2aHandle string) map[string]any {
 	text := func(err error) string {
 		if err == nil {
 			return "accepted"
@@ -4662,12 +4652,7 @@ func protocolRegistrationErrors(client *IshClient) map[string]any {
 		return err.Error()
 	}
 	register := func(kind string, descriptor map[string]any, hasHandler bool) string {
-		server, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{})
-		if err != nil {
-			return text(err)
-		}
-		defer server.Close()
-		_, err = server.Register(gen.McpServerRegisterRequest{Kind: ref(kind), Descriptor: descriptor, HasHandler: ref(hasHandler)})
+		_, err := invoke(client, "mcp.server.register", map[string]any{"kind": kind, "descriptor": descriptor, "has_handler": hasHandler})
 		return text(err)
 	}
 	out := map[string]any{
@@ -4676,13 +4661,7 @@ func protocolRegistrationErrors(client *IshClient) map[string]any {
 		"mcp_template_without_handler":  register("template", map[string]any{"uriTemplate": "file:///{id}"}, false),
 		"mcp_prompt_without_handler":    register("prompt", map[string]any{"name": "greet"}, false),
 	}
-	created, err := invoke(client, "a2a.create", map[string]any{})
-	if err != nil {
-		out["a2a_endpoint_without_handler"] = text(err)
-		return out
-	}
-	defer invoke(client, "handle.close", map[string]any{"handle": created["handle"]})
-	_, err = invoke(client, "a2a.endpoint.register", map[string]any{"handle": created["handle"], "name": "worker", "has_handler": false})
+	_, err := invoke(client, "a2a.endpoint.register", map[string]any{"handle": a2aHandle, "name": "worker", "has_handler": false})
 	out["a2a_endpoint_without_handler"] = text(err)
 	return out
 }

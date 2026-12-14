@@ -486,8 +486,8 @@ def created_handle(response: Any) -> str:
 
 
 def registered(primary: str | None, reserved: dict[str, Any]) -> list[str]:
-    """The callback names a call serves: the one the request names and the reserved names whose handler was given."""
-    return [*([primary] if primary is not None else []), *(name for name, handler in reserved.items() if handler is not None)]
+    """The callback names a call serves: the one the request names and the reserved names whose handler was given (sorted)."""
+    return [*([primary] if primary is not None else []), *sorted(name for name, handler in reserved.items() if handler is not None)]
 
 
 def routes_of(reserved: dict[str, Any]) -> dict[str, Route]:

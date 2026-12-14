@@ -103,6 +103,7 @@ function parse_or_null(text) {
 }
 
 function canonical_json(value) {
+  if (JSON.isRawJSON(value)) return value;
   if (Array.isArray(value)) return value.map(canonical_json);
   if (value !== null && typeof value === "object") {
     const out = {};
@@ -140,14 +141,28 @@ function temp_dir_guard(dir) {
  * cannot carry: an operation Rust keeps internal (the SDK has no method for it). Rust's own answer, or its own refusal,
  * is what the probe observes. Conformance-runner only, as the Rust runner's host::raw. */
 let RAW_CALL = null;
-function raw(operation, payload) {
+function raw_text(operation, payload) {
   if (RAW_CALL === null) {
     const koffi = createRequire(new URL("../../typescript/package.json", import.meta.url))("koffi");
     const lib = koffi.load(process.env.ISH_NATIVE_LIBRARY);
     const text = koffi.disposable("RawIshText", "str", lib.func("void ish_ffi_free(void *p)"));
     RAW_CALL = lib.func("ish_ffi_call", text, ["str", "str"]);
   }
-  const envelope = parse_json(RAW_CALL(operation, json_text(payload ?? {})));
+  return RAW_CALL(operation, json_text(payload ?? {}));
+}
+function raw(operation, payload) {
+  const envelope = parse_json(raw_text(operation, payload));
+  if (at(envelope, "ok") === true) return at(envelope, "data");
+  throw new IshError(str(at(envelope, "error")), as_str(at(envelope, "code")) ?? "", at(envelope, "details") ?? undefined);
+}
+/** Rust's answer of one operation with every fractional number kept as the text Rust wrote (50.0 stays 50.0), for a
+ * case that hands Rust the JSON text of an artifact it was given (a JavaScript number cannot tell 50.0 from 50). */
+function raw_lossless(operation, payload) {
+  const envelope = JSON.parse(raw_text(operation, payload), (_key, value, context) => {
+    if (typeof value !== "number" || !context) return value;
+    if (/[.eE]/.test(context.source)) return JSON.rawJSON(context.source);
+    return Number.isSafeInteger(value) ? value : BigInt(context.source);
+  });
   if (at(envelope, "ok") === true) return at(envelope, "data");
   throw new IshError(str(at(envelope, "error")), as_str(at(envelope, "code")) ?? "", at(envelope, "details") ?? undefined);
 }
@@ -201,8 +216,16 @@ function call(operation, payload = {}) {
   const name = method_name(operation);
   const target = client();
   if (operation === "agent.run") return run_agent(payload, {}, undefined);
+  payload = typed_payload(operation, payload);
   if (typeof target[name] === "function") return target[name](payload ?? {});
   return raw(operation, payload);
+}
+/** What the typed call of `operation` sends: the payload as the typed request holds it; a payload the typed request
+ * cannot hold is not typed (Rust's own validation answers it). */
+function typed_payload(operation, payload) {
+  const type = request_type_of(operation);
+  if (type === undefined || !as_object(payload)) return payload;
+  return fits_type(type, payload, false) ? project_type(type, payload) : payload;
 }
 
 /** The asynchronous form of `call` (the `<op>Async` client method). */
@@ -210,7 +233,8 @@ async function call_async(operation, payload = {}) {
   operation = operation_alias(operation);
   const name = `${method_name(operation)}Async`;
   const target = client();
-  if (operation === "agent.run") return await client().agentRunAsync(payload, {}, undefined);
+  if (operation === "agent.run") return await run_agent_async(payload, {}, undefined);
+  payload = typed_payload(operation, payload);
   if (typeof target[name] === "function") return await target[name](payload ?? {});
   return raw(operation, payload);
 }
@@ -306,11 +330,88 @@ function invoke_failed(op, payload) {
 
 // ---- agents ------------------------------------------------------------------------------------------------------
 
+// A TypeScript program cannot build a request whose members have the wrong type (the compiler refuses it), as the typed
+// requests of the other SDKs refuse it when they decode the JSON of a case: a case payload that does not fit the typed
+// request goes to Rust as it is and Rust's own validation answers it. `fits` is that decode, from the SDK's description.
+let DESCRIBED_TYPES = null;
+function described_types() {
+  DESCRIBED_TYPES ??= JSON.parse(readFileSync(new URL("../../generator/describe/api.json", import.meta.url), "utf8")).types;
+  return DESCRIBED_TYPES;
+}
+function fits(hint, value) {
+  switch (hint.k) {
+    case "string": return typeof value === "string";
+    case "integer": return (typeof value === "number" && Number.isInteger(value)) || typeof value === "bigint";
+    case "number": return typeof value === "number" || typeof value === "bigint";
+    case "boolean": return typeof value === "boolean";
+    case "json": return true;
+    case "list": return Array.isArray(value) && value.every((item) => fits(hint.of, item));
+    case "map": return as_object(value) && Object.values(value).every((item) => fits(hint.of, item));
+    default: return fits_type(hint.name, value, false);
+  }
+}
+function fits_type(name, value, strict) {
+  const type = described_types()[name];
+  if (type.kind === "enum") return typeof value === "string";
+  if (type.kind === "union") return type.variants.some((variant) => fits_type(variant, value, true));
+  if (typeof value === "string" && type.string_shorthand) value = { [type.string_shorthand]: value };
+  if (!as_object(value)) return false;
+  const keys = new Set(type.fields.map((field) => field.key));
+  if (strict && Object.keys(value).some((key) => !keys.has(key))) return false;
+  // A request's members are all optional in a typed request; a response's required members are required.
+  const optional = (field) => type.direction === "request" || !field.required;
+  return type.fields.every((field) => {
+    if (!(field.key in value)) return optional(field);
+    return value[field.key] === null ? optional(field) || field.nullable : fits(field.type, value[field.key]);
+  });
+}
+/** The typed request of a case payload: the members the request type names (an open type keeps the others), as the other
+ * SDKs decode the JSON of a case into their request types; a payload that does not fit is not changed. */
+function project(hint, value) {
+  switch (hint.k) {
+    case "list": return value.map((item) => project(hint.of, item));
+    case "map": return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, project(hint.of, item)]));
+    case "type": return project_type(hint.name, value);
+    default: return value;
+  }
+}
+function project_type(name, value) {
+  const type = described_types()[name];
+  if (type.kind === "enum") return value;
+  if (type.kind === "union") {
+    const variant = type.variants.find((candidate) => fits_type(candidate, value, true));
+    return variant === undefined ? value : project_type(variant, value);
+  }
+  if (typeof value === "string" && type.string_shorthand) value = { [type.string_shorthand]: value };
+  const fields = new Map(type.fields.map((field) => [field.key, field]));
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+    const field = fields.get(key);
+    return field === undefined ? (type.open ? [[key, item]] : []) : [[key, item === null ? null : project(field.type, item)]];
+  }));
+}
+let REQUEST_TYPES = null;
+/** The request type of an operation's typed client method, if it has one. */
+function request_type_of(operation) {
+  REQUEST_TYPES ??= new Map(JSON.parse(readFileSync(new URL("../../generator/describe/api.json", import.meta.url), "utf8")).client_methods.map((method) => [method.op, method.request]));
+  return REQUEST_TYPES.get(operation);
+}
+const RAW_RUN_ENTRY = "ish_ffi_agent_run_completion_v2";
+
+function attempt_raw_run(request) {
+  try {
+    return raw("agent.run", request);
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+}
+
 /** One agent run with the handlers given; the typed response. */
 function run_agent(request, handlers = {}, signal = undefined) {
+  if (!fits_type("AgentRunRequest", request, false)) return client().entry(RAW_RUN_ENTRY, request, {}, undefined, signal) ?? null;
   return client().agentRun(request, handlers, signal) ?? null;
 }
 async function run_agent_async(request, handlers = {}, signal = undefined) {
+  if (!fits_type("AgentRunRequest", request, false)) return (await client().entryAsync(RAW_RUN_ENTRY, request, {}, undefined, signal)) ?? null;
   return (await client().agentRunAsync(request, handlers, signal)) ?? null;
 }
 
@@ -326,7 +427,7 @@ function stream_agent(request, handlers = {}, signal = undefined, on_event = () 
   let result;
   let result_error = null;
   try {
-    result = failure === null ? stream.result() : undefined;
+    result = stream.result();
   } catch (error) {
     result_error = error;
   }
@@ -761,6 +862,9 @@ function tool_call(state, name, args) {
  * SDK composes the registered tools), the hooks given become the lifecycle, model and policy handlers. Throws an
  * InvokeError. */
 function call_agent(request, stream, has_policy, has_lifecycle, has_host_model, state) {
+  // A tool descriptor with no callable at all cannot be built from the typed host tool, which always pairs one with its
+  // handler: this probe sends the request as it is and Rust refuses it.
+  if (state.kind === "host_tool_unregistered") return attempt_raw_run(request);
   request = clone(request);
   const handlers = {};
   const tool = tool_handler((name, args) => sdk_text(() => tool_call(state, name, args)));
@@ -1910,6 +2014,7 @@ async function restored_surface_results(kind) {
       const unmasked_engine = with_engine_call("data_policy.engine.unmask",
         { handle: policy, masker_handle: masker, value: { a: clone(reference) } }, replace);
       for (const handle of [masker, policy]) invoke("handle.close", { handle });
+      attempt(() => policy_facade.close()); // the facade leaves scope here (the other SDKs release it as it dies)
       const first = (engine_probe) => (engine_probe.seen.length > 0 ? clone(engine_probe.seen[0]) : null);
       const unmask_payloads = replace.seen.map((args) => at(args, "payload"));
       return {
@@ -2987,7 +3092,7 @@ async function run_case() {
     }), "config"));
   } else if (at(test_case, "model_by_name") === true) {
     // A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
-    model_value = as_str(at(test_case, "root_model")) ?? "gpt-4.1";
+    model_value = ish.ModelConfig.fromName(as_str(at(test_case, "root_model")) ?? "gpt-4.1");
   } else if (as_array(at(test_case, "providers")) !== null) {
     model_value = { providers: test_case.providers.map((p) => normalize_provider_entry(p, mock_url)) };
   } else {
@@ -5027,6 +5132,7 @@ async function run_case() {
             }
             portable_helper_results = evidence;
             invoke("handle.close", { handle: persistence_handle });
+            try { graph_store.close(); } catch { /* the handle is already closed */ }
         }
         invoke("handle.close", { handle: bm_h });
         invoke("handle.close", { handle: perm_h });
@@ -5396,6 +5502,7 @@ async function run_case() {
         });
         const replay = invoke("workflow.callback_step.prepare", request);
         invoke("handle.close", { handle });
+        try { adapter_store.close(); } catch { /* the handle is already closed */ }
         workflow_results = { first: at(finished, "output"), replay: at(replay, "output"), callback_count: 1 };
     }
     if (kind === "workflow_callback_step_lifecycle") {
@@ -5626,23 +5733,24 @@ async function run_case() {
             { id: "good", input: "q1", tags: ["quality", "answer"], observed: { content: "Answer 42", history: [], duration_ms: 2, total_tokens: 5, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
             { id: "bad", input: "q2", tags: ["quality"], observed: { content: "No answer", history: [], duration_ms: 3, total_tokens: 8, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
         ];
-        const artifact = invoke("eval.suite", { cases });
+        const artifact_lossless = (() => { try { return raw_lossless("eval.suite", { cases }); } catch (error) { throw InvokeError.from(error); } })();
+        const artifact = parse_json(json_text(artifact_lossless));
         const by_tag = invoke("eval.aggregate_by_tag", { artifact });
         const gate = invoke("eval.quality_gate", { artifact, policy: { min_pass_rate_pct: 50, max_total_tokens: 20 } });
         const replayed = at(invoke("eval.replay_artifact", { artifact }), "artifact");
         const parsed_jsonl = invoke("eval.parse_jsonl", { text: "# case\n{\"id\":\"jsonl\",\"input\":\"probe\"}\n" });
         const scoreboard = invoke("eval.format_scoreboard", { suite: { passed: 1, total: 1, accuracy_pct: 100.0, avg_duration_ms: 2.5, total_tokens: 5, results: [{ case_id: "jsonl", passed: true, turns: 1, duration_ms: 2.5, tokens: 5, tools_called: [], failure_reasons: [] }] } });
         const diff = invoke("eval.diff", {
-            before_artifact_json: json_text(artifact),
-            after_artifact_json: json_text(artifact),
+            before_artifact_json: json_text(artifact_lossless),
+            after_artifact_json: json_text(artifact_lossless),
         });
         const ph = str(at(invoke("persistence.create", {}), "handle"));
-        const tampered_artifact = clone(artifact);
+        const tampered_artifact = JSON.parse(json_text(artifact_lossless), (_key, value, context) => (typeof value === "number" && context && /[.eE]/.test(context.source) ? JSON.rawJSON(context.source) : value));
         if (as_object(at(tampered_artifact, "source_cases", 0, "observed"))) {
             tampered_artifact.source_cases[0].observed.content = "tampered after capture";
         }
         const tampered_diff_rejected = fails(() => invoke("eval.diff", {
-            before_artifact_json: json_text(artifact),
+            before_artifact_json: json_text(artifact_lossless),
             after_artifact_json: json_text(tampered_artifact),
         }));
         const tampered_run_save_rejected = fails(() => invoke("eval.run.save", {
@@ -5650,7 +5758,7 @@ async function run_case() {
             run_id: "conformance-eval-tampered-run",
             artifact_json: json_text(tampered_artifact),
         }));
-        invoke("eval.run.save", { handle: ph, run_id: "conformance-eval-run", artifact_json: json_text(artifact) });
+        invoke("eval.run.save", { handle: ph, run_id: "conformance-eval-run", artifact_json: json_text(artifact_lossless) });
         const saved_raw = invoke("eval.run.get", { handle: ph, run_id: "conformance-eval-run" });
         let saved_artifact;
         if (as_str(at(saved_raw, "run", "artifact_json")) !== null) {
@@ -5663,8 +5771,8 @@ async function run_case() {
         const saved_runs = arr(at(invoke("eval.run.list", { handle: ph }), "runs"));
         const suite_finalization = invoke("eval.suite", {
             cases: [
-                { id: "first", input: "one", expected_output_contains: "1" },
-                { id: "second", input: "two", expected_output_contains: "2" },
+                { id: "first", input: "one" },
+                { id: "second", input: "two" },
             ],
             captures: [
                 { id: "second", observed: { content: "2", history: [], duration_ms: 2 } },
@@ -6038,6 +6146,10 @@ async function run_case() {
         } catch {
             // best effort
         }
+    }
+    // The stores a host connector backs leave scope here (the other SDKs release them as their facade objects die).
+    for (const store of connector_stores) {
+        try { store.close(); } catch { /* the handle is already closed */ }
     }
 
     return {

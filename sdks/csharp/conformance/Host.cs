@@ -98,7 +98,26 @@ public static class Js
     /// <summary>serde_json equality: structural, numbers compare by value.</summary>
     public static bool Eq(JsonNode? a, JsonNode? b) => JsonNode.DeepEquals(a, b);
 
-    public static string Dump(JsonNode? node) => node is null ? "null" : node.ToJsonString(Host.Options);
+    /// <summary>`serde_json::to_string`: members sorted by key (serde_json's map is a BTreeMap), at every depth.</summary>
+    public static string Dump(JsonNode? node) => node is null ? "null" : Sorted(node)!.ToJsonString(Host.Options);
+
+    private static JsonNode? Sorted(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                var sortedObject = new JsonObject();
+                foreach (var key in o.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal))
+                    sortedObject[key] = Sorted(o[key]);
+                return sortedObject;
+            case JsonArray a:
+                var sortedArray = new JsonArray();
+                foreach (var item in a) sortedArray.Add(Sorted(item));
+                return sortedArray;
+            default:
+                return node?.DeepClone();
+        }
+    }
 }
 
 /// <summary>An SDK error as the probes read it: Rust's message, code and details, and the host error that caused it.</summary>

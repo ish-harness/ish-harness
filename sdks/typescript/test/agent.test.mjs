@@ -65,6 +65,34 @@ test("a stream iterates synchronously, asynchronously, answers result() and clos
   client.close();
 });
 
+test("a blocking stream serves the host tool of its run between two pulls and reports the run's failure at its end", () => {
+  const client = open();
+  const calls = [];
+  const lookup = {
+    descriptor: { name: "lookup", description: "look up", parameters: { type: "object", properties: {} } },
+    handler: ish.ToolHandler.blocking((name) => {
+      calls.push(name);
+      return "found";
+    }),
+  };
+  const { handler } = scriptedModel(ish, [
+    { content: null, tool_calls: [{ id: "c1", name: "lookup", arguments: {} }], prompt_tokens: 1, completion_tokens: 1 },
+    reply("done"),
+  ]);
+  const stream = client.agentStream(request, { model: handler, tools: [lookup] });
+  const types = [];
+  for (const event of stream) types.push(event.event_type);
+  assert.deepEqual(calls, ["lookup"]);
+  assert.ok(types.includes("tool_start"));
+  assert.equal(stream.result().content, "done");
+  stream.close();
+
+  const failing = client.agentStream(request, { model: ish.ModelHandler.blocking(() => { throw new Error("model failed"); }) });
+  assert.throws(() => { for (const event of failing) void event; }, ish.IshError);
+  failing.close();
+  client.close();
+});
+
 test("closing a stream early stops the run and later pulls fail with Rust's stream_closed", () => {
   const client = open();
   const { handler } = scriptedModel(ish, [reply("streamed")]);

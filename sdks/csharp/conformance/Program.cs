@@ -37,7 +37,17 @@ public static partial class Runner
         }
         finally
         {
-            // run_case's locals drop when it returns: the temporary directories are removed (Vec drops in order).
+            // run_case's locals drop when it returns: the connector stores (their handle closes), then the temporary directories are removed (Vec drops in order).
+            foreach (var store in c.ConnectorStores)
+            {
+                try
+                {
+                    store.Dispose();
+                }
+                catch (IshException)
+                {
+                }
+            }
             foreach (var guard in c.TempGuards) guard.Dispose();
         }
     }

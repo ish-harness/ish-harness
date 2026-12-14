@@ -197,7 +197,7 @@ class ClassesMixin:
                 f"        return self._client._call({json.dumps(g['validate_op'])}, {self.fill(vrq, {}, f)}, {vrs})\n\n"
                 f"    async def validate_graph_async(self, request: {vrq}) -> {vrs}:\n        \"\"\"The async version of `validate_graph`.\"\"\"\n        return await in_thread(self.validate_graph, request)\n\n"
                 f"    def _run_graph_impl(self, request: {rq}, handlers: dict[str, ToolHandler], fallback: ToolHandler | None, cancellation: Cancellation | None, loop: Any) -> {rs}:\n"
-                f"        request = dataclasses.replace({self.fill(rq, {}, f)}, {reg}=None if fallback is not None else list(handlers))\n"
+                f"        request = dataclasses.replace({self.fill(rq, {}, f)}, {reg}=None if fallback is not None else sorted(handlers))\n"
                 f"        data = run_call(self._client, {json.dumps(completion)}, request, route_or_none(fallback), routes_of(handlers), cancellation, loop)\n"
                 f"        return decode({rs}, data)\n\n"
                 f"    def run_graph(self, request: {rq}, handlers: dict[str, ToolHandler], fallback: ToolHandler | None = None, cancellation: Cancellation | None = None) -> {rs}:\n"
