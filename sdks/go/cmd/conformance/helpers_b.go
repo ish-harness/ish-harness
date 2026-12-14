@@ -303,7 +303,7 @@ func b_callbackStepProbe(calls *int, mu *sync.Mutex) gen.ToolHandler {
 func b_agentRun(client *IshClient, payload map[string]any) (map[string]any, error) {
 	request, err := viaJSON[gen.AgentRunRequest](payload)
 	if err != nil {
-		return nil, gen.NewError("invalid_argument", err.Error())
+		return nil, undecodable(AgentRunRequest{AdditionalProperties: payload}, err)
 	}
 	response, err := client.c.AgentRun(context.Background(), request, gen.AgentHandlers{})
 	if err != nil {

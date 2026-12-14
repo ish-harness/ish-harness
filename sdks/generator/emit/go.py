@@ -619,6 +619,8 @@ def render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/client.go": e.client_go(),
         "ish/facades.go": e.facades_go(),
         "ish/agent.go": e.agent_go(),
+        "README.md": (HERE / "go" / "README.md.txt").read_text(encoding="utf-8")
+        .replace("@ABI_MAJOR@", str(description["abi"]["major"])).replace("@ABI_MINOR@", f'{description["abi"]["major"]}.{description["abi"]["minor"]}'),
     }
     files.update(native_files(description, header_text))
     return files

@@ -67,41 +67,7 @@
       "budget": 5
     }
   },
-  "go": {
-    "sdks/go/ish/agent_gen.go": {
-      "purpose": "agent-run adapter: host tool/subagent/model/lifecycle/policy-decision requests of ish_ffi_agent_run_completion_v2 (each on its own goroutine with a context Rust's cancel notice cancels), ctx cancellation around Rust's agent.run, the host persistence object (one interface per hook; the reserved __ish_host_persistence callback calls the hooks it implements), the AgentStream pull iterator over Rust's agent.stream.open/next/close (push Stream/StreamSSE are loops over it), and EventsPollContext (ctx as the poll's cancellation_token); agent workflows (host workflow tools), StreamWithPolicy and the resume claim/reconcile calls",
-      "budget": 948,
-      "note": "merge of p2-agent (351 -> 444: host persistence hooks) and p2-http (351 -> 372: StreamSSE): 458, both additions together; u-errors 458 -> 642: completion-ABI run handlers (C6), the AgentStream pull iterator and stream close/fail/drain (C5), EventsPollContext (C7); last-differences 547 -> 611: Agent applies its PersistenceHandle to every run (unless the run sets its own) and StreamSSEEvents/AgentSSEStream, the pull form of StreamSSE as StreamEvents is of Stream (Java streamSse(), C# StreamSseAsync); call forms 611 -> 719: the Future type and the Async form of every agent call (RunAsync, StreamAsync, StreamSSEAsync, RunWithPolicy/RunWithPolicyAsync, StreamWithPolicyAsync), asynchronous handlers (ExecuteAsync: awaited by async calls, rejected while pending in blocking calls, Rust code async_handler_in_sync_call) and the AddTool/AddWorkflow/AddSubagent/AddPortableSubagent adders; parity round 2 719 -> 946: settle (one rule for a *Future result of every handler kind: awaited in an Async call, rejected while pending in a blocking one) and AsyncHandler/AsyncStepHandler/AsyncExecutor; async model/lifecycle/draft-model fields and the async persistence hook interfaces; AgentSubagent covers both subagent shapes; the six adders on AgentRequest and Agent (Agent.Defaults); every call form on both Client and Agent (client SSE, Agent policy forms, StreamEventsAsync/StreamSSEEventsAsync over AsyncStream; Agent forms take a prompt and run Agent.Defaults); EventBus.PollAsync/EventsPollAsync; parity WIP merge 946 -> 948: the forks' additions together (to be reviewed)"
-    },
-    "sdks/go/ish/host_gen.go": {
-      "purpose": "host handler tables for mcp.server.handle / mcp.server.serve_stdio / a2a / acp and the stdio byte adapters (the loop is Rust's)",
-      "budget": 438,
-      "note": "last-differences 324 -> 325: serve_stdio sends the catalog page size, as in every SDK; parity round 2 325 -> 365: NewACPServerAsync (AsyncACPAgentRunner) and the Async form of every handler-serving host call; parity ops 365 -> 394: A2ARouter and ACPServer no longer embed a typed handle wrapper (handle wrappers are not public); they hold the Handle id and forward Clear/History/Stats/SessionStatus/Close to the client operations; parity WIP merge 394 -> 438: the forks' additions together (to be reviewed)"
-    },
-    "sdks/go/ish/fleet_gen.go": {
-      "purpose": "async fleet: retained subagent callback and ctx cancellation for Rust-owned jobs",
-      "budget": 148,
-      "note": "parity round 2 140 -> 148: AsyncSubagentFutureHandler, the asynchronous fleet subagent handler"
-    },
-    "sdks/go/ish/server_gen.go": {
-      "purpose": "AgentHttpServer: handle over the Rust HTTP server (ish_ffi_http_server_open_completion, http_server.*); serves Rust's handler requests with the HTTPAgentAdapter, each under its own request context (cancelled by __ish_cancel), approval errors as the approval result, and one producer item per stream_next",
-      "budget": 260,
-      "note": "parity round 2 213 -> 226: Run/LookupApproval/Resume results settled; AsyncHTTPProducer and AsyncApprovalNotifier; parity protocols 226 -> 260: D6 Async twins of the HTTPAgentAdapter callbacks, StopAsync and Close"
-    },
-    "sdks/go/ish/workflow_gen.go": {
-      "purpose": "workflow step-handler and storage-connector callback bridges",
-      "budget": 471,
-      "note": "u-errors 417 -> 395: storage records keep exact json.Number values (no float64 conversion); parity round 2 395 -> 471: AsyncStorageConnector/AsyncStorageQuerier/AsyncWorkflowStepStore with their awaiting adapters and openers, and the Async forms of the workflow handler calls"
-    },
-    "sdks/go/native/library_gen.go": {
-      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions",
-      "budget": 64
-    },
-    "sdks/go/native/marshal_gen.go": {
-      "purpose": "generic marshalling moved out of the kernel, the same in every SDK's generated layer: the failure report {type, message, code?, details?} of a host error, a context's cancellation as a native token id, the request id of an __ish_cancel notice, serving one completion request without letting a panic reach Rust, and settling a request (Settle: complete, fail, or reject an async handler in a blocking call with ish_ffi_callback_reject_async; ErrRejectAsync)",
-      "budget": 70
-    }
-  },
+  "go": {},
   "csharp": {
     "sdks/csharp/ish/Agent.g.cs": {
       "purpose": "agent-run adapter: host callbacks (tools, host subagents, host persistence hooks), IAsyncEnumerable streaming and CancellationToken around agent.run; StreamSseAsync maps each streamed event through Rust's server.stream_record (stream_event source); AgentDelegation.WithDelegation/DelegationFromContext",

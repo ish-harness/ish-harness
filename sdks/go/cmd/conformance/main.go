@@ -218,7 +218,7 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 		s.hostSubagentResults = map[string]any{"outer_invocations": 0}
 		s.hostSubagents = []AgentSubagent{{
 			Name: "reviewer", Description: "Review source evidence",
-			HostExecute: func(ctx context.Context, _ map[string]any) (any, error) {
+			HostExecute: func(ctx context.Context, args map[string]any) (any, error) {
 				s.mu.Lock()
 				s.hostSubagentResults["outer_invocations"] = s.hostSubagentResults["outer_invocations"].(int) + 1
 				s.mu.Unlock()
@@ -227,14 +227,14 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 					AgentName: "reviewer",
 					AdditionalProperties: map[string]any{
 						"model": model, "system_prompt": "Follow the user instruction exactly.", "user_prompt": "nested",
+						"delegation": args["delegation"],
 					},
 				})
-				var ishErr *gen.Error
 				s.mu.Lock()
 				defer s.mu.Unlock()
-				if errors.As(err, &ishErr) {
-					s.hostSubagentResults["nested_error"] = ishErr.Error()
-					s.hostSubagentResults["nested_error_code"] = ishErr.Code
+				if err != nil {
+					s.hostSubagentResults["nested_error"] = err.Error()
+					s.hostSubagentResults["nested_error_code"] = errorCode(err)
 				}
 				return "nested run refused", nil
 			},

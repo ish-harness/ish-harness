@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
 func errUnsupported(what string) error {
@@ -43,22 +44,59 @@ func closeInto(err *error, c interface{ Close() error }) {
 // decodeRequest is the payload of an operation as the SDK's request type (a payload Rust would refuse as invalid is refused the same way).
 func decodeRequest(payload []byte, target any) error {
 	if err := decodeJSON(string(payload), target); err != nil {
-		return ish.NewError("invalid_argument", err.Error())
+		return typedDecodeError{err}
 	}
 	return nil
 }
 
+// typedDecodeError is a payload the SDK's request type cannot hold (a value of the wrong type for a typed member): no typed call
+// can carry it, so the runner hands Rust the payload as given and reports Rust's own verdict on it.
+type typedDecodeError struct{ error }
+
+// rawInvoke sends a payload to Rust as given (the operation has no typed client method, or the payload has a member of the wrong type).
+func rawInvoke(op string, payload []byte) (any, error) {
+	text, answered := native.Loaded().Call(op, string(payload))
+	if !answered {
+		return nil, ish.NewError("", "native call returned NULL")
+	}
+	var envelope struct {
+		Ok    bool            `json:"ok"`
+		Data  json.RawMessage `json:"data"`
+		Error string          `json:"error"`
+		Code  string          `json:"code"`
+	}
+	if err := json.Unmarshal([]byte(text), &envelope); err != nil {
+		return nil, err
+	}
+	if !envelope.Ok {
+		return nil, ish.NewError(envelope.Code, envelope.Error)
+	}
+	var data any
+	err := decodeJSON(string(envelope.Data), &data)
+	return data, err
+}
+
 // Invoke runs one operation through the typed client method the SDK generated for it.
 func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
+	if op == "mcp.transport.close" || op == "events.durable_mailbox.close" {
+		op = "handle.close"
+	}
 	call, ok := typedCalls[op]
-	if !ok {
-		return nil, ish.NewError("invalid_argument", "the SDK has no client method for operation "+op)
+	if !ok && op == "agent.run" {
+		call, ok = typedAgentRun, true
 	}
 	raw, err := encodeJSON(payload)
 	if err != nil {
 		return nil, ish.NewError("invalid_argument", err.Error())
 	}
-	response, err := call(c.c, []byte(raw))
+	var response any
+	if ok {
+		response, err = call(c.c, []byte(raw))
+	}
+	var notTyped typedDecodeError
+	if !ok || errors.As(err, &notTyped) {
+		response, err = rawInvoke(op, []byte(raw))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -194,10 +232,22 @@ func lifecycleHandler(f func(context.Context, map[string]any) (any, bool, error)
 	})
 }
 
+// undecodable is the verdict of Rust on a request the typed SDK cannot hold (see typedDecodeError); the decode failure when Rust accepts it.
+func undecodable(req AgentRunRequest, decodeErr error) error {
+	raw, err := encodeJSON(req.AdditionalProperties)
+	if err != nil {
+		return decodeErr
+	}
+	if _, rustErr := rawInvoke("agent.run", []byte(raw)); rustErr != nil {
+		return rustErr
+	}
+	return decodeErr
+}
+
 func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]any, error) {
 	request, handlers, err := req.toSDK()
 	if err != nil {
-		return nil, err
+		return nil, undecodable(req, err)
 	}
 	response, err := c.c.AgentRun(ctx, request, handlers)
 	return decodeRunResponse(&response, err)
@@ -206,7 +256,7 @@ func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]an
 func (c *IshClient) Stream(ctx context.Context, req AgentRunRequest, onEvent func(map[string]any)) (map[string]any, error) {
 	request, handlers, err := req.toSDK()
 	if err != nil {
-		return nil, err
+		return nil, undecodable(req, err)
 	}
 	return streamAgent(ctx, c.c, request, handlers, onEvent)
 }
@@ -316,4 +366,13 @@ func telemetryLatency(s *ish.PersistenceStore) (map[string]any, error) {
 func hid(facade interface{ HandleID() (string, error) }) string {
 	id, _ := facade.HandleID()
 	return id
+}
+
+// typedAgentRun is the agent.run operation: the payload as the SDK's typed request, run with no host handlers.
+func typedAgentRun(c ish.Client, payload []byte) (any, error) {
+	var request ish.AgentRunRequest
+	if err := decodeRequest(payload, &request); err != nil {
+		return nil, err
+	}
+	return c.AgentRun(context.Background(), request, ish.AgentHandlers{})
 }
