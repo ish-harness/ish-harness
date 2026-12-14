@@ -3178,16 +3178,16 @@
     "public_member_count": 37767
   },
   "rust_public_api_inventory": {
-    "status": "enumerated-unmapped",
+    "status": "complete",
     "inventory_file": "rust-public-api-surface.json",
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 12,
     "public_item_count": 11062,
-    "mapped_item_count": 10721,
-    "unmapped_item_count": 341,
+    "mapped_item_count": 11062,
+    "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "353b620184a84ec777a913557631b951e4259b17b95219f99383578cd320e12e"
+    "surface_fingerprint": "2fab4815aff79ca0b49eefc81a9250182b24a774082c44a16d093c0ec600542b"
   },
   "abi_version": "1.122",
   "case_inventory": []

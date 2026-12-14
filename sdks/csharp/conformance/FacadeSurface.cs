@@ -168,7 +168,7 @@ public static partial class Runner
                 var refused = domain("https://evil.test/x");
                 close(masker);
                 return Js.Obj(
-                    ("masked_hides_secret", !masked.Contains("sk-live-12345")),
+                    ("masked_hides_secret", masked.StartsWith("key [SECRET:", StringComparison.Ordinal) && !masked.Contains("sk-live-12345")),
                     ("session_id", Js.Clone(Js.At(info, "session_id"))),
                     ("tenant_id", Js.Clone(Js.At(info, "tenant_id"))),
                     ("resolve_refusal_code", resolveCode),

@@ -3392,6 +3392,11 @@ unsafe fn ffi_agent_completion_v2(
     if !payload_ptr.is_null() {
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
         super::trace_abi_operation("agent.run", &CStr::from_ptr(payload_ptr).to_string_lossy());
+        if super::abi_fault_injected("agent.run") {
+            return ffi_error(
+                "fault injected into operation 'agent.run' by ISH_ABI_FAULT_INJECT".into(),
+            );
+        }
     }
     let token = token_arg(token);
     let token = token.as_deref();
@@ -3454,7 +3459,11 @@ unsafe fn ffi_agent_completion_v2(
     run.host.close();
     completion_mode::retire(run);
     record_stream_outcome(payload_ptr, &response);
-    response_envelope(response)
+    // The test hook poisons the answer the host receives, as the dispatcher does for every other operation.
+    response_envelope(response.map(|mut data| {
+        super::mutate_abi_value("agent.run", &mut data);
+        data
+    }))
 }
 
 /// As ish_ffi_agent_run_completion / ish_ffi_agent_stream_completion, and the

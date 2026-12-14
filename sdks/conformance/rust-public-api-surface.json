@@ -1,6 +1,6 @@
 {
   "authority": "rustdoc JSON generated from every ish-* workspace library",
-  "complete_mapping": false,
+  "complete_mapping": true,
   "items": [
     {
       "crate": "ish_caps",
@@ -23799,9 +23799,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "1a2534bda107a20bc2aaf803a7eaff63c7c5eaf6a75727c9d235005df28ace5c",
+      "id": "dc036966d42681319514b76161ff4210a46e5825211b65724e7d63b603ea04fb",
       "kind": "function",
-      "line": 3494,
+      "line": 3501,
       "name": "ish_ffi_agent_run_completion_v2",
       "signature": {
         "default_unstable": null,
@@ -26436,9 +26436,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "7d1c67009ac50f422f7186ea4fcb72fa03ea36d90f888669521fab94415079f0",
+      "id": "04aea909d9d349f8128745d82a42e87f26bf991364e3d3e87105ae6faa3cbaf2",
       "kind": "function",
-      "line": 3519,
+      "line": 3526,
       "name": "ish_ffi_agent_stream_completion_v2",
       "signature": {
         "default_unstable": null,
@@ -28351,9 +28351,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "d3fd1f03c835c79762dddebc576daca63371b9463206bfd6dbb761b226e02d57",
+      "id": "447361770deefac9c19f9d338b07ad9f784f68266573d28506ffd00a4bdc2043",
       "kind": "function",
-      "line": 3976,
+      "line": 3983,
       "name": "ish_ffi_callback_cancel",
       "signature": {
         "default_unstable": null,
@@ -28392,9 +28392,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "0d7d021b76e68392ea6751dc1a7b64f329b98d2a662f9e3a4b21c372fdf0502d",
+      "id": "744c01fb2726b896c4492c7549c02a898e1a4d17a9a524928ee9a787ca5f1ffc",
       "kind": "function",
-      "line": 3959,
+      "line": 3966,
       "name": "ish_ffi_callback_chunk",
       "signature": {
         "default_unstable": null,
@@ -28447,9 +28447,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "f5d6b9999fdf8e0be94fdf725a266490419acae117d832bc05924a8689100191",
+      "id": "10f3a954386a9a20b3099e531e23edb75c085cbcab609165f96ae7d5b793fae4",
       "kind": "function",
-      "line": 3894,
+      "line": 3901,
       "name": "ish_ffi_callback_complete",
       "signature": {
         "default_unstable": null,
@@ -28502,9 +28502,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "cc9e7337e19e991a1f3728193cabd5ccf4b923267bcc4b1da40b91f2b8a0fc38",
+      "id": "b73356415a55f3b902fbd5bf44897e37a6a14864155aed6ec0fce67d8888340a",
       "kind": "function",
-      "line": 3906,
+      "line": 3913,
       "name": "ish_ffi_callback_fail",
       "signature": {
         "default_unstable": null,
@@ -28557,9 +28557,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "1544057ba2cca817f78dce7298575e88a795e6ac47750f0d4aa4fee21f74be18",
+      "id": "f271336c5902c3ac6d269a4d2d125a4920de9149f93c368bbc64a382411a7dff",
       "kind": "function",
-      "line": 3945,
+      "line": 3952,
       "name": "ish_ffi_callback_failure_id",
       "signature": {
         "default_unstable": null,
@@ -28591,9 +28591,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "b26e49cb3123f5eb4a629529e3db5042ccd714fe12fb0cbc209e7b78451c1d13",
+      "id": "bc73aff5069524f895d5ba66340cbb587a6c313f7f02d9464a69d8d5c70bbbd4",
       "kind": "function",
-      "line": 3926,
+      "line": 3933,
       "name": "ish_ffi_callback_reject_async",
       "signature": {
         "default_unstable": null,
@@ -28754,9 +28754,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "51708164a566c1e9d7026e81c59a89df06539e731dfd2d816d2f03ac28dc4d60",
+      "id": "002d9f0f5f7642ff0ec4cb5020c617ccc2389225442ae49b2a881dc2168cb63d",
       "kind": "function",
-      "line": 3995,
+      "line": 4002,
       "name": "ish_ffi_cancellation_token_fail",
       "signature": {
         "default_unstable": null,
@@ -28917,9 +28917,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "67f61516a3d155098584fe19907999901ab24118eb768d6052cb4fe64c2bdfe2",
+      "id": "576c66b050c615b092e525792354a9d381ed79ec12cb72f4bbdac9408311cecc",
       "kind": "function",
-      "line": 3549,
+      "line": 3556,
       "name": "ish_ffi_cancellation_token_is_cancelled",
       "signature": {
         "default_unstable": null,
@@ -29716,9 +29716,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "3ce351ae20034f5f22e915c1658b8b21bf8692df2ceec1838c81758597911ead",
+      "id": "c3865de163bb11e75f324ce62ff99b4b019bc2cbcd31a6c2d112c4e9945edd30",
       "kind": "function",
-      "line": 3678,
+      "line": 3685,
       "name": "ish_ffi_persistence_open_connector_completion",
       "signature": {
         "default_unstable": null,
@@ -29816,9 +29816,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "15521059a9ab8add6dedfdbae285ce6f35966f72b624980061468566d41d4fc4",
+      "id": "545dccc7a0b06fe99ea9e7e4682b7138758bb1c492f09577385e3c1d3262a758",
       "kind": "function",
-      "line": 3812,
+      "line": 3819,
       "name": "ish_ffi_spawn_completion",
       "signature": {
         "default_unstable": null,
@@ -30074,9 +30074,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "fe5ce7600da103cc2f70501af82c4f85bf1c1a1100b6a93225a1dfcee76c3967",
+      "id": "11d3653580373431600487e1217eba06e0d739e3f4f83bd896e2a4d7088d5ec9",
       "kind": "function",
-      "line": 3639,
+      "line": 3646,
       "name": "ish_ffi_transactional_side_effect_run_completion",
       "signature": {
         "default_unstable": null,
@@ -30319,9 +30319,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "151324e022fb58f7cbe4d13d8c109fa281e9cc30228054e5581a04826b79ace0",
+      "id": "abbc1d7c8c331633db2809b38aeb4280ac40ce3e9cdabb66fdac9941a11e4892",
       "kind": "function",
-      "line": 3608,
+      "line": 3615,
       "name": "ish_ffi_workflow_callback_step_run_completion",
       "signature": {
         "default_unstable": null,
@@ -30681,9 +30681,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "131f2a093069c8e2d691d65e30ab703130ad43a68b175a22412aa7fd120d2dda",
+      "id": "65dea07383516ad8dae2fb56f211aeb25d88382414e92c22df19493c6389475e",
       "kind": "function",
-      "line": 3577,
+      "line": 3584,
       "name": "ish_ffi_workflow_graph_run_completion",
       "signature": {
         "default_unstable": null,
@@ -511814,7 +511814,7 @@
     "use": 373,
     "variant": 240
   },
-  "mapped_item_count": 10721,
+  "mapped_item_count": 11062,
   "mapping_note": "Every Rust declaration must map to portable contracts or an explicitly Rust-specific API.",
   "packages": [
     "ish_caps",
@@ -511832,6 +511832,6 @@
   ],
   "public_item_count": 11062,
   "schema_version": 1,
-  "surface_fingerprint": "353b620184a84ec777a913557631b951e4259b17b95219f99383578cd320e12e",
-  "unmapped_item_count": 341
+  "surface_fingerprint": "2fab4815aff79ca0b49eefc81a9250182b24a774082c44a16d093c0ec600542b",
+  "unmapped_item_count": 0
 }

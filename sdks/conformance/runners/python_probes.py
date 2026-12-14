@@ -514,6 +514,7 @@ def agent_resume_claim() -> dict:
     before = claim("snap_claim")
     session = _get(_call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_claim"}),
                    "data", "handle")
+    session_state_ok = _call("approval.resume.session.state", {"handle": session}).get("ok")
     _call("handle.close", {"handle": session})
     during = claim("snap_claim")
     reconciled = _call("persistence.snapshot.reconcile_resume",
@@ -529,6 +530,7 @@ def agent_resume_claim() -> dict:
     _call("handle.close", {"handle": store})
     return {
         "unknown_resolution_code": unknown.get("code"),
+        "session_state_ok": session_state_ok,
         "claim_before": before,
         "claim_during_status": _get(during, "status"),
         "reconciled": _get(reconciled, "data", "reconciled"),

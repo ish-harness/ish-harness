@@ -60,6 +60,7 @@ func agentResumeClaim(c ish.Client) any {
 	before := claim("snap_claim")
 	session := a_get(a_call(c, "approval.resume.session.begin",
 		map[string]any{"persistence_handle": store, "snapshot_id": "snap_claim"}), "data", "handle")
+	sessionStateOk := a_call(c, "approval.resume.session.state", map[string]any{"handle": session})["ok"]
 	a_call(c, "handle.close", map[string]any{"handle": session})
 	during := claim("snap_claim")
 	reconciled := a_call(c, "persistence.snapshot.reconcile_resume", map[string]any{"handle": store,
@@ -72,6 +73,7 @@ func agentResumeClaim(c ish.Client) any {
 	a_call(c, "handle.close", map[string]any{"handle": store})
 	return map[string]any{
 		"unknown_resolution_code": unknown["code"],
+		"session_state_ok":        sessionStateOk,
 		"claim_before":            before,
 		"claim_during_status":     a_get(during, "status"),
 		"reconciled":              a_get(reconciled, "data", "reconciled"),

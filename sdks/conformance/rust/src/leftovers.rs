@@ -177,6 +177,8 @@ pub fn agent_resume_claim() -> Value {
         json!({"persistence_handle": store, "snapshot_id": "snap_claim"}),
     )["data"]["handle"]
         .clone();
+    let session_state_ok =
+        call("approval.resume.session.state", json!({"handle": session}))["ok"].clone();
     call("handle.close", json!({"handle": session}));
     let during = claim("snap_claim");
     let reconciled = call(
@@ -198,6 +200,7 @@ pub fn agent_resume_claim() -> Value {
     call("handle.close", json!({"handle": store}));
     json!({
         "unknown_resolution_code": unknown["code"],
+        "session_state_ok": session_state_ok,
         "claim_before": before,
         "claim_during_status": during["status"],
         "reconciled": reconciled["data"]["reconciled"],

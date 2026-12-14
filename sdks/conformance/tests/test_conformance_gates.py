@@ -100,8 +100,8 @@ class CoverageGateTests(unittest.TestCase):
         self.assertTrue(any("does not inventory go" in p for p in self.check(self.edit("sdks/conformance/public-api-surface.json", lambda d: d["sdk_locks"].pop("go")))))
         self.assertTrue(any("stale java" in p for p in self.check(self.edit("sdks/conformance/public-api-surface.json", lambda d: d["sdk_locks"]["java"].update(sha256="0")))))
 
-    def test_the_committed_suite_is_not_complete_yet(self):
-        self.assertGreater(len(cov.check()), 0)
+    def test_the_committed_suite_is_complete(self):
+        self.assertEqual(cov.check(), [])
 
 
 class OperationReachTests(unittest.TestCase):

@@ -1505,6 +1505,9 @@ def run_one(sdk, case):
                 raise AssertionError(f"filesystem defaults and boundaries differed: {sandbox!r}")
             if sandbox.get("filesystem_operations") != expected["filesystem_operations"]:
                 raise AssertionError(f"filesystem operation behavior differed: {sandbox!r}")
+            for field in ("wasi_execution", "network_domain_checks"):
+                if field in expected and sandbox.get(field) != expected[field]:
+                    raise AssertionError(f"{field} differed: {sandbox!r}")
         if "protocol_results" in expected and actual["protocol_results"] != expected["protocol_results"]:
             raise AssertionError(f"MCP/ACP/A2A/AG-UI observations differed: {actual['protocol_results']!r}")
         if "operation_sequence" in case and "operation_sequence_results" not in expected:

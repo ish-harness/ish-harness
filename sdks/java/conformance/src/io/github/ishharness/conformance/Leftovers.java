@@ -206,6 +206,9 @@ public final class Leftovers {
     JsonNode session = at(call("approval.resume.session.begin", begin), "data", "handle");
     ObjectNode closeSession = obj();
     closeSession.set("handle", session);
+    ObjectNode stateRequest = obj();
+    stateRequest.set("handle", session);
+    JsonNode sessionStateOk = at(call("approval.resume.session.state", stateRequest), "ok");
     call("handle.close", closeSession);
     JsonNode during = claim.apply("snap_claim");
     ObjectNode retry = obj().put("snapshot_id", "snap_claim").put("resolution", "retry").put("process_stopped", true).put("safe_to_retry", true);
@@ -223,6 +226,7 @@ public final class Leftovers {
     call("handle.close", closeStore);
     ObjectNode out = obj();
     out.set("unknown_resolution_code", at(unknown, "code"));
+    out.set("session_state_ok", sessionStateOk);
     out.set("claim_before", before);
     out.set("claim_during_status", at(during, "status"));
     out.set("reconciled", at(reconciled, "data", "reconciled"));

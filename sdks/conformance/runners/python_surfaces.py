@@ -496,7 +496,7 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
         refused = domain("https://evil.test/x")
         close(masker)
         return {
-            "masked_hides_secret": "sk-live-12345" not in masked,
+            "masked_hides_secret": masked.startswith("key [SECRET:") and "sk-live-12345" not in masked,
             "session_id": _at(info, "session_id"),
             "tenant_id": _at(info, "tenant_id"),
             "resolve_refusal_code": resolve_code,

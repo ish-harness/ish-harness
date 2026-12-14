@@ -11914,6 +11914,7 @@
           "reconciled": true,
           "claim_after_status": "retry_authorized",
           "missing_reconciled": false,
+          "session_state_ok": true,
           "unknown_resolution_code": "invalid_argument"
         }
       }

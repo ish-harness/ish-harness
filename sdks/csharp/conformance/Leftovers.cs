@@ -159,6 +159,7 @@ public static class Leftovers
         var session = Js.Clone(Js.Get(Call(
             "approval.resume.session.begin",
             Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"))), "data", "handle"));
+        var sessionStateOk = Js.At(Call("approval.resume.session.state", Js.Obj(("handle", session))), "ok");
         Call("handle.close", Js.Obj(("handle", session)));
         var during = claim("snap_claim");
         var reconciled = Call(
@@ -177,6 +178,7 @@ public static class Leftovers
         Call("handle.close", Js.Obj(("handle", store)));
         return Js.Obj(
             ("unknown_resolution_code", Js.At(unknown, "code")),
+            ("session_state_ok", sessionStateOk),
             ("claim_before", before),
             ("claim_during_status", Js.At(during, "status")),
             ("reconciled", Js.Get(reconciled, "data", "reconciled")),

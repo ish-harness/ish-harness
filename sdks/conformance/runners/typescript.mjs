@@ -1548,7 +1548,7 @@ async function facade_surface_results(kind) {
       const refused = domain("https://evil.test/x");
       close(masker);
       return {
-        masked_hides_secret: !masked.includes("sk-live-12345"),
+        masked_hides_secret: masked.startsWith("key [SECRET:") && !masked.includes("sk-live-12345"),
         session_id: at(info, "session_id"),
         tenant_id: at(info, "tenant_id"),
         resolve_refusal_code: resolve_code,
@@ -2305,6 +2305,7 @@ async function leftovers_agent_resume_claim() {
   const claim = (snapshot) => at(leftovers_call("persistence.snapshot.get_resume_claim", { handle: store, snapshot_id: snapshot }), "data", "claim");
   const before = claim("snap_claim");
   const session = at(leftovers_call("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_claim" }), "data", "handle");
+  const session_state_ok = at(leftovers_call("approval.resume.session.state", { handle: session }), "ok");
   leftovers_call("handle.close", { handle: session });
   const during = claim("snap_claim");
   const reconciled = leftovers_call("persistence.snapshot.reconcile_resume", {
@@ -2320,6 +2321,7 @@ async function leftovers_agent_resume_claim() {
   leftovers_call("handle.close", { handle: store });
   return {
     unknown_resolution_code: at(unknown, "code"),
+    session_state_ok,
     claim_before: before,
     claim_during_status: at(during, "status"),
     reconciled: at(reconciled, "data", "reconciled"),

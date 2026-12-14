@@ -264,7 +264,7 @@ func fsSecurity(client *IshClient) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{
-		"masked_hides_secret":  !strings.Contains(asString(masked["text"]), "sk-live-12345"),
+		"masked_hides_secret":  strings.HasPrefix(asString(masked["text"]), "key [SECRET:") && !strings.Contains(asString(masked["text"]), "sk-live-12345"),
 		"session_id":           info["session_id"],
 		"tenant_id":            info["tenant_id"],
 		"resolve_refusal_code": c_code(resolveErr),

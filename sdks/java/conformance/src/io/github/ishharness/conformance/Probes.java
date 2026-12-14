@@ -643,7 +643,7 @@ public final class Probes {
         JsonNode refused = domain.apply("https://evil.test/x");
         close(masker);
         return obj(
-            "masked_hides_secret", !masked.contains("sk-live-12345"),
+            "masked_hides_secret", masked.startsWith("key [SECRET:") && !masked.contains("sk-live-12345"),
             "session_id", g(info, "session_id"),
             "tenant_id", g(info, "tenant_id"),
             "resolve_refusal_code", resolveCode,

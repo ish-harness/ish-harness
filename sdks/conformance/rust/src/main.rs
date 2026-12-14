@@ -642,7 +642,7 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
             let refused = domain("https://evil.test/x")?;
             close(&masker)?;
             json!({
-                "masked_hides_secret": !masked.contains("sk-live-12345"),
+                "masked_hides_secret": masked.starts_with("key [SECRET:") && !masked.contains("sk-live-12345"),
                 "session_id": info["session_id"],
                 "tenant_id": info["tenant_id"],
                 "resolve_refusal_code": resolve_code,
