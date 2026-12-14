@@ -1125,6 +1125,7 @@ public final class Probes {
         for (String handle : List.of(masker, policy)) {
           invoke("handle.close", obj("handle", handle));
         }
+        policyFacade.close(); // the facade's own release after the explicit close, as Rust's drop, Python's refcount and C#'s dispose do
         Function<EngineProbe, JsonNode> first = probe -> {
           synchronized (probe.seen) {
             return probe.seen.isEmpty() ? F.nullNode() : probe.seen.get(0);

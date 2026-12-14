@@ -2192,12 +2192,17 @@ fn sequence_field(value: &Value, path: &str) -> Value {
 
 /// An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo`
 /// ("done: <prompt>") or fail (`fail`); the later steps address it by its handle.
-fn open_sequence_fleet(spec: &Value) -> Result<(ish_harness::AsyncDelegationFleet, Value), InvokeError> {
+fn open_sequence_fleet(
+    spec: &Value,
+) -> Result<(ish_harness::AsyncDelegationFleet, Value), InvokeError> {
     let mut handlers = BTreeMap::new();
     for (name, behaviour) in spec["handlers"].as_object().into_iter().flatten() {
         let handler = if behaviour.as_str() == Some("echo") {
             tool_handler(|_name, args| {
-                Ok(json!(format!("done: {}", args["prompt"].as_str().unwrap_or_default())))
+                Ok(json!(format!(
+                    "done: {}",
+                    args["prompt"].as_str().unwrap_or_default()
+                )))
             })
         } else {
             tool_handler(|_name, _args| Err(Error::new("subagent failed", None, None, None)))
