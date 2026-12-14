@@ -42,7 +42,7 @@ KERNELS = {
     # Every Java file is generated, the loader and the FFM binding included.
     "java": lambda: [],
     "python": lambda: [PY / "_kernel.py"],
-    "typescript": lambda: [TS / "kernel.ts"],
+    "typescript": lambda: [],
 }
 
 
@@ -82,7 +82,7 @@ def main() -> int:
     generated = [p for d in ("ish", "native") for p in sorted((GO / d).iterdir()) if p.suffix in (".go", ".c", ".h")]
     generated += [p for d in ("ish", "native") for p in sorted((CS / d).glob("*.cs"))]
     generated += [p for p in sorted(JAVA_GEN.rglob("*.java")) if p not in KERNELS["java"]()]
-    generated += [p for p in sorted(TS.rglob("*.ts")) if p.name != "kernel.ts" and not p.name.startswith("__")]
+    generated += [p for p in sorted(TS.rglob("*.ts")) if not p.name.startswith("__")]
     generated += [p for p in sorted(PY.rglob("*.py")) if p.name != "_kernel.py" and "__pycache__" not in p.parts]
     for path in generated:
         head = path.read_text(encoding="utf-8").lstrip()[:300]

@@ -251,7 +251,7 @@ def parse_typescript(sdk: str, line: str) -> Decl:
         if name in OBJECT_PROTOCOL["typescript"]:  # `[Symbol.iterator]`: the language's own protocol, filtered as one
             d.kind, d.name = "method", name
             return d
-        if name.startswith("["):
+        if name.startswith("[") and not name.startswith("[Symbol."):  # `[extra: string]`: the open struct's index signature
             d.kind, d.name = "field", "extra"
             return d
         d.name = name.strip('"')

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the C ABI header and operation manifest (sdks/c), the Go, C# and Java SDKs (sdks/go, sdks/csharp,
-sdks/java), the Python SDK module and the TypeScript SDK (sdks/typescript/src: index.ts, glue/ and the generated/
-native binding) from Rust-owned specs plus language-specific spec data. Python stdlib only.
+sdks/java), the Python SDK module and the TypeScript SDK (sdks/typescript: every source file, the
+native binding included) from Rust-owned specs plus language-specific spec data. Python stdlib only.
 
   targets/c_abi.py     emits sdks/c/include/ish.h and sdks/c/abi/operations.json from crates/ish-core/src (rendered
                        first: every other target reads them through spec.py)
@@ -10,8 +10,8 @@ native binding) from Rust-owned specs plus language-specific spec data. Python s
   targets/csharp.py    emits sdks/csharp
   targets/java.py      emits sdks/java
   targets/python.py     emits the Python SDK module (sdks/python/src/ish)
-  targets/typescript.py emits sdks/typescript/src: generated/native.ts (the koffi binding over the C ABI) and, through
-                        targets/typescript_sdk.py, index.ts and glue/*.ts
+  targets/typescript.py emits sdks/typescript (src/*.ts, package.json, tsconfig.json) from the SDK
+                        description through emit/typescript.py
 
 Each target module exposes NAME, OUT (its output directory), OWNED_DIRS (directories in which every file must be
 generated) and render(spec) -> {relative path: text}. Hand-written code lives only in each target's kernel directory.

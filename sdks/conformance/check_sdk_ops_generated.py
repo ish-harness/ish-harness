@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Enforce that migrated SDKs reach Rust operations only through generated names.
 
-For each hand-written SDK listed in MIGRATED (Python and TypeScript; Go, C# and Java are generated and are
+For each hand-written SDK listed in MIGRATED (Python; Go, C# and Java are generated and are
 checked through generated_sdks.verify() instead, see generated_sdks.py):
 
 1. its generated operation table must match ``sdks/c/abi/operations.json``
@@ -31,7 +31,6 @@ EXCLUDED_PARTS = {"node_modules", "bin", "obj", "target", "dist", ".venv", "buil
 
 # sdk -> (source roots, suffixes, generated file, test suffix patterns)
 MIGRATED = {
-    "typescript": (("sdks/typescript/src",), (".ts",), "sdks/typescript/src/ops_gen.ts", ()),
     "python": (("sdks/python/src/ish",), (".py",), "sdks/python/src/ish/_ops_gen.py", ()),
 }
 LITERAL = re.compile(r"""(["'`])([a-z_0-9]+(?:\.[a-z_0-9]+)+)\1""")

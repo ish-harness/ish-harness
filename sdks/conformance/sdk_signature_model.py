@@ -462,7 +462,8 @@ class Model:
         """A parameterless blocking method returning a value (Go `Code()`, Java `value()`) is the accessor of the field of that name."""
         for t in [*self.types.values(), self.module]:
             for mk in [k for k, m in t.members.items() if k[0] == "method" and not k[1] and len(m.sigs) == 1
-                       and not m.sigs[0].params and m.sigs[0].ret not in ("void", "generic") and not m.sigs[0].is_async]:
+                       and not m.sigs[0].params and m.sigs[0].ret not in ("void", "generic") and not m.sigs[0].is_async
+                       and ("method", True, k[2]) not in t.members]:  # a method with an async twin is a call, not an accessor
                 m = t.members.pop(mk)
                 fk = ("field", False, mk[2])
                 if fk not in t.members:

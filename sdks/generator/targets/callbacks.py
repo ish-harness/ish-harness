@@ -49,43 +49,6 @@ def python_host_handlers(_schemas=None) -> list[str]:
     ]
 
 
-def typescript_host_handlers() -> str:
-    return """
-
-/** One named host handler of a call: it receives the JSON object Rust passes and answers with a JSON value or a promise of
- * one; the signal aborts when Rust abandons the request. */
-export type HostHandler = (args: JsonObject, signal?: AbortSignal) => unknown | Promise<unknown>;
-
-/** The handler table of one call: one host handler per name Rust dispatches to (registered_handlers). Rust keeps the
- * table's ordered names (host.handlers.add checks each name); the table keeps the handler behind each name. */
-export class HostHandlers {
-  /** The handler behind each name (the calls of this module read it; `add` registers). */
-  private readonly served: Map<string, HostHandler>;
-  private registered: string[];
-
-  /** An empty table, or a table of the handlers of `other` (another table, entries or a record). */
-  constructor(other?: HostHandlers | Iterable<readonly [string, HostHandler]> | Record<string, HostHandler>) {
-    this.served = new Map(other === undefined ? undefined : other instanceof HostHandlers ? other.served
-      : Symbol.iterator in other ? (other as Iterable<readonly [string, HostHandler]>) : Object.entries(other));
-    this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { names: [...this.served.keys()] }).table;
-  }
-
-  /** The table's handler names, in order, as Rust keeps them (the registered_handlers of a call). */
-  get names(): readonly string[] {
-    return this.registered;
-  }
-
-  /** Registers `handler` (blocking, or answering with a promise) under `name`; Rust checks the name (host.handlers.add). */
-  add(name: string, handler: HostHandler): this {
-    requireValue("callable", handler, "handler");
-    this.registered = invokeRustOperation<{ table: string[] }>(Op.HostHandlersAdd, { table: this.registered, names: [name] }).table;
-    this.served.set(name, handler);
-    return this;
-  }
-}
-"""
-
-
 def java_host_handlers(banner: str, pkg: str) -> str:
     return f"""{banner}
 package {pkg};
@@ -375,77 +338,6 @@ def python_model_types(_schemas=None) -> list[str]:
         '        model._serve = lambda request, chunks: generate(request.messages, request.tools or [], chunks)',
         "        return model",
     ]
-
-
-def typescript_model_types() -> str:
-    return f"""
-
-let openModelChunks!: (request: bigint | number | string) => ModelChunks;
-
-/** {MODEL_DOC["chunks"]} */
-export class ModelChunks {{
-  /** The id of Rust's streaming model request. */
-  private readonly request: bigint | number | string;
-
-  static {{
-    openModelChunks = (request) => new ModelChunks(request);
-  }}
-
-  private constructor(request: bigint | number | string) {{
-    this.request = request;
-  }}
-
-  /** Passes the next chunk of the answer to Rust. */
-  send(text: string): void {{
-    loadNativeAgentAddon().callbackChunk(this.request, text);
-  }}
-}}
-
-/** {MODEL_DOC["provider"]} */
-export interface ModelProvider {{
-  generate(messages: ops.ChatMessage[], tools: JsonObject[], chunks?: ModelChunks, signal?: AbortSignal): ops.ModelResponse;
-}}
-
-/** {MODEL_DOC["async_provider"]} */
-export interface AsyncModelProvider {{
-  generateAsync(messages: ops.ChatMessage[], tools: JsonObject[], chunks?: ModelChunks, signal?: AbortSignal): Promise<ops.ModelResponse>;
-}}
-
-/** The host model handler of a HostModelProvider: Rust's complete model request in, its response out (directly, or as a
- * promise); `signal` aborts when the run is cancelled or Rust abandons the request. */
-export type HostModelHandler = (request: ops.HostModelRequest, signal?: AbortSignal) => ops.ModelResponse | Promise<ops.ModelResponse>;
-
-/** {MODEL_DOC["host"]} */
-export class HostModelProvider {{
-  /** The model configuration of the run. */
-  readonly options?: ops.ModelConfig;
-
-  /** A provider answering each model request with `generate` (blocking, or answering with a promise). */
-  constructor(generate: HostModelHandler, options?: ops.ModelConfig) {{
-    requireValue("callable", generate, "generate");
-    if (options !== undefined) this.options = options;
-    hostModels.set(this, (request, signal) => generate(request, signal));
-  }}
-
-  /** A provider answering each model request with a message-based model: its generate (or generateAsync) receives the
-   * messages, the tools and, on a streaming request, the ModelChunks. */
-  static of(provider: ModelProvider | AsyncModelProvider, options?: ops.ModelConfig): HostModelProvider {{
-    const generateAsync = (provider as AsyncModelProvider).generateAsync, generate = (provider as ModelProvider).generate;
-    requireValue("callable", typeof generateAsync === "function" ? generateAsync : generate, "generate");
-    const model = new HostModelProvider(() => {{
-      throw new TypeError("unreachable");
-    }}, options);
-    hostModels.set(model, (request, signal, chunkRequest) => {{
-      const chunks = chunkRequest === undefined ? undefined : openModelChunks(chunkRequest);
-      const tools = request.tools as JsonObject[];
-      return typeof generateAsync === "function"
-        ? generateAsync.call(provider, request.messages, tools, chunks, signal)
-        : generate.call(provider, request.messages, tools, chunks, signal);
-    }});
-    return model;
-  }}
-}}
-"""
 
 
 def go_model_types() -> str:
@@ -760,7 +652,7 @@ public final class HostModelProvider {{
 # -- DelegationScope ---------------------------------------------------------------------------------------------------
 # withDelegation makes a delegation (Rust's delegation object) the ambient one until the scope it returns is closed;
 # runs started there forward it to Rust, which enforces the depth and cycle rules. Java and TypeScript declare the same
-# type (targets/java.py AgentDelegation, targets/typescript_client.py).
+# type (targets/java.py AgentDelegation).
 
 
 def python_delegation_scope(_schemas=None) -> list[str]:

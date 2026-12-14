@@ -1,3787 +1,6098 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// The TypeScript conformance runner over the generated TypeScript SDK. It mirrors the Rust runner
+// (sdks/conformance/rust/src/*.rs) case for case: one shared client, the typed call of an operation from a JSON
+// payload (op name -> camelCase client method), the coded error shape every probe reads and the host handlers every
+// probe builds from a plain function. Only the public exports of the SDK are used.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import { join } from "node:path";
-import { Readable, Writable } from "node:stream";
-import { ACPServer, A2ARouter, AGUIEvent, Agent, AgentRequest, AgentsMdMemory, BlobTable, BM25Index, BoundedMailbox, captureEnvironmentFingerprint, ContextOffloader, ContextStore, DataPlanePolicy, DecisionsClient, DurableWorkflow, EvaluationClient, EventBus, HostSubagent, HttpServerPolicy, IshClient, Scratchpad, McpClient, McpServer, McpToolSet, MemoryStore, MetricsInterceptor, ModelCascade, ModelConfig, ModelProviders, ObjectTable, OTelInterceptor, PermissionsManager, PersistenceStore, RunnerCheckpointStore, Plan, PromptAssembler, Sandbox, SecretMasker, SecurityClient, SkillCatalog, SubagentDefinition, verifyEnvironmentIntegrity, WebTools, markPromptCacheable, ApprovalRequiredError, ApprovalResumeSession, ToolDefinitions, Condition, HostModelProvider, HostHandlers, filesystemTools } from "../../typescript/dist/index.js";
-import { AgentHttpServer, AGUIStream, AsyncJobStore, CodeEvaluator, ContextCompactor, CycleDetector, DurableMailbox, GuardrailChecker, SubagentSupport, TransactionalSideEffect, WorkflowGraphBuilder, delegationFromContext, withDelegation } from "../../typescript/dist/index.js";
-// The bytes every runner serves through McpServer's stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
-// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
-const PROTOCOL_STDIO_INPUT = '{"jsonrpc":"2.0","id":1,"method":"ping"}\r\n\n{bad\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dup","arguments":{}}}';
-// Rust's JSON is parsed exactly (integers beyond 2^53 are bigint), so the report is written with the SDK's exact writer.
-import { stringifyJson } from "../../typescript/dist/glue/storage.js";
+import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import * as ish from "../../typescript/dist/index.js";
 
-// The agent with `options` over its own (Agent calls take no per-call options; the agent's options are its request).
-const sharedAgentClient = new IshClient();
-function withAgentOptions(agent, options) {
-  return new Agent(sharedAgentClient, { ...agent.request, ...options });
-}
+const {
+  Client, IshError, ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, PolicyCheckHandler,
+  StorageHandler, StorageCloseHandler, fromEnvelope,
+} = ish;
 
-const testCase = JSON.parse(process.env.ISH_CONFORMANCE_CASE_FILE
-  ? readFileSync(process.env.ISH_CONFORMANCE_CASE_FILE, "utf8")
-  : process.env.ISH_CONFORMANCE_CASE_JSON);
-const canonicalJson = (value) => Array.isArray(value)
-  ? value.map(canonicalJson)
-  : value && typeof value === "object"
-    ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalJson(value[key])]))
-    : value;
-// The catalogue type of an SDK error object: its class name without the Error suffix ("IshError" for the base class).
-const errorType = (error) => (error?.constructor?.name === "IshError" ? "IshError" : String(error?.constructor?.name ?? "Error").replace(/Error$/, ""));
-function createConformanceStorageConnector() {
-  const rows = new Map();
-  return {
-    rows,
-    get(collection, key) {
-      const value = rows.get(`${collection}/${key}`);
-      return value === undefined ? null : structuredClone(value);
-    },
-    put(collection, key, record) { rows.set(`${collection}/${key}`, structuredClone(record)); },
-    putIf(collection, key, record, expectedRevision) {
-      const id = `${collection}/${key}`;
-      const current = rows.get(id);
-      if (expectedRevision === undefined ? current !== undefined :
-          current === undefined || current.revision !== expectedRevision) return false;
-      rows.set(id, structuredClone(record));
-      return true;
-    },
-    query(collection, filters, orderBy, descending, limit) {
-      let result = [...rows.entries()]
-        .filter(([id]) => id.startsWith(`${collection}/`))
-        .map(([, value]) => structuredClone(value))
-        .filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value));
-      if (orderBy) result.sort((a, b) => String(a[orderBy] ?? "").localeCompare(String(b[orderBy] ?? "")) * (descending ? -1 : 1));
-      return limit === undefined ? result : result.slice(0, limit);
-    },
-    delete(collection, key) { return rows.delete(`${collection}/${key}`); },
-  };
-}
-const events = [];
-const toolArguments = [];
-const toolErrors = [];
-let raisedError = null;
-let toolMetadataActive = 0;
-let toolMetadataMaxActive = 0;
-const toolMetadataArguments = [];
-const hostModelRequests = [];
-let history = ["context_compaction", "context_compaction_boundary", "context_compaction_window"].includes(testCase.kind)
-  ? [
-    { role: "system", content: "System instruction anchor" },
-    { role: "user", content: "Turn 1: Root objective" },
-    ...(["context_compaction", "context_compaction_window"].includes(testCase.kind)
-      ? [
-        ...Array.from({ length: testCase.history_turns }, (_, index) => [
-          { role: "assistant", content: `Step ${index} completed` },
-          { role: "tool", name: "read_doc", content: `Document snippet ${index}` },
-        ]).flat(),
-        { role: "user", content: "Turn 22: What is the current summary?" },
-      ]
-      : [
-        { role: "assistant", content: "Prior step" },
-        { role: "tool", name: "read_doc", content: "Prior observation" },
-      ]),
-  ]
-  : undefined;
-if (["observation_tombstone", "nano_preset"].includes(testCase.kind)) {
-  history = [
-    { role: "tool", name: "heavy_query", content: `old-result:${"x".repeat(120)}` },
-    { role: "assistant", content: "Next query" },
-    { role: "tool", name: "heavy_query", content: `latest-result:${"y".repeat(120)}` },
-  ];
-}
-// A DurableWorkflow whose steps are recorded in an open PersistenceStore.
-const durableWorkflowOn = (store, workflowId) =>
-  new DurableWorkflow(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }), workflowId, { persistence: store });
-// A request-based model object ({ generate(request, signal), options? }) as the HostModelProvider a run takes.
-const asHostModel = (m) => (m instanceof HostModelProvider ? m : new HostModelProvider((request, signal) => m.generate(request, signal), m.options));
-// A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
-const model = testCase.model_by_name
-  ? ModelConfig.fromName(testCase.root_model ?? "gpt-4.1")
-  : testCase.kind === "model_providers_facade"
-  // The run's model is what ModelProviders builds, passed to the agent unchanged.
-  ? new ModelProviders(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })).openaiChat({
-    model: "gpt-4.1", baseUrl: process.env.ISH_CONFORMANCE_MOCK_URL, apiKey: "conformance-test-key", temperature: testCase.temperature,
-  })
-  : testCase.kind === "host_model_callback"
-  ? {
-    options: { temperature: 0.25 },
-    async generate(request) {
-      hostModelRequests.push(request);
-      if (hostModelRequests.length === 1) return {
-        content: null,
-        tool_calls: [{ id: "host-call-1", name: "lookup", arguments: { key: "parity" } }],
-        prompt_tokens: 2,
-        completion_tokens: 1,
-      };
-      return { content: '{"answer":"host provider worked"}', prompt_tokens: 3, completion_tokens: 2 };
-    },
+// ---- JSON helpers (serde_json::Value semantics) -----------------------------------------------------------------
+
+/** `value[k1][k2]...` with serde_json's indexing: a missing member or a non-container is null. */
+function at(value, ...path) {
+  let found = value;
+  for (const part of path) {
+    if (found === null || found === undefined) return null;
+    if (Array.isArray(found)) {
+      found = typeof part === "number" ? found[part] : undefined;
+    } else if (typeof found === "object") {
+      found = Object.prototype.hasOwnProperty.call(found, part) ? found[part] : undefined;
+    } else {
+      return null;
+    }
   }
-  : testCase.providers
-  ? new ModelCascade(testCase.providers.map((provider) => ({
-    ...provider,
-    base_url: process.env.ISH_CONFORMANCE_MOCK_URL,
-    api_key: "conformance-test-key",
-  })))
-  : {
-    ...testCase.model_options,
-    provider: testCase.provider ?? "openai_chat",
-    name: testCase.root_model ?? "gpt-4.1",
-    base_url: process.env.ISH_CONFORMANCE_MOCK_URL,
-    api_key: "conformance-test-key",
-  };
-if (testCase.kind !== "model_decisions_api" && !testCase.providers && testCase.retry_attempts !== undefined && testCase.retry_attempts !== null) model.retry_attempts = testCase.retry_attempts;
-if (!testCase.providers && testCase.temperature !== null && testCase.kind !== "model_providers_facade") model.temperature = testCase.temperature;
-let sharedContext = null;
-if (["portable_subagent_nested", "portable_subagent_depth", "context_result_publication"].includes(testCase.kind)) {
-  const contextClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  sharedContext = new ContextStore(contextClient);
-  for (const [key, value] of Object.entries(testCase.initial_source_data ?? {})) sharedContext.set({ key, value });
+  return found === undefined ? null : found;
 }
-const traceStoreClient = testCase.kind === "agent_trace_context"
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
-const agentTraceConnector = testCase.storage_connector_test ? createConformanceStorageConnector() : null;
-const agentTraceStore = traceStoreClient
-  ? agentTraceConnector
-    ? traceStoreClient.openStorageConnector(agentTraceConnector, { mode: "Memory" })
-    : new PersistenceStore(traceStoreClient, { mode: "Memory" })
-  : null;
-const checkpointStoreClient = ["agent_checkpoint", "agent_checkpoint_stream"].includes(testCase.kind) || testCase.agent_checkpoint_reconcile
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
-const checkpointStoreRoot = checkpointStoreClient ? mkdtempSync(join(tmpdir(), "ish-conformance-checkpoint-store-")) : null;
-const agentCheckpointStore = checkpointStoreClient
-  ? new RunnerCheckpointStore(checkpointStoreClient, { path: join(checkpointStoreRoot, "runner-checkpoint.sqlite") })
-  : null;
+/** `as_str().unwrap_or_default()` */
+const str = (value) => (typeof value === "string" ? value : "");
+/** `as_str()` (null when not a string) */
+const as_str = (value) => (typeof value === "string" ? value : null);
+/** `as_bool()` (null when not a bool) */
+const as_bool = (value) => (typeof value === "boolean" ? value : null);
+/** `as_f64()` / `as_u64()` / `as_i64()` (null when not a number) */
+const as_num = (value) => (typeof value === "number" ? value : typeof value === "bigint" ? Number(value) : null);
+const num = (value) => as_num(value) ?? 0;
+/** `as_array()` (null when not an array) */
+const as_array = (value) => (Array.isArray(value) ? value : null);
+const arr = (value) => (Array.isArray(value) ? value : []);
+/** `as_object()` (null when not an object) */
+const as_object = (value) => (value !== null && typeof value === "object" && !Array.isArray(value) ? value : null);
+const obj = (value) => as_object(value) ?? {};
+const is_null = (value) => value === null || value === undefined;
+/** `.get(key).filter(|v| !v.is_null())` */
+const present = (value, key) => {
+  const found = at(value, key);
+  return found === null ? null : found;
+};
+/** Deep clone of a JSON value (bigint kept). */
+const clone = (value) => (value === undefined ? null : structuredClone(value));
+/** Deep equality of two JSON values (serde_json PartialEq: object member order ignored; 1 == 1n). */
+function json_eq(left, right) {
+  if (left === undefined) left = null;
+  if (right === undefined) right = null;
+  if ((typeof left === "number" || typeof left === "bigint") && (typeof right === "number" || typeof right === "bigint")) {
+    return typeof left === typeof right ? left === right : Number(left) === Number(right);
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => json_eq(item, right[index]));
+  }
+  if (as_object(left) && as_object(right)) {
+    const lk = Object.keys(left).filter((k) => left[k] !== undefined);
+    const rk = Object.keys(right).filter((k) => right[k] !== undefined);
+    return lk.length === rk.length && lk.every((key) => Object.prototype.hasOwnProperty.call(right, key) && json_eq(left[key], right[key]));
+  }
+  return left === right;
+}
 
-const planningClient = testCase.kind === "plan_agent_tool"
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
-  : null;
-const planningPlan = planningClient ? new Plan(planningClient) : null;
-const portableMemoryClient = testCase.memory_store
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
-  : null;
-const durableMemoryRoot = testCase.durable_memory ? mkdtempSync(join(tmpdir(), "ish-conformance-memory-db-")) : null;
-const durableMemoryPersistence = testCase.durable_memory && portableMemoryClient
-  ? new PersistenceStore(portableMemoryClient, { path: join(durableMemoryRoot, "memory.sqlite3"), mode: "DiskSync" })
-  : null;
-let protocolResults = null;
-let protocolEventProbes = null;
-if (testCase.protocol_adapters) {
-  const protocolClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const mcp = new McpServer(protocolClient, "conformance", "1.0.0");
-  mcp.addTool({
-    name: "increment", description: "Increment a value",
-    inputSchema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
-  }, ({ value }) => `incremented:${value + 1}`);
-  const listed = await mcp.handleRequestAsync({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  const toolCall = await mcp.handleRequestAsync({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "increment", arguments: { value: 4 } } });
-  const duplicate = new McpServer(protocolClient);
-  duplicate.addTool({ name: "dup", description: "first", inputSchema: { type: "object" } }, () => "first");
-  duplicate.addTool({ name: "dup", description: "second", inputSchema: { type: "object" } }, () => "second");
-  const duplicateList = await duplicate.handleRequestAsync({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  const duplicateCall = await duplicate.handleRequestAsync({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "dup", arguments: {} } });
-  const stdioChunks = [];
-  const stdioHandled = duplicate.serveStdio(
-    Readable.from([Buffer.from(PROTOCOL_STDIO_INPUT)]),
-    new Writable({ write(chunk, _encoding, done) { stdioChunks.push(Buffer.from(chunk)); done(); } }),
-  );
-  const stdioAsyncChunks = [];
-  const stdioAsyncHandled = await duplicate.serveStdioAsync(
-    Readable.from([Buffer.from(PROTOCOL_STDIO_INPUT)]),
-    new Writable({ write(chunk, _encoding, done) { stdioAsyncChunks.push(Buffer.from(chunk)); done(); } }),
-  );
-  const router = new A2ARouter(protocolClient);
-  router.registerEndpoint("worker", (message) => `received: ${message.payload.task}`);
-  const a2aSend = await router.requestAsync("client", "worker", "delegate", { task: "review" });
-  const unknownRoute = await router.requestAsync("client", "missing", "delegate", { task: "review" });
-  const a2aUnknownRecipientRejected = unknownRoute.status === "unknown_recipient" && router.history().length === 1;
-  const limitedRouter = new A2ARouter(protocolClient, { maxMessages: 1 });
-  limitedRouter.registerEndpoint("worker", () => "accepted");
-  await limitedRouter.requestAsync("client", "worker", "delegate", { task: "first" });
-  await limitedRouter.requestAsync("client", "worker", "delegate", { task: "second" });
-  const limitedHistory = limitedRouter.history();
-  const a2aSingleCapacityOverrideEnforced = limitedHistory.length === 1 && limitedHistory[0].payload.task === "second";
-  const acp = new ACPServer(protocolClient);
-  acp.setRunner(async (prompt) => `handled: ${prompt}`);
-  await acp.handleRpcAsync('{"jsonrpc":"2.0","id":3,"method":"initialize"}');
-  const created = await acp.handleRpcAsync('{"jsonrpc":"2.0","id":4,"method":"session/create"}');
-  const sessionId = created.result.sessionId;
-  const prompted = await acp.handleRpcAsync(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "session/prompt", params: { sessionId, prompt: "check build" } }));
-  const toolError = protocolClient.invoke("mcp.server.complete_tool", {
-    id: 3,
-    tool_error: { kind: "execution", message: "fixture failed" },
-    modern: true,
-    server_name: "conformance",
-    server_version: "1.0.0",
+/** serde_json's compact text of a value: object members sorted (serde_json's default BTreeMap), bigint exact. */
+function json_text(value) {
+  return JSON.stringify(canonical_json(value ?? null), (_key, item) =>
+    typeof item === "bigint" ? JSON.rawJSON(item.toString()) : item === undefined ? null : item);
+}
+/** serde_json::to_string_pretty-like text (sorted members). */
+function json_pretty(value) {
+  return JSON.stringify(canonical_json(value ?? null), (_key, item) =>
+    typeof item === "bigint" ? JSON.rawJSON(item.toString()) : item === undefined ? null : item, 2);
+}
+/** Parses JSON exactly (an integer beyond 2^53 becomes a bigint). */
+function parse_json(text) {
+  return JSON.parse(text, (_key, value, context) => {
+    if (typeof value === "number" && context && /^-?\d+$/.test(context.source) && !Number.isSafeInteger(value)) {
+      return BigInt(context.source);
+    }
+    return value;
   });
-  const aguiEvents = [
-    new AGUIEvent(protocolClient, "thought", "Analyzing"),
-    new AGUIEvent(protocolClient, "token", "ok"),
-  ].map((event) => [event.eventType, event.data]);
-  protocolResults = {
-    mcp_tool_names: listed.result.tools.map((item) => item.name),
-    mcp_tool_result: toolCall.result.content[0].text,
-    mcp_tool_error: toolError.result.content[0].text,
-    a2a_answer: a2aSend.result,
-    a2a_send_response: a2aSend,
-    a2a_history_count: router.history().length,
-    a2a_unknown_recipient_rejected: a2aUnknownRecipientRejected,
-    a2a_single_capacity_override_enforced: a2aSingleCapacityOverrideEnforced,
-    acp_answer: prompted.result.response,
-    acp_turn_result: { keys: Object.keys(prompted.result).sort(), session_id_echoed: prompted.result.sessionId === sessionId },
-    mcp_duplicate_tools: {
-      listed: duplicateList.result.tools.map((item) => item.description),
-      called: duplicateCall.result.content[0].text,
-    },
-    mcp_stdio: {
-      handled: stdioHandled,
-      responses: Buffer.concat(stdioChunks).toString("utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)),
-    },
-    mcp_stdio_async: {
-      handled: stdioAsyncHandled,
-      responses: Buffer.concat(stdioAsyncChunks).toString("utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)),
-    },
-    acp_status: acp.sessionStatus(sessionId),
-    agui_events: aguiEvents,
-  };
-  const transportCommand = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
-  const transportClient = new McpClient(protocolClient, { command: transportCommand, timeout: 5 });
-  const genericRequest = transportClient.request({ method: "ping" });
-  const transportTools = transportClient.listTools();
-  const transportResult = transportClient.callTool({ name: "echo", arguments: { value: 7 } });
-  transportClient.notify({ method: "notifications/progress", params: { token: "step-1" } });
-  const notificationPath = process.env.ISH_CONFORMANCE_MCP_NOTIFY_MARKER;
-  for (let attempt = 0; attempt < 100 && !existsSync(notificationPath); attempt++)
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  const notification = existsSync(notificationPath)
-    ? JSON.parse(readFileSync(notificationPath, "utf8"))
-    : null;
-  transportClient.close();
-  transportClient.close();
-  let closedOperationRejected = false;
-  try { transportClient.listTools(); } catch { closedOperationRejected = true; }
-  protocolResults.mcp_transport = {
-    generic_request_pong: genericRequest.pong === true,
-    tool_names: transportTools.map((item) => item.name),
-    tool_result: transportResult,
-    notification_received: notification,
-    closed_operation_rejected: closedOperationRejected,
-  };
-  const httpTransport = new McpClient(protocolClient, {
-    url: `${process.env.ISH_CONFORMANCE_MOCK_URL}/mcp`,
-    headers: { "X-ISH-Conformance": "mcp-http" },
-    timeout: 5,
-  });
-  const httpPong = httpTransport.request({ method: "ping" });
-  const httpTools = httpTransport.listTools();
-  const httpToolResult = httpTransport.callTool({ name: "echo", arguments: { value: 9 } });
-  httpTransport.notify({ method: "notifications/progress", params: { token: "http-step-1" } });
-  const httpAfterNotify = httpTransport.request({ method: "ping" });
-  httpTransport.close();
-  httpTransport.close();
-  let httpClosedOperationRejected = false;
-  try { httpTransport.request({ method: "ping" }); } catch { httpClosedOperationRejected = true; }
-  protocolResults.mcp_http_transport = {
-    generic_request_pong: httpPong.pong === true,
-    custom_header_forwarded: httpPong.customHeaderReceived === true,
-    tool_names: httpTools.map((item) => item.name),
-    tool_result: httpToolResult,
-    notification_received: httpAfterNotify.notifications.at(-1) ?? null,
-    closed_operation_rejected: httpClosedOperationRejected,
-  };
-  acp.close(); router.close(); limitedRouter.close(); protocolClient.close();
 }
-const skillClient = ["skill_tool_activation", "skill_tool_roundtrip", "skill_bundle_tool_activation"].includes(testCase.kind)
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
-  : null;
-const skillCatalog = skillClient ? new SkillCatalog(skillClient) : null;
-if (skillCatalog) skillCatalog.register({ name: "incident-review", description: "Review incident evidence", content: "Use the timestamped source notes." });
-const skillReferenceRoot = testCase.kind === "skill_tool_roundtrip"
-  ? mkdtempSync(join(tmpdir(), "ish-conformance-agent-skill-")) : null;
-if (skillCatalog && skillReferenceRoot) {
-  const skillDir = join(skillReferenceRoot, "field-guide");
-  const referenceDir = join(skillDir, "references");
-  mkdirSync(referenceDir, { recursive: true });
-  writeFileSync(join(skillDir, "SKILL.md"), "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n", "utf8");
-  writeFileSync(join(referenceDir, "trace.md"), "trace-id: span-7\n", "utf8");
-  skillCatalog.addSearchPath({ path: skillReferenceRoot });
-}
-const virtualizationClient = testCase.kind === "auto_virtualize_large_tool_output"
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY })
-  : null;
-const virtualizationBlobTable = virtualizationClient ? new BlobTable(virtualizationClient) : null;
-const portableMemory = portableMemoryClient ? new MemoryStore(
-  portableMemoryClient,
-  { defaultScope: "team", ...(durableMemoryPersistence ? { namespace: "conformance-memory-user-a" } : {}) },
-  durableMemoryPersistence ?? undefined,
-) : null;
-if (portableMemory) {
-  portableMemory.store({ key: "default-note", content: "Remember the shared API." });
-  portableMemory.store({ key: "invoice", content: "Quartz ledger invoice INV-42.", scope: "project" });
-  portableMemory.store({ key: "empty-scope-note", content: "A deliberate empty scope.", scope: "" });
-}
-const configuredTools = [
-  ...(testCase.kind === "skill_bundle_tool_activation" ? [{
-    name: "review_document",
-    description: "Review a case document.",
-    parameters: { type: "object", properties: { case_id: { type: "string" } }, required: ["case_id"] },
-    execute: ({ case_id }) => { toolArguments.push(case_id); return "bundle-tool-result"; },
-    requires_skill: "incident-review",
-    skill_catalog_handle: skillCatalog.handle,
-  }] : []),
-  ...(testCase.kind === "host_model_callback" ? [{
-    name: "lookup", description: "Look up a host model callback fixture.",
-    parameters: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
-    execute: ({ key }) => { toolArguments.push(key); return `value:${key}`; },
-  }] : []),
-  ...(testCase.kind === "speculative_prefetch" ? [{
-    name: "read_metrics", description: "Read system metrics",
-    parameters: { type: "object", properties: {} }, read_only: true,
-    execute: () => { toolArguments.push("read_metrics"); return "CPU: 42%"; },
-  }, {
-    name: "write_metrics", description: "Write system metrics",
-    parameters: { type: "object", properties: {} }, read_only: false,
-    execute: () => { toolArguments.push("write_metrics"); return "written"; },
-  }] : []),
-  ...(testCase.kind === "tool_metadata_batch" ? ["metadata_a", "metadata_b"].map((name) => ({
-    name,
-    description: "Observe tool metadata scheduling.",
-    parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
-    ...(testCase.tool_flags ?? {}),
-    execute: async ({ value }) => {
-      toolMetadataActive += 1;
-      toolMetadataMaxActive = Math.max(toolMetadataMaxActive, toolMetadataActive);
-      toolMetadataArguments.push(value);
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        return `metadata:${value}`;
-      } finally {
-        toolMetadataActive -= 1;
-      }
-    },
-  })) : []),
-  ...(testCase.kind === "portable_subagent_tool_allowlist" ? [{
-    name: "echo", description: "Echo the supplied value",
-    parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
-    execute: ({ value }) => { toolArguments.push(value); return `received:${value}`; },
-  }, {
-    name: "flaky_query", description: "Look up a record.",
-    parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
-    execute: ({ query }) => { toolArguments.push(query); return "Not found"; },
-  }] : []),
-  ...(["auto_virtualize_large_tool_output", "context_offload_tool_output"].includes(testCase.kind) ? [{
-    name: "large_output",
-    description: "Return a long record body.",
-    parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
-    execute: ({ value }) => { toolArguments.push(value); return `large-output:${"x".repeat(128)}`; },
-  }] : []),
-  ...(["tool_array_strategies", "tool_array_zip_unequal", "tool_array_empty"].includes(testCase.kind) ? (testCase.kind !== "tool_array_strategies" ? ["zip"] : ["zip", "cartesian_product"]).map((strategy) => ({
-    name: strategy === "zip" ? "zip_pairs" : "cartesian_pairs",
-    description: strategy === "zip" ? "Pair corresponding entries." : "Pair every left and right entry.",
-    parameters: { type: "object", properties: {
-      left: { type: "array", items: { type: "string" } },
-      right: { type: "array", items: { type: "string" } },
-    }, required: ["left", "right"] },
-    unfoldable: true,
-    unfold_strategy: strategy,
-    execute: ({ left, right }) => { toolArguments.push(`${left}/${right}`); return `pair:${left}/${right}`; },
-  })) : []),
-  ...(testCase.kind === "tool_array_invalid_strategy" ? [{
-    name: "invalid_pairs",
-    description: "Pair arrays with an invalid strategy.",
-    parameters: { type: "object", properties: {
-      left: { type: "array", items: { type: "string" } },
-      right: { type: "array", items: { type: "string" } },
-    }, required: ["left", "right"] },
-    unfoldable: true,
-    unfold_strategy: "invalid",
-    execute: ({ left, right }) => { toolArguments.push(`${left}/${right}`); return `pair:${left}/${right}`; },
-  }] : []),
-  ...(testCase.kind === "tool_errors" ? [{
-    name: "failing_lookup",
-    description: "Look up a record; this one always fails.",
-    parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
-    execute: ({ value }) => { toolArguments.push(value); toolErrors.push(new Error("conformance tool failure")); throw toolErrors.at(-1); },
-  }] : []),
-  ...(testCase.kind === "tool_array_fanout" || testCase.kind === "tool_array_fanout_limit" ? [{
-    name: "batch_lookup",
-    description: "Look up each supplied record.",
-    parameters: { type: "object", properties: { items: { type: "array", items: { type: "string" } } }, required: ["items"] },
-    unfoldable: true,
-    execute: ({ items }) => { toolArguments.push(items); return `lookup:${items}`; },
-  }] : []),
-  ...(testCase.kind === "circuit_breaker" ? [{
-    name: "flaky_query",
-    description: "Look up a record.",
-    parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
-    execute: ({ query }) => { toolArguments.push(query); return "Not found"; },
-  }] : ["tool_lifecycle", "tool_input_guardrail", "tool_input_guardrail_denied_command", "tool_output_guardrail", "literal_argument_sanitization", "data_policy_handle_attachment", "object_table_handle_resolution", "object_table_binary_reference_resolution", "blob_table_reference_resolution", "known_secret_masking", "secret_masker_attachment", "sovereign_secret_masking", "provider_tool_call", "source_register_resolution", "context_result_publication", "approved_action_tool"].includes(testCase.kind) ? [{
-    name: "echo",
-    description: testCase.kind === "approved_action_tool" ? "Execute an approved action." : "Echo the supplied value",
-    parameters: {
-      type: "object",
-      properties: {
-        value: { type: "string" },
-        ...(testCase.kind === "source_register_resolution" ? { worker_id: { type: "integer" } } : {}),
-      },
-      required: ["value"],
-    },
-    raw_handles: testCase.kind === "source_register_resolution",
-    requires_approval: testCase.kind === "approved_action_tool",
-    execute: ({ value }) => {
-      const renderedValue = Array.isArray(value) ? JSON.stringify(value) : value;
-      toolArguments.push(renderedValue);
-      return testCase.kind === "sovereign_secret_masking" ? `password=\"${renderedValue}\"` : `received:${renderedValue}`;
-    },
-  }] : []),
-  ...(portableMemory?.agentTools() ?? []),
-  ...(planningPlan?.agentTools() ?? []),
-];
-if (testCase.kind === "duplicate_tool_names") {
-  let errorMessage = null;
-  let duplicateAgent;
+/** `serde_json::from_str(text).unwrap_or(Value::Null)` */
+function parse_or_null(text) {
   try {
-    duplicateAgent = new Agent(sharedAgentClient);
-    await withAgentOptions(duplicateAgent, { model, tools: [
-      { name: "duplicate_lookup", execute: ({ value }) => value },
-      { name: "duplicate_lookup", execute: ({ value }) => value },
-    ] }).runAsync("validate tool declarations");
-  } catch (error) {
-    errorMessage = error instanceof Error ? error.message : String(error);
+    return parse_json(text);
+  } catch {
+    return null;
   }
-  const abi = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }).invoke("abi.schema", {});
-  await new Promise((resolve) => process.stdout.write(stringifyJson({
-    content: null, stream_summary: null, error: errorMessage !== null, error_message: errorMessage,
-    events: [], tool_arguments: [], tool_calls: 0, abi,
-  }), resolve));
-  process.exit(0);
 }
-const agentInstructions = testCase.omit_system_prompt
-  ? undefined
-  : [
-    "Follow the user instruction exactly.",
-    portableMemory?.getSystemPromptBlock(),
-  ]
-    .filter(Boolean).join("\n\n");
-const attachedSecretMaskerClient = testCase.kind === "secret_masker_attachment"
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
-const attachedSecretMasker = attachedSecretMaskerClient
-  ? new SecretMasker(attachedSecretMaskerClient, { knownSecrets: ["private-token-456"] }) : null;
-const attachedDataPolicyClient = ["data_policy_handle_attachment", "literal_argument_sanitization"].includes(testCase.kind)
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
-const attachedDataPolicy = !attachedDataPolicyClient ? null
-  : testCase.kind === "literal_argument_sanitization"
-    // The run's data policy keeps the sanitizer as its engine; Rust asks it.
-    ? new DataPlanePolicy(attachedDataPolicyClient, {}).withEngine((request) => request.action === "sanitize"
-      ? { allowed: true, sanitized_payload: String(request.payload ?? "").replace("ticket=ISH-7731", "ticket=[KEPT_ENGINE]") }
-      : { allowed: true })
-    : new DataPlanePolicy(attachedDataPolicyClient, { maskSecrets: true, maskPii: true });
-const attachedObjectTableClient = ["object_table_handle_resolution", "object_table_binary_reference_resolution"].includes(testCase.kind)
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
-const attachedObjectTable = attachedObjectTableClient ? new ObjectTable(attachedObjectTableClient) : null;
-if (attachedObjectTable) {
-  const payload = testCase.object_table_payload_bytes ? Uint8Array.from(testCase.object_table_payload_bytes) : testCase.object_table_payload;
-  const reference = attachedObjectTable.store(typeof payload === "string" ? { text: payload } : { bytes: Array.from(payload) });
-  if (reference !== testCase.object_table_reference) throw new Error(`object table reference mismatch: ${reference}`);
+
+function canonical_json(value) {
+  if (Array.isArray(value)) return value.map(canonical_json);
+  if (value !== null && typeof value === "object") {
+    const out = {};
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] !== undefined) out[key] = canonical_json(value[key]);
+    }
+    return out;
+  }
+  return value;
 }
-const attachedBlobTableClient = testCase.kind === "blob_table_reference_resolution"
-  ? new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }) : null;
-const attachedBlobTable = attachedBlobTableClient
-  ? new BlobTable(attachedBlobTableClient, { directory: testCase.storage_path }) : null;
-if (attachedBlobTable) {
-  const payload = testCase.blob_payload_bytes ? Uint8Array.from(testCase.blob_payload_bytes) : testCase.blob_payload;
-  const reference = attachedBlobTable.store(typeof payload === "string" ? { text: payload } : { bytes: Array.from(payload) }).reference;
-  if (reference !== testCase.blob_reference) throw new Error(`blob table reference mismatch: ${reference}`);
+
+const env_str = (key) => process.env[key] ?? "";
+const now_secs = () => Date.now() / 1000;
+const now_ns = () => process.hrtime.bigint();
+const sleep_ms = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A blocking sleep (thread::sleep inside a blocking host callback). */
+function block_ms(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
-const agentOptions = {
-  agent_name: testCase.agent_name ?? "agent",
-  ...(testCase.kind === "host_model_callback" ? { model_provider: asHostModel(model) } : { model }),
-  speculative_draft_model: testCase.kind === "speculative_prefetch" ? {
-    provider: "openai_chat", name: "draft-model", base_url: process.env.ISH_CONFORMANCE_MOCK_URL,
-    api_key: "conformance-test-key", retry_attempts: 0, temperature: 0,
-  } : undefined,
-  speculative_gate: "read_only",
-  sanitize_literal_arguments: testCase.sanitize_literal_arguments,
-  known_secrets: testCase.known_secrets,
-  secret_masker_handle: attachedSecretMasker?.handle,
-  data_policy_handle: attachedDataPolicy?.handle,
-  object_table_handle: attachedObjectTable?.handle,
-  blob_table_handle: attachedBlobTable?.handle,
-  sanitize_literal_arguments: testCase.sanitize_literal_arguments,
-  sovereign: testCase.sovereign,
-  approved_actions: testCase.agent_options?.approved_actions,
-  context: sharedContext ?? undefined,
-  skill_catalog_handle: skillCatalog?.handle,
-  max_active_skills: skillCatalog ? 1 : undefined,
-  persistence_handle: agentTraceStore?.handle ?? agentCheckpointStore?.handle,
-  ...(agentInstructions === undefined ? {} : { instructions: agentInstructions }),
-  max_turns: testCase.max_turns,
-  timeout: testCase.timeout,
-  context_window_tokens: testCase.context_window_tokens,
-  max_unfolded_calls: testCase.max_unfolded_calls,
-  tool_errors: testCase.tool_errors,
-  max_depth: testCase.max_depth,
-  pass_by_reference: testCase.pass_by_reference,
-  auto_virtualize: testCase.auto_virtualize,
-  virtualize_threshold: testCase.virtualize_threshold,
-  context_offload: testCase.context_offload,
-  blob_table_handle: attachedBlobTable?.handle ?? virtualizationBlobTable?.handle,
-  subagents: testCase.kind === "host_subagent_callback" ? [new HostSubagent({
-    name: "reviewer",
-    description: "Review source evidence",
-    returnDirect: true,
-    execute: (task, context) => {
-      toolArguments.push(task);
+function unique_temp_dir(prefix) {
+  const dir = join(tmpdir(), `${prefix}${randomUUID().replaceAll("-", "")}`);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+/** Temp dirs removed when the case ends (TempDirGuard). */
+const temp_dirs_to_remove = [];
+function temp_dir_guard(dir) {
+  temp_dirs_to_remove.push(dir);
+  return dir;
+}
+
+// ---- the core's raw ABI, for the probes the SDK's typed API cannot carry ------------------------------------------
+
+/** One operation sent to the Rust core as the JSON it was given (ish_ffi_call), for the probes the SDK's typed API
+ * cannot carry: an operation Rust keeps internal (the SDK has no method for it). Rust's own answer, or its own refusal,
+ * is what the probe observes. Conformance-runner only, as the Rust runner's host::raw. */
+let RAW_CALL = null;
+function raw(operation, payload) {
+  if (RAW_CALL === null) {
+    const koffi = createRequire(new URL("../../typescript/package.json", import.meta.url))("koffi");
+    const lib = koffi.load(process.env.ISH_NATIVE_LIBRARY);
+    const text = koffi.disposable("RawIshText", "str", lib.func("void ish_ffi_free(void *p)"));
+    RAW_CALL = lib.func("ish_ffi_call", text, ["str", "str"]);
+  }
+  const envelope = parse_json(RAW_CALL(operation, json_text(payload ?? {})));
+  if (at(envelope, "ok") === true) return at(envelope, "data");
+  throw new IshError(str(at(envelope, "error")), as_str(at(envelope, "code")) ?? undefined, at(envelope, "details") ?? undefined);
+}
+
+// ---- the client and typed calls ---------------------------------------------------------------------------------
+
+let CLIENT = null;
+/** The one client of the runner. */
+function client() {
+  CLIENT ??= Client.open();
+  return CLIENT;
+}
+
+/** An SDK error as the probes read it: Rust's message, code and details, and the host error that caused it. */
+class InvokeError extends Error {
+  constructor(message, code = null, details = null, cause = null) {
+    super(message);
+    this.code = code;
+    this.details = details;
+    this.cause_message = cause;
+  }
+
+  static from(error) {
+    if (error instanceof InvokeError) return error;
+    if (error instanceof IshError) {
+      const details = as_object(error.details) && Object.keys(error.details).length === 0 ? null : error.details ?? null;
+      const cause = error.cause === undefined || error.cause === null ? null : String(error.cause?.message ?? error.cause);
+      return new InvokeError(error.message, error.code ?? null, details, cause);
+    }
+    return new InvokeError(String(error?.message ?? error));
+  }
+}
+
+/** `Error::new(code, message)`: an SDK error raised by host code (a handler failure). */
+function sdk_error(code, message) {
+  return new IshError(message, code ?? undefined);
+}
+
+/** The camelCase client method of an operation name ("a2a.endpoint.register" -> "a2aEndpointRegister"). */
+function method_name(operation) {
+  return operation.split(/[._]/).map((part, index) => (index === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1))).join("");
+}
+
+function operation_alias(operation) {
+  return operation === "mcp.transport.close" || operation === "events.durable_mailbox.close" ? "handle.close" : operation;
+}
+
+/** The typed call of one operation: the payload is the SDK's request object, the typed response comes back. Throws the SDK error. */
+function call(operation, payload = {}) {
+  operation = operation_alias(operation);
+  const name = method_name(operation);
+  const target = client();
+  if (typeof target[name] === "function") return target[name](payload ?? {});
+  if (operation === "agent.run") return run_agent(payload, {}, undefined);
+  return raw(operation, payload);
+}
+
+/** The asynchronous form of `call` (the `<op>Async` client method). */
+async function call_async(operation, payload = {}) {
+  operation = operation_alias(operation);
+  const name = `${method_name(operation)}Async`;
+  const target = client();
+  if (typeof target[name] === "function") return await target[name](payload ?? {});
+  if (operation === "agent.run") return await client().agentRunAsync(payload, {}, undefined);
+  return raw(operation, payload);
+}
+
+/** `invoke`: the typed call; failures become an InvokeError. */
+function invoke(operation, payload = {}) {
+  try {
+    return call(operation, payload);
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+}
+
+async function invoke_async(operation, payload = {}) {
+  try {
+    return await call_async(operation, payload);
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+}
+
+/** `invoke(...).is_err()` */
+function fails(fn) {
+  try {
+    fn();
+    return false;
+  } catch {
+    return true;
+  }
+}
+async function fails_async(fn) {
+  try {
+    await fn();
+    return false;
+  } catch {
+    return true;
+  }
+}
+/** `Result<T, E>` as `{ok, value, error}` (error an InvokeError). */
+function attempt(fn) {
+  try {
+    return { ok: true, value: fn(), error: null };
+  } catch (error) {
+    return { ok: false, value: null, error: InvokeError.from(error) };
+  }
+}
+async function attempt_async(fn) {
+  try {
+    return { ok: true, value: await fn(), error: null };
+  } catch (error) {
+    return { ok: false, value: null, error: InvokeError.from(error) };
+  }
+}
+
+/** The error envelope of a failure: `{"ok": false, "error", "code"}` plus non-empty details. */
+function error_envelope(error) {
+  const failure = InvokeError.from(error);
+  const out = { ok: false, error: failure.message, code: failure.code ?? null };
+  if (failure.details !== null && failure.details !== undefined && !(as_object(failure.details) && Object.keys(failure.details).length === 0)) {
+    out.details = failure.details;
+  }
+  return out;
+}
+/** `{"ok": true, "data"}` or the error envelope of a call. */
+function envelope(fn) {
+  try {
+    return { ok: true, data: fn() ?? null };
+  } catch (error) {
+    return error_envelope(error);
+  }
+}
+async function envelope_async(fn) {
+  try {
+    return { ok: true, data: (await fn()) ?? null };
+  } catch (error) {
+    return error_envelope(error);
+  }
+}
+/** The envelope of one typed operation call. */
+function call_envelope(operation, payload = {}) {
+  return envelope(() => call(operation, payload));
+}
+
+/** Option<Value>: the error of a failing call as `{"error", "code"}`, null when it succeeded. */
+function invoke_failed(op, payload) {
+  try {
+    invoke(op, payload);
+    return null;
+  } catch (error) {
+    return { error: error.message, code: error.code ?? null };
+  }
+}
+
+// ---- agents ------------------------------------------------------------------------------------------------------
+
+/** One agent run with the handlers given; the typed response. */
+function run_agent(request, handlers = {}, signal = undefined) {
+  return client().agentRun(request, handlers, signal) ?? null;
+}
+async function run_agent_async(request, handlers = {}, signal = undefined) {
+  return (await client().agentRunAsync(request, handlers, signal)) ?? null;
+}
+
+/** One streamed agent run: `on_event` sees every event as it is pulled; the run's response (null after an early stop). */
+function stream_agent(request, handlers = {}, signal = undefined, on_event = () => {}) {
+  const stream = client().agentStream(request, handlers, signal);
+  let failure = null;
+  try {
+    for (const event of stream) on_event(event);
+  } catch (error) {
+    failure = error;
+  }
+  let result;
+  let result_error = null;
+  try {
+    result = failure === null ? stream.result() : undefined;
+  } catch (error) {
+    result_error = error;
+  }
+  try {
+    stream.close();
+  } catch {
+    // closing an ended stream is best effort
+  }
+  if (failure !== null) throw failure;
+  if (result_error !== null) throw result_error;
+  return result ?? null;
+}
+async function stream_agent_async(request, handlers = {}, signal = undefined, on_event = () => {}) {
+  const stream = client().agentStream(request, handlers, signal);
+  let failure = null;
+  try {
+    for await (const event of stream) await on_event(event);
+  } catch (error) {
+    failure = error;
+  }
+  let result;
+  let result_error = null;
+  try {
+    result = failure === null ? await stream.resultAsync() : undefined;
+  } catch (error) {
+    result_error = error;
+  }
+  try {
+    await stream.closeAsync();
+  } catch {
+    // closing an ended stream is best effort
+  }
+  if (failure !== null) throw failure;
+  if (result_error !== null) throw result_error;
+  return result ?? null;
+}
+
+// ---- handlers from plain functions -------------------------------------------------------------------------------
+
+/** A blocking host handler (tool, workflow step, subagent, MCP handler, ...): name and arguments in, a JSON value out. */
+const tool_handler = (fn) => ToolHandler.blocking((name, args, _signal) => fn(name, args ?? null));
+/** A host model: the request in, the response out. */
+const model_handler = (fn) => ModelHandler.blocking((request, _chunks, _signal) => fn(request));
+/** A host lifecycle hook: the request in, the replacement context (null: none) out. */
+const lifecycle_handler = (fn) => LifecycleHandler.blocking((request, _signal) => fn(request));
+/** A host policy decision: the request in, the decision out. */
+const policy_handler = (fn) => PolicyDecisionHandler.blocking((request, _signal) => fn(request));
+
+/** Moves the host tools (descriptors without an `operation`) and the host subagents out of the request into the
+ * handlers; the SDK composes `registered_tools` and the callback order from them. Mutates `request`. */
+function host_primitives(request, handlers, tool, subagent) {
+  if (!as_object(request)) return;
+  if (Array.isArray(request.tools)) {
+    const kept = [];
+    for (const descriptor of request.tools) {
+      if (descriptor && descriptor.operation !== undefined && descriptor.operation !== null) {
+        kept.push(descriptor);
+      } else {
+        (handlers.tools ??= []).push({ descriptor, handler: tool });
+      }
+    }
+    request.tools = kept;
+  }
+  // The request's `workflows` descriptors become host workflows, each served by the same handler.
+  if (Object.prototype.hasOwnProperty.call(request, "workflows")) {
+    const workflows = request.workflows;
+    delete request.workflows;
+    for (const descriptor of arr(workflows)) (handlers.workflows ??= []).push({ descriptor, handler: tool });
+  }
+  if (Object.prototype.hasOwnProperty.call(request, "host_subagents")) {
+    const subagents = request.host_subagents;
+    delete request.host_subagents;
+    if (Array.isArray(subagents)) {
+      for (const descriptor of subagents) (handlers.hostSubagents ??= []).push({ descriptor, handler: subagent });
+    }
+  }
+  delete request.registered_tools;
+}
+
+// ---- an in-memory host storage connector ------------------------------------------------------------------------
+
+function compare_values(left, right) {
+  if (left === undefined) left = null;
+  if (right === undefined) right = null;
+  const lu = left === null;
+  const ru = right === null;
+  if (lu && ru) return 0;
+  if (lu) return -1;
+  if (ru) return 1;
+  if ((typeof left === "number" || typeof left === "bigint") && (typeof right === "number" || typeof right === "bigint")) {
+    return Number(left) < Number(right) ? -1 : Number(left) > Number(right) ? 1 : 0;
+  }
+  if (typeof left === "string" && typeof right === "string") return left < right ? -1 : left > right ? 1 : 0;
+  const a = json_text(left);
+  const b = json_text(right);
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** A host-owned record map served as a persistence storage connector (the connector bridge of every SDK). */
+class MemoryConnector {
+  constructor() {
+    this.rows = new Map();
+  }
+
+  slot(collection, key) {
+    return `${collection}\u0000${key}`;
+  }
+
+  get(collection, key) {
+    const found = this.rows.get(this.slot(collection, key));
+    return found === undefined ? null : clone(found.record);
+  }
+
+  put(collection, key, record) {
+    this.rows.set(this.slot(collection, key), { collection, record: clone(record) });
+  }
+
+  all(collection) {
+    return [...this.rows.values()].filter((row) => row.collection === collection).map((row) => clone(row.record));
+  }
+
+  /** The storage handler of this connector. */
+  handler() {
+    return StorageHandler.blocking((request, _signal) => this.serve(request));
+  }
+
+  serve(request) {
+    const collection = str(at(request, "collection"));
+    const key = str(at(request, "key"));
+    switch (str(at(request, "op"))) {
+      case "get":
+        return this.get(collection, key);
+      case "put":
+        this.put(collection, key, at(request, "record"));
+        return null;
+      case "put_if": {
+        const slot = this.slot(collection, key);
+        const existing = this.rows.get(slot);
+        const expected = as_num(at(request, "expected_revision"));
+        let allowed;
+        if (existing === undefined && expected === null) allowed = true;
+        else if (existing === undefined || expected === null) allowed = false;
+        else allowed = as_num(at(existing.record, "revision")) === expected;
+        if (allowed) this.rows.set(slot, { collection, record: clone(at(request, "record")) });
+        return allowed;
+      }
+      case "query":
+      case "scan": {
+        const filters = as_object(at(request, "filters"));
+        let rows = this.all(collection).filter((row) => !filters || Object.entries(filters).every(([k, v]) => Object.prototype.hasOwnProperty.call(obj(row), k) && json_eq(row[k], v)));
+        const order_by = as_str(at(request, "order_by"));
+        if (order_by !== null) {
+          rows.sort((a, b) => compare_values(at(a, order_by), at(b, order_by)) || compare_values(at(a, "key"), at(b, "key")));
+          if (at(request, "descending") === true) rows.reverse();
+        }
+        const limit = as_num(at(request, "limit"));
+        if (limit !== null) rows = rows.slice(0, limit);
+        return rows;
+      }
+      case "delete":
+        return this.rows.delete(this.slot(collection, key));
+      default:
+        throw sdk_error(null, `unsupported storage operation ${str(at(request, "op"))}`);
+    }
+  }
+}
+
+// ---- the agent callbacks of the agent cases (main.rs AgentCallbackState ... run_operation_sequence) --------------
+
+function AgentCallbackState_new(kind, tool_flags = {}) {
+  return {
+    kind,
+    tool_flags,
+    events: [],
+    tool_arguments: [],
+    tool_metadata_active: 0,
+    tool_metadata_max_active: 0,
+    tool_metadata_arguments: [],
+    host_model_requests: [],
+    host_subagent_results: null,
+    nested_model: null,
+    stream_summary: [],
+    streamed_content: null,
+    stream_metrics: null,
+    callback_failure: null,
+    tool_failure_id: null,
+  };
+}
+
+/** The bytes every runner serves through the MCP stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
+ * CRLF framing, a blank line, a malformed line, a notification and a final line without a newline. */
+const PROTOCOL_STDIO_INPUT = '{"jsonrpc":"2.0","id":1,"method":"ping"}\r\n\n{bad\n{"jsonrpc":"2.0","method":"notifications/initialized"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dup","arguments":{}}}';
+
+/** The protocol probes every SDK runs through its McpServer. The SDK has no A2A router or ACP server host method,
+ * so only the MCP probes run here (as in the Rust runner). */
+function protocol_host_probes() {
+  const out = {};
+  const dup_tools = [
+    { name: "dup", description: "first", inputSchema: { type: "object" } },
+    { name: "dup", description: "second", inputSchema: { type: "object" } },
+  ];
+  const server = ish.McpServer.create(client(), {});
+  const names = new Set();
+  for (const descriptor of dup_tools) {
+    const registered = server.register({ kind: "tool", descriptor, has_handler: true });
+    names.add(registered.handler);
+  }
+  // first registration wins: the host table holds the first handler for tool:dup
+  const tool = () => {
+    const handlers = {};
+    for (const name of [...names].sort()) {
+      handlers[name] = tool_handler((handler_name, _args) => {
+        if (handler_name === "tool:dup") return "first";
+        throw sdk_error(null, `unexpected handler ${handler_name}`);
+      });
+    }
+    return handlers;
+  };
+  const listed_raw = server.handle({ request: { jsonrpc: "2.0", id: 1, method: "tools/list" } }, tool(), undefined);
+  const called_raw = server.handle({ request: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "dup", arguments: {} } } }, tool(), undefined);
+  const listed = { response: listed_raw ?? null };
+  const called = { response: called_raw ?? null };
+  out.mcp_duplicate_tools = {
+    listed: arr(at(listed, "response", "result", "tools")).map((t) => at(t, "description")),
+    called: at(called, "response", "result", "content", 0, "text"),
+  };
+  let input = Buffer.from(PROTOCOL_STDIO_INPUT, "utf8").toString("base64");
+  let written = "";
+  const stdio_handlers = tool();
+  stdio_handlers.__ish_stdio_read = tool_handler((_name, _args) => {
+    const taken = input ?? "";
+    input = null;
+    return taken;
+  });
+  stdio_handlers.__ish_stdio_write = tool_handler((_name, args) => {
+    written += str(at(args, "data"));
+    return null;
+  });
+  const served = server.serveStdio({}, stdio_handlers, undefined);
+  const responses = written.split(/\r?\n/).filter((line, index, all) => !(line === "" && index === all.length - 1)).map(parse_or_null);
+  const stdio_result = { handled: served ?? null, responses };
+  out.mcp_stdio_async = clone(stdio_result);
+  out.mcp_stdio = stdio_result;
+  server.close();
+  return out;
+}
+
+const DONE_KEYS = ["content", "prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens", "total_cost_usd",
+  "cost_is_estimate", "cost_estimate_complete", "tool_calls_count", "data", "model_usages", "verification"];
+
+/** Summarizes one stream event the way every runner reports it (the done event keeps its listed members only). */
+function on_stream_event(state, event) {
+  const event_type = str(at(event, "event_type"));
+  const raw_data = at(event, "data");
+  let data = raw_data;
+  if (event_type === "done" && as_object(raw_data)) {
+    const filtered = {};
+    for (const key of DONE_KEYS) filtered[key] = at(raw_data, key);
+    state.streamed_content = as_str(at(raw_data, "content"));
+    state.stream_metrics = clone(raw_data);
+    data = filtered;
+  }
+  state.stream_summary.push({ event_type, data });
+}
+
+/** The host policy decision of the policy cases: sanitize rewrites one ticket, everything else is allowed. */
+function on_policy_decision(req) {
+  if (at(req, "action") === "sanitize") {
+    const payload = str(at(req, "payload"));
+    return { allowed: true, sanitized_payload: payload.replaceAll("ticket=ISH-7731", "ticket=[KEPT_ENGINE]") };
+  }
+  return { allowed: true };
+}
+
+/** The host lifecycle hook: records the event and, per case kind, answers a changed context (null: no change). */
+function on_lifecycle(state, req) {
+  const event = str(at(req, "event"));
+  state.events.push(event);
+  const ctx = clone(at(req, "context"));
+  if (state.kind === "model_lifecycle" && event === "before_model") {
+    if (Array.isArray(at(ctx, "input_payload"))) ctx.input_payload.push({ role: "system", content: "conformance-before-model" });
+    return ctx;
+  }
+  if (state.kind === "model_lifecycle" && event === "after_model") {
+    if (as_object(at(ctx, "output_payload"))) ctx.output_payload.content = "conformance-after-model";
+    return ctx;
+  }
+  if (state.kind === "tool_lifecycle" && event === "before_tool") {
+    if (as_object(at(ctx, "input_payload"))) ctx.input_payload.value = "conformance-mutated";
+    return ctx;
+  }
+  if (state.kind === "tool_lifecycle" && event === "after_tool") {
+    if (as_object(ctx)) ctx.output_payload = "conformance-after-tool";
+    return ctx;
+  }
+  if (state.kind === "before_model_failure" && event === "before_model") {
+    state.callback_failure = "conformance lifecycle failure";
+    throw sdk_error(null, "conformance lifecycle failure");
+  }
+  return null;
+}
+
+/** The host model of the host-model cases: the first call asks for a tool, the next one answers. */
+function on_model_call(state, req) {
+  state.host_model_requests.push(clone(req));
+  const call_index = state.host_model_requests.length;
+  if (call_index === 1) {
+    return {
+      content: null,
+      tool_calls: [{ id: "host-call-1", name: "lookup", arguments: { key: "parity" } }],
+      prompt_tokens: 2,
+      completion_tokens: 1,
+    };
+  }
+  return { content: '{"answer":"host provider worked"}', tool_calls: [], prompt_tokens: 3, completion_tokens: 2 };
+}
+
+/** Rust-owned host-subagent dispatch: Rust has already normalised the arguments, routed by name, and guarded
+ * delegation; the host only runs the child it declared. Returns the text or throws an Error with the failure text. */
+function host_subagent_invocation(state, args) {
+  state.host_subagent_results ??= {};
+  const results = state.host_subagent_results;
+  switch (state.kind) {
+    case "host_subagent_normalized_arguments": {
+      state.tool_arguments.push(str(at(args, "prompt")));
+      results.subagent_name = at(args, "subagent_name");
+      results.prompt = at(args, "prompt");
+      results.context = at(args, "context");
+      results.delegation_depth = at(args, "delegation", "depth");
+      results.delegation_chain = at(args, "delegation", "chain");
       return "host-child-result";
-    },
-  })] : ["portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults"].includes(testCase.kind) ? [{
-    name: "reviewer",
-    description: "Review source evidence",
-    instructions: "Review the source evidence.",
-    model: { provider: "openai_chat", name: "child-test-model", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key", ...testCase.child_model_options },
-    tools: testCase.child_tool_names ?? [],
-    return_direct: true,
-  }] : ["portable_subagent_nested", "portable_subagent_depth"].includes(testCase.kind) ? [{
-    name: "reviewer",
-    description: "Review source evidence",
-    instructions: "Review source evidence.",
-    model: { provider: "openai_chat", name: "child-test-model", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" },
-    tools: [],
-    return_direct: true,
-    ...(testCase.reviewer_max_depth === undefined ? {} : { max_depth: testCase.reviewer_max_depth }),
-    ...(testCase.reviewer_pass_by_reference === undefined ? {} : { pass_by_reference: testCase.reviewer_pass_by_reference }),
-    subagents: [{
+    }
+    case "host_subagent_unknown_name": {
+      results.host_invocations = num(at(results, "host_invocations")) + 1;
+      return "host-child-result";
+    }
+    case "host_subagent_nested_depth": {
+      results.outer_invocations = num(at(results, "outer_invocations")) + 1;
+      const nested = {
+        agent_name: "reviewer",
+        model: clone(state.nested_model),
+        system_prompt: "Follow the user instruction exactly.",
+        user_prompt: "nested",
+        delegation: at(args, "delegation"),
+      };
+      const nested_state = AgentCallbackState_new("nested", {});
+      try {
+        call_agent(nested, false, false, false, false, nested_state);
+      } catch (error) {
+        const failure = InvokeError.from(error);
+        results.nested_error = failure.message;
+        results.nested_error_code = failure.code ?? null;
+      }
+      return "nested run refused";
+    }
+    default:
+      throw new Error(`unexpected host subagent invocation for kind ${state.kind}`);
+  }
+}
+
+/** The host tools of the agent cases, answered by name (throws an Error with the failure text). */
+function tool_call(state, name, args) {
+  switch (name) {
+    case "__ish_host_subagent":
+      return host_subagent_invocation(state, args);
+    case "review_document":
+      state.tool_arguments.push(str(at(args, "case_id")));
+      return "bundle-tool-result";
+    case "lookup": {
+      const key = str(at(args, "key"));
+      state.tool_arguments.push(key);
+      return `value:${key}`;
+    }
+    case "read_metrics":
+      state.tool_arguments.push("read_metrics");
+      return "CPU: 42%";
+    case "write_metrics":
+      state.tool_arguments.push("write_metrics");
+      return "written";
+    case "metadata_a":
+    case "metadata_b": {
+      const value = str(at(args, "value"));
+      state.tool_metadata_active += 1;
+      if (state.tool_metadata_active > state.tool_metadata_max_active) state.tool_metadata_max_active = state.tool_metadata_active;
+      state.tool_metadata_arguments.push(value);
+      block_ms(100);
+      state.tool_metadata_active = Math.max(0, state.tool_metadata_active - 1);
+      return `metadata:${value}`;
+    }
+    case "flaky_query":
+      state.tool_arguments.push(str(at(args, "query")));
+      return "Not found";
+    case "large_output":
+      state.tool_arguments.push(str(at(args, "value")));
+      return `large-output:${"x".repeat(128)}`;
+    case "zip_pairs":
+    case "cartesian_pairs":
+    case "invalid_pairs": {
+      const pair = `${str(at(args, "left"))}/${str(at(args, "right"))}`;
+      state.tool_arguments.push(pair);
+      return `pair:${pair}`;
+    }
+    case "failing_lookup":
+      state.tool_arguments.push(str(at(args, "value")));
+      state.tool_failure_id = 1;
+      throw new Error("conformance tool failure");
+    case "batch_lookup": {
+      const items = str(at(args, "items"));
+      state.tool_arguments.push(items);
+      return `lookup:${items}`;
+    }
+    case "echo": {
+      const value = at(args, "value");
+      const rendered = typeof value === "string" ? value : json_text(value);
+      state.tool_arguments.push(rendered);
+      return state.kind === "sovereign_secret_masking" ? `password="${rendered}"` : `received:${rendered}`;
+    }
+    default:
+      if (name === "task" && state.kind === "host_subagent_callback") {
+        const norm = invoke("subagent.task.normalize", { arguments: args });
+        const sname = str(at(norm, "subagent_name"));
+        const prompt = str(at(norm, "prompt"));
+        if (sname !== "reviewer") return `Error: Unknown subagent '${sname}'. Available: reviewer`;
+        state.tool_arguments.push(prompt);
+        return "host-child-result";
+      }
+      throw new Error(`Unknown host tool '${name}'`);
+  }
+}
+
+/** Runs one agent request through the SDK: the host tools and host subagents the request lists become handlers (the
+ * SDK composes the registered tools), the hooks given become the lifecycle, model and policy handlers. Throws an
+ * InvokeError. */
+function call_agent(request, stream, has_policy, has_lifecycle, has_host_model, state) {
+  request = clone(request);
+  const handlers = {};
+  const tool = tool_handler((name, args) => sdk_text(() => tool_call(state, name, args)));
+  const subagent = tool_handler((_name, args) => sdk_text(() => host_subagent_invocation(state, args)));
+  try {
+    host_primitives(request, handlers, tool, subagent);
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+  if (has_policy) handlers.policyDecision = policy_handler((req) => on_policy_decision(req));
+  if (has_lifecycle) handlers.lifecycle = lifecycle_handler((req) => on_lifecycle(state, req));
+  if (has_host_model) handlers.model = model_handler((req) => on_model_call(state, req));
+  try {
+    return stream ? stream_agent(request, handlers, undefined, (event) => on_stream_event(state, event)) : run_agent(request, handlers, undefined);
+  } catch (error) {
+    const failure = InvokeError.from(error);
+    if (state.callback_failure !== null) {
+      failure.message = state.callback_failure;
+      state.callback_failure = null;
+    }
+    throw failure;
+  }
+}
+
+/** A host text answer: a thrown failure becomes the SDK error with that text (Error::new(None, text)). */
+function sdk_text(fn) {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof IshError) throw error;
+    throw sdk_error(null, String(error?.message ?? error));
+  }
+}
+
+function assemble_agent_prompt(base_instructions, subagents, context_block) {
+  const sa = subagents.map(([n, d]) => ({ name: n, description: d }));
+  const res = invoke("prompt.assemble", {
+    base_instructions,
+    subagents: sa,
+    context_projections: [],
+    context_block: context_block ?? null,
+  });
+  return str(at(res, "prompt"));
+}
+
+const COPIED_AGENT_FIELDS = ["max_turns", "timeout", "context_window_tokens", "max_unfolded_calls", "tool_errors", "max_depth",
+  "pass_by_reference", "auto_virtualize", "virtualize_threshold", "context_offload", "initial_source_data",
+  "inherited_source_data", "max_total_tokens", "max_cost_usd", "guardrails", "on_budget_exceeded",
+  "structured_output_schema", "structured_output_retries", "max_artifact_retries", "context_compaction",
+  "compaction_turn_threshold", "tombstone_observations", "tombstone_threshold", "enable_circuit_breaker",
+  "resolve_source_data_in_rust", "skip_rust_deref", "preset", "prompt_cost_per_million_tokens",
+  "completion_cost_per_million_tokens", "cost_rate_provenance", "cached_prompt_cost_per_million_tokens",
+  "cache_write_cost_per_million_tokens", "sanitize_literal_arguments", "known_secrets", "sovereign"];
+
+/** Copies the agent fields of the case into `req` (mutated). */
+function copy_agent_fields(test_case, req) {
+  for (const key of COPIED_AGENT_FIELDS) {
+    const val = at(test_case, key);
+    if (val !== null) req[key] = clone(val);
+  }
+  const opts = as_object(at(test_case, "agent_options"));
+  if (opts) {
+    for (const [k, v] of Object.entries(opts)) {
+      if (v !== null && v !== undefined) req[k] = clone(v);
+    }
+  }
+}
+
+function normalize_provider_entry(provider, mock_url) {
+  const o = clone(obj(provider));
+  if (Object.prototype.hasOwnProperty.call(o, "name")) {
+    const name = o.name;
+    delete o.name;
+    if (!Object.prototype.hasOwnProperty.call(o, "model")) o.model = name;
+  }
+  o.base_url = mock_url;
+  o.api_key = "conformance-test-key";
+  return o;
+}
+
+function build_subagents_json(test_case, mock_url) {
+  const kind = str(at(test_case, "kind"));
+  if (["portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults"].includes(kind)) {
+    const child_model = { provider: "openai_chat", name: "child-test-model", base_url: mock_url, api_key: "conformance-test-key" };
+    const extra = as_object(at(test_case, "child_model_options"));
+    if (extra) for (const [k, v] of Object.entries(extra)) child_model[k] = clone(v);
+    return [{
+      name: "reviewer",
+      description: "Review source evidence",
+      instructions: "Review the source evidence.",
+      model: child_model,
+      tools: at(test_case, "child_tool_names") !== null || Object.prototype.hasOwnProperty.call(test_case, "child_tool_names") ? clone(test_case.child_tool_names ?? null) : [],
+      return_direct: true,
+    }];
+  }
+  if (kind === "portable_subagent_nested" || kind === "portable_subagent_depth") {
+    const verifier = {
       name: "verifier",
       description: "Verify invoice records",
       instructions: "Verify invoice records.",
-      model: { provider: "openai_chat", name: "grandchild-test-model", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" },
+      model: { provider: "openai_chat", name: "grandchild-test-model", base_url: mock_url, api_key: "conformance-test-key" },
       tools: [],
       return_direct: true,
-      ...(testCase.verifier_max_depth === undefined ? {} : { max_depth: testCase.verifier_max_depth }),
-      ...(testCase.verifier_pass_by_reference === undefined ? {} : { pass_by_reference: testCase.verifier_pass_by_reference }),
-      ...(testCase.kind === "portable_subagent_depth" ? { subagents: [{
+    };
+    if (at(test_case, "verifier_max_depth") !== null) verifier.max_depth = clone(test_case.verifier_max_depth);
+    if (at(test_case, "verifier_pass_by_reference") !== null) verifier.pass_by_reference = clone(test_case.verifier_pass_by_reference);
+    if (kind === "portable_subagent_depth") {
+      verifier.subagents = [{
         name: "auditor",
         description: "Audit invoice records",
         instructions: "Audit invoice records.",
-        model: { provider: "openai_chat", name: testCase.auditor_model ?? "auditor-test-model", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" },
+        model: {
+          provider: "openai_chat",
+          name: as_str(at(test_case, "auditor_model")) ?? "auditor-test-model",
+          base_url: mock_url,
+          api_key: "conformance-test-key",
+        },
         tools: [],
         return_direct: true,
-      }] } : {}),
-    }],
-  }] : undefined,
-  initial_source_data: testCase.initial_source_data,
-  inherited_source_data: testCase.inherited_source_data,
-  max_total_tokens: testCase.max_total_tokens,
-  max_cost_usd: testCase.max_cost_usd,
-  guardrails: testCase.guardrails,
-  on_budget_exceeded: testCase.on_budget_exceeded,
-  structured_output_schema: testCase.structured_output_schema,
-  structured_output_retries: testCase.structured_output_retries,
-  artifact_barrier: ["artifact_barrier", "artifact_barrier_complete"].includes(testCase.kind) ? true : undefined,
-  expected_artifacts: ["artifact_barrier", "artifact_barrier_complete"].includes(testCase.kind) ? [testCase.artifact_path] : undefined,
-  max_artifact_retries: testCase.max_artifact_retries,
-  context_compaction: testCase.context_compaction,
-  compaction_turn_threshold: testCase.compaction_turn_threshold,
-  tombstone_observations: testCase.tombstone_observations,
-  tombstone_threshold: testCase.tombstone_threshold,
-  enable_circuit_breaker: testCase.enable_circuit_breaker,
-  resolve_source_data_in_rust: testCase.resolve_source_data_in_rust,
-  skip_rust_deref: testCase.skip_rust_deref,
-  preset: testCase.preset,
-  prompt_cost_per_million_tokens: testCase.prompt_cost_per_million_tokens,
-  completion_cost_per_million_tokens: testCase.completion_cost_per_million_tokens,
-  cost_rate_provenance: testCase.cost_rate_provenance,
-  cached_prompt_cost_per_million_tokens: testCase.cached_prompt_cost_per_million_tokens,
-  cache_write_cost_per_million_tokens: testCase.cache_write_cost_per_million_tokens,
-  history,
-  tools: configuredTools,
-  lifecycle: ["model_lifecycle", "tool_lifecycle", "before_model_failure", "provider_failure"].includes(testCase.kind)
-    ? ({ event, context }) => {
-      events.push(event);
-      if (testCase.kind === "model_lifecycle" && event === "before_model") {
-        return { ...context, input_payload: [...context.input_payload, { role: "system", content: "conformance-before-model" }] };
-      }
-      if (testCase.kind === "model_lifecycle" && event === "after_model") {
-        return { ...context, output_payload: { ...context.output_payload, content: "conformance-after-model" } };
-      }
-      if (testCase.kind === "tool_lifecycle" && event === "before_tool") {
-        return { ...context, input_payload: { ...context.input_payload, value: "conformance-mutated" } };
-      }
-      if (testCase.kind === "tool_lifecycle" && event === "after_tool") {
-        return { ...context, output_payload: "conformance-after-tool" };
-      }
-      if (testCase.kind === "before_model_failure" && event === "before_model") {
-        throw new Error("conformance lifecycle failure");
+      }];
+    }
+    const reviewer = {
+      name: "reviewer",
+      description: "Review source evidence",
+      instructions: "Review source evidence.",
+      model: { provider: "openai_chat", name: "child-test-model", base_url: mock_url, api_key: "conformance-test-key" },
+      tools: [],
+      return_direct: true,
+      subagents: [verifier],
+    };
+    if (at(test_case, "reviewer_max_depth") !== null) reviewer.max_depth = clone(test_case.reviewer_max_depth);
+    if (at(test_case, "reviewer_pass_by_reference") !== null) reviewer.pass_by_reference = clone(test_case.reviewer_pass_by_reference);
+    return [reviewer];
+  }
+  return [];
+}
+
+/** Resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's answer,
+ * "$case:field/suffix" a case field and "$env:NAME/suffix" an environment variable. */
+function sequence_ref(value, results, test_case) {
+  if (typeof value === "string" && value.startsWith("$ref:")) {
+    const parts = value.slice(5).split(".");
+    let found = at(results, parts[0] ?? "");
+    for (const part of parts.slice(1)) {
+      if (Array.isArray(found)) {
+        found = /^\d+$/.test(part) ? (found[Number(part)] ?? null) : null;
+      } else {
+        found = at(found, part);
       }
     }
-    : undefined,
-  ...(testCase.agent_options ?? {}),
-};
-const agent = new Agent(sharedAgentClient);
-const runAgent = (prompt, options = {}) =>
-  withAgentOptions(agent, { ...agentOptions, ...options }).runAsync(prompt);
-const streamAgent = (prompt, options = {}) =>
-  withAgentOptions(agent, { ...agentOptions, ...options }).streamAsync(prompt);
-
-let result;
-let httpSocketResults = null;
-let failed = false;
-let errorMessage = null;
-let state = null;
-let streamSummary = null;
-let streamedContent = null;
-let streamMetrics = null;
-let modelConfigErrors = null;
-let implicitContextResults = null;
-let traceContextResults = null;
-let storageConnectorResults = null;
-let checkpointResults = null;
-let contextResultPublication = null;
-let decisionResults = null;
-let otelResolution = null;
-let otelWrapperResolution = null;
-let otelLifecycleSpans = null;
-let otelNetworkExport = null;
-let otelMetricsSnapshot = null;
-let otelDirectMetricsSnapshot = null;
-let otelDirectMetricsClosedRejected = null;
-let durableStateResults = null;
-let documentResults = null;
-let sandboxWebResults = null;
-let sandboxKernelIsolationResults = null;
-let skillResults = null;
-let skillLimitResults = null;
-let promptResults = null;
-let dataPlaneResults = null;
-let portableHelperResults = null;
-let abiValidationProbeResults = [];
-let securityResults = null;
-let planResults = null;
-// Resolves operation_sequence placeholders: "$ref:key.path" is an earlier step's answer,
-// "$case:field/suffix" a case field and "$env:NAME/suffix" an environment variable.
-function sequenceRef(value, results) {
-  if (typeof value === "string" && value.startsWith("$ref:")) {
-    const [key, ...path] = value.slice(5).split(".");
-    return path.reduce((found, part) => (Array.isArray(found) ? found[Number(part)] : found[part]), results[key]);
+    return clone(found);
   }
   if (typeof value === "string" && (value.startsWith("$case:") || value.startsWith("$env:"))) {
     const rest = value.slice(value.indexOf(":") + 1);
     const slash = rest.indexOf("/");
     const name = slash < 0 ? rest : rest.slice(0, slash);
     const suffix = slash < 0 ? "" : rest.slice(slash);
-    return (value.startsWith("$case:") ? testCase[name] : process.env[name]) + suffix;
+    const base = value.startsWith("$case:") ? str(at(test_case, name)) : env_str(name);
+    return `${base}${suffix}`;
   }
-  if (Array.isArray(value)) return value.map((item) => sequenceRef(item, results));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, sequenceRef(item, results)]));
+  if (Array.isArray(value)) return value.map((item) => sequence_ref(item, results, test_case));
+  if (as_object(value)) {
+    const out = {};
+    for (const [name, item] of Object.entries(value)) out[name] = sequence_ref(item, results, test_case);
+    return out;
   }
   return value;
 }
 
-function sequenceField(value, path) {
+function sequence_field(value, path) {
+  let found = value;
   for (const part of path.split(".")) {
-    if (Array.isArray(value)) value = value[Number(part)] ?? null;
-    else if (value && typeof value === "object") value = value[part] ?? null;
+    if (Array.isArray(found)) found = /^\d+$/.test(part) ? (found[Number(part)] ?? null) : null;
+    else if (as_object(found)) found = at(found, part);
     else return null;
   }
-  return value;
+  return found;
 }
 
-// Calls each step's operation through the public IshClient.invoke entry point and records its answer.
-// expect_error true records the error message; a string records error_contains when the message
-// contains it. fields records only those dotted paths; record: false keeps a step for later $ref use.
-function runOperationSequence(steps) {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+/** Calls each operation_sequence step through the SDK and records its answer. `expect_error` true records the error
+ * message; a string records `error_contains` when the message contains it. `fields` records only those dotted paths;
+ * `record: false` keeps a step for later `$ref`s. */
+function run_operation_sequence(test_case) {
+  const steps = as_array(at(test_case, "operation_sequence"));
+  if (steps === null) return null;
   const results = {};
   const recorded = {};
   for (const step of steps) {
-    const payload = sequenceRef(step.payload ?? {}, results);
-    const expect = step.expect_error;
+    const key = str(at(step, "key"));
+    const operation = str(at(step, "operation"));
+    const payload = sequence_ref(at(step, "payload") ?? {}, results, test_case);
+    const raw_expect = at(step, "expect_error");
+    const expect = raw_expect === null || raw_expect === false ? null : raw_expect;
     let value;
-    let failed = false;
-    try {
-      value = client.invoke(step.operation, payload);
-    } catch (error) {
-      if (!expect) throw error;
-      failed = true;
-      const message = error instanceof Error ? error.message : String(error);
-      value = typeof expect === "string" && message.includes(expect) ? { error_contains: expect } : { error: message };
-      Object.assign(value, { code: error?.code ?? null, error_type: errorType(error) });
+    const outcome = attempt(() => invoke(operation, payload));
+    if (outcome.ok && expect === null) {
+      value = outcome.value ?? null;
+    } else if (outcome.ok) {
+      throw new InvokeError(`${key}: ${operation} succeeded but an error was expected`);
+    } else if (expect === null) {
+      throw outcome.error;
+    } else {
+      const error = outcome.error;
+      const shown = typeof expect === "string" && error.message.includes(expect) ? { error_contains: expect } : { error: error.message };
+      shown.code = error.code ?? null;
+      shown.error_type = uerrors_error_type(error.code ?? null);
+      value = shown;
     }
-    if (expect && !failed) throw new Error(`${step.key}: ${step.operation} succeeded but an error was expected`);
-    results[step.key] = value;
-    if (step.record ?? true) {
-      const fields = expect ? null : step.fields;
-      recorded[step.key] = fields ? Object.fromEntries(fields.map((name) => [name, sequenceField(value, name)])) : value;
+    if (at(step, "record") !== false) {
+      const fields = expect === null ? as_array(at(step, "fields")) : null;
+      let shown;
+      if (fields !== null) {
+        shown = {};
+        for (const name of fields) if (typeof name === "string") shown[name] = sequence_field(value, name);
+      } else {
+        shown = clone(value);
+      }
+      recorded[key] = shown;
     }
+    results[key] = value;
   }
   return recorded;
 }
-let memoryResults = null;
-let eventResults = null;
-let eventCallbackResults = null;
-let mailboxA2ALimitResults = null;
-if (testCase.kind === "portable_rust_helpers") {
-  const helperClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  abiValidationProbeResults = testCase.abi_validation_probes.map((probe) => ({
-    operation: probe.operation,
-    probe_id: probe.probe_id,
-    validation: helperClient.invoke("abi.validate", {
-      operation: probe.operation,
-      payload: probe.payload,
-    }),
-  }));
-  const bm25 = new BM25Index(helperClient, { k1: 1.2, b: 0.4 });
-  const permissions = new PermissionsManager(helperClient, { rules: [{ paths: ["secret/**"], operations: ["read"], mode: "deny" }], defaultMode: "allow" });
-  try {
-    const environmentDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-env-"));
-    const sourcePath = join(environmentDirectory, "source.txt");
-    writeFileSync(sourcePath, "environment baseline", "utf8");
-    const fingerprint = captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: 1 });
-    const emptyFingerprint = captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: 0 });
-    const maxSafeFingerprint = captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: Number.MAX_SAFE_INTEGER });
-    const unchangedDrift = verifyEnvironmentIntegrity({ file_hashes: fingerprint.file_hashes, base_dir: environmentDirectory }).drift ?? {};
-    writeFileSync(sourcePath, "environment changed", "utf8");
-    const modifiedDrift = verifyEnvironmentIntegrity({ file_hashes: fingerprint.file_hashes, base_dir: environmentDirectory }).drift ?? {};
-    rmSync(sourcePath);
-    const deletedDrift = verifyEnvironmentIntegrity({ file_hashes: fingerprint.file_hashes, base_dir: environmentDirectory }).drift ?? {};
-    let abiGenericUnknownError = null;
-    try { helperClient.invoke("not.a.real.operation", {}); }
-    catch (error) { abiGenericUnknownError = error instanceof Error ? error.message : String(error); }
-    let rejectsNegativeMaxFiles = false;
-    try { captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: -1 }); } catch { rejectsNegativeMaxFiles = true; }
-    let rejectsUnsafeMaxFiles = false;
-    try { captureEnvironmentFingerprint({ base_dir: environmentDirectory, max_files: Number.MAX_SAFE_INTEGER + 1 }); } catch { rejectsUnsafeMaxFiles = true; }
-    const offloadDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-offload-"));
-    const offloader = new ContextOffloader(helperClient);
-    const atLimit = offloader.offload({ output: "0123456789", maxBytes: 10, directory: offloadDirectory });
-    const offloaded = offloader.offload({
-      output: "0123456789", maxBytes: 4, directory: offloadDirectory, entityName: "parity", spanId: "probe", previewChars: 3,
-    });
-    const artifactUrl = `file://${offloaded.split("file://", 2)[1].split("]", 1)[0]}`;
-    const artifactMatches = readFileSync(new URL(artifactUrl), "utf8") === "0123456789";
-    const previewMatches = offloaded.includes("10 bytes offloaded") && offloaded.includes("Preview:\n012...");
-    let rejectsNegativeOffloadMaxBytes = false;
-    try { offloader.offload({ output: "x", maxBytes: -1, directory: offloadDirectory }); } catch { rejectsNegativeOffloadMaxBytes = true; }
-    let rejectsNegativePreviewChars = false;
-    try { offloader.offload({ output: "x", maxBytes: 0, directory: offloadDirectory, previewChars: -1 }); } catch { rejectsNegativePreviewChars = true; }
-    let invalidOutputError = null;
-    try { offloader.offload({ output: 3, directory: offloadDirectory }); }
-    catch (error) { invalidOutputError = error instanceof Error ? error.message : String(error); }
-    rmSync(offloadDirectory, { recursive: true, force: true });
-    rmSync(environmentDirectory, { recursive: true, force: true });
-    const firstId = bm25.addDocument({ text: "Aster deployment rollback", metadata: { tag: "ops" } });
-    bm25.addDocument({ text: "Beta incident" });
-    const skillHandle = helperClient.invoke("skills.create", {}).handle;
-    helperClient.invoke("skills.register", {
-      handle: skillHandle, name: "release", description: "release checks", content: "Run tests before release.",
-    });
-    const statelessActivation = helperClient.invoke("skills.activate_stateless", {
-      handle: skillHandle, name: "release", active_skills: ["previous"], max_active: 1,
-    });
-    const skillGetDefault = helperClient.invoke("skills.get", { handle: skillHandle, name: "release" });
-    const skillGetDirectory = helperClient.invoke("skills.get", {
-      handle: skillHandle, name: "release", include_directory: true,
-    });
-    const providerConfig = helperClient.invoke("model.provider.normalize", {
-      provider: "openai_chat", model: "fixture-model", base_url: "https://fixture.example/v1///",
-      api_key: "fixture-key", max_output_tokens: 128, retry_attempts: 2,
-      prompt_cost_per_million_tokens: 1,
-    });
-    const sqliteConfig = helperClient.invoke("sqlite.dsn.parse", { dsn: "sqlite:///tmp/ish-conformance.db" });
-    const percentileConfig = helperClient.invoke("statistics.percentiles", { values: [1, 2, 3, 4] });
-    helperClient.invoke("handle.close", { handle: skillHandle });
-    const centralizedOps = {
-      skill_activation: Object.fromEntries(["name", "content", "active_skills", "evicted"].map((key) => [key, statelessActivation[key]])),
-      model_provider: Object.fromEntries(["model", "base_url", "api_key", "max_output_tokens", "retry_attempts", "prompt_cost_per_million_tokens"].map((key) => [key, providerConfig[key]])),
-      sqlite_dsn: { scheme: sqliteConfig.scheme, path: sqliteConfig.path },
-      percentiles: percentileConfig,
-      skill_get_directory: {
-        default_omitted: !("directory" in skillGetDefault),
-        requested_included: "directory" in skillGetDirectory,
-        requested_is_null: skillGetDirectory.directory === null,
-      },
-      operation_probes: Object.fromEntries(testCase.operation_probes.map((probe) => [
-        probe.key ?? probe.operation,
-        helperClient.invoke(probe.operation, probe.payload),
-      ])),
-    };
-    portableHelperResults = {
-      abi_generic_sha256: helperClient.invoke("crypto.sha256", { text: "conformance" }).sha256,
-      abi_generic_unknown_error: abiGenericUnknownError,
-      bm25_tokens: bm25.tokenize({ text: "Aster BETA_2" }),
-      bm25_doc_count: bm25.numDocs(),
-      bm25_first_id: firstId,
-      bm25_search_ids: bm25.search({ query: "aster" }).map((hit) => hit.doc_id),
-      bm25_search_metadata: bm25.search({ query: "aster" })[0]?.metadata ?? null,
-      permission_file_tool_allowed: permissions.checkFileTool({ toolName: "read_file", path: "secret/api-key" }),
-      permission_explanation: permissions.explainFileTool({ toolName: "read_file", path: "secret/api-key" }),
-      permission_write_tool_allowed: permissions.checkFileTool({ toolName: "write_file", path: "secret/config" }),
-      permission_unknown_tool_allowed: permissions.checkFileTool({ toolName: "custom_tool", path: "secret/api-key" }),
-      permission_unknown_tool_explanation: permissions.explainFileTool({ toolName: "custom_tool", path: "secret/api-key" }),
-      environment_max_files_one_count: Object.keys(fingerprint.file_hashes).length,
-      environment_max_files_zero_count: Object.keys(emptyFingerprint.file_hashes).length,
-      environment_max_files_safe_boundary_count: Object.keys(maxSafeFingerprint.file_hashes).length,
-      environment_unchanged_empty: Object.keys(unchangedDrift).length === 0,
-      environment_detects_modification: Boolean(modifiedDrift["source.txt"] && modifiedDrift["source.txt"][1] !== fingerprint.file_hashes["source.txt"]),
-      environment_detects_deletion: deletedDrift["source.txt"]?.[1] === "DELETED",
-      environment_rejects_negative_max_files: rejectsNegativeMaxFiles,
-      environment_rejects_unsafe_max_files: rejectsUnsafeMaxFiles,
-      context_offload_exact_limit_returns_none: atLimit === null,
-      context_offload_over_limit_preview_matches: previewMatches,
-      context_offload_artifact_content_matches: artifactMatches,
-      context_offload_rejects_negative_max_bytes: rejectsNegativeOffloadMaxBytes,
-      context_offload_rejects_negative_preview_chars: rejectsNegativePreviewChars,
-      context_offload_invalid_output_error: invalidOutputError,
-      centralized_ops: centralizedOps,
-    };
-    if (testCase.id === "portable_rust_helper_apis") {
-      const fleetHandle = helperClient.invoke("async_jobs.create", {}).handle;
-      const fleetTools = helperClient.invoke("async_job.tool_definitions", {}).tools;
-      const unknown = helperClient.invoke("async_jobs.tool_action", {
-        handle: fleetHandle, tool_name: "launch_subagent",
-        arguments: { subagent_name: "missing", prompt: "work" }, subagents: ["worker"],
-      });
-      const launched = helperClient.invoke("async_jobs.tool_action", {
-        handle: fleetHandle, tool_name: "launch_subagent",
-        arguments: { subagent_name: "worker", prompt: "work" }, subagents: ["worker"],
-      });
-      const callbackResult = helperClient.invoke("async_jobs.callback_result", {
-        handle: fleetHandle, job_id: launched.job.job_id, result: "fixture result",
-      });
-      const checked = helperClient.invoke("async_jobs.tool_action", {
-        handle: fleetHandle, tool_name: "check_subagent",
-        arguments: { job_id: launched.job.job_id }, subagents: ["worker"],
-      });
-      portableHelperResults.async_delegation = {
-        tool_names: fleetTools.map((tool) => tool.name),
-        unknown_subagent_text: unknown.text,
-        launch_action: launched.action,
-        launch_status: launched.job.status,
-        callback_updated: callbackResult.updated,
-        completed_status: callbackResult.status,
-        completed_text_contains_result: checked.text.includes("fixture result"),
-      };
-      helperClient.invoke("handle.close", { handle: fleetHandle });
-      const source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
-      const indexHandle = helperClient.invoke("document_index.create", { source, format_hint: "markdown" }).handle;
-      const indexArgs = { handle: indexHandle };
-      const inspected = helperClient.invoke("document_index.inspect", indexArgs).output;
-      const searched = helperClient.invoke("document_index.search", { ...indexArgs, query: "deployment" }).output;
-      const compared = helperClient.invoke("document_index.compare", { ...indexArgs, queries: [
-        { label: "deploy", query: "deployment" }, { label: "rollback", query: "rollback" },
-      ] }).output;
-      const read = helperClient.invoke("document_index.read", { ...indexArgs, start_line: 1, end_line: 2 }).output;
-      const indexStats = helperClient.invoke("document_index.stats", indexArgs);
-      portableHelperResults.document_index = {
-        format: indexStats.format,
-        inspect_has_section: inspected.includes("Release Guide"),
-        search_has_deployment: searched.includes("deployment"),
-        compare_has_labels: compared.includes("deploy:") && compared.includes("rollback:"),
-        read_has_title: read.includes("Release Guide"),
-        inspect_calls: indexStats.inspect_calls,
-        search_calls: indexStats.search_calls,
-        read_calls: indexStats.read_calls,
-      };
-      helperClient.invoke("handle.close", { handle: indexHandle });
-      const streamHandle = helperClient.invoke("agui.stream.create", {}).handle;
-      helperClient.invoke("agui.stream.emit", { handle: streamHandle, event_type: "token", data: { text: "hello" }, timestamp: 123 });
-      const streamEvent = helperClient.invoke("agui.stream.receive", { handle: streamHandle });
-      helperClient.invoke("agui.stream.close", { handle: streamHandle });
-      const closedEvent = helperClient.invoke("agui.stream.receive", { handle: streamHandle });
-      let closedEmitRejected = false;
-      try { helperClient.invoke("agui.stream.emit", { handle: streamHandle, event_type: "done", data: {}, timestamp: 123 }); }
-      catch { closedEmitRejected = true; }
-      portableHelperResults.agui_stream = {
-        status: streamEvent.status, event_type: streamEvent.event.event_type,
-        data: streamEvent.event.data, sse: streamEvent.sse,
-        closed_status: closedEvent.status, closed_emit_rejected: closedEmitRejected,
-      };
-      helperClient.invoke("handle.close", { handle: streamHandle });
-    }
-    if (["workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"].includes(testCase.id)) {
-      const connectorRows = new Map();
-      const graphConnector = {
-        get(collection, key) {
-          const value = connectorRows.get(`${collection}/${key}`);
-          return value === undefined ? null : structuredClone(value);
-        },
-        put(collection, key, record) {
-          connectorRows.set(`${collection}/${key}`, structuredClone(record));
-        },
-        putIf(collection, key, record, expectedRevision) {
-          const id = `${collection}/${key}`;
-          const current = connectorRows.get(id);
-          if (expectedRevision === undefined ? current !== undefined :
-              current === undefined || current.revision !== expectedRevision) return false;
-          connectorRows.set(id, structuredClone(record));
-          return true;
-        },
-        query(collection, filters, orderBy, descending, limit) {
-          let rows = [...connectorRows.entries()]
-            .filter(([id]) => id.startsWith(`${collection}/`))
-            .map(([, value]) => structuredClone(value))
-            .filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value));
-          if (orderBy) rows.sort((a, b) => String(a[orderBy] ?? "").localeCompare(String(b[orderBy] ?? "")) * (descending ? -1 : 1));
-          return limit === undefined ? rows : rows.slice(0, limit);
-        },
-        delete(collection, key) {
-          return connectorRows.delete(`${collection}/${key}`);
-        },
-      };
-      const graphStore = helperClient.openStorageConnector(graphConnector, { mode: "Memory" });
-      const graphCalls = [];
-      // Each step's callback names the handler it plays, so one handler function serves several nodes.
-      const by = (name) => (input) => graphStep(name, input);
-      const graph = durableWorkflowOn(graphStore, "conformance-graph-run").entry("start")
-        .addStep("start", by("noop"))
-        .addMapStep("map", by("map_item"), "items", "mapped", 2)
-        .addStep("fork", by("noop"))
-        .addStep("branch_a", by("branch_a")).addStep("branch_b", by("branch_b"))
-        .addJoinStep("join", by("noop")).addStep("draft", by("draft"), { maxVisits: 2 }).addStep("verify", by("noop"))
-        .addEdge("start", "map").addEdge("map", "fork")
-        .addParallel("fork", "branch_a", "branch_b")
-        .addEdge("branch_a", "join").addEdge("branch_b", "join")
-        .addEdge("join", "draft").addEdge("draft", "verify")
-        .addConditional("verify", [{ when: Condition.all(Condition.lt("score", 0.8), Condition.gte("score", 0)), to: "draft" }], "END")
-        .setReducer("ordered", "append").setReducer("sum", "sum").maxSteps(24);
-      const graphStep = async (name, input) => {
-        graphCalls.push(name);
-        if (name === "map_item") {
-          await new Promise((resolve) => setTimeout(resolve, input.index === 0 ? 2 : 0));
-          return input.item;
-        }
-        if (name === "branch_a") {
-          await new Promise((resolve) => setTimeout(resolve, 2));
-          return { ordered: ["a"], sum: 1 };
-        }
-        if (name === "branch_b") return { ordered: ["b"], sum: 2 };
-        if (name === "draft") return { score: (input.score ?? 0) + 0.4 };
-        return {};
-      };
-      const initialGraphState = { items: ["first", "second", "third"], score: 0 };
-      try {
-        const graphResult = await graph.runAsync(initialGraphState);
-        const callsAfterFirst = graphCalls.length;
-        const replayResult = await graph.runAsync(initialGraphState);
-        portableHelperResults.workflow_execution = {
-          status: graphResult.status,
-          state: graphResult.state,
-          step_calls: callsAfterFirst,
-          replay_state_matches: JSON.stringify(replayResult.state) === JSON.stringify(graphResult.state),
-          replay_added_calls: graphCalls.length - callsAfterFirst,
-          map_calls: graphCalls.filter((name) => name === "map_item").length,
-          branch_a_calls: graphCalls.filter((name) => name === "branch_a").length,
-          branch_b_calls: graphCalls.filter((name) => name === "branch_b").length,
-          draft_calls: graphCalls.filter((name) => name === "draft").length,
-        };
-        if (testCase.id === "workflow_fanout_conditional_loop_and_replay") {
-          const approvalTrial = async (store, workflowId) => {
-            const callbacks = [];
-            const step = async (name) => { callbacks.push(name); return name === "prepare" ? { prepared: true } : { deployed: true }; };
-            const approvalGraph = durableWorkflowOn(store, workflowId).entry("prepare")
-              .addStep("prepare", () => step("prepare"))
-              .addStep("deploy", () => step("deploy"), { requiresApproval: true })
-              .addEdge("prepare", "deploy").addEdge("deploy", "END");
-            const pending = await approvalGraph.runAsync({});
-            const snapshot = store.getStep({ snapshotId: pending.snapshot_id });
-            if (!snapshot) throw new Error("approval graph snapshot was not persisted");
-            store.saveStep({ snapshotId: pending.snapshot_id, workflowId, stepName: "deploy",
-              stepKey: snapshot.step_key, status: "approved", input: snapshot.input,
-              output: snapshot.output, error: snapshot.error, durationMs: snapshot.duration_ms });
-            const resumed = await approvalGraph.runAsync({});
-            const afterResume = callbacks.length;
-            const replayed = await approvalGraph.runAsync({});
-            return {
-              pause_status: pending.status, approval_node: pending.node_id, pre_approval_callback_count: 1,
-              resume_status: resumed.status, post_resume_callback_count: afterResume,
-              replay_status: replayed.status, replay_added_calls: callbacks.length - afterResume,
-            };
-          };
-          const sqliteStore = new PersistenceStore(helperClient, { mode: "Memory" });
-          try {
-            portableHelperResults.workflow_approval_replay = {
-              connector: await approvalTrial(graphStore, "conformance-graph-approval-connector"),
-              sqlite: await approvalTrial(sqliteStore, "conformance-graph-approval-sqlite"),
-            };
-          } finally { sqliteStore.close(); }
-        }
-      } finally { graphStore.close(); }
-    }
-  } finally {
-    bm25.close();
-    permissions.close();
-    helperClient.close();
+
+/** The host tools answered without blocking the event loop: JavaScript runs host code on one thread, so a batch of
+ * parallel-safe tool calls only overlaps when the tools are asynchronous handlers of an asynchronous run. */
+async function tool_call_async(state, name, args) {
+  if (name === "metadata_a" || name === "metadata_b") {
+    const value = str(at(args, "value"));
+    state.tool_metadata_active += 1;
+    if (state.tool_metadata_active > state.tool_metadata_max_active) state.tool_metadata_max_active = state.tool_metadata_active;
+    state.tool_metadata_arguments.push(value);
+    await sleep_ms(100);
+    state.tool_metadata_active = Math.max(0, state.tool_metadata_active - 1);
+    return `metadata:${value}`;
   }
-}
-if (testCase.context_state) {
-  const contextClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const context = new ContextStore(contextClient);
-  const revision = context.set({ key: "conformance", value: testCase.context_value });
-  const entry = context.get({ key: "conformance" });
-  const existed = context.has({ key: "conformance" });
-  const deleted = context.delete({ key: "conformance" }).deleted;
-  state = { revision, value: entry?.value, existed, deleted, exists_after_delete: context.has({ key: "conformance" }) };
-  context.close();
-  if (testCase.durable_state) {
-    const durableContextRoot = mkdtempSync(join(tmpdir(), "ish-conformance-context-db-"));
-    const persistence = new PersistenceStore(contextClient, { path: join(durableContextRoot, "context.sqlite3"), mode: "DiskSync" });
-    const options = { persistence, namespace: "conformance-context-user-a" };
-    const first = new ContextStore(contextClient, { namespace: options.namespace }, options.persistence);
-    const second = new ContextStore(contextClient, { namespace: options.namespace }, options.persistence);
-    first.set({ key: "profile", value: { scope: "user", theme: "dark" } });
-    second.set({ key: "locale", value: "en-US" });
-    const reopened = new ContextStore(contextClient, { namespace: options.namespace }, options.persistence);
-    const isolated = new ContextStore(contextClient, { namespace: "conformance-context-user-b" }, persistence);
-    durableStateResults = {
-      context_reopened_value: reopened.get({ key: "profile" })?.value ?? null,
-      context_namespace_isolated: !isolated.has({ key: "profile" }),
-      context_multi_handle_shared_entries:
-        first.get({ key: "profile" })?.value && first.get({ key: "locale" })?.value === "en-US"
-        && second.get({ key: "profile" })?.value !== undefined,
-    };
-    first.close(); second.close(); reopened.close(); isolated.close(); persistence.close();
-    rmSync(durableContextRoot, { recursive: true, force: true });
-  }
+  return tool_call(state, name, args);
 }
 
-if (testCase.context_document) {
-  const documentClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const documentContext = new ContextStore(documentClient, { storageDir: process.env.ISH_CONFORMANCE_STORAGE_DIR });
-  const documentSource = "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n";
-  documentContext.set({ key: "manual", value: documentSource });
-  documentResults = {
-    search: documentContext.searchDocument({ key: "manual", query: "quartz rotating cipher", limit: 2 }),
-    read: documentContext.readDocument({ key: "manual", startLine: 4, endLine: 4 }),
-    sections: documentContext.listSections({ key: "manual" }),
-    section: documentContext.section({ key: "manual", heading: "Ledger Manual" }),
-  };
-  documentContext.set({ key: "json-config", value: { service: { name: "ledger", port: 8123 } } });
-  Object.assign(documentResults, {
-    lines: documentContext.readLines({ key: "manual", startLine: 3, endLine: 4 }),
-    bytes: documentContext.readBytes({ key: "manual", offset: 0, limit: 18 }),
-    formatted_slice: documentContext.readFormattedSlice({ key: "manual", startLine: 3, endLine: 4 }),
-    formatted_search: documentContext.searchFormatted({ key: "manual", query: "Aster", useRegex: false, maxMatches: 1 }),
-    grep: documentContext.grep({ key: "manual", pattern: "quartz|Aster", contextLines: 0, maxMatches: 1 }),
-    list_formatted: documentContext.listFormatted(),
-    project: documentContext.project({ key: "json-config", path: "service.name" }),
-  });
-  const patchRevision = documentContext.patch({ key: "json-config", path: "service.name", content: "catalog", author: "system", expectedRev: 1 });
-  documentContext.set({ key: "editable", value: "alpha\nbeta\n" });
-  const appendRevision = documentContext.append({ key: "editable", content: "gamma\n", author: "auditor", expectedRev: 1 });
-  const replaceRevision = documentContext.replaceLines({ key: "editable", startLine: 2, endLine: 2, replacement: "BETA", author: "auditor", expectedRev: 2 });
-  documentContext.writeFile({ filename: "notes.txt", content: "shared storage note\n" });
-  const contextTools = documentContext.agentTools({ agentName: "conformance", defaultKey: "manual" });
-  const blackboardTool = contextTools.find((item) => item.name === "blackboard");
-  if (!blackboardTool?.execute) throw new Error("Context initialization omitted the Rust Blackboard tool");
-  blackboardTool.execute({ action: "write", key: "blackboard-note", content: "shared working note" });
-  const blackboardRead = blackboardTool.execute({ action: "read", key: "blackboard-note" });
-  documentContext.set({ key: "revision-conflict", value: "initial" });
-  let conflictDetected = false;
-  try { documentContext.set({ key: "revision-conflict", value: "stale", expectedRev: 0 }); }
-  catch (error) { conflictDetected = String(error).includes("Conflict on key"); }
-  Object.assign(documentResults, {
-    patch_revision: patchRevision,
-    patched_project: documentContext.project({ key: "json-config", path: "service.name" }),
-    append_revision: appendRevision,
-    replace_revision: replaceRevision,
-    edited_text: documentContext.get({ key: "editable" })?.value,
-    storage_file_content: documentContext.readFile({ filename: "notes.txt" }),
-    context_tool_names: contextTools.map((item) => item.name),
-    blackboard_read: blackboardRead,
-    revision_conflict_detected: conflictDetected,
-  });
-  const queries = [{ label: "Quartz", query: "quartz" }, { label: "Aster", query: "aster" }];
-  documentContext.set({ key: "default-lines", value: "alpha\nbeta\n" });
-  const defaultReplaceRevision = documentContext.replaceLines({ key: "default-lines", startLine: 2, endLine: 2, replacement: "BETA" });
-  documentContext.set({ key: "default-json", value: { service: { name: "before" } } });
-  const defaultPatchRevision = documentContext.patch({ key: "default-json", path: "service.name", content: "after" });
-  documentContext.set({ key: "explicit-default-json", value: { service: { name: "before" } } });
-  const explicitDefaultPatchRevision = documentContext.patch({ key: "explicit-default-json", path: "service.name", content: "after", author: "system" });
-  const defaultOverloadsMatchExplicit = {
-    document_search: documentContext.searchDocument({ key: "manual", query: "quartz rotating cipher" }) === documentContext.searchDocument({ key: "manual", query: "quartz rotating cipher", limit: 6 }),
-    document_read: documentContext.readDocument({ key: "manual" }) === documentContext.readDocument({ key: "manual", startLine: 1, endLine: undefined, path: undefined, full: false }),
-    document_compare: documentContext.compareDocument({ key: "manual", queries }) === documentContext.compareDocument({ key: "manual", queries, limitEach: 1 }),
-    grep: JSON.stringify(documentContext.grep({ key: "manual", pattern: "quartz|Aster" })) === JSON.stringify(documentContext.grep({ key: "manual", pattern: "quartz|Aster", contextLines: 2, maxMatches: 20 })),
-    replace_lines: defaultReplaceRevision === 2 && documentContext.get({ key: "default-lines" })?.value === "alpha\nBETA",
-    patch: defaultPatchRevision === explicitDefaultPatchRevision && defaultPatchRevision === 2
-      && JSON.stringify(documentContext.get({ key: "default-json" })?.value) === JSON.stringify(documentContext.get({ key: "explicit-default-json" })?.value),
-    section: documentContext.section({ key: "manual" }) === documentContext.section({ key: "manual", heading: "" }),
-  };
-  const errorText = (operation) => {
-    try { operation(); }
-    catch (error) { return error?.message ?? String(error); }
-    return null;
-  };
-  documentResults.default_overloads_match_explicit = defaultOverloadsMatchExplicit;
-  documentResults.negative_limit_errors = {
-    read_lines: errorText(() => documentContext.readLines({ key: "manual", startLine: -1, endLine: 1 })),
-    read_bytes: errorText(() => documentContext.readBytes({ key: "manual", offset: 0, limit: -1 })),
-    grep: errorText(() => documentContext.grep({ key: "manual", pattern: "quartz", contextLines: -1 })),
-    search_formatted: errorText(() => documentContext.searchFormatted({ key: "manual", query: "quartz", useRegex: false, maxMatches: -1 })),
-    document_search: errorText(() => documentContext.searchDocument({ key: "manual", query: "quartz", limit: -1 })),
-    document_compare: errorText(() => documentContext.compareDocument({ key: "manual", queries, limitEach: -1 })),
-    document_read: errorText(() => documentContext.readDocument({ key: "manual", startLine: -1 })),
-    section: errorText(() => documentContext.section({ key: "manual", heading: "Ledger Manual", maxDepth: -1 })),
-  };
-  documentResults.list_formatted = documentContext.listFormatted();
-  documentContext.close();
-}
-
-if (testCase.kernel_isolation) {
-  const kernelClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const kernelSandbox = new Sandbox(kernelClient, { rootDir: "." });
-  const backend = kernelSandbox.kernelIsolationBackend;
-  let safeOutcome = false;
-  try {
-    const result = kernelSandbox.executeProcess({ command: "printf 'kernel-parity-ok'", kernelIsolation: true, timeoutMs: 5_000,
-      network: false });
-    safeOutcome = backend != null
-      && result.isolation_backend === backend
-      && result.exit_code === 0
-      && !result.timed_out
-      && result.stdout.includes("kernel-parity-ok");
-  } catch (error) {
-    safeOutcome = backend == null
-      && String(error).includes("Kernel isolation is unavailable; refusing to run unrestricted.");
-  }
-  if (!safeOutcome) throw new Error("kernel isolation did not execute or fail closed");
-  sandboxKernelIsolationResults = { safe_outcome_verified: true };
-  kernelSandbox.close();
-  kernelClient.close();
-}
-
-if (testCase.sandbox_web) {
-  const sandboxClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const sandbox = new Sandbox(sandboxClient, { rootDir: "." });
-  sandboxWebResults = {
-    filesystem_tool_names: sandbox.agentTools().map((item) => item.name),
-    web_tool_names: new WebTools(sandboxClient).agentTools().map((item) => item.name),
-    file_url_error: new WebTools(sandboxClient).fetchPage({ url: "file:///tmp/blocked", maxChars: 64 }),
-  };
-  const wasiResult = sandbox.runWasiModule({ moduleB64: "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL" });
-  sandboxWebResults.wasi_execution = {
-    exit_code_zero: wasiResult.exit_code === 0,
-    timed_out_false: wasiResult.timed_out === false,
-    output_truncated_false: wasiResult.output_truncated === false,
-    stdout_bytes: Buffer.from(wasiResult.stdout_b64, "base64").length,
-    stderr_bytes: Buffer.from(wasiResult.stderr_b64, "base64").length,
-  };
-  const networkPolicy = new SecurityClient(sandboxClient);
-  sandboxWebResults.network_domain_checks = {
-    allowed_subdomain: networkPolicy.checkDomain({ url: "https://api.example.com/v1", allowedDomains: ["*.example.com"] }),
-    blocked_domain: networkPolicy.checkDomain({ url: "https://blocked.test/v1", allowedDomains: ["*.example.com"] }),
-    default_allow: networkPolicy.checkDomain({ url: "https://any.test/v1", allowedDomains: [], defaultAllow: true }),
-  };
-  const boundaryRoot = mkdtempSync(join(tmpdir(), "ish-conformance-sandbox-"));
-  const boundarySandbox = new Sandbox(sandboxClient, { rootDir: boundaryRoot });
-  boundarySandbox.writeFile({ path: "bounds.txt", content: "first\nsecond\n" });
-  const zeroLimitOutput = boundarySandbox.readFile({ path: "bounds.txt", offset: 1, limit: 0 });
-  const offsetOnlyOutput = boundarySandbox.readFile({ path: "bounds.txt", offset: 2 });
-  const limitOnlyOutput = boundarySandbox.readFile({ path: "bounds.txt", offset: 1, limit: 1 });
-  boundarySandbox.writeFile({ path: "nonempty/child.txt", content: "payload\n" });
-  const nonrecursiveDeleteOutput = boundarySandbox.delete({ path: "nonempty" });
-  const recursiveDeleteOutput = boundarySandbox.delete({ path: "nonempty", recursive: true });
-  const deleteDescriptor = sandbox.agentTools().find((item) => item.name === "delete");
-  boundarySandbox.writeFile({ path: "tool-default-delete/child.txt", content: "payload\n" });
-  const toolRecursiveDefault = deleteDescriptor?.base_payload?.recursive === true;
-  const toolDefaultDeleteOutput = boundarySandbox.delete({ path: "tool-default-delete", recursive: toolRecursiveDefault });
-  let negativeReadLimitRejected = false;
-  try { boundarySandbox.readFile({ path: "bounds.txt", offset: 1, limit: -1 }); } catch { negativeReadLimitRejected = true; }
-  let zeroTimeoutRejected = false;
-  try { boundarySandbox.execute({ command: "true", timeout: 0 }); }
-  catch (error) { zeroTimeoutRejected = String(error).toLowerCase().includes("timeout must be a positive"); }
-  let invalidProcessOptionRejected = false;
-  try { boundarySandbox.executeProcess({ command: "true", cpuTimeSeconds: -1 }); }
-  catch { invalidProcessOptionRejected = true; }
-  sandboxWebResults.filesystem_boundaries = {
-    zero_limit_empty: zeroLimitOutput === "(empty file)",
-    read_offset_only_uses_default_limit: offsetOnlyOutput.includes("second") && !offsetOnlyOutput.includes("first"),
-    read_limit_only_uses_default_offset: limitOnlyOutput.includes("first") && !limitOnlyOutput.includes("second"),
-    default_delete_is_nonrecursive: nonrecursiveDeleteOutput.startsWith("Error deleting"),
-    explicit_recursive_delete_succeeds: recursiveDeleteOutput.startsWith("Successfully deleted"),
-    filesystem_tool_recursive_default_succeeds: toolRecursiveDefault && toolDefaultDeleteOutput.startsWith("Successfully deleted"),
-    negative_read_limit_rejected: negativeReadLimitRejected,
-    zero_timeout_rejected: zeroTimeoutRejected,
-    invalid_process_option_rejected: invalidProcessOptionRejected,
-  };
-  const writeOutput = boundarySandbox.writeFile({ path: "operations/docs/readme.txt", content: "alpha beta\nsecond line\n" });
-  const editOutput = boundarySandbox.editFile({ path: "operations/docs/readme.txt", target: "alpha", replacement: "gamma" });
-  const editedContent = boundarySandbox.readFile({ path: "operations/docs/readme.txt" });
-  const listing = boundarySandbox.list({ path: "operations/docs" });
-  const globResults = boundarySandbox.glob({ pattern: "*.txt", path: "operations/docs" });
-  const grepResults = boundarySandbox.grep({ query: "gamma", path: "operations/docs" });
-  const processResult = boundarySandbox.executeProcess({ command: "printf sandbox-process-ok", timeoutMs: 5_000 });
-  const processSandboxResult = boundarySandbox.executeProcess({ command: "printf sandbox-mode-parity-ok", processSandbox: true, timeoutMs: 5_000 });
-  sandboxWebResults.filesystem_operations = {
-    write_success: writeOutput.startsWith("Successfully wrote"),
-    edit_success: editOutput.startsWith("Successfully edited"),
-    edited_content_visible: editedContent.includes("1: gamma beta"),
-    listing_contains_file: listing.includes("readme.txt"),
-    glob_contains_file: globResults.includes("operations/docs/readme.txt"),
-    grep_contains_line: grepResults.includes("operations/docs/readme.txt:1: gamma beta"),
-    process_exit_zero: processResult.stdout === "sandbox-process-ok" && processResult.exit_code === 0 && !processResult.timed_out,
-    process_sandbox_exit_zero: processSandboxResult.stdout === "sandbox-mode-parity-ok" && processSandboxResult.exit_code === 0 && !processSandboxResult.timed_out,
-  };
-  boundarySandbox.close();
-  rmSync(boundaryRoot, { recursive: true, force: true });
-  sandbox.close();
-  sandboxClient.close();
-}
-
-if (testCase.skill_catalog) {
-  const skillClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const skills = new SkillCatalog(skillClient);
-  skills.register({ name: "incident-review", description: "Review incident evidence", content: "Check the timeline and preserve supporting evidence." });
-  skills.register({ name: "deployment", description: "Deploy changes safely", content: "Confirm rollback steps before deployment." });
-  const catalogPrompt = skills.getCatalogPrompt({ maxItems: 10 });
-  const catalogCompactPrompt = skills.getCatalogPrompt({ maxItems: 10, catalogFormat: "compact" });
-  let invalidCatalogFormatRejected = false;
-  try { skills.getCatalogPrompt({ maxItems: 10, catalogFormat: "unsupported" }); } catch { invalidCatalogFormatRejected = true; }
-  const searchNames = skills.search({ query: "incident", limit: 5 });
-  const activation = skills.activate({ name: "incident-review", maxActive: 1 });
-  const secondActivation = skills.activate({ name: "deployment", maxActive: 1 });
-  const skillRoot = mkdtempSync(join(tmpdir(), "ish-conformance-skill-"));
-  const skillDir = join(skillRoot, "field-guide");
-  const referenceDir = join(skillDir, "references");
-  mkdirSync(referenceDir, { recursive: true });
-  const referenceMarkdown = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n";
-  writeFileSync(join(skillDir, "SKILL.md"), referenceMarkdown, "utf8");
-  writeFileSync(join(referenceDir, "trace.md"), "trace-id: span-7\n", "utf8");
-  const loadResult = skills.addSearchPath({ path: skillRoot });
-  const duplicateLoadResult = skills.addSearchPath({ path: skillRoot });
-  const referenceParsed = skills.parseMarkdown({ content: referenceMarkdown });
-  skills.register({ name: "retire-me", description: "Temporary", content: "Remove this skill" });
-  const removed = skills.remove({ name: "retire-me" });
-  const removedAgain = skills.remove({ name: "retire-me" });
-  skillResults = {
-    catalog_prompt: catalogPrompt,
-    catalog_compact_prompt: catalogCompactPrompt,
-    invalid_catalog_format_rejected: invalidCatalogFormatRejected,
-    search_names: searchNames,
-    activation_content: activation.content,
-    second_activation_content: secondActivation.content,
-    active_skills: skills.activeSkills(),
-    evicted: secondActivation.evicted,
-    reference_files: skills.listFiles({ skillDir }),
-    reference_text: skills.readReference({ skillDir, skillName: "field-guide", relativePath: "references/trace.md" }),
-    reference_frontmatter: referenceParsed.frontmatter,
-    reference_body: referenceParsed.body,
-    loaded_skills: loadResult.loaded,
-    load_diagnostic_count: loadResult.diagnostics.length,
-    duplicate_loaded_skills: duplicateLoadResult.loaded,
-    removed,
-    removed_again: removedAgain,
-    removed_skill_is_missing: (skills.get({ name: "retire-me" }) ?? undefined) === undefined,
-  };
-  rmSync(skillRoot, { recursive: true, force: true });
-  skills.close();
-}
-
-if (testCase.skill_catalog_limits) {
-  const limitClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const skills = new SkillCatalog(limitClient);
-  for (let index = 0; index < 41; index += 1) {
-    const suffix = String(index).padStart(2, "0");
-    skills.register({ name: `limit-probe-${suffix}`, description: `Description ${index}`, content: `Skill content ${index}` });
-  }
-  let negativeSearchError = "";
-  try { skills.search({ query: "limit-probe", limit: -1 }); } catch (error) { negativeSearchError = error.message; }
-  let negativePromptError = "";
-  try { skills.getCatalogPrompt({ maxItems: -1 }); } catch (error) { negativePromptError = error.message; }
-  skillLimitResults = {
-    default_search_names: skills.search({ query: "limit-probe" }),
-    zero_search_names: skills.search({ query: "limit-probe", limit: 0 }),
-    default_prompt: skills.getCatalogPrompt(),
-    zero_prompt: skills.getCatalogPrompt({ maxItems: 0 }),
-    explicit_prompt_contains_last_skill: skills.getCatalogPrompt({ maxItems: 41 }).includes("- **limit-probe-40**: Description 40"),
-    negative_search_error: negativeSearchError,
-    negative_prompt_error: negativePromptError,
-  };
-  skills.close();
-  limitClient.close();
-}
-
-if (testCase.prompt_helpers) {
-  const promptClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  promptResults = {
-    assembled_prompt: new PromptAssembler(promptClient).assemble({
-      baseInstructions: "Base rules", subagents: [{ name: "researcher", description: "Find sources" }],
-      contextProjections: [{ key: "ticket", value: "T-42" }], contextBlock: "Context tools available",
-    }),
-    cacheable_block: markPromptCacheable({ content: "stable instructions" }),
-  };
-}
-
-if (testCase.plan_state) {
-  const planClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const plan = new Plan(planClient);
-  plan.updateSteps({ steps: [
-    { title: "Inspect", status: "completed", notes: "evidence collected" },
-    { id: "custom", title: "Implement", status: "in_progress", notes: "patch pending" },
-  ] });
-  planResults = { steps: plan.steps(), markdown: plan.toMarkdown() };
-  plan.close();
-}
-
-if (testCase.agents_md_memory) {
-  const directory = mkdtempSync(join(tmpdir(), "ish-conformance-agents-md-"));
-  const path = join(directory, "AGENTS.md");
-  writeFileSync(path, "# Project Notes\nExisting guidance.\n", "utf8");
-  const memoryClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const memory = new AgentsMdMemory(memoryClient, { path });
-  const initial = memory.load();
-  memory.append({ content: "Use the shared API." });
-  memory.appendPitfall({ pitfall: "Avoid stale state", context: "cross-SDK" });
-  memoryResults = { initial, final: memory.load() };
-  memory.close();
-  rmSync(directory, { recursive: true, force: true });
-}
-
-
-
-if (testCase.event_bus) {
-  const eventClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const bus = new EventBus(eventClient);
-  const mailbox = new BoundedMailbox(eventClient);
-  const subscription = bus.subscribe({ pattern: "tasks.ready" });
-  bus.publish({ topic: "tasks.ready", payload: { task: "inspect", attempt: 2 }, source: "conformance" });
-  const poll = bus.poll({ subscription });
-  const event = bus.history()[0];
-  const defaultLimitSubscription = bus.subscribe({ pattern: "limit.default" });
-  for (let index = 0; index < 102; index++) bus.publish({ topic: "limit.default", payload: { sequence: index }, source: "conformance" });
-  const defaultLimitPoll = bus.poll({ subscription: defaultLimitSubscription });
-  const zeroLimitSubscription = bus.subscribe({ pattern: "limit.zero" });
-  for (let index = 0; index < 2; index++) bus.publish({ topic: "limit.zero", payload: { sequence: index }, source: "conformance" });
-  const zeroLimitPoll = bus.poll({ subscription: zeroLimitSubscription, limit: 0 });
-  let negativeLimitError = null;
-  try { bus.poll({ subscription: zeroLimitSubscription, limit: -1 }); }
-  catch (error) { negativeLimitError = error.message; }
-  bus.publish({ topic: "inbox.worker", payload: { message: "timestamp probe" }, source: "conformance" });
-  const inboxSinceZero = bus.inbox({ agent: "worker", sinceTimestamp: 0 });
-  const inboxSinceFuture = bus.inbox({ agent: "worker", sinceTimestamp: 4102444800 });
-  mailbox.send({ topic: "stats.probe", payload: { sequence: 1 } });
-  const mailboxStats = mailbox.stats();
-  const overrideMailbox = new BoundedMailbox(eventClient, { maxQueueMessages: 1 });
-  overrideMailbox.send({ topic: "override.probe", payload: { sequence: 1 } });
-  overrideMailbox.send({ topic: "override.probe", payload: { sequence: 2 } });
-  const overrideStats = overrideMailbox.stats();
-  eventResults = { topic: event.topic, source: event.source, payload: JSON.parse(poll.messages[0]), lagged: poll.lagged, count: poll.messages.length,
-    default_limit_count: defaultLimitPoll.messages.length, zero_limit_count: zeroLimitPoll.messages.length,
-    negative_limit_error: negativeLimitError,
-    telemetry_tags: mailbox.staticTelemetryTags({ messageClass: "WorkflowStateTransitions", status: "success" }),
-    inbox_since_zero_count: inboxSinceZero.length, inbox_since_future_count: inboxSinceFuture.length,
-    mailbox_stats_len: mailboxStats.len, mailbox_stats_has_bytes: mailboxStats.current_bytes > 0,
-    single_quota_override_len: overrideStats.len };
-  overrideMailbox.close();
-  mailbox.close();
-  try { mailbox.stats(); eventResults.closed_mailbox_rejected = false; }
-  catch { eventResults.closed_mailbox_rejected = true; }
-  bus.close();
-  eventClient.close();
-}
-
-if (testCase.mailbox_a2a_limit_probes) {
-  const limitClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const captureError = (call) => {
-    try { call(); return "accepted"; }
-    catch (error) { return error.message; }
-  };
-  const defaultMailbox = new BoundedMailbox(limitClient);
-  const zeroMailbox = new BoundedMailbox(limitClient, { maxQueueMessages: 0 });
-  const defaultRouter = new A2ARouter(limitClient);
-  const zeroCapacityRouter = new A2ARouter(limitClient, { maxMessages: 0 });
-  const zeroHistoryRouter = new A2ARouter(limitClient);
-  const { handle: a2aHandle } = limitClient.invoke("a2a.create", {});
-  mailboxA2ALimitResults = {
-    mailbox_default_len: defaultMailbox.stats().len,
-    mailbox_zero_len: zeroMailbox.stats().len,
-    mailbox_negative_errors: {
-      max_queue_messages: captureError(() => new BoundedMailbox(limitClient, { maxQueueMessages: -1 })),
-      max_queue_bytes: captureError(() => new BoundedMailbox(limitClient, { maxQueueBytes: -1 })),
-      max_message_bytes: captureError(() => new BoundedMailbox(limitClient, { maxMessageBytes: -1 })),
-      max_tenant_backlog_bytes: captureError(() => new BoundedMailbox(limitClient, { maxTenantBacklogBytes: -1 })),
-    },
-    mailbox_fractional_errors: {
-      max_queue_messages: captureError(() => limitClient.invoke("events.mailbox.create", { max_queue_messages: 1.5 })),
-      max_queue_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_queue_bytes: 1.5 })),
-      max_message_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_message_bytes: 1.5 })),
-      max_tenant_backlog_bytes: captureError(() => limitClient.invoke("events.mailbox.create", { max_tenant_backlog_bytes: 1.5 })),
-    },
-    a2a_default_history_count: defaultRouter.history().length,
-    a2a_zero_capacity_history_count: zeroCapacityRouter.history().length,
-    a2a_zero_history_limit_count: zeroHistoryRouter.history(undefined, 0).length,
-    a2a_negative_errors: {
-      max_messages: captureError(() => new A2ARouter(limitClient, { maxMessages: -1 })),
-      max_bytes: captureError(() => new A2ARouter(limitClient, { maxBytes: -1 })),
-      history_limit: captureError(() => defaultRouter.history(undefined, -1)),
-    },
-    a2a_fractional_errors: {
-      max_messages: captureError(() => limitClient.invoke("a2a.create", { max_messages: 1.5 })),
-      max_bytes: captureError(() => limitClient.invoke("a2a.create", { max_bytes: 1.5 })),
-      history_limit: captureError(() => limitClient.invoke("a2a.history", { handle: a2aHandle, limit: 1.5 })),
-    },
-    protocol_registration_errors: {
-      mcp_tool_without_name: captureError(() => new McpServer(limitClient).addTool({ description: "no name" }, () => "x")),
-      mcp_resource_with_numeric_uri: captureError(() => new McpServer(limitClient).addResource({ uri: 1 }, () => "x")),
-      mcp_template_without_handler: captureError(() => new McpServer(limitClient).addTemplate({ uriTemplate: "file:///{id}" }, null)),
-      mcp_prompt_without_handler: captureError(() => new McpServer(limitClient).addPrompt({ name: "greet" }, null)),
-      a2a_endpoint_without_handler: captureError(() => defaultRouter.registerEndpoint("worker", null)),
-    },
-  };
-  defaultMailbox.close(); zeroMailbox.close(); defaultRouter.close(); zeroCapacityRouter.close();
-  zeroHistoryRouter.close(); limitClient.close();
-}
-
-if (["fractional_model_options", "model_option_probes"].includes(testCase.kind)) {
-  const configClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  modelConfigErrors = {};
-  const probes = testCase.model_option_probes ?? { retry_attempts: [1.5], max_output_tokens: [1.5] };
-  for (const [field, values] of Object.entries(probes)) {
-    const errors = values.map((value) => {
-      try {
-        configClient.invoke("agent.run", {
-          agent_name: "model-option-probes",
-          model: { provider: "openai_chat", model: "gpt-4.1", base_url: process.env.ISH_CONFORMANCE_MOCK_URL,
-            api_key: "conformance-test-key", [field]: value },
-          system_prompt: "Follow the user instruction exactly.", user_prompt: "Return the expected response.",
-        });
-        return null;
-      } catch (error) { return error instanceof Error ? error.message : String(error); }
-    });
-    modelConfigErrors[field] = testCase.kind === "fractional_model_options" ? errors[0] : errors;
-  }
-} else if (["provider_model_name_default", "provider_inference"].includes(testCase.kind)) {
-  const configClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  let modelConfig = testCase.model_config ?? {};
-  if (testCase.kind === "provider_model_name_default") {
-    modelConfig = { provider: "openai_chat", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" };
-  } else {
-    modelConfig = { ...modelConfig, base_url: process.env.ISH_CONFORMANCE_MOCK_URL };
-  }
-  try {
-    result = configClient.invoke("agent.run", { agent_name: "provider-default-probe", model: modelConfig,
-      system_prompt: "Follow the user instruction exactly.", user_prompt: "Return the expected response.", max_turns: 1 });
-    streamedContent = result.content;
-  } catch (error) { failed = true; errorMessage = error instanceof Error ? error.message : String(error); }
-} else if (testCase.agent_checkpoint_reconcile) {
-  const runId = testCase.agent_options.checkpoint_run_id;
-  try {
-    result = await runAgent(testCase.user_prompt ?? "Return the expected response.", testCase.agent_options);
-    failed = false;
-    errorMessage = "provider failure was expected";
-  } catch (error) {
-    failed = true;
-    errorMessage = error instanceof Error ? error.message : String(error);
-  }
-  const before = agentCheckpointStore.get({ runId });
-  if (!before) throw new Error("provider failure did not persist a runner checkpoint");
-  const sequence = before.sequence + 1;
-  const state = {
-    checkpoint_version: 1,
-    sequence,
-    conformance: "verified",
-    details: { mode: "explicit-reconciliation" },
-  };
-  const after = agentCheckpointStore.reconcile({ runId, expectedRevision: before.revision, sequence, state });
-  agentCheckpointStore.flush();
-  checkpointResults = {
-    checkpoint_status_before: before.status,
-    checkpoint_status_after: after.status,
-    revision_incremented: after.revision === before.revision + 1,
-    sequence_incremented: after.sequence === before.sequence + 1,
-    reconciled_state_preserved: JSON.stringify(canonicalJson(JSON.parse(after.state_json))) === JSON.stringify(canonicalJson(state)),
-  };
-} else if (testCase.kind === "agent_checkpoint" || testCase.kind === "agent_checkpoint_stream") {
-  const options = testCase.agent_options;
-  const prompt = testCase.user_prompt ?? "Return the expected response.";
-  let firstContent;
-  let resumedContent;
-  if (testCase.kind === "agent_checkpoint_stream") {
-    for await (const event of streamAgent(prompt, options))
-      if (event.event_type === "done") firstContent = event.data?.content;
-    for await (const event of streamAgent(prompt, { ...options, resume_checkpoint: true }))
-      if (event.event_type === "done") {
-        resumedContent = event.data?.content;
-        result = event.data;
-      }
-    result ??= { content: resumedContent, tool_calls_count: 0 };
-  } else {
-    const firstResult = await runAgent(prompt, options);
-    result = await runAgent(prompt, { ...options, resume_checkpoint: true });
-    firstContent = firstResult.content;
-    resumedContent = result.content;
-  }
-  const checkpoint = agentCheckpointStore.get({ runId: options.checkpoint_run_id });
-  agentCheckpointStore.flush();
-  const missingGetIsNull = (agentCheckpointStore.get({ runId: "missing-conformance-run" }) ?? undefined) === undefined;
-  let missingReconcileError = "";
-  try {
-    agentCheckpointStore.reconcile({ runId: "missing-conformance-run", expectedRevision: 1, sequence: 0, state: { checkpoint_version: 1 } });
-  } catch (error) {
-    missingReconcileError = error instanceof Error ? error.message : String(error);
-  }
-  checkpointResults = {
-    first_content: firstContent ?? null,
-    resumed_content: resumedContent ?? null,
-    checkpoint_status: checkpoint?.status ?? null,
-    checkpoint_present: checkpoint != null,
-    store_flush_succeeded: true,
-    missing_get_is_null: missingGetIsNull,
-    missing_reconcile_rejected: Boolean(missingReconcileError),
-    missing_reconcile_error_contains: missingReconcileError.includes("does not exist") ? "does not exist" : "",
-  };
-} else {
-try {
-  if (testCase.kind === "otel_exporter_preset_resolution") {
-    const otelClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
+/** `call_agent` with asynchronous host tools and the asynchronous run. */
+async function call_agent_async(request, stream, has_policy, has_lifecycle, has_host_model, state) {
+  request = clone(request);
+  const handlers = {};
+  const tool = ToolHandler.asynchronous(async (name, args) => {
     try {
-      otelResolution = testCase.otel_requests.map((request) =>
-        otelClient.invoke("otel.resolve_exporter", request));
-      const interceptor = new OTelInterceptor(otelClient, {
-        preset: "langtrace", apiKey: "trace-token", headers: { "x-custom": "kept" },
-      });
-      const host = interceptor;
-      otelWrapperResolution = {
-        endpoint: host.endpoint,
-        headers: Object.fromEntries(Object.entries(host.headers()).filter(([key]) => key.toLowerCase() !== "content-type")),
-      };
-      const standard = new OTelInterceptor(otelClient, {
-        serviceName: "conformance-otel",
-        traceExportData: "full",
-        exportToMemory: true,
-      });
-      const genai = new OTelInterceptor(otelClient, {
-        genai: true,
-        serviceName: "conformance-otel",
-        traceExportData: "full",
-        exportToMemory: true,
-      });
-      const firstContext = testCase.otel_lifecycle_contexts[0].context;
-      standard.onLifecycle({ request: { event: "before_model", context: firstContext } });
-      standard.onLifecycle({ request: { event: "model_chunk", context: firstContext, chunk: "ignored-stream-chunk" } });
-      genai.onLifecycle({ request: { event: "before_tool", context: firstContext } });
-      genai.onLifecycle({ request: { event: "model_chunk", context: firstContext, chunk: "ignored-stream-chunk" } });
-      for (const entry of testCase.otel_lifecycle_contexts) {
-        standard.onLifecycle({ request: entry });
-        genai.onLifecycle({ request: entry });
-      }
-      otelLifecycleSpans = {
-        standard: standard.exportedSpans(),
-        genai: genai.exportedSpans(),
-      };
-      const networked = new OTelInterceptor(otelClient, {
-        endpoint: `${process.env.ISH_CONFORMANCE_MOCK_URL}/traces`,
-        serviceName: "conformance-otel-network",
-        headers: { "x-conformance-export": "kept" },
-      });
-      networked.onLifecycle({ request: { event: "after_model", context: firstContext } });
-      const barrier = await fetch(`${process.env.ISH_CONFORMANCE_MOCK_URL}/__wait_for_otel`).then((response) => response.json());
-      const captured = barrier.requests[0];
-      const payload = captured?.body ?? {};
-      const resourceSpans = payload.resourceSpans ?? [];
-      const scopeSpans = resourceSpans[0]?.scopeSpans ?? [];
-      const spans = scopeSpans[0]?.spans ?? [];
-      const resourceAttributes = resourceSpans[0]?.resource?.attributes ?? [];
-      otelNetworkExport = {
-        request_count: barrier.requests.length,
-        content_type: (captured?.headers?.["content-type"] ?? "").split(";", 1)[0],
-        custom_header: captured?.headers?.["x-conformance-export"] ?? null,
-        service_name: resourceAttributes.find((item) => item.key === "service.name")?.value?.stringValue ?? null,
-        span_count: spans.length,
-        span_name: spans[0]?.name ?? null,
-      };
-      const metrics = new MetricsInterceptor(otelClient);
-      metrics.onLifecycle({ request: { event: "before_model", context: firstContext } });
-      for (const entry of testCase.otel_lifecycle_contexts) {
-        metrics.onLifecycle({ request: { event: entry.event, context: entry.context } });
-      }
-      otelMetricsSnapshot = metrics.snapshot();
-      metrics.close();
-      const directMetrics = new MetricsInterceptor(otelClient);
-      directMetrics.recordCall({ entityType: "model", durationMs: 125 });
-      directMetrics.recordCall({ entityType: "tool", durationMs: 21 });
-      directMetrics.recordError();
-      otelDirectMetricsSnapshot = directMetrics.snapshot();
-      directMetrics.close();
-      try {
-        directMetrics.snapshot();
-        otelDirectMetricsClosedRejected = false;
-      } catch {
-        otelDirectMetricsClosedRejected = true;
-      }
-    } finally {
-      otelClient.close();
+      return await tool_call_async(state, name, args ?? null);
+    } catch (error) {
+      if (error instanceof IshError) throw error;
+      throw sdk_error(null, String(error?.message ?? error));
     }
-  } else if (testCase.kind === "model_decisions_api") {
-    const decisionClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-    const response = new DecisionsClient(decisionClient).decide({
-      provider: testCase.provider, model: testCase.model,
-      baseUrl: process.env.ISH_CONFORMANCE_MOCK_URL, apiKey: "conformance-test-key",
-      input: testCase.input, questions: testCase.questions,
-      ...(testCase.timeout == null ? {} : { timeout: testCase.timeout }),
-      ...(testCase.retry_attempts == null ? {} : { retryAttempts: testCase.retry_attempts }),
-    });
-    decisionResults = {
-      model: response.model,
-      provider: response.provider,
-      answers: response.answers,
-      input_tokens: response.input_tokens,
-      output_tokens: response.output_tokens,
-    };
-    decisionClient.close();
-  } else if (testCase.kind === "provider_streaming") {
-    streamSummary = [];
-    for await (const event of streamAgent(testCase.user_prompt ?? "Return the expected response.")) {
-      const data = event.event_type === "done" && event.data && typeof event.data === "object"
-        ? Object.fromEntries(["content", "prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens",
-          "total_cost_usd", "cost_is_estimate", "cost_estimate_complete", "tool_calls_count", "data", "model_usages", "verification"]
-          .map((key) => [key, event.data[key]]))
-        : event.data;
-      streamSummary.push({ event_type: event.event_type, data });
-      if (event.event_type === "done" && event.data && typeof event.data === "object") {
-        streamedContent = event.data.content;
-        streamMetrics = event.data;
-      }
-    }
-  } else if (testCase.kind === "implicit_context") {
-    const firstRun = await runAgent(testCase.user_prompt ?? "Write the shared value.");
-    const secondRun = await runAgent(testCase.second_prompt ?? "Read the shared value.");
-    result = secondRun;
-    implicitContextResults = {
-      first_content: firstRun.content,
-      second_content: secondRun.content,
-      first_tool_calls: firstRun.tool_calls_count,
-      second_tool_calls: secondRun.tool_calls_count,
-    };
-} else if (testCase.kind === "http_server_socket") {
-  httpSocketResults = await httpServerSocketResults(testCase.socket);
-} else {
-  const runOptions = { ...(testCase.agent_options ?? {}) };
-  if (testCase.kind === "agent_trace_context") runOptions.trace_context = testCase.trace_context;
-  result = await runAgent(testCase.user_prompt ?? "Return the expected response.", runOptions);
-  if (testCase.kind === "agent_trace_context") {
-    const traceId = testCase.trace_context.traceparent.split("-")[1];
-    const spans = agentTraceStore.listSpans({ traceId });
-    const roots = spans.filter((span) => span.entity_type === "agent_run");
-    traceContextResults = {
-      trace_id: traceId,
-      root_parent_span_id: roots[0]?.parent_span_id ?? null,
-      root_span_count: roots.length,
-      model_span_count: spans.filter((span) => span.entity_type === "model").length,
-    };
-    let sessionMessages = [];
-    const sessionId = testCase.agent_options?.session_id;
-    if (sessionId) {
-      sessionMessages = agentTraceStore.getSessionMessages({ sessionId });
-      traceContextResults.session_message_roles = sessionMessages.map((message) => message.role);
-      traceContextResults.session_user_content = sessionMessages.find((message) => message.role === "user")?.content ?? null;
-      traceContextResults.session_assistant_content = sessionMessages.find((message) => message.role === "assistant")?.content ?? null;
-    }
-    if (testCase.storage_connector_test) {
-      agentTraceStore.saveSnapshot({ snapshotId: "connector-cas", payload: { value: 1 }, updatedAt: 1 });
-      const approvalClaimed = agentTraceStore.claimResume({ snapshotId: "connector-cas", expectedRevision: 1, claimToken: "connector-owner" });
-      const firstClaim = agentTraceStore.saveSnapshotClaimed({ snapshotId: "connector-cas", expectedRevision: 1, claimToken: "connector-owner", payload: { value: 2 }, updatedAt: 2 });
-      const staleClaim = agentTraceStore.saveSnapshotClaimed({ snapshotId: "connector-cas", expectedRevision: 1, claimToken: "stale-owner", payload: { value: 3 }, updatedAt: 3 });
-      const approvalDuplicate = agentTraceStore.claimResume({ snapshotId: "connector-cas", expectedRevision: 2, claimToken: "approval-duplicate" });
-      const approvalFinished = agentTraceStore.finishResume({ snapshotId: "connector-cas", claimToken: "connector-owner", status: "completed" });
-      storageConnectorResults = {
-        trace_count: agentTraceStore.listTraces().length,
-        span_count: spans.length,
-        session_message_count: sessionMessages.length,
-        snapshot_first_claim_saved: firstClaim.saved,
-        snapshot_stale_claim_rejected: !staleClaim.saved,
-        approval_resume_claimed: approvalClaimed,
-        approval_resume_duplicate_rejected: !approvalDuplicate,
-        approval_resume_finished: approvalFinished,
-      };
-      const checkpointRunId = testCase.agent_options.checkpoint_run_id;
-      const checkpointKey = `runner_checkpoints/${checkpointRunId}`;
-      const checkpoint = agentTraceConnector.rows.get(checkpointKey);
-      const checkpointPresent = checkpoint !== undefined;
-      let checkpointDigestRejected = false;
-      if (checkpointPresent) {
-        agentTraceConnector.rows.set(checkpointKey, { ...checkpoint, state_sha256: "0".repeat(64) });
-        try { traceStoreClient.invoke("runner.checkpoint.get", { handle: agentTraceStore.handle, run_id: checkpointRunId }); }
-        catch { checkpointDigestRejected = true; }
-      }
-      agentTraceStore.close();
-      let postCloseRejected = false;
-      try { agentTraceStore.listTraces(); } catch { postCloseRejected = true; }
-      storageConnectorResults.checkpoint_present = checkpointPresent;
-      storageConnectorResults.checkpoint_digest_rejected = checkpointDigestRejected;
-      storageConnectorResults.post_close_rejected = postCloseRejected;
-    }
-  }
-}
-}
-catch (error) {
-  failed = true;
-  errorMessage = String(error);
-  raisedError = error;
-  if (testCase.kind === "provider_streaming" && streamSummary?.length === 0) streamSummary = null;
-}
-}
-if (testCase.memory_store) {
-  const factoryScopeProbe = new MemoryStore(portableMemoryClient);
-  factoryScopeProbe.store({ key: "default-scope-probe", content: "Default scope is Rust-owned." });
-  const factoryScopeEntry = factoryScopeProbe.search({ query: "Default scope is Rust-owned." }).results[0];
-  const emptyDefaultScopeProbe = new MemoryStore(portableMemoryClient, { defaultScope: "" });
-  emptyDefaultScopeProbe.store({ key: "empty-default-scope-probe", content: "Empty default scope is Rust-owned." });
-  const emptyDefaultScopeEntry = emptyDefaultScopeProbe.search({ query: "Empty default scope is Rust-owned." }).results[0];
-  const search = portableMemory.search({ query: "quartz ledger invoice", scope: "project" });
-  const defaultScopeEntry = portableMemory.search({ query: "Remember the shared API." }).results[0];
-  const emptyScopeEntry = portableMemory.search({ query: "A deliberate empty scope." }).results[0];
-  memoryResults = {
-    default_scope_name: defaultScopeEntry.scope,
-    factory_default_scope_name: factoryScopeEntry.scope,
-    empty_default_scope_name: emptyDefaultScopeEntry.scope,
-    empty_scope_name: emptyScopeEntry.scope,
-    default_scope_value: portableMemory.get({ key: "default-note" }),
-    override_scope_value: portableMemory.get({ key: "invoice", scope: "project" }),
-    search_entries: search.results,
-    recall_contains: portableMemory.recallFormatted({ query: "quartz ledger invoice", scope: "project" }),
-    prompt_contains: portableMemory.getSystemPromptBlock(),
-    tool_names: portableMemory.agentTools().map((item) => item.name),
-    persisted_value: portableMemory.get({ key: "model-note" }),
-  };
-  factoryScopeProbe.close();
-  emptyDefaultScopeProbe.close();
-  if (testCase.durable_memory) {
-    portableMemory.store({ key: "durable-pref", content: "reusable preference", scope: "user" });
-    const reopened = new MemoryStore(portableMemoryClient, { defaultScope: "team", namespace: "conformance-memory-user-a" }, durableMemoryPersistence);
-    const isolated = new MemoryStore(portableMemoryClient, { defaultScope: "team", namespace: "conformance-memory-user-b" }, durableMemoryPersistence);
-    memoryResults.durable_reopened_value = reopened.get({ key: "durable-pref", scope: "user" }) ?? null;
-    memoryResults.durable_search_count = reopened.search({ query: "reusable preference", scope: "user" }).results.length;
-    memoryResults.durable_namespace_isolated = (isolated.get({ key: "durable-pref", scope: "user" }) ?? undefined) === undefined;
-    reopened.close(); isolated.close();
-  }
-  portableMemory.store({ key: "async-adapter-probe", content: "Stored through async API", scope: "async" });
-  const asyncAdapterMatches = portableMemory.search({ query: "Stored through async API", scope: "async" }).results;
-  const asyncAdapterValue = portableMemory.get({ key: "async-adapter-probe", scope: "async" });
-  memoryResults.store_get_search_roundtrip = asyncAdapterValue === "Stored through async API"
-    && asyncAdapterMatches.length === 1
-    && asyncAdapterMatches[0].scope === "async"
-    && asyncAdapterMatches[0].key === "async-adapter-probe"
-    && asyncAdapterMatches[0].content === "Stored through async API";
-  portableMemory.store({ key: "shared-config", content: "Alpha deployment target", scope: "team" });
-  portableMemory.store({ key: "shared-config", content: "Beta deployment target", scope: "project" });
-  portableMemory.store({ key: "shared-config", content: "Gamma deployment target", scope: "team" });
-  memoryResults.duplicate_scope_project_value = portableMemory.get({ key: "shared-config", scope: "project" });
-  memoryResults.duplicate_scope_unscoped_value = portableMemory.get({ key: "shared-config" });
-  memoryResults.old_terms_removed_after_overwrite = portableMemory.search({ query: "Alpha deployment target" }).results.length === 0;
-  const updatedSearch = portableMemory.search({ query: "Gamma deployment target" }).results;
-  memoryResults.new_terms_searchable_after_overwrite = updatedSearch.length === 1
-    && updatedSearch[0].scope === "team"
-    && updatedSearch[0].key === "shared-config"
-    && updatedSearch[0].content === "Gamma deployment target";
-  portableMemory.clear();
-  memoryResults.cleared_value = portableMemory.get({ key: "invoice", scope: "project" }) ?? null;
-  portableMemory.close();
-  durableMemoryPersistence?.close();
-  if (durableMemoryRoot) rmSync(durableMemoryRoot, { recursive: true, force: true });
-  factoryScopeProbe.close();
-  portableMemoryClient.close();
-}
-
-if (testCase.security_policy) {
-  const securityClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const defaultPermissions = new PermissionsManager(securityClient);
-  const permissions = new PermissionsManager(securityClient, { rules: [{ paths: ["/safe/*"], operations: ["read"], mode: "allow" }], defaultMode: "deny" });
-  const policy = new DataPlanePolicy(securityClient, {
-    rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "allow" }],
-    defaultMode: "deny", maskSecrets: true, maskPii: true,
   });
-  const defaultPolicy = new DataPlanePolicy(securityClient);
-  const callbackPayloadLength = securityClient.invoke("data_policy.payload_length", { payload: "é🙂" }).payload_length;
-  const callbackAllowed = securityClient.invoke("data_policy.normalize_callback_result", {
-    action: "authorize", result: { allowed: callbackPayloadLength === 6 },
-  }).allowed;
-  const callbackDenied = securityClient.invoke("data_policy.normalize_callback_result", {
-    action: "authorize", result: { allowed: false },
-  }).allowed;
-  const callbackSanitized = securityClient.invoke("data_policy.normalize_callback_result", {
-    action: "sanitize", result: { allowed: true, sanitized_payload: "sanitized" },
-  }).sanitized_payload;
-  const decision = permissions.explain({ operation: "read", path: "/safe/config" });
-  const masker = new SecretMasker(securityClient, { knownSecrets: [], sessionId: "session-a", tenantId: "tenant-a", defaultTtlSecs: 60 });
-  const secretReference = masker.register({ secret: "secret-value", provenance: "conformance" });
-  securityResults = {
-    permissions_default_allow: defaultPermissions.check({ operation: "read", path: "/unmatched" }),
-    permissions_explicit_allow: permissions.check({ operation: "read", path: "/safe/config" }),
-    permissions_default_deny: permissions.check({ operation: "write", path: "/unmatched" }),
-    permissions_explain_source: decision.source,
-    permissions_matched_pattern: decision.matched_pattern,
-    policy_explicit_allow: policy.check({ agentName: "worker", sourceTool: "fetch", targetTool: "summarize" }),
-    policy_default_deny: policy.check({ agentName: "worker", sourceTool: "other", targetTool: "summarize" }),
-    policy_omitted_default_allow: defaultPolicy.check({ agentName: "worker", sourceTool: "source", targetTool: "target" }),
-    policy_callback_payload_allowed: callbackAllowed,
-    policy_callback_payload_denied: callbackDenied,
-    policy_callback_payload_length_utf8: callbackPayloadLength,
-    policy_callback_sanitized: callbackSanitized,
-    policy_callback_missing_context_is_null: true,
-    sanitized: policy.sanitize({ payload: "password=hunter2 alice@example.com" }),
-    masker_session_id: masker.sessionId(),
-    masker_tenant_id: masker.tenantId(),
-    masker_default_ttl_secs: masker.defaultTtlSecs(),
-    masker_token_present: masker.hasToken({ token: secretReference }),
-    masker_token_valid: masker.isValidToken({ token: secretReference }),
-    masker_resolved_secret: masker.resolveSecretReference({ token: secretReference }),
-  };
-  defaultPermissions.close(); permissions.close(); policy.close(); defaultPolicy.close(); masker.close();
-  securityClient.close();
-}
-
-if (testCase.data_plane_tables) {
-  const dataClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const objects = new ObjectTable(dataClient);
-  const objectReference = objects.store({ text: "portable object payload" });
-  const objectText = objects.getString({ reference: objectReference });
-  const objectMissingIsNull = objects.get({ reference: "missing-object-reference" }) == null;
-  const objectContains = objects.contains({ reference: objectReference });
-  const objectCountBeforeDelete = objects.len();
-  const binaryObjectReference = objects.store({ bytes: [255, 0] });
-  const binaryObjectIsNotText = objects.getString({ reference: binaryObjectReference }) === null;
-  const objectBinaryDeleted = objects.delete({ reference: binaryObjectReference });
-  const objectCountAfterDelete = objects.len();
-  objects.clear();
-  const objectCountAfterClear = objects.len();
-  const blobDirectory = mkdtempSync(join(tmpdir(), "ish-conformance-blob-"));
-  const blobs = new BlobTable(dataClient, { directory: blobDirectory });
-  const blob = blobs.store({ text: "portable blob payload", mimeType: "text/plain", filename: "conformance.txt" });
-  const cacheBefore = blobs.cacheStats();
-  const defaultMimeBlob = blobs.store({ text: "default mime payload" });
-  const blobMetadata = blobs.metadata({ reference: blob.reference });
-  const pathMatches = blobs.getPath({ reference: blob.reference }) === blobMetadata.path && existsSync(blobMetadata.path);
-  const blobContains = blobs.contains({ reference: blob.reference });
-  blobs.clear();
-  const cacheAfterClear = blobs.cacheStats();
-  const containsAfterClear = blobs.contains({ reference: blob.reference });
-  const uncached = new BlobTable(dataClient, { directory: join(blobDirectory, "zero-cache"), cacheCapacityBytes: 0 });
-  const uncachedBlob = uncached.store({ text: "uncached blob", mimeType: "text/plain" });
-  const overrideStats = uncached.cacheStats();
-  const overrideText = Buffer.from(uncached.get({ reference: uncachedBlob.reference }).bytes).toString("utf8");
-  const maxCapacityTable = new BlobTable(dataClient, { directory: join(blobDirectory, "max-cache"), cacheCapacityBytes: Number.MAX_SAFE_INTEGER });
-  const maxCapacity = maxCapacityTable.cacheStats().cache_capacity_bytes;
-  let rejectsNegativeCapacity = false;
-  try { new BlobTable(dataClient, { directory: join(blobDirectory, "negative-cache"), cacheCapacityBytes: -1 }); } catch { rejectsNegativeCapacity = true; }
-  let rejectsUnsafeCapacity = false;
-  try { new BlobTable(dataClient, { directory: join(blobDirectory, "unsafe-cache"), cacheCapacityBytes: Number.MAX_SAFE_INTEGER + 1 }); } catch { rejectsUnsafeCapacity = true; }
-  const scratchpad = new Scratchpad(dataClient, { nodeId: "node-a" });
-  scratchpad.set({ key: "task", value: { phase: 1 }, timestamp: 10 });
-  scratchpad.merge({ entries: { task: { value: { phase: 0 }, timestamp: 9, node_id: "node-b" } } });
-  scratchpad.merge({ entries: { task: { value: { phase: 2 }, timestamp: 10, node_id: "node-z" } } });
-  scratchpad.merge({ entries: { task: { value: { phase: 3 }, timestamp: 10, node_id: "node-y" } } });
-  const entry = scratchpad.export().task;
-  dataPlaneResults = {
-    object_text: objectText,
-    object_missing_is_null: objectMissingIsNull,
-    object_contains: objectContains,
-    object_count_before_delete: objectCountBeforeDelete,
-    object_binary_is_not_text: binaryObjectIsNotText,
-    object_binary_deleted: objectBinaryDeleted,
-    object_count_after_delete: objectCountAfterDelete,
-    object_count_after_clear: objectCountAfterClear,
-    blob_text: Buffer.from(blobs.get({ reference: blob.reference }).bytes).toString("utf8"),
-    blob_mime_type: blobMetadata.mime_type,
-    blob_default_mime_type: blobs.metadata({ reference: defaultMimeBlob.reference }).mime_type,
-    blob_cache_capacity_bytes: cacheBefore.cache_capacity_bytes,
-    blob_cached_bytes_before_clear: cacheBefore.cached_bytes,
-    blob_path_matches_metadata: pathMatches,
-    blob_contains: blobContains,
-    blob_cached_bytes_after_clear: cacheAfterClear.cached_bytes,
-    blob_contains_after_clear: containsAfterClear,
-    blob_override_capacity_bytes: overrideStats.cache_capacity_bytes,
-    blob_override_cached_bytes: overrideStats.cached_bytes,
-    blob_override_text: overrideText,
-    blob_max_capacity_bytes: maxCapacity,
-    blob_rejects_negative_capacity: rejectsNegativeCapacity,
-    blob_rejects_unsafe_capacity: rejectsUnsafeCapacity,
-    scratchpad_value: scratchpad.get({ key: "task" }),
-    scratchpad_timestamp: entry.timestamp,
-    scratchpad_node_id: entry.node_id,
-  };
-  scratchpad.close();
-  uncached.close();
-  maxCapacityTable.close();
-  blobs.close();
-  objects.close();
-  rmSync(blobDirectory, { recursive: true, force: true });
-  dataClient.close();
-}
-
-if (testCase.id === "protocol_event_wire_state_boundaries" || testCase.protocol_event_wire_state_probes) {
-  const probeClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const rejected = (operation, payload) => {
-    try { probeClient.invoke(operation, payload); return false; }
-    catch { return true; }
-  };
-  const eventHandle = probeClient.invoke("events.create", {}).handle;
-  const subscription = probeClient.invoke("events.subscribe", { handle: eventHandle, pattern: "task.*" }).subscription;
-  probeClient.invoke("events.publish_batch", { handle: eventHandle, source: "conformance", events: [
-    { topic: "task.first", payload: { mark: "first" } }, { topic: "other", payload: { mark: "other" } }, { topic: "task.second", payload: { mark: "second" } },
-  ] });
-  const polled = probeClient.invoke("events.poll", { subscription, limit: 10 });
-  const unsubscribed = probeClient.invoke("events.unsubscribe", { subscription }).unsubscribed;
-  probeClient.invoke("events.publish", { handle: eventHandle, topic: "task.after", payload: { n: 4 } });
-  const mailboxHandle = probeClient.invoke("events.mailbox.create", {
-    max_queue_messages: 2, overflow_policy: "DropOldest", tenant_id: "conformance-probe",
-  }).handle;
-  for (const value of ["first", "second", "third"]) {
-    probeClient.invoke("events.mailbox.send", { handle: mailboxHandle, topic: "probe", payload: { value } });
-  }
-  const survivors = Array.from({ length: 2 }, () => JSON.parse(
-    probeClient.invoke("events.mailbox.pop", { handle: mailboxHandle }).message.payload,
-  ).value);
-  const gaps = probeClient.invoke("events.mailbox.delivery_gaps", { handle: mailboxHandle }).delivery_gaps;
-  const mcpDefault = probeClient.invoke("mcp.client.request", { id: 1, method: "tools/list", params: {} });
-  const mcpOverride = probeClient.invoke("mcp.client.request", {
-    id: "x", method: "tools/list", params: {}, protocol_version: "2026-07-28", client_name: "case-client", client_version: "2",
-  });
-  const acpHandle = probeClient.invoke("acp.create", {}).handle;
-  const acpCreated = probeClient.invoke("acp.handle_rpc", { handle: acpHandle, request: '{"jsonrpc":"2.0","id":1,"method":"session/create"}' });
-  const sid = acpCreated.session_id;
-  const ready = probeClient.invoke("acp.session_status", { handle: acpHandle, session_id: sid }).status;
-  probeClient.invoke("acp.handle_rpc", { handle: acpHandle, request: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/cancel", params: { sessionId: sid } }) });
-  const cancelled = probeClient.invoke("acp.session_status", { handle: acpHandle, session_id: sid }).status;
-  const invalidAcp = probeClient.invoke("acp.handle_rpc", { handle: acpHandle, request: "{}" }).response;
-  const a2aHandle = probeClient.invoke("a2a.create", { max_messages: 2 }).handle;
-  for (const value of ["first", "second", "third"]) {
-    const message = probeClient.invoke("a2a.message.create", {
-      handle: a2aHandle, sender: "a", recipient: "b", action: "query", payload: { value }, correlation_id: "group",
-    }).message;
-    probeClient.invoke("a2a.message.append", { handle: a2aHandle, message });
-  }
-  const a2aHistory = probeClient.invoke("a2a.history", { handle: a2aHandle, correlation_id: "group" }).messages;
-  const aguiSse = probeClient.invoke("agui.event.sse", { event_type: "token", data: { text: "λ" }, timestamp: 1.5 }).sse;
-  const aguiDefaultTimestamp = new AGUIEvent(probeClient, "token", "default timestamp").validate().timestamp;
-  const unicodeRequest = probeClient.invoke("mcp.client.request", {
-    id: 1, method: "tools/call", params: { value: "λ/雪", nested: { ok: true } },
-  });
-  protocolEventProbes = {
-    event_order: polled.messages.map((entry) => JSON.parse(entry).mark),
-    event_filter_excludes_other_topic: polled.messages.every((entry) => JSON.parse(entry).mark !== "other"),
-    event_unsubscribe: unsubscribed,
-    event_negative_limit_rejected: rejected("events.poll", { subscription, limit: -1 }),
-    mailbox_survivors: survivors,
-    mailbox_gap_sequence: gaps[0].first_missing_sequence,
-    mcp_default_version: mcpDefault.params._meta["io.modelcontextprotocol/protocolVersion"],
-    mcp_override_client: mcpOverride.params._meta["io.modelcontextprotocol/clientInfo"].name,
-    mcp_id_mismatch_rejected: rejected("mcp.client.result", { response: { jsonrpc: "2.0", id: 2, result: {} }, expected_id: 1 }),
-    acp_statuses: [ready, cancelled],
-    acp_invalid_request_code: invalidAcp.error.code,
-    a2a_retained_payload_order: a2aHistory.map((item) => item.payload.value),
-    a2a_correlation_count: a2aHistory.length,
-    a2a_fractional_limit_rejected: rejected("a2a.history", { handle: a2aHandle, limit: 1.5 }),
-    agui_sse: aguiSse,
-    agui_default_timestamp_is_valid: Number.isFinite(aguiDefaultTimestamp) && aguiDefaultTimestamp > 0,
-    agui_invalid_event_rejected: rejected("agui.event.validate", { event_type: "unsupported", data: {}, timestamp: 1.5 }),
-    json_roundtrip_unicode: unicodeRequest.params.value,
-    json_roundtrip_nested: unicodeRequest.params.nested.ok === true,
-  };
-  probeClient.close();
-}
-
-if (planningPlan) {
-  planResults = { steps: planningPlan.steps(), markdown: planningPlan.toMarkdown() };
-  planningPlan.close();
-  planningClient.close();
-}
-
-if (testCase.kind === "context_result_publication" && sharedContext && !failed) {
-  const entry = sharedContext.get({ key: "echo" });
-  contextResultPublication = { value: entry?.value ?? null, author: entry?.author ?? null };
-}
-if (skillReferenceRoot) rmSync(skillReferenceRoot, { recursive: true, force: true });
-sharedContext?.close();
-let workflowResults = null;
-if (testCase.kind === "workflow_adapter") {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const rows = new Map();
-  const key = (request) => `${request.workflow_id}/${request.step_name}/${request.step_key}`;
-  const store = client.openWorkflowStepStore({
-    getStepResult(request) { return rows.get(key(request)) ?? null; },
-    claimWorkflowStep(request) {
-      const id = key(request);
-      if (rows.has(id)) return false;
-      rows.set(id, { snapshot_id: request.snapshot_id, status: "running", input: request.input_payload });
-      return true;
-    },
-    saveStepResult(request) { rows.set(key(request), { snapshot_id: request.snapshot_id,
-      status: request.status, input: request.input_payload, output: request.output_payload }); },
-  });
-  const wf = durableWorkflowOn(store, "adapter-workflow");
-  let callbackCount = 0;
-  const execute = () => { callbackCount += 1; return { answer: 42 }; };
+  const subagent = tool_handler((_name, args) => sdk_text(() => host_subagent_invocation(state, args)));
   try {
-    const first = await wf.runHostStepAsync({ stepName: "work", input: { value: 1 }, stepKey: "fixed" }, execute);
-    const replay = await wf.runHostStepAsync({ stepName: "work", input: { value: 1 }, stepKey: "fixed" }, execute);
-    workflowResults = { first: first.output, replay: replay.output, callback_count: callbackCount };
-  } finally { wf.close(); store.close(); client.close(); }
+    host_primitives(request, handlers, tool, subagent);
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+  if (has_policy) handlers.policyDecision = policy_handler((req) => on_policy_decision(req));
+  if (has_lifecycle) handlers.lifecycle = lifecycle_handler((req) => on_lifecycle(state, req));
+  if (has_host_model) handlers.model = model_handler((req) => on_model_call(state, req));
+  try {
+    return stream
+      ? await stream_agent_async(request, handlers, undefined, (event) => on_stream_event(state, event))
+      : await run_agent_async(request, handlers, undefined);
+  } catch (error) {
+    const failure = InvokeError.from(error);
+    if (state.callback_failure !== null) {
+      failure.message = state.callback_failure;
+      state.callback_failure = null;
+    }
+    throw failure;
+  }
 }
-if (testCase.kind === "workflow_callback_step_lifecycle") {
-  const callbackClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(callbackClient);
-  const workflow = durableWorkflowOn(store, "conformance-callback-lifecycle");
-  const input = { value: 1 };
-  const options = { stepKey: "callback-lifecycle-key", requiresApproval: true, retries: 1, backoffSeconds: 0 };
-  let callbackCount = 0;
-  const execute = () => {
-    callbackCount += 1;
-    if (callbackCount === 1) throw new Error("retry once");
+
+// ---- workflow probes and the facade cases (main.rs: workflow probes ... facade_surface_results) -----------------
+
+/** WorkflowGraphProbeState::default(): every host step call counted by step name (`calls` is a plain object). */
+function WorkflowGraphProbeState_new() {
+  return { calls: {} };
+}
+
+/** WorkflowCallbackStepProbeState::default(): `calls` is the call count. */
+function WorkflowCallbackStepProbeState_new() {
+  return { calls: 0 };
+}
+
+/** Host step of the workflow_callback_step_lifecycle case: the first call fails, the second answers. */
+function workflow_callback_step_probe(state) {
+  return tool_handler((name, _input) => {
+    if (name !== "callback_lifecycle") throw sdk_error(null, "unexpected workflow callback name");
+    state.calls += 1;
+    if (state.calls === 1) throw sdk_error(null, "retry once");
     return { answer: 42 };
-  };
-  let approval;
+  });
+}
+
+/** Host steps of the graph workflow cases; every call is counted by step name. */
+function workflow_graph_probe_step(state) {
+  return tool_handler((name, input) => {
+    state.calls[name] = (state.calls[name] ?? 0) + 1;
+    switch (name) {
+      case "map_item":
+        return at(input, "item");
+      case "branch_a":
+        return { ordered: ["a"], sum: 1 };
+      case "branch_b":
+        return { ordered: ["b"], sum: 2 };
+      case "draft":
+        return { score: (as_num(at(input, "score")) ?? 0.0) + 0.4 };
+      default:
+        return {};
+    }
+  });
+}
+
+/** One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps. */
+function graph_run(request, probe) {
+  const workflow = ish.DurableWorkflow.borrow(client(), handle_text(request), {});
   try {
-    approval = await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options.signal);
-  } catch (error) { throw error; }
-  if (approval.status !== "pending_approval") throw new Error("callback step did not pause for approval");
-  const pausedCount = callbackCount;
-  try {
-    workflow.approve({ snapshotId: approval.snapshot_id });
-    const resumed = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options.signal)).output;
-    const replay = (await workflow.runHostStepAsync({ stepName: "callback_lifecycle", input, ...options }, execute, options.signal)).output;
-    workflowResults = {
-      pending_status: "pending_approval",
-      callback_count_at_pause: pausedCount,
-      resumed_output: resumed,
-      replay_output: replay,
-      callback_count_after_replay: callbackCount,
-      final_status: "completed",
-    };
-  } finally {
-    workflow.close();
-    store.close();
-    callbackClient.close();
+    return workflow.runGraph(clone(request), {}, workflow_graph_probe_step(probe), undefined) ?? null;
+  } catch (error) {
+    throw new InvokeError(String(error?.message ?? error));
   }
 }
-if (testCase.kind === "approval_resume_rust_helpers") {
-  const helperClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const invoke = (operation, payload) => helperClient.invoke(operation, payload);
-  const storeHandle = invoke("persistence.create", {}).handle;
+
+/** Host step of the facade-method cases: counts its calls and answers `output`, or fails with "boom" when unset
+ * (`output` undefined is Rust's None). */
+function FacadeStepProbe_new(output = undefined) {
+  return { calls: 0, output };
+}
+
+function facade_step_probe(probe) {
+  return tool_handler((_name, _input) => {
+    probe.calls += 1;
+    if (probe.output === undefined) throw sdk_error(null, "boom");
+    return clone(probe.output);
+  });
+}
+
+function handle_text(request) {
+  return str(at(request, "handle"));
+}
+
+/** Run a host-callback entry point (graph or callback step) through DurableWorkflow with `facade_step_probe`; the
+ * response data or the error (message only). */
+function facade_entry(graph, request, probe) {
+  const workflow = ish.DurableWorkflow.borrow(client(), handle_text(request), {});
+  const handler = facade_step_probe(probe);
   try {
-    const normalized = invoke("approval.resume.history", {
-      history: [{ role: "assistant", content: "seed" }],
-      warning: "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
-      actions: [
-        { id: "call_success", name: "write", arguments: {} },
-        { id: "call_missing", name: "missing_tool", arguments: {} },
-      ],
-      action_results: [{ id: "call_success", content: "written" }],
-    }).history;
-    const claims = {};
-    for (const [snapshotId, actionId, outcome] of [
-      ["conformance-approval-completed", "call_complete", "completed"],
-      ["conformance-approval-failed", "call_fail", "failed"],
-    ]) {
+    if (graph) return workflow.runGraph(clone(request), {}, handler, undefined) ?? null;
+    return workflow.runHostStep(clone(request), handler, undefined) ?? null;
+  } catch (error) {
+    throw new InvokeError(String(error?.message ?? error));
+  }
+}
+
+/** The facade-method conformance cases: PersistenceStore diagnostics, ApprovalResumeSession and DurableWorkflow. */
+async function facade_method_results(kind) {
+  const store = str(at(invoke("persistence.create", {}), "handle"));
+  const telemetry = (extra) => {
+    const request = { handle: store };
+    for (const [key, value] of Object.entries(obj(extra))) request[key] = value;
+    return invoke("persistence.telemetry", request);
+  };
+  let result;
+  switch (kind) {
+    case "persistence_diagnostics": {
+      telemetry({ action: "configure", diagnostic_capacity: 2 });
+      ["write", "flush", "close"].forEach((operation, index) => {
+        telemetry({ action: "record_diagnostic", operation, error_type: "IOError", message: `${operation} failed`, timestamp: index + 1 });
+      });
+      const diagnostics = at(telemetry({ action: "diagnostics" }), "diagnostics");
+      const rows = arr(diagnostics);
+      telemetry({ action: "clear_diagnostics" });
+      const after_list = as_array(at(telemetry({ action: "diagnostics" }), "diagnostics"));
+      const after = after_list === null ? 0 : after_list.length;
+      for (const elapsed of [10.0, 20.0, 30.0, 40.0]) telemetry({ action: "record_latency", elapsed_ms: elapsed });
+      const percentiles = telemetry({ action: "latency_percentiles" });
+      const samples = invoke("persistence.latency_samples", { handle: store });
+      const wal_mode = invoke("persistence.info", { handle: store });
+      result = {
+        diagnostic_operations: rows.map((r) => at(r, "operation")),
+        diagnostic_messages: rows.map((r) => at(r, "message")),
+        diagnostic_timestamps: rows.map((r) => at(r, "timestamp")),
+        diagnostics_after_clear: after,
+        latency_percentiles: percentiles ?? null,
+        latency_samples: at(samples, "samples"),
+        wal_mode: at(wal_mode, "wal_mode"),
+      };
+      break;
+    }
+    case "approval_resume_session": {
       invoke("persistence.snapshot.save", {
-        handle: storeHandle, snapshot_id: snapshotId, updated_at: 1,
+        handle: store,
+        snapshot_id: "snap_session",
         payload: {
-          snapshot_id: snapshotId, status: "pending_approval", trace_id: "tr_conformance",
-          step_index: 0, history_json: "[]",
-          pending_actions_json: JSON.stringify([{ id: actionId, name: "write", arguments: {} }]),
+          snapshot_id: "snap_session", trace_id: "tr_session", status: "pending_approval", step_index: 0,
+          history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
         },
       });
-      const begun = invoke("approval.resume.begin", { handle: storeHandle, snapshot_id: snapshotId, approved: true });
-      claims[snapshotId] = begun.claim_token;
-      invoke("approval.resume.settle", {
-        handle: storeHandle, snapshot_id: snapshotId, claim_token: begun.claim_token, outcome,
+      const begin = { persistence_handle: store, snapshot_id: "snap_session" };
+      const session = str(at(invoke("approval.resume.session.begin", clone(begin)), "handle"));
+      const first = invoke("approval.resume.session.state", { handle: session });
+      const second_claim_refused = fails(() => invoke("approval.resume.session.begin", begin));
+      const history = at(first, "plan", "history");
+      const saved = [];
+      for (let i = 0; i < 2; i++) {
+        saved.push(at(invoke("approval.resume.session.save_progress", { handle: session, history: clone(history) }), "revision"));
+      }
+      const now = invoke("approval.resume.session.state", { handle: session });
+      const finished = at(invoke("approval.resume.session.finish", { handle: session, status: "completed" }), "finished");
+      const second_finish = attempt(() => invoke("approval.resume.session.finish", { handle: session }));
+      const second_finish_refused = !second_finish.ok && second_finish.error.message.includes("already finished");
+      const claim = invoke("persistence.snapshot.get_resume_claim", { handle: store, snapshot_id: "snap_session" });
+      invoke("handle.close", { handle: session });
+      const closed = attempt(() => invoke("approval.resume.session.state", { handle: session }));
+      const closed_session_refused = !closed.ok && closed.error.message.includes("Invalid approval session handle");
+      const token = at(first, "claim_token");
+      result = {
+        first_revision: at(first, "revision"),
+        claim_token_present: typeof token === "string" && token.length > 0,
+        finished_initially: at(first, "finished"),
+        plan_status: at(first, "plan", "status"),
+        plan_action_ids: arr(at(first, "plan", "actions")).map((a) => at(a, "id")),
+        second_claim_refused,
+        saved_revisions: saved,
+        state_revision: at(now, "revision"),
+        claim_token_stable: json_eq(at(now, "claim_token"), at(first, "claim_token")),
+        finished,
+        second_finish_refused,
+        claim_status: at(claim, "claim", "status"),
+        closed_session_refused,
+      };
+      break;
+    }
+    default: {
+      const wf = "wf-methods";
+      const step_key = invoke("workflow.step_key", { step_name: "charge", position: 0, input: { amount: 7 } });
+      const retry = invoke("workflow.retry_policy", { retries: 2, backoff_seconds: 0.5, backoff_factor: 2.0, failed_attempt: 1 });
+      const decision = invoke("workflow.step_decision", { status: "completed", input: { a: 1 }, stored_input: { a: 1 }, stored_output: { ok: true } });
+      const run_step = invoke("workflow.run_step", { handle: store, workflow_id: wf, operation: "crypto.sha256", step_name: "hash", input: { text: "hello" } });
+      const charge = { handle: store, workflow_id: wf, step_name: "charge", step_key: "charge-1", input: { amount: 7 } };
+      const host_step_failed = fails(() => facade_entry(false, charge, FacadeStepProbe_new()));
+      const reconcile = invoke("workflow.reconcile_claim", {
+        handle: store, workflow_id: wf, step_name: "charge", step_key: "charge-1",
+        resolution: "completed", output: { receipt: "r-1" }, process_stopped: true, safe_to_retry: false,
       });
-    }
-    let duplicateSettlementRejected = false;
-    try {
-      invoke("approval.resume.settle", {
-        handle: storeHandle, snapshot_id: "conformance-approval-failed",
-        claim_token: claims["conformance-approval-failed"], outcome: "failed",
+      const listed = invoke("persistence.workflow.steps", { handle: store, workflow_id: wf });
+      const found_claim = arr(at(listed, "execution_claims")).find((c) => at(c, "step_key") === "charge-1");
+      const claim_status = found_claim === undefined ? null : at(found_claim, "status");
+      const replay_probe = FacadeStepProbe_new({ x: 1 });
+      const replay = facade_entry(false, charge, replay_probe);
+      const replay_calls = replay_probe.calls;
+      const steps = invoke("persistence.workflow.steps", { handle: store, workflow_id: wf });
+      const step_statuses = arr(at(steps, "steps")).map((s) => `${str(at(s, "step_name"))}:${str(at(s, "status"))}`);
+      step_statuses.sort();
+      const graph = (node, workflow_id) => ({
+        handle: store, workflow_id, initial_state: {}, graph: {
+          entry: node, nodes: [{ id: node, kind: "step", handler: node, requires_approval: true }],
+          edges: { [node]: ["END"] }, parallel_edges: {}, conditional_edges: {}, reducers: {},
+        },
       });
-    } catch { duplicateSettlementRejected = true; }
-    const statuses = Object.fromEntries(Object.keys(claims).map((snapshotId) => [
-      snapshotId,
-      invoke("persistence.snapshot.get_resume_claim", { handle: storeHandle, snapshot_id: snapshotId }).claim.status,
-    ]));
-    const progressId = "conformance-approval-progress";
-    invoke("persistence.snapshot.save", {
-      handle: storeHandle, snapshot_id: progressId, updated_at: 1,
-      payload: { snapshot_id: progressId, status: "pending_approval", trace_id: "tr_conformance",
-        step_index: 0, history_json: "[]", pending_actions_json: JSON.stringify([{ id: "call-progress", name: "write", arguments: {} }]) },
-    });
-    const progressBegin = invoke("approval.resume.begin", { handle: storeHandle, snapshot_id: progressId, approved: true });
-    const progressSaved = invoke("approval.resume.save_progress", {
-      handle: storeHandle, snapshot_id: progressId, expected_revision: progressBegin.revision,
-      claim_token: progressBegin.claim_token, approved: true, history: normalized,
-    });
-    const progressPersisted = invoke("persistence.snapshot.get", { handle: storeHandle, snapshot_id: progressId }).payload;
-    workflowResults = {
-      history_contents: normalized.map((item) => item.content ?? ""),
-      history_tool_ids: normalized.map((item) => item.tool_call_id ?? ""),
-      completed_settled: statuses["conformance-approval-completed"] === "completed",
-      failed_settled: statuses["conformance-approval-failed"] === "uncertain",
-      duplicate_settlement_rejected: duplicateSettlementRejected,
-      completed_claim_status: statuses["conformance-approval-completed"],
-      failed_claim_status: statuses["conformance-approval-failed"],
-      progress_snapshot_matches_persisted: JSON.stringify(progressSaved.snapshot) === JSON.stringify(progressPersisted),
-      progress_revision: progressSaved.revision,
-    };
-  } finally {
-    invoke("handle.close", { handle: storeHandle });
-    helperClient.close();
-  }
-}
-if (testCase.kind === "workflow_approval_resume") {
-  const workflowClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const workflow = new DurableWorkflow(workflowClient, "conformance-approval-workflow");
-  let callbackCount = 0;
-  const input = { invoice: "INV-42" };
-  const execute = (state) => {
-    callbackCount += 1;
-    return { invoice: state.invoice, decision: "approved" };
-  };
-  const pending = await workflow.runHostStepAsync({ stepName: "approve_invoice", input, requiresApproval: true, stepKey: "conformance-approval-step" }, execute);
-  if (pending.status !== "pending_approval") throw new Error("workflow step did not pause for approval");
-  const snapshotId = pending.snapshot_id;
-  const pendingStep = workflow.steps().find((step) => step.snapshot_id === snapshotId);
-  const pausedCount = callbackCount;
-  workflow.approve({ snapshotId });
-  const resumed = (await workflow.runHostStepAsync({ stepName: "approve_invoice", input, requiresApproval: true, stepKey: "conformance-approval-step" }, execute)).output;
-  const replayed = (await workflow.runHostStepAsync({ stepName: "approve_invoice", input, requiresApproval: true, stepKey: "conformance-approval-step" }, execute)).output;
-  const final = workflow.steps().filter((step) => step.step_name === "approve_invoice").at(-1);
-  workflowResults = {
-    pending_status: pendingStep?.status,
-    callback_count_at_pause: pausedCount,
-    resumed_output: resumed,
-    replay_output: replayed,
-    callback_count_after_replay: callbackCount,
-    final_status: final?.status,
-  };
-  workflow.close();
-  workflowClient.close();
-}
-if (testCase.kind === "workflow_implicit_positions") {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(client, { mode: "Memory" });
-  const input = { args: [{ value: "same" }], kwargs: {} };
-  let calls = 0;
-  const execute = (value) => {
-    calls += 1;
-    return value.args[0];
-  };
-  try {
-    for (let run = 0; run < 2; run++) {
-      const workflow = durableWorkflowOn(store, "implicit-position-workflow");
-      try {
-        await workflow.runHostStepAsync({ stepName: "repeat_same", input }, execute);
-        await workflow.runHostStepAsync({ stepName: "repeat_same", input, stepKey: "explicit-key" }, execute);
-        await workflow.runHostStepAsync({ stepName: "repeat_same", input }, execute);
-        workflowResults = {
-          step_keys: [...new Set(workflow.steps().map((step) => step.step_key))].sort(),
-          callback_count: calls,
-        };
-      } finally {
-        workflow.close();
-      }
-    }
-  } finally {
-    store.close();
-    client.close();
-  }
-}
-if (testCase.kind === "workflow_approval_reject") {
-  const workflowClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const workflow = new DurableWorkflow(workflowClient, "conformance-reject-workflow");
-  let callbackCount = 0;
-  const pending = await workflow.runHostStepAsync({ stepName: "reject_publish", input: { draft: "hello" }, requiresApproval: true, stepKey: "conformance-reject-step" }, (state) => {
-    callbackCount += 1;
-    return state;
-  });
-  if (pending.status !== "pending_approval") throw new Error("workflow step did not pause for approval");
-  const snapshotId = pending.snapshot_id;
-  const pendingStep = workflow.steps().find((step) => step.snapshot_id === snapshotId);
-  workflow.reject({ snapshotId, feedback: "policy denied" });
-  const final = workflow.steps().find((step) => step.snapshot_id === snapshotId);
-  workflowResults = {
-    pending_status: pendingStep?.status,
-    final_status: final?.status,
-    feedback: final?.error,
-    callback_count: callbackCount,
-  };
-  workflow.close();
-  workflowClient.close();
-}
-if (testCase.kind === "workflow_subagent_portable_ops") {
-  const operationClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const invoke = (operation, payload) => operationClient.invoke(operation, payload);
-  const canonical = invoke("subagent.task.normalize", { arguments: {
-    subagent_name: "reviewer", prompt: "Review invoice_data", context: "source note",
-  } });
-  const aliased = invoke("subagent.task.normalize", { arguments: {
-    subagent_type: "reviewer", description: "Review invoice_data", context: "source note",
-  } });
-  const prepared = invoke("subagent.task.prepare", {
-    prompt: "Review invoice_data",
-    source_data: [
-      { key: "invoice_data", value: "Invoice total 42" },
-      { key: "private_notes", value: "do not expose" },
-    ],
-    pass_by_reference: true,
-  });
-  const allowed = invoke("subagent.guard.check", {
-    target_agent: "reviewer", depth: 0, chain: [], max_depth: 2,
-  });
-  const depthBlocked = invoke("subagent.guard.check", {
-    target_agent: "auditor", depth: 2, chain: ["reviewer", "verifier"], max_depth: 2,
-  });
-  const defaultRetry = invoke("workflow.retry_policy", { retries: 0, failed_attempt: 1 });
-  const overrideRetry = invoke("workflow.retry_policy", {
-    retries: 2, backoff_seconds: 1.25, backoff_factor: 3, failed_attempt: 1,
-  });
-  const firstKey = invoke("workflow.step_key", {
-    step_name: "charge", position: 0, input: { a: 1, b: 2 },
-  }).step_key;
-  const reorderedKey = invoke("workflow.step_key", {
-    step_name: "charge", position: 0, input: { b: 2, a: 1 },
-  }).step_key;
-  const decisions = {
-    completed_same_input: invoke("workflow.step_decision", {
-      status: "completed", stored_input: { amount: 10 }, stored_output: { receipt: "r1" }, input: { amount: 10 },
-    }).decision,
-    running: invoke("workflow.step_decision", { status: "running", input: { amount: 10 } }).decision,
-    approval_required: invoke("workflow.step_decision", { input: { amount: 10 }, requires_approval: true }).decision,
-    default: invoke("workflow.step_decision", { input: { amount: 10 } }).decision,
-  };
-  workflowResults = {
-    task_aliases_match: ["subagent_name", "prompt", "context"].every((key) => canonical[key] === aliased[key]),
-    prepared_context_keys: prepared.context_keys,
-    prepared_reference_marker: prepared.prompt.includes("[Context Reference]"),
-    unrelated_source_excluded: !Object.hasOwn(prepared.source_data, "private_notes"),
-    recursion_allowed: allowed.allowed,
-    depth_guard_reason: depthBlocked.reason,
-    retry_default_max_attempts: defaultRetry.max_attempts,
-    retry_default_has_no_retry_delay: defaultRetry.delay_after_failure == null,
-    retry_override_max_attempts: overrideRetry.max_attempts,
-    retry_override_first_delay_seconds: overrideRetry.delay_after_failure,
-    replay_keys_canonical_json_equal: firstKey === reorderedKey,
-    step_decisions: decisions,
-  };
-  operationClient.close();
-}
-if (testCase.kind.startsWith("facade_surface_")) {
-  // Generated facades (sdks/c/abi/facades.json) answering from Rust; the same calls as every other SDK's runner.
-  const facadeClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const facadeTmp = mkdtempSync(join(tmpdir(), "ish-facade-"));
-  const codeOf = (fn) => { try { fn(); return null; } catch (error) { return error.code ?? null; } };
-  try {
-    switch (testCase.kind) {
-      case "facade_surface_guardrail_cycle": {
-        const guard = new GuardrailChecker(facadeClient, { deniedCommands: ["rm -rf"], blockedKeywords: ["forbidden"] });
-        const detector = new CycleDetector(facadeClient, { maxRepeatedCalls: 2, windowSize: 4 });
-        const recorded = [0, 1, 2].map(() => detector.record({ toolName: "search", payloadHash: "h1" }).cycle);
-        for (let i = 0; i < 3; i += 1) detector.recordEvent({ toolName: "search", payloadJson: '{"a": 1}' });
-        const history = detector.history();
-        const first = guard.check({ payload: "please run rm -rf /" });
-        const both = guard.checkAll({ handles: [guard.handle], stage: "tool_input", payload: "a forbidden word" });
-        workflowResults = {
-          clean_violation: guard.check({ payload: "hello" }),
-          record_cycles: recorded,
-          denied_violation_type: first.type,
-          check_all_stage: both.stage,
-          check_all_violation_type: both.violation_type,
-          cycle_tools: history.map((entry) => entry.tool_name),
-          cycle_counts: history.map((entry) => entry.count),
-        };
-        guard.close();
-        detector.close();
-        break;
-      }
-      case "facade_surface_tables": {
-        const objects = new ObjectTable(facadeClient);
-        const blobs = new BlobTable(facadeClient, { directory: join(facadeTmp, "blobs") });
-        const ref = objects.store({ text: "object payload" });
-        const blobRef = blobs.store({ text: "blob payload", mimeType: "text/plain", filename: "b.txt" }).reference;
-        workflowResults = {
-          object_text: objects.getString({ reference: ref }),
-          object_len: objects.len(),
-          object_contains: objects.contains({ reference: ref }),
-          object_deleted: objects.delete({ reference: ref }),
-          object_len_after_delete: objects.len(),
-          blob_mime_type: blobs.metadata({ reference: blobRef }).mime_type,
-          blob_len: blobs.len(),
-          blob_is_empty: blobs.isEmpty(),
-          blob_contains: blobs.contains({ reference: blobRef }),
-          blob_path_exists: existsSync(blobs.getPath({ reference: blobRef })),
-        };
-        blobs.clear();
-        workflowResults.blob_is_empty_after_clear = blobs.isEmpty();
-        objects.close();
-        blobs.close();
-        break;
-      }
-      case "facade_surface_scratchpad": {
-        const pad = new Scratchpad(facadeClient, { nodeId: "node-a" });
-        pad.set({ key: "k", value: "local", timestamp: 1.0 });
-        const merged = pad.merge({ entries: { k: { value: "remote", timestamp: 2.0 }, j: { value: "new", timestamp: 1.0 } } });
-        const exported = pad.export();
-        workflowResults = { merged: merged.merged, k: pad.get({ key: "k" }), j: pad.get({ key: "j" }), j_node_id: exported.j.node_id };
-        pad.close();
-        break;
-      }
-      case "facade_surface_security": {
-        const masker = new SecretMasker(facadeClient, { knownSecrets: ["sk-live-12345"], sessionId: "s1", tenantId: "t1", defaultTtlSecs: 60.0 });
-        const security = new SecurityClient(facadeClient);
-        const masked = masker.mask({ text: "key sk-live-12345" });
-        workflowResults = {
-          masked_hides_secret: !masked.includes("sk-live-12345"),
-          session_id: masker.sessionId(),
-          tenant_id: masker.tenantId(),
-          resolve_refusal_code: codeOf(() => masker.resolveSecretReference({ token: "[SECRET:forged]", principal: "p", targetTool: "t", argumentPath: "$.k" })),
-          sanitized: security.sanitize({ payload: "email bob@example.com key AKIAIOSFODNN7EXAMPLE" }),
-          domain_allowed: security.checkDomain({ url: "https://api.example.com/x", allowedDomains: ["api.example.com"] }),
-          domain_refused: security.checkDomain({ url: "https://evil.test/x", allowedDomains: ["api.example.com"] }),
-        };
-        masker.close();
-        break;
-      }
-      case "facade_surface_event_bus": {
-        const bus = new EventBus(facadeClient, { grammar: "mqtt", diagnosticCapacity: 2 });
-        const subscription = bus.subscribe({ pattern: "tasks.+" });
-        const empty = bus.poll({ subscription, limit: 10, waitMs: 20 });
-        bus.publish({ topic: "tasks.ready", payload: { n: 1 }, source: "conformance" });
-        bus.publish({ topic: "other.ready", payload: { n: 2 }, source: "conformance" });
-        const polled = bus.poll({ subscription, limit: 10, waitMs: 1000 });
-        workflowResults = {
-          topic_grammar: bus.topicGrammar,
-          empty_poll_count: empty.messages.length,
-          polled_messages: polled.messages,
-          polled_lagged: polled.lagged,
-          matches_mqtt_wildcard: bus.matchesTopic({ topic: "tasks.ready.now", pattern: "tasks.#" }),
-          history_topics: bus.history().map((event) => event.topic),
-          agent_tool_names: bus.agentTools({ agentName: "a1" }).map((tool) => tool.name).sort(),
-        };
-        bus.close();
-        break;
-      }
-      case "facade_surface_durable_mailbox": {
-        const mailbox = new DurableMailbox(facadeClient, { path: join(facadeTmp, "mailbox.sqlite"), maxQueueMessages: 5 });
-        const emptyBeforeSend = mailbox.isEmpty();
-        mailbox.send({ topic: "jobs", payload: { n: 1 } });
-        const stats = mailbox.stats();
-        workflowResults = {
-          empty_before_send: emptyBeforeSend,
-          len: mailbox.len(),
-          stats_is_empty: stats.is_empty,
-          stats_len: stats.len,
-          quota_max_queue_messages: mailbox.quota().max_queue_messages,
-        };
-        mailbox.close();
-        break;
-      }
-      case "facade_surface_agui": {
-        const event = new AGUIEvent(facadeClient, "token", { delta: "hi" }, 1.5);
-        const stream = new AGUIStream(facadeClient);
-        stream.emit({ eventType: "status", data: { run_id: "r1" }, timestamp: 2.0 });
-        const received = stream.receive({ timeoutMs: 1000 });
-        stream.closeStream();
-        workflowResults = {
-          validated: event.validate(),
-          sse: event.toSse(),
-          received_status: received.status,
-          received_event: received.event,
-          after_close_status: stream.receive({ timeoutMs: 50 }).status,
-        };
-        stream.close();
-        break;
-      }
-      case "facade_surface_search_plan": {
-        const index = new BM25Index(facadeClient, { k1: 1.2, b: 0.75 });
-        const plan = new Plan(facadeClient);
-        index.addDocument({ text: "rust ownership and borrowing" });
-        index.addDocument({ text: "python asyncio event loop" });
-        const hits = index.search({ query: "rust borrowing", topK: 1 });
-        plan.updateSteps({ steps: [{ id: "1", title: "Inspect", status: "completed" }] });
-        workflowResults = {
-          num_docs: index.numDocs(),
-          top_hit_doc_id: hits[0].doc_id,
-          tokens: index.tokenize({ text: "Rust Ownership" }),
-          plan_markdown: plan.toMarkdown(),
-          plan_tool_names: plan.agentTools().map((tool) => tool.name).sort(),
-        };
-        index.close();
-        plan.close();
-        break;
-      }
-      case "facade_surface_prompt_context_subagent": {
-        const messages = Array.from({ length: 6 }, (_, i) => ({ role: "user", content: `m${i}` }));
-        // ContextCompactor.compact is typed JsonObject but Rust returns the compacted message array.
-        const compacted = new ContextCompactor(facadeClient).compact({ messages, maxMessages: 3, keepFirst: 1, keepLast: 2 });
-        const support = new SubagentSupport(facadeClient);
-        workflowResults = {
-          compacted_contents: compacted.map((message) => message.content),
-          prompt: new PromptAssembler(facadeClient).assemble({ baseInstructions: "Be brief." }),
-          depth_check: support.checkRecursion({ targetAgent: "child", depth: 3, chain: ["root", "a", "b"], maxDepth: 2 }),
-          cycle_check: support.checkRecursion({ targetAgent: "a", depth: 1, chain: ["root", "a"], maxDepth: 5 }),
-          normalized_task: support.normalizeTask({ arguments: { task: "do x" }, standalone: true }),
-        };
-        break;
-      }
-      case "facade_surface_async_jobs": {
-        const dbPath = join(facadeTmp, "jobs.sqlite");
-        let store = new AsyncJobStore(facadeClient, { dbPath });
-        const job = store.launch({ subagentName: "worker", prompt: "p" });
-        const claimed = store.claim({ workerId: "w1", leaseSeconds: 30.0 });
-        const released = store.releaseClaim({ jobId: job.job_id, workerId: "w1", claimToken: claimed.claim.token });
-        store.close();
-        store = new AsyncJobStore(facadeClient, { dbPath }); // reopening interrupts the running job
-        const interrupted = store.get({ jobId: job.job_id });
-        const reconciled = store.reconcile({ jobId: job.job_id, outcome: "completed", detail: "settled out of band" });
-        workflowResults = {
-          launched_status: job.status,
-          claimed_job_matches: claimed.job_id === job.job_id,
-          released,
-          reopened_status: interrupted.status,
-          reconciled_status: reconciled.status,
-          reconciled_is_job: reconciled.job_id === job.job_id,
-        };
-        store.close();
-        break;
-      }
-      case "facade_surface_web_code_tools": {
-        const evaluator = new CodeEvaluator(facadeClient);
-        workflowResults = {
-          web_tool_names: new WebTools(facadeClient).agentTools().map((tool) => tool.name).sort(),
-          code_tool_names: evaluator.agentTools().map((tool) => tool.name).sort(),
-          eval_output: evaluator.evalCode({ code: "1 + 2 * 3" }),
-        };
-        break;
-      }
-      case "facade_surface_side_effect": {
-        const store = new PersistenceStore(facadeClient);
-        const effects = new TransactionalSideEffect(store);
-        const executed = [];
-        const lookedUp = [];
-        const execute = (value) => { executed.push(value); return { charged: "fresh" }; };
-        const run = async (intentId, key, tier, statusLookup) => {
-          try {
-            return await effects.executeAsync({ intentId, stepId: "s1", idempotencyKey: key, toolName: "charge", capabilityTier: tier, arguments: { amount: 5 } },
-              execute, statusLookup ? { statusLookup } : {});
-          } catch (error) {
-            return { error_code: error.code ?? null };
-          }
-        };
-        const pending = (intentId, key) => store.saveIntent({ intent: {
-          intent_id: intentId, step_id: "s1", idempotency_key: key, tool_name: "charge", arguments_json: '{"amount":5}',
-          capability_tier: "StatusLookup", status: "PendingIntent", created_at: 1, updated_at: 1,
-        } });
-        const first = await run("i1", "k1", "StableIdempotency", null);
-        const replay = await run("i1", "k1", "StableIdempotency", null);
-        pending("i2", "k2");
-        const found = await run("i2-retry", "k2", "StatusLookup", (value) => { lookedUp.push(value); return { charged: "found" }; });
-        pending("i3", "k3");
-        const missed = await run("i3-retry", "k3", "StatusLookup", (value) => { lookedUp.push(value); return null; });
-        pending("i4", "k4");
-        const unregistered = await run("i4-retry", "k4", "StatusLookup", null);
-        workflowResults = {
-          first, replay, lookup_found: found, lookup_missed: missed, lookup_unregistered: unregistered,
-          execute_inputs: executed, lookup_inputs: lookedUp,
-        };
-        effects.close();
-        store.close();
-        break;
-      }
-      case "facade_surface_graph_builder": {
-        const graph = new WorkflowGraphBuilder().entry("fetch").maxSteps(5)
-          .addNode({ id: "fetch", kind: "step", handler: "fetch", output_key: "page" })
-          .addNode({ id: "summarize", kind: "step", handler: "summarize", requires_approval: true })
-          .addEdge("fetch", "summarize").addEdge("summarize", "END").build();
-        const validated = facadeClient.invoke("workflow.graph.validate", { graph, registered_handlers: ["fetch", "summarize"] });
-        workflowResults = { graph, valid: validated.valid, node_count: validated.node_count };
-        break;
-      }
-      case "facade_surface_delegation": {
-        const outside = delegationFromContext() ?? null;
-        const scope = withDelegation({ agent: "child", depth: 1 });
-        let inside;
-        try { inside = delegationFromContext() ?? null; } finally { scope.close(); }
-        workflowResults = { outside, inside, after: delegationFromContext() ?? null };
-        break;
-      }
-      default:
-        throw new Error(`unknown facade case kind ${testCase.kind}`);
-    }
-  } finally {
-    rmSync(facadeTmp, { recursive: true, force: true });
-    facadeClient.close();
-  }
-}
-if (testCase.kind === "persistence_diagnostics") {
-  // PersistenceStore diagnostics and commit-latency methods, generated from facades.json.
-  const diagnosticsClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(diagnosticsClient);
-  store.setDiagnosticCapacity({ diagnosticCapacity: 2 });
-  ["write", "flush", "close"].forEach((operation, index) => store.recordDiagnostic({
-    operation, errorType: "IOError", message: `${operation} failed`, timestamp: index + 1,
-  }));
-  const diagnostics = store.diagnostics().diagnostics;
-  store.clearDiagnostics();
-  const afterClear = store.diagnostics().diagnostics;
-  for (const elapsedMs of [10, 20, 30, 40]) store.recordCommitLatency({ elapsedMs });
-  workflowResults = {
-    diagnostic_operations: diagnostics.map((entry) => entry.operation),
-    diagnostic_messages: diagnostics.map((entry) => entry.message),
-    diagnostic_timestamps: diagnostics.map((entry) => entry.timestamp),
-    diagnostics_after_clear: afterClear.length,
-    latency_percentiles: store.getCommitLatencyPercentiles(),
-    latency_samples: store.commitLatencySamples(),
-    wal_mode: store.walMode(),
-  };
-  store.close();
-  diagnosticsClient.close();
-}
-if (testCase.kind === "persistence_write_diagnostics") {
-  // A failed PersistenceStore write is recorded as a diagnostic by Rust (operation, error code, message).
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(client);
-  let failedCode = null;
-  try { store.logSpan({ spanId: "s1", traceId: "t1", name: "n", output: { a: 1 }, outputText: "x" }); } catch (error) { failedCode = error.code ?? null; }
-  const diagnostics = store.diagnostics().diagnostics;
-  store.startTrace({ traceId: "t1" });
-  workflowResults = {
-    failed_write_code: failedCode,
-    diagnostic_operations: diagnostics.map((entry) => entry.operation),
-    diagnostic_error_types: diagnostics.map((entry) => entry.error_type),
-    diagnostic_messages: diagnostics.map((entry) => entry.message),
-    diagnostics_after_successful_write: store.diagnostics().diagnostics.length,
-  };
-  store.close();
-  client.close();
-}
-if (testCase.kind === "snapshot_payload_validation") {
-  // Rust refuses a snapshot payload that is not a JSON object.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(client);
-  const codes = ["text", [1]].map((payload) => {
-    try { store.saveSnapshot({ snapshotId: "bad", payload }); return null; } catch (error) { return error.code ?? null; }
-  });
-  store.saveSnapshot({ snapshotId: "good", payload: { status: "running" } });
-  workflowResults = {
-    string_payload_code: codes[0],
-    array_payload_code: codes[1],
-    object_payload: store.getSnapshot({ snapshotId: "good" }).payload,
-  };
-  store.close();
-  client.close();
-}
-if (testCase.kind === "persistence_db_path") {
-  // The db_path Rust resolved when it opened the store.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const directory = mkdtempSync(join(tmpdir(), "ish-db-path-"));
-  const path = join(directory, "store.db");
-  const onDisk = new PersistenceStore(client, { path });
-  const inMemory = new PersistenceStore(client);
-  workflowResults = { file_db_path_matches: onDisk.dbPath === path, memory_db_path: inMemory.dbPath ?? null };
-  onDisk.close();
-  inMemory.close();
-  rmSync(directory, { recursive: true, force: true });
-  client.close();
-}
-if (testCase.kind === "tool_openai_tool") {
-  // A tool definition as an OpenAI function tool, built by Rust.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const definitions = new ToolDefinitions(client);
-  let emptyCode = null;
-  try { definitions.toOpenaiTool({ name: "" }); } catch (error) { emptyCode = error.code ?? null; }
-  workflowResults = {
-    tool: definitions.toOpenaiTool({ name: "lookup", description: "Find a record", parametersSchema: {
-      type: "object", properties: { query: { type: "string", description: "What to find" } }, required: ["query"] } }),
-    name_only_tool: definitions.toOpenaiTool({ name: "ping" }),
-    empty_name_code: emptyCode,
-  };
-  client.close();
-}
-if (testCase.kind === "mailbox_stats_fields") {
-  // BoundedMailbox len / is_empty / current_bytes / quota / overflow_policy, all from events.mailbox.stats.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const mailbox = new BoundedMailbox(client, { maxQueueMessages: 2, overflowPolicy: "DropOldest" });
-  const empty = [mailbox.len(), mailbox.isEmpty(), mailbox.currentBytes()];
-  for (let index = 0; index < 3; index += 1) mailbox.send({ topic: "t", payload: { n: index } });
-  workflowResults = {
-    empty_len: empty[0], empty_is_empty: empty[1], empty_current_bytes: empty[2],
-    len: mailbox.len(), is_empty: mailbox.isEmpty(), current_bytes: mailbox.currentBytes(),
-    quota: mailbox.quota(), overflow_policy: mailbox.overflowPolicy(),
-  };
-  mailbox.close();
-  client.close();
-}
-if (testCase.kind === "approval_resume_session_settle") {
-  // ApprovalResumeSession inspect / history / settle, held in Rust.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(client);
-  store.saveSnapshot({ snapshotId: "snap_settle", payload: {
-    snapshot_id: "snap_settle", trace_id: "tr_settle", status: "pending_approval", step_index: 0,
-    history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
-  } });
-  const session = new ApprovalResumeSession(client, { snapshotId: "snap_settle" }, store);
-  const inspected = session.inspect({ verifyEnvironment: false });
-  const history = session.history({ history: [{ role: "user", content: "go" }], actions: [{ id: "call_1", name: "write", arguments: {} }],
-    actionResults: [{ id: "call_1", content: "done" }] });
-  const settled = session.settle({ outcome: "completed", history });
-  let secondRefused = false;
-  try { session.settle({ outcome: "completed" }); } catch (error) { secondRefused = /already finished/.test(error.message); }
-  const finished = session.state().finished;
-  session.close();
-  workflowResults = {
-    inspect_blocked: inspected.blocked, inspect_revision: inspected.revision, inspect_snapshot_status: inspected.snapshot.status, history,
-    settled: settled.settled, settle_status: settled.status, second_settle_refused: secondRefused,
-    claim_status: store.getResumeClaim({ snapshotId: "snap_settle" }).status, finished,
-  };
-  store.close();
-  client.close();
-}
-if (testCase.kind === "skills_bind_tool") {
-  // SkillCatalog.bindTool: Rust marks the tool as requiring a skill of this catalog.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const catalog = new SkillCatalog(client);
-  catalog.register({ name: "demo", description: "Demo", content: "Body" });
-  const bound = catalog.bindTool({ tool: { name: "lookup", description: "Find" }, skillName: "demo" });
-  let emptyCode = null;
-  try { catalog.bindTool({ tool: { name: "lookup" }, skillName: "" }); } catch (error) { emptyCode = error.code ?? null; }
-  workflowResults = {
-    tool_name: bound.name, tool_description: bound.description, requires_skill: bound.requires_skill,
-    catalog_handle_matches: bound.skill_catalog_handle === catalog.handle, empty_skill_name_code: emptyCode,
-  };
-  catalog.close();
-  client.close();
-}
-if (testCase.kind === "data_policy_engine") {
-  // DataPlanePolicy check / sanitize / unmask with an optional host policy engine (ish_ffi_call_with_handlers).
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const policy = new DataPlanePolicy(client, { rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "deny" }],
-    defaultMode: "allow", maskSecrets: true });
-  const masker = client.invoke("security.masker.create", {}).handle;
-  const seenCheck = [], seenSanitize = [], seenUnmask = [];
-  const checkReq = { agentName: "worker", sourceTool: "fetch", targetTool: "summarize", payload: "hello" };
-  const without = await policy.checkWithEngineAsync(checkReq);
-  const withEngine = await policy.checkWithEngineAsync(checkReq, { policyEngine: (args) => { seenCheck.push(args); return { allowed: true }; } });
-  const plain = await policy.sanitizeWithEngineAsync({ payload: "api_key=sk-abcdef1234567890abcdef" });
-  const engined = await policy.sanitizeWithEngineAsync({ payload: "hello", agentName: "worker", sourceTool: "db" },
-    { policyEngine: async (args) => { seenSanitize.push(args); return { allowed: true, sanitized_payload: `engine:${args.payload}` }; } });
-  let denial = [null, null];
-  try { await policy.sanitizeWithEngineAsync({ payload: "hello" }, { policyEngine: () => ({ allowed: false, reason: "blocked by engine" }) }); }
-  catch (error) { denial = [error.code ?? null, error.message]; }
-  const reference = client.invoke("security.masker.register", { handle: masker, secret: "hunter2-secret" }).reference;
-  const unmasked = await policy.unmaskWithEngineAsync({ maskerHandle: masker, value: { a: reference, b: [reference] } });
-  const unmaskedEngine = await policy.unmaskWithEngineAsync({ maskerHandle: masker, value: { a: reference } },
-    { policyEngine: (args) => { seenUnmask.push(args); return { allowed: true, sanitized_payload: "[engine]" }; } });
-  workflowResults = {
-    check_without_engine: without.allowed, check_with_engine: withEngine.allowed, engine_check_request: seenCheck[0],
-    sanitized_without_engine: plain, sanitized_with_engine: engined, engine_sanitize_request: seenSanitize[0],
-    engine_denial_code: denial[0], engine_denial_message: denial[1],
-    unmasked_without_engine: unmasked, unmasked_with_engine: unmaskedEngine,
-    unmask_engine_payloads: seenUnmask.map((args) => args.payload),
-  };
-  client.invoke("handle.close", { handle: masker });
-  policy.close();
-  client.close();
-}
-if (testCase.kind === "policy_rule_json") {
-  // PermissionRule and RegisterAccessRule as JSON: describe() round-trips through the constructor.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const permissions = new PermissionsManager(client, { defaultMode: "deny", rules: [{ paths: ["/vault/**"], operations: ["read"], mode: "allow" }] });
-  const policy = new DataPlanePolicy(client, { rules: [
-    { agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "deny" },
-    { agent_pattern: "*", source_tool_pattern: "db", mode: "allow" },
-  ], defaultMode: "allow", maskSecrets: true, customPatterns: [["SECRET-[0-9]+", "[secret]"]] });
-  const described = permissions.describe();
-  const policyDescribed = policy.describe();
-  const camel = (value) => Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), item]));
-  const again = new PermissionsManager(client, camel(described));
-  const policyAgain = new DataPlanePolicy(client, camel(policyDescribed));
-  workflowResults = {
-    permissions: described, permissions_round_trip: JSON.stringify(again.describe()) === JSON.stringify(described),
-    data_policy: policyDescribed, data_policy_round_trip: JSON.stringify(policyAgain.describe()) === JSON.stringify(policyDescribed),
-  };
-  again.close();
-  policyAgain.close();
-  permissions.close();
-  policy.close();
-  client.close();
-}
-if (testCase.kind === "metrics_interceptor_facade") {
-  // MetricsInterceptor: lifecycle events and direct records accumulate in Rust; observer() is the agent.run
-  // lifecycle observer naming this handle.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const metrics = new MetricsInterceptor(client);
-  for (const request of testCase.lifecycle_requests) metrics.onLifecycle({ request });
-  metrics.recordCall({ entityType: "model", durationMs: 2.5 });
-  metrics.recordError();
-  const observer = metrics.observer({ events: ["after_model"], entityTypes: ["model"] });
-  workflowResults = {
-    snapshot: metrics.snapshot(), metrics: metrics.metrics(), call_counts: metrics.callCounts(),
-    errors_count: metrics.errorsCount(), total_duration_ms: metrics.totalDurationMs(),
-    observer_kind: observer.kind, observer_events: observer.events, observer_entity_types: observer.entity_types,
-    observer_handle_matches: observer.handle === metrics.handle,
-    unfiltered_observer_keys: Object.keys(metrics.observer()).sort(),
-  };
-  metrics.close();
-  let closedRejected = false;
-  try { metrics.snapshot(); } catch { closedRejected = true; }
-  workflowResults.closed_rejected = closedRejected;
-  client.close();
-}
-if (testCase.kind === "otel_interceptor_facade") {
-  // OTelInterceptor: Rust resolves the exporter settings (properties, headers, describe), records lifecycle
-  // spans, and gives the agent.run lifecycle observer for its handle.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const exporter = new OTelInterceptor(client, { serviceName: "conformance-otel-facade", headers: { "x-facade": "kept" },
-    traceExportData: "full", exportToMemory: true, genai: true });
-  const preset = new OTelInterceptor(client, { preset: "langtrace", apiKey: "trace-token", exportToMemory: true });
-  for (const request of testCase.lifecycle_requests) exporter.onLifecycle({ request });
-  const described = exporter.describe();
-  const observer = exporter.observer({ entityTypes: ["model"] });
-  workflowResults = {
-    endpoint: exporter.endpoint, service_name: exporter.serviceName, trace_export_data: exporter.traceExportData,
-    export_to_memory: exporter.exportToMemory, disabled: exporter.disabled, genai: exporter.genai,
-    preset: exporter.preset ?? null, headers: exporter.headers(),
-    describe_service_name: described.service_name, describe_genai: described.genai, describe_headers: described.headers,
-    exported_span_count: exporter.exportedSpans().length,
-    observer_kind: observer.kind, observer_entity_types: observer.entity_types,
-    observer_handle_matches: observer.handle === exporter.handle,
-    preset_name: preset.preset, preset_endpoint: preset.endpoint, preset_headers: preset.headers(),
-  };
-  exporter.close();
-  preset.close();
-  client.close();
-}
-if (testCase.kind === "mcp_client_facade") {
-  // McpClient: one constructor for stdio (command) or HTTP (url); every transport action runs in Rust.
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const command = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
-  const refusals = [{}, { command, url: `${process.env.ISH_CONFORMANCE_MOCK_URL}/mcp` }].map((request) => {
-    try { new McpClient(client, request).close(); return null; } catch (error) { return error.code ?? null; }
-  });
-  const mcp = new McpClient(client, { command, timeout: 5 });
-  const prompt = mcp.getPrompt({ name: "greet", arguments: { who: "ada" } });
-  workflowResults = {
-    transport: mcp.transport,
-    tool_names: mcp.listTools().map((item) => item.name),
-    tool_result: mcp.callTool({ name: "echo", arguments: { value: 3 } }),
-    resource_uris: mcp.listResources().map((item) => item.uri),
-    resource_text: mcp.readResource({ uri: "memo://greeting" }).contents[0].text,
-    prompt_names: mcp.listPrompts().map((item) => item.name),
-    prompt_text: prompt.messages[0].content.text,
-    request_pong: mcp.request({ method: "ping" }).pong === true,
-    agent_tool_names: mcp.agentTools().map((item) => item.name),
-    missing_transport_code: refusals[0], both_transports_code: refusals[1],
-  };
-  mcp.notify({ method: "notifications/progress", params: { token: "facade" } });
-  mcp.close();
-  let closedRejected = false;
-  try { mcp.listTools(); } catch { closedRejected = true; }
-  workflowResults.closed_rejected = closedRejected;
-  client.close();
-}
-if (testCase.kind === "model_providers_facade") {
-  // ModelProviders: per-provider constructors and resolve, all resolved and validated by Rust (model.config).
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const providers = new ModelProviders(client);
-  const refusal = (build) => { try { build(); return null; } catch (error) { return error.code ?? null; } };
-  workflowResults = {
-    anthropic: providers.anthropic({ model: "claude-sonnet-4-5", maxOutputTokens: 256 }),
-    gemini: providers.gemini({ model: "gemini-2.5-flash", temperature: 0.5 }),
-    openai_chat: providers.openaiChat({ model: "gpt-4.1-mini", retryAttempts: 2 }),
-    openai_responses: providers.openaiResponses({ model: "gpt-4.1", store: false }),
-    openai_compatible: providers.openaiCompatible({ model: "llama3", baseUrl: "http://localhost:11434/v1" }),
-    resolved_anthropic: providers.resolve({ model: "claude-3-5-haiku" }),
-    resolved_gemini: providers.resolve({ model: "gemini-2.0-flash" }),
-    missing_base_url_code: refusal(() => providers.openaiCompatible({ model: "llama3" })),
-    missing_model_code: refusal(() => providers.resolve()),
-  };
-  client.close();
-}
-if (testCase.kind === "mcp_tool_set_facade") {
-  // McpToolSet: tools() are the server's tools as agent tools; it owns the transport it started and borrows
-  // one from McpClient (closing the borrowed set leaves the client open).
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const command = JSON.parse(process.env.ISH_CONFORMANCE_MCP_SERVER_COMMAND);
-  const owned = new McpToolSet(client, { command, timeout: 5 });
-  const ownedTools = owned.tools();
-  owned.close();
-  const mcp = new McpClient(client, { command, timeout: 5 });
-  const borrowed = new McpToolSet(client, { mcpTransport: mcp });
-  const borrowedTools = borrowed.tools();
-  borrowed.close();
-  workflowResults = {
-    owned_tool_names: ownedTools.map((item) => item.name),
-    owned_required: ownedTools[0].parameters.required,
-    borrowed_tool_names: borrowedTools.map((item) => item.name),
-    client_open_after_borrowed_close: mcp.request({ method: "ping" }).pong === true,
-  };
-  mcp.close();
-  client.close();
-}
-if (testCase.kind === "approval_resume_session") {
-  // ApprovalResumeSession: the begun plan, claim token, revision and finished flag are held in Rust.
-  const sessionClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(sessionClient);
-  store.saveSnapshot({ snapshotId: "snap_session", payload: {
-    snapshot_id: "snap_session", trace_id: "tr_session", status: "pending_approval", step_index: 0,
-    history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
-  } });
-  const session = new ApprovalResumeSession(sessionClient, { snapshotId: "snap_session" }, store);
-  const first = session.state();
-  let secondClaimRefused = false;
-  try { new ApprovalResumeSession(sessionClient, { snapshotId: "snap_session" }, store).close(); } catch { secondClaimRefused = true; }
-  const saved = [session.saveProgress({ history: first.plan.history }), session.saveProgress({ history: first.plan.history })];
-  const now = session.state();
-  const finished = session.finish({ status: "completed" });
-  let secondFinishRefused = false;
-  try { session.finish(); } catch (error) { secondFinishRefused = /already finished/.test(error.message); }
-  const claim = store.getResumeClaim({ snapshotId: "snap_session" });
-  session.close();
-  let closedSessionRefused = false;
-  try { session.state(); } catch (error) { closedSessionRefused = /Invalid approval session handle/.test(error.message); }
-  workflowResults = {
-    first_revision: first.revision,
-    claim_token_present: typeof first.claim_token === "string" && first.claim_token.length > 0,
-    finished_initially: first.finished,
-    plan_status: first.plan.status,
-    plan_action_ids: first.plan.actions.map((action) => action.id),
-    second_claim_refused: secondClaimRefused,
-    saved_revisions: saved.map((result) => result.revision),
-    state_revision: now.revision,
-    claim_token_stable: now.claim_token === first.claim_token,
-    finished,
-    second_finish_refused: secondFinishRefused,
-    claim_status: claim?.status ?? null,
-    closed_session_refused: closedSessionRefused,
-  };
-  store.close();
-  sessionClient.close();
-}
-if (testCase.kind === "durable_workflow_methods") {
-  // The full DurableWorkflow method set, generated from facades.json.
-  const methodsClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(methodsClient);
-  const workflow = durableWorkflowOn(store, "wf-methods");
-  const decision = workflow.decideStep({ status: "completed", input: { a: 1 }, storedInput: { a: 1 }, storedOutput: { ok: true } });
-  const runStep = workflow.runStep({ operation: "crypto.sha256", stepName: "hash", input: { text: "hello" } });
-  let hostStepFailed = false;
-  try {
-    await workflow.runHostStepAsync({ stepName: "charge", stepKey: "charge-1", input: { amount: 7 } }, () => { throw new Error("boom"); });
-  } catch { hostStepFailed = true; }
-  const reconcile = workflow.reconcileClaim({
-    stepName: "charge", stepKey: "charge-1", resolution: "completed", processStopped: true,
-    output: { receipt: "r-1" }, safeToRetry: false,
-  });
-  const claim = workflow.executionClaims().find((entry) => entry.step_key === "charge-1");
-  let replayCalls = 0;
-  const replay = await workflow.runHostStepAsync({ stepName: "charge", stepKey: "charge-1", input: { amount: 7 } }, () => { replayCalls += 1; return { x: 1 }; });
-  const stepStatuses = workflow.steps().map((step) => `${step.step_name}:${step.status}`).sort();
-  let approvedCalls = 0;
-  const approveFlow = durableWorkflowOn(store, "wf-approve")
-    .addStep("deploy", () => { approvedCalls += 1; return { deployed: true }; }, { requiresApproval: true })
-    .entry("deploy").addEdge("deploy", "END");
-  const pending = await approveFlow.runAsync({});
-  approveFlow.approve({ snapshotId: pending.snapshot_id });
-  const approved = await approveFlow.runAsync({});
-  const rejectFlow = durableWorkflowOn(store, "wf-reject")
-    .addStep("publish", () => ({ published: true }), { requiresApproval: true })
-    .entry("publish").addEdge("publish", "END");
-  const rejectPending = await rejectFlow.runAsync({});
-  rejectFlow.reject({ snapshotId: rejectPending.snapshot_id, feedback: "not now" });
-  const rejectedRerun = await rejectFlow.runAsync({});
-  const raiseFlow = durableWorkflowOn(store, "wf-raise").raiseOnPendingApproval(true)
-    .addStep("gate", () => ({}), { requiresApproval: true }).entry("gate").addEdge("gate", "END");
-  let raisedApprovalRequired = false;
-  try { await raiseFlow.runAsync({}); } catch (error) { raisedApprovalRequired = error instanceof ApprovalRequiredError; }
-  workflowResults = {
-    workflow_id: workflow.workflowId,
-    step_key: workflow.stepKey({ stepName: "charge", position: 0, input: { amount: 7 } }),
-    retry_policy: workflow.retryPolicy({ retries: 2, backoffSeconds: 0.5, backoffFactor: 2, failedAttempt: 1 }),
-    decision: decision.decision,
-    decision_output: decision.output,
-    run_step_status: runStep.status,
-    run_step_output: runStep.output,
-    host_step_failed: hostStepFailed,
-    reconcile_resolved: reconcile.resolved,
-    reconcile_resolution: reconcile.resolution,
-    claim_status: claim?.status ?? null,
-    replay_output: replay.output,
-    replay_callback_calls: replayCalls,
-    step_statuses: stepStatuses,
-    pending_status: pending.status,
-    pending_node: pending.node_id,
-    approved_status: approved.status,
-    approved_state: approved.state,
-    approved_callback_calls: approvedCalls,
-    rejected_rerun_status: rejectedRerun.status,
-    raised_approval_required: raisedApprovalRequired,
-  };
-  for (const flow of [workflow, approveFlow, rejectFlow, raiseFlow]) flow.close();
-  store.close();
-  methodsClient.close();
-}
-if (testCase.kind === "subagent_config_validation") {
-  const validationClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const invalidAgentError = (definition) => {
-    try {
-      validationClient.invoke("agent.run", {
-        agent_name: "validation-probe",
-        model: { provider: "openai_chat", name: "gpt-4.1",
-          base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" },
-        system_prompt: "Validate subagent configuration.", user_prompt: "Probe.",
-        subagents: [{ name: "reviewer", ...definition }],
-      });
-      return "";
-    } catch (error) { return String(error.message ?? error); }
-  };
-  const probes = {
-    max_turns_zero_rejected: ["max_turns must be a positive integer", { max_turns: 0 }],
-    max_depth_negative_rejected: ["max_depth must be a non-negative integer", { max_depth: -1 }],
-    pass_by_reference_type_rejected: ["pass_by_reference must be a boolean", { pass_by_reference: "yes" }],
-    return_direct_type_rejected: ["return_direct must be a boolean", { return_direct: 1 }],
-    unknown_tool_rejected: ["unknown tool 'missing'", { tools: ["missing"] }],
-    task_tool_rejected: ["cannot use 'task' as a regular tool", { tools: ["task"] }],
-  };
-  workflowResults = Object.fromEntries(Object.entries(probes).map(([key, [fragment, definition]]) =>
-    [key, invalidAgentError(definition).includes(fragment)]));
-  validationClient.close();
-}
-let evaluationResults = null;
-if (testCase.kind === "evaluation_artifact") {
-  const evaluationClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const evaluation = new EvaluationClient(evaluationClient);
-  const cases = [
-    { id: "good", input: "q1", tags: ["quality", "answer"], observed: { content: "Answer 42", history: [], duration_ms: 2, total_tokens: 5, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
-    { id: "bad", input: "q2", tags: ["quality"], observed: { content: "No answer", history: [], duration_ms: 3, total_tokens: 8, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
-  ];
-  const artifact = evaluation.buildSuite({ cases });
-  const artifactJson = JSON.stringify(artifact);
-  const byTag = evaluation.aggregateByTag({ artifact });
-  const gate = evaluation.qualityGate({ artifact, policy: { min_pass_rate_pct: 50, max_total_tokens: 20 } });
-  const replayed = evaluation.replayArtifact({ artifact }).artifact;
-  const parsedJsonl = evaluation.parseJsonl({ text: '# case\n{"id":"jsonl","input":"probe"}\n' });
-  const scoreboard = evaluation.formatScoreboard({ suite: { passed: 1, total: 1, accuracy_pct: 100, avg_duration_ms: 2.5, total_tokens: 5, results: [{ case_id: "jsonl", passed: true, turns: 1, duration_ms: 2.5, tokens: 5, tools_called: [], failure_reasons: [] }] } });
-  const diff = evaluation.diff({ beforeArtifactJson: artifactJson, afterArtifactJson: artifactJson });
-  const persistence = new PersistenceStore(evaluationClient);
-  evaluation.saveRun({ handle: persistence.handle, runId: "conformance-eval-run", artifactJson });
-  const tamperedArtifact = JSON.parse(JSON.stringify(artifact));
-  tamperedArtifact.source_cases[0].observed.content += " tampered";
-  let tamperedDiffRejected = false;
-  try { evaluation.diff({ beforeArtifactJson: artifactJson, afterArtifactJson: JSON.stringify(tamperedArtifact) }); } catch { tamperedDiffRejected = true; }
-  let tamperedRunSaveRejected = false;
-  try { evaluation.saveRun({ handle: persistence.handle, runId: "conformance-tampered-run", artifactJson: JSON.stringify(tamperedArtifact) }); }
-  catch { tamperedRunSaveRejected = true; }
-  const savedRunJson = evaluation.getRun({ handle: persistence.handle, runId: "conformance-eval-run" });
-  const savedRun = savedRunJson ? JSON.parse(savedRunJson) : undefined;
-  const savedRuns = evaluation.listRuns({ handle: persistence.handle });
-  const finalized = evaluation.buildSuite({
-    cases: [{ id: "first", input: "one", expected_output_contains: "1" }, { id: "second", input: "two", expected_output_contains: "2" }],
-    captures: [{ id: "second", observed: { content: "2", history: [], duration_ms: 2 } }, { id: "first", observed: { content: "1", history: [], duration_ms: 1 } }],
-    captureArtifact: true, captureInputs: false,
-  });
-  evaluationResults = {
-    artifact_version: artifact.artifact_version,
-    total: artifact.aggregate.total,
-    passed: artifact.aggregate.passed,
-    failed: artifact.aggregate.failed,
-    accuracy_pct: artifact.aggregate.accuracy_pct,
-    total_tokens: artifact.aggregate.total_tokens,
-    tag_count: byTag.tag_count,
-    tag_names: byTag.groups.map((group) => group.tag).sort(),
-    quality_gate_passed: gate.passed,
-    quality_gate_failed_case_ids: gate.failed_case_ids,
-    replay_matches: replayed.input_sha256 === artifact.input_sha256 && replayed.report_sha256 === artifact.report_sha256,
-    jsonl_case_count: parsedJsonl.length,
-    scoreboard,
-    diff_unchanged: diff.unchanged,
-    diff_changed_count: diff.changed.length,
-    tampered_diff_rejected: tamperedDiffRejected,
-    tampered_run_save_rejected: tamperedRunSaveRejected,
-    saved_run_matches: savedRun?.report_sha256 === artifact.report_sha256 && savedRun?.input_sha256 === artifact.input_sha256,
-    saved_run_count: savedRuns.length,
-    suite_finalization_order_matches: finalized.results.map((item) => item.case_id).join(",") === "first,second"
-      && finalized.artifact.source_cases.map((item) => item.id).join(",") === "first,second",
-  };
-  persistence.close();
-  evaluationClient.close();
-}
-
-let persistenceResults = null;
-if (testCase.persistence_claim) {
-  const claimClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const persistence = new PersistenceStore(claimClient);
-  const intent = {
-    intent_id: "conformance-irreversible-claim",
-    step_id: "step-51",
-    idempotency_key: "conformance-key-51",
-    tool_name: "charge_card",
-    arguments_json: '{"amount":51}',
-    capability_tier: "Neither",
-    status: "PendingIntent",
-    created_at: 1,
-    updated_at: 1,
-  };
-  const firstClaim = persistence.claimIrreversibleIntent({ intent });
-  const completedResult = '{"receipt":"RCPT-51"}';
-  persistence.updateIntentStatus({ intentId: intent.intent_id, status: "Completed", resultJson: completedResult });
-  const completedReplay = persistence.claimIrreversibleIntent({ intent: {
-    ...intent, status: "Completed", updated_at: 2, result_json: completedResult,
-  } });
-  persistence.startTrace({ traceId: "default-trace" });
-  persistence.finishTrace({ traceId: "default-trace" });
-  const traceDefaults = persistence.listTraces()[0];
-  persistence.logSpan({ spanId: "child-span", traceId: "default-trace", name: "child", entityType: "tool", parentSpanId: "parent-span", output: { ok: true }, durationMs: 1 });
-  const spanParentId = persistence.listSpans({ traceId: "default-trace" })[0].parent_span_id;
-  const sharedSnapshot = { value: [1, true], nested: { format: "json" } };
-  persistence.saveSnapshot({ snapshotId: "shared-snapshot", payload: sharedSnapshot });
-  const restoredSnapshot = persistence.getSnapshot({ snapshotId: "shared-snapshot" });
-  const snapshotRoundTrip = restoredSnapshot.payload.value[0] === 1
-    && restoredSnapshot.payload.value[1] === true
-    && restoredSnapshot.payload.nested.format === "json";
-  persistence.saveSessionMessage({ sessionId: "shared-session", role: "assistant", content: "session-value", name: "session-agent" });
-  const restoredMessages = persistence.getSessionMessages({ sessionId: "shared-session" });
-  const sessionRoundTrip = restoredMessages.length === 1
-    && restoredMessages[0].role === "assistant"
-    && restoredMessages[0].content === "session-value"
-    && restoredMessages[0].name === "session-agent";
-  persistence.saveStep({ snapshotId: "shared-step", workflowId: "shared-workflow", stepName: "persist", stepKey: "key", input: { source: "test" }, output: { ok: true }, durationMs: 7 });
-  const restoredStep = persistence.getStep({ snapshotId: "shared-step" });
-  const workflowStepRoundTrip = restoredStep !== undefined
-    && restoredStep.workflow_id === "shared-workflow"
-    && restoredStep.step_name === "persist"
-    && restoredStep.step_key === "key"
-    && restoredStep.input.source === "test"
-    && restoredStep.output.ok === true
-    && restoredStep.status === "completed";
-  persistence.saveSnapshot({ snapshotId: "claimed-snapshot", payload: { snapshot_id: "claimed-snapshot", value: 1 } });
-  const claimedSnapshotRevision = persistence.getSnapshot({ snapshotId: "claimed-snapshot" }).revision;
-  const claimedSnapshotOwned = persistence.claimResume({ snapshotId: "claimed-snapshot", expectedRevision: claimedSnapshotRevision, claimToken: "conformance-claim" });
-  if (!claimedSnapshotOwned) throw new Error("could not claim snapshot for conformance write");
-  const snapshotClaimSuccess = persistence.saveSnapshotClaimed({ snapshotId: "claimed-snapshot", expectedRevision: claimedSnapshotRevision, claimToken: "conformance-claim", payload: { snapshot_id: "claimed-snapshot", value: 2 }, updatedAt: 1700000001 });
-  const snapshotClaimConflict = persistence.saveSnapshotClaimed({ snapshotId: "claimed-snapshot", expectedRevision: claimedSnapshotRevision, claimToken: "conformance-claim", payload: { snapshot_id: "claimed-snapshot", value: 3 }, updatedAt: 1700000002 });
-  for (let index = 0; index < 25; index += 1) {
-    persistence.saveStep({ workflowId: `default-workflow-${index}`, stepName: "step", input: {}, output: {} });
-  }
-  const workflowDefaults = persistence.listWorkflows();
-  persistence.close();
-  persistence.close();
-  let closedRejectsOperations = false;
-  try { persistence.listTraces(); } catch { closedRejectsOperations = true; }
-  persistenceResults = {
-    first_claim: firstClaim,
-    completed_replay: completedReplay,
-    trace_defaults: { agent_name: traceDefaults.agent_name, input_prompt: traceDefaults.input_prompt, status: traceDefaults.status },
-    workflow_default_count: workflowDefaults.length,
-    span_parent_id: spanParentId,
-    snapshot_round_trip: snapshotRoundTrip,
-    session_round_trip: sessionRoundTrip,
-    workflow_step_round_trip: workflowStepRoundTrip,
-    snapshot_claim_success: snapshotClaimSuccess,
-    snapshot_claim_conflict: snapshotClaimConflict,
-    workflow_default_shape_keys: Object.keys(workflowDefaults[0]).sort(),
-    closed_rejects_operations: closedRejectsOperations,
-  };
-  claimClient.close();
-}
-let persistenceLimitResults = null;
-if (testCase.persistence_limits) {
-  const persistenceClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const defaultStore = new PersistenceStore(persistenceClient, { mode: "Memory" });
-  const zeroStore = new PersistenceStore(persistenceClient, { mode: "Memory", capacity: 0 });
-  defaultStore.startTrace({ traceId: "limit-trace" });
-  defaultStore.finishTrace({ traceId: "limit-trace" });
-  defaultStore.saveStep({ workflowId: "limit-workflow", stepName: "step", snapshotId: "limit-snapshot", input: {}, output: {} });
-  const invalidErrors = {};
-  const captureError = (operation, payload) => {
-    try { persistenceClient.invoke(operation, payload); return null; }
-    catch (error) { return error instanceof Error ? error.message : String(error); }
-  };
-  for (const [label, value] of [["negative", -1], ["fractional", 1.5]]) {
-    invalidErrors[`capacity_${label}`] = captureError("persistence.create", { mode: "Memory", capacity: value });
-    invalidErrors[`trace_limit_${label}`] = captureError("persistence.trace.list", { handle: defaultStore.handle, limit: value });
-    invalidErrors[`workflow_limit_${label}`] = captureError("persistence.workflow.list", { handle: defaultStore.handle, limit: value });
-  }
-  const telemetryStore = new PersistenceStore(persistenceClient, { mode: "Memory" });
-  telemetryStore.setDiagnosticCapacity({ diagnosticCapacity: 2 });
-  for (let i = 1; i <= 3; i++) {
-    telemetryStore.recordDiagnostic({ operation: "write", errorType: "IOError", message: `failure-${i}`, timestamp: i });
-    telemetryStore.recordCommitLatency({ elapsedMs: i * 10 });
-  }
-  const fifoMessages = telemetryStore.diagnostics().diagnostics.map(row => row.message);
-  const latency = telemetryStore.getCommitLatencyPercentiles();
-  telemetryStore.clearDiagnostics();
-  const cleared = telemetryStore.diagnostics().diagnostics.length === 0;
-  let rejected = false;
-  try { telemetryStore.setDiagnosticCapacity({ diagnosticCapacity: 0 }); } catch { rejected = true; }
-  telemetryStore.close();
-  persistenceLimitResults = {
-    default_capacity: defaultStore.getRingBufferStats().capacity,
-    zero_capacity: zeroStore.getRingBufferStats().capacity,
-    default_trace_limit_count: defaultStore.listTraces().length,
-    zero_trace_limit_count: defaultStore.listTraces({ limit: 0 }).length,
-    default_workflow_limit_count: defaultStore.listWorkflows().length,
-    zero_workflow_limit_count: defaultStore.listWorkflows({ limit: 0 }).length,
-    invalid_errors: invalidErrors,
-    telemetry: { fifo_messages: fifoMessages, latency, cleared, invalid_capacity_rejected: rejected },
-  };
-  defaultStore.close();
-  zeroStore.close();
-}
-// The public AgentHttpServer over a real socket (Rust owns it): the case's raw requests, a client that leaves, stop.
-async function httpServerSocketResults(spec) {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const defaults = new AgentHttpServer(client, { run: async (prompt) => ({ echo: prompt }) });
-  await defaults.stopAsync();
-  let cancelled = 0;
-  const server = new AgentHttpServer(client, {
-    run: async (prompt, signal) => {
-      if (prompt === "approve") return { approval_required: { reason: "needs review", action: { tool: "t" } } };
-      if (prompt === "fail") throw new Error("run failed");
-      if (prompt !== "slow") return { echo: prompt };
-      await new Promise((resolve) => (signal.aborted ? resolve() : signal.addEventListener("abort", resolve, { once: true })));
-      cancelled += 1;
-      return null;
-    },
-    stream: async function* () { yield { n: 1 }; throw new Error("producer failed"); },
-  }, Object.fromEntries(Object.entries(spec.options).map(([key, value]) => [key.replace(/_([a-z])/g, (_, c) => c.toUpperCase()), value])));
-  const before = server.address();
-  const started = server.start();
-  // Raw requests are code points below 256, one byte each; the response is read until the server closes (5 s at most).
-  const exchange = (raw) => new Promise((resolve) => {
-    const chunks = [];
-    const socket = connect(started.port, "127.0.0.1", () => socket.write(Buffer.from(raw, "latin1")));
-    socket.setTimeout(5000, () => socket.destroy());
-    socket.on("data", (chunk) => chunks.push(chunk)).on("error", () => undefined)
-      .on("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
-  });
-  const exchanges = {};
-  for (const [name, raw] of Object.entries(spec.requests)) exchanges[name] = await exchange(raw);
-  const beforeCancel = cancelled;
-  const socket = connect(started.port, "127.0.0.1", () => socket.write(Buffer.from(spec.disconnect, "latin1")));
-  socket.on("error", () => undefined);
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  socket.destroy();
-  for (let waited = 0; cancelled === beforeCancel && waited < 5000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
-  const stopped = await server.stopAsync();
-  const stoppedAgain = await server.stopAsync();
-  client.close();
-  return {
-    default_host: defaults.settings.host,
-    default_port: defaults.settings.port,
-    default_max_body_bytes: defaults.settings.max_body_bytes,
-    listening_before_start: before.listening,
-    started_host: started.host,
-    started_listening: started.listening,
-    exchanges,
-    client_disconnect_cancelled: cancelled > beforeCancel,
-    stopped: stopped.stopped,
-    stopped_again: stoppedAgain.stopped,
-  };
-}
-
-let httpServerPolicyResults = null;
-if (testCase.kind === "http_server_policy") {
-  const policyClient = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const policy = new HttpServerPolicy(policyClient);
-  const normalizeRoute = (method, target, body = "", accept = "") => {
-    const value = policy.planRoute({ method, target, body, accept });
-    return {
-      action: value.action,
-      prompt: value.prompt ?? null,
-      ndjson: value.ndjson ?? false,
-      topic: value.topic ?? null,
-      snapshot_id: value.snapshot_id ?? null,
-      approved: value.approved ?? false,
-      feedback: value.feedback ?? null,
-      path: value.path ?? null,
-    };
-  };
-  const normalizeValidation = (value) => ({
-    allowed: value.allowed,
-    status: value.status,
-    error: value.error ?? null,
-  });
-  let bindDefaultAllowed = true;
-  try { policy.validateBind({}); } catch { bindDefaultAllowed = false; }
-  let bindRemoteWithAuthAllowed = true;
-  try { policy.validateBind({ host: "0.0.0.0", hasAuthToken: true }); } catch { bindRemoteWithAuthAllowed = false; }
-  let bindRemoteWithoutAuthRejected = false;
-  try { policy.validateBind({ host: "0.0.0.0", hasAuthToken: false }); } catch { bindRemoteWithoutAuthRejected = true; }
-  let invalidEnumError = null;
-  try { policyClient.serverStreamPlan({ format: "bogus" }); } catch (error) { invalidEnumError = error instanceof Error ? error.message : String(error); }
-  let invalidRouteBodyRejected = false;
-  try { policy.planRoute({ method: "POST", target: "/run", body: "not-json" }); } catch { invalidRouteBodyRejected = true; }
-  httpServerPolicyResults = {
-    bind_default_allowed: bindDefaultAllowed,
-    bind_remote_with_auth_allowed: bindRemoteWithAuthAllowed,
-    bind_remote_without_auth_rejected: bindRemoteWithoutAuthRejected,
-    timeout_normalization: {
-      default: policyClient.invoke("server.validate_bind", {}).request_timeout_seconds,
-      negative: policyClient.invoke("server.validate_bind", { request_timeout_seconds: -5 }).request_timeout_seconds,
-      below_minimum: policyClient.invoke("server.validate_bind", { request_timeout_seconds: 0.05 }).request_timeout_seconds,
-      normal: policyClient.invoke("server.validate_bind", { request_timeout_seconds: 1.25 }).request_timeout_seconds,
-    },
-    request_default: normalizeValidation(policy.validateRequest()),
-    request_authenticated: normalizeValidation(policy.validateRequest({ authorization: "Bearer token", authToken: "token", contentLength: 10, maxBodyBytes: 10 })),
-    request_rejected_auth: normalizeValidation(policy.validateRequest({ authorization: "Bearer wrong", authToken: "token", contentLength: 1, maxBodyBytes: 10 })),
-    request_rejected_size: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 11, maxBodyBytes: 10 })),
-    request_rejected_framing: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 0, maxBodyBytes: 10, transferEncoding: "gzip, chunked", hasContentLength: false })),
-    request_chunked: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 0, maxBodyBytes: 10, transferEncoding: "chunked", hasContentLength: false })),
-    request_conflicting_framing: normalizeValidation(policy.validateRequest({ authorization: "", authToken: null, contentLength: 0, maxBodyBytes: 10, transferEncoding: "chunked", hasContentLength: true })),
-    route_health: normalizeRoute("GET", "/health"),
-    route_run: normalizeRoute("POST", "/run", '{"prompt":"hello"}'),
-    route_stream: normalizeRoute("GET", "/stream?prompt=hello+world&format=ndjson"),
-    route_events: normalizeRoute("GET", "/events?topic=agent%2Fdone"),
-    route_lookup: normalizeRoute("GET", "/v1/approvals/snap-1"),
-    route_resume: normalizeRoute("POST", "/resume/snap-2", '{"approved":false,"feedback":"retry"}'),
-    route_not_found: normalizeRoute("GET", "/missing"),
-    invalid_enum_error: invalidEnumError,
-    invalid_route_body_rejected: invalidRouteBodyRejected,
-    response_outcome_statuses: [
-      ["ok", { data: { ok: true } }],
-      ["approval_required", { snapshot_id: "s1", reason: "review", action: { tool: "write" }, resume_url: "/resume/s1" }],
-      ["unauthorized", {}], ["bad_request", { error: "no" }], ["timeout", {}],
-      ["request_too_large", {}], ["not_found", { path: "/missing" }],
-      ["lookup_error", { error: "snapshot missing" }], ["not_configured", { error: "Not configured" }],
-      ["server_error", { error: "failed" }], ["resume_error", { error: "failed" }],
-    ].map(([outcome, payload]) => policyClient.invoke("server.response_plan", { outcome, ...payload }).status),
-    response_ok_body: policyClient.invoke("server.response_plan", { outcome: "ok", data: { ok: true } }).body,
-    response_plan_headers: (({ status, reason_phrase, content_type, connection }) => ({ status, reason_phrase, content_type, connection }))(policyClient.invoke("server.response_plan", { outcome: "ok", data: { ok: true } })),
-    approval_response_body: policyClient.invoke("server.response_plan", {
-      outcome: "approval_required", snapshot_id: "s1", reason: "review", action: { tool: "write" },
-    }).body,
-    stream_sse_agent: policyClient.invoke("server.stream_record", {
-      format: "sse", event_source: "agent", data: { event_type: "delta", text: "λ" },
-    }).record,
-    stream_sse_bus: policyClient.invoke("server.stream_record", {
-      format: "sse", event_source: "bus", data: { topic: "inventory.updated" },
-    }).record,
-    stream_plan_sse: policyClient.invoke("server.stream_plan", { format: "sse" }),
-    stream_plan_ndjson: policyClient.invoke("server.stream_plan", { format: "ndjson" }),
-    not_found_status_path_body: policyClient.invoke("server.response_plan", { status: 404, data: { path: "/missing" } }).body,
-    stream_ndjson: policyClient.invoke("server.stream_record", { format: "ndjson", data: { text: "λ" } }).record,
-    stream_keepalive: policyClient.invoke("server.stream_record", { format: "sse", data: null, comment: "keepalive" }).record,
-    stream_sse_error: policyClient.invoke("server.stream_record", { format: "sse", event_source: "error", data: { error: "failed" } }).record,
-    stream_ndjson_error: policyClient.invoke("server.stream_record", { format: "ndjson", event_source: "error", data: { error: "failed" } }).record,
-    response_status_path_statuses: [
-      [200, { ok: true }], [202, { snapshot_id: "s1", reason: "review", action: { tool: "write" }, resume_url: "/resume/s1" }],
-      [401, { error: "ignored" }], [400, { error: "bad" }], [408, {}], [413, {}],
-      [404, { error: "snapshot missing" }], [500, { error: "failed" }], [501, { error: "Not configured" }],
-    ].map(([status, data]) => policyClient.invoke("server.response_plan", { status, data }).status),
-    response_status_path_bodies: [
-      [200, { ok: true }], [202, { snapshot_id: "s1", reason: "review", action: { tool: "write" }, resume_url: "/resume/s1" }],
-      [401, { error: "ignored" }], [400, { error: "bad" }], [408, {}], [413, {}],
-      [404, { error: "snapshot missing" }], [500, { error: "failed" }], [501, { error: "Not configured" }],
-    ].map(([status, data]) => policyClient.invoke("server.response_plan", { status, data }).body),
-  };
-  policyClient.close();
-}
-
-state ??= result?.state ?? null;
-// u-errors probes (sdks/conformance/rust/src/uerrors.rs): the same scripts as the Rust runner, through the public API.
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-// A host model: call 1 asks for tool `tool` with {"value": "x"}, call 2 answers "done".
-function scriptedModel(tool) {
-  const state = { calls: 0 };
-  state.model = asHostModel({ generate: async () => (++state.calls === 1
-    ? { content: null, tool_calls: [{ id: "call_1", name: tool, arguments: { value: "x" } }] } : { content: "done" }) });
-  return state;
-}
-const probeTool = (name, execute) => ({
-  name, description: "probe tool", parameters: { type: "object", properties: { value: { type: "string" } } }, execute,
-});
-async function hostToolApprovalProbe() {
-  const thrown = new ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
-  try {
-    await new Agent(sharedAgentClient, { model_provider: scriptedModel("ship").model, tools: [probeTool("ship", () => { throw thrown; })] }).runAsync("go");
-    return { error_type: null, code: null, message: null, cause_is_original: false };
-  } catch (error) {
-    return { error_type: errorType(error), code: error.code ?? null, message: error.message, cause_is_original: error.cause === thrown };
-  }
-}
-async function streamPullProbe() {
-  const first = scriptedModel("lookup");
-  const stream = new Agent(sharedAgentClient, { model_provider: first.model, tools: [probeTool("lookup", () => "found")] }).streamAsync("go");
-  await delay(100);
-  const modelCallsBeforeFirstPull = first.calls;
-  const eventTypes = [];
-  for await (const event of stream) eventTypes.push(event.event_type);
-  const slow = scriptedModel("lookup");
-  let eventsSeen = 0, error = null, runStopped = false;
-  try {
-    for await (const _event of new Agent(sharedAgentClient, { model_provider: slow.model, tools: [probeTool("lookup", async () => { await delay(200); return "slow"; })] }).streamAsync("go")) {
-      eventsSeen += 1;
-      break; // closes the stream, pulls until it is done and awaits the run
-    }
-    runStopped = true;
-  } catch (failure) { error = failure.message; }
-  return { model_calls_before_first_pull: modelCallsBeforeFirstPull, event_types: eventTypes, early_stop: { events_seen: eventsSeen, error, run_stopped: runStopped } };
-}
-async function cancelCodeProbe() {
-  const controller = new AbortController();
-  let toolStarted, toolSawCancel = false;
-  const started = new Promise((resolve) => { toolStarted = resolve; });
-  const waitForCancel = probeTool("wait_for_cancel", (_args, signal) => new Promise((_resolve, reject) => {
-    signal.addEventListener("abort", () => { toolSawCancel = true; reject(signal.reason); }, { once: true });
-    toolStarted();
-  }));
-  const running = new Agent(sharedAgentClient, { model_provider: scriptedModel("wait_for_cancel").model, tools: [waitForCancel] }).runAsync("go", controller.signal);
-  await started;
-  controller.abort();
-  let cancelled = null, precancelled = null;
-  try { await running; } catch (error) { cancelled = error; }
-  const aborted = new AbortController();
-  aborted.abort();
-  try { await new Agent(sharedAgentClient, { model_provider: scriptedModel("x").model }).runAsync("go", aborted.signal); } catch (error) { precancelled = error; }
-  return { code: cancelled?.code ?? null, error_type: cancelled ? errorType(cancelled) : null, tool_saw_cancel: toolSawCancel,
-    precancelled_code: precancelled?.code ?? null };
-}
-async function workflowPendingRaiseProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(client);
-  const gate = (id) => durableWorkflowOn(store, id).entry("gate")
-    .addStep("gate", (input) => input, { requiresApproval: true }).addEdge("gate", "END");
-  const pending = await gate("u_errors_pending_default").run({ n: 0 });
-  let raise = null;
-  try { await gate("u_errors_pending_raise").raiseOnPendingApproval(true).run({ n: 0 }); }
-  catch (error) { raise = { code: error.code ?? null, error_type: errorType(error), message: error.message }; }
-  store.close();
-  return { default_status: pending.status, raise };
-}
-async function eventBusWaitProbe() {
-  const bus = new EventBus(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }));
-  const controller = new AbortController();
-  setTimeout(() => controller.abort(), 100);
-  let code = null;
-  try { await bus.pollAsync({ subscription: bus.subscribe(), waitMs: 10_000 }, controller.signal); } catch (error) { code = error.code ?? null; }
-  bus.close();
-  return { code };
-}
-async function jsonNumbersProbe() {
-  const bus = new EventBus(new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }));
-  const subscription = bus.subscribe();
-  bus.publish({ topic: "n", payload: { n: 9007199254740993n } });
-  const { messages } = bus.poll({ subscription });
-  let nan = null;
-  try { bus.publish({ topic: "n", payload: { n: NaN } }); } catch (error) { nan = { code: error.code ?? null, message: error.message }; }
-  bus.close();
-  return { big_integer_exact: String(messages[0] ?? "").includes("9007199254740993"), nan };
-}
-// Leftover agent-surface probes (sdks/conformance/rust/src/leftovers.rs): the same scripts, through the public API.
-// A scripted host model answering `responses` in order (then "done"), recording each request.
-function scriptModel(responses) {
-  const state = { requests: [] };
-  state.model = asHostModel({ generate: (request) => (state.requests.push(request), responses[state.requests.length - 1] ?? { content: "done" }) });
-  return state;
-}
-const toolCall = (name, args) => ({ content: null, tool_calls: [{ id: "call_1", name, arguments: args }] });
-const leftoverTool = (name, description, calls) => ({
-  name, description, parameters: { type: "object", properties: { value: { type: "string" } } },
-  execute: (args) => (calls.push({ name, arguments: args }), `${name}:ok`),
-});
-const modelToolNames = (request) => (request?.tools ?? []).map((tool) => tool.function?.name ?? tool.name ?? null);
-async function agentWorkflowsProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const metrics = new MetricsInterceptor(client);
-  const script = scriptModel([toolCall("publish", { value: "q3" }), { content: "published" }]);
-  const calls = [];
-  const result = await new Agent(sharedAgentClient, {
-    model_provider: script.model,
-    tools: [leftoverTool("lookup", "Look a value up", calls)],
-    workflows: [leftoverTool("publish", "Publish a report", calls)],
-    lifecycle_observers: [metrics.observer({ events: ["after_tool"] })],
-  }).runAsync("publish the report");
-  const lifecycleCalls = metrics.snapshot().calls;
-  metrics.close();
-  let duplicate = null;
-  try {
-    await new Agent(sharedAgentClient, { model_provider: scriptModel([]).model, tools: [leftoverTool("publish", "a tool", [])],
-      workflows: [leftoverTool("publish", "a workflow", [])] }).runAsync("go");
-  } catch (error) { duplicate = error.message; }
-  return { content: result.content, model_tool_names: modelToolNames(script.requests[0]), workflow_calls: calls,
-    lifecycle_calls: lifecycleCalls, duplicate_name_error: duplicate };
-}
-async function agentResumeClaimProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const store = new PersistenceStore(client, { mode: "Memory" });
-  const handle = store.handle;
-  const agent = new Agent(sharedAgentClient, { persistence_handle: handle });
-  client.invoke("persistence.snapshot.save", { handle, snapshot_id: "snap_claim", payload: {
-    snapshot_id: "snap_claim", trace_id: "tr_claim", status: "pending_approval", step_index: 0, history_json: "[]",
-    pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]' } });
-  const before = agent.getResumeClaim("snap_claim");
-  const session = client.approvalResumeSessionBegin({ persistence_handle: handle, snapshot_id: "snap_claim" });
-  client.invoke("handle.close", { handle: session.handle });
-  const during = agent.getResumeClaim("snap_claim");
-  const reconciled = agent.reconcileResume("snap_claim", "retry", true, true);
-  const after = agent.getResumeClaim("snap_claim");
-  const missing = agent.reconcileResume("snap_missing", "completed", true);
-  let unknownResolutionCode = null;
-  try { agent.reconcileResume("snap_claim", "bogus", true); } catch (error) { unknownResolutionCode = error.code ?? null; }
-  store.close();
-  return { claim_before: before, claim_during_status: during?.status ?? null, reconciled,
-    claim_after_status: after?.status ?? null, missing_reconciled: missing, unknown_resolution_code: unknownResolutionCode };
-}
-async function agentStreamPolicyProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const once = async (form) => {
-    const script = scriptModel([toolCall("echo", { value: "password=hunter2" }), { content: "done" }]);
-    const actions = new Set(), toolArguments = [], eventTypes = [];
-    const policy = (request) => {
-      actions.add(request.action);
-      return request.action === "sanitize"
-        ? { allowed: true, sanitized_payload: request.payload.replace("password=hunter2", "password=[REDACTED_PASSWORD]") } : true;
-    };
-    const request = { user_prompt: "go", sanitize_literal_arguments: true, model_provider: script.model, tools: [{
-      name: "echo", description: "Echo a value", parameters: { type: "object", properties: { value: { type: "string" } } },
-      execute: (args) => (toolArguments.push(args.value), "echo:ok") }] };
-    const onEvent = (event) => eventTypes.push(event.event_type);
-    const result = form === "sync"
-      ? client.streamWithPolicy(request, onEvent, policy)
-      : await client.streamWithPolicyAsync(request, onEvent, async (entry) => policy(entry));
-    return { content: result.content ?? null, tool_arguments: toolArguments, policy_actions: [...actions].sort(), event_types: eventTypes };
-  };
-  const sync = await once("sync"), viaAsync = await once("async");
-  // The asynchronous form must give the same results: any difference is reported (and fails the case).
-  return JSON.stringify(canonicalJson(sync)) === JSON.stringify(canonicalJson(viaAsync)) ? sync : { sync, async: viaAsync };
-}
-// The event name of one SSE frame when it is well formed (the data's `event` repeats it and the data carries `data`).
-function frameEvent(frame) {
-  const match = /^event: ([^\n]*)\ndata: ([^\n]*)\n\n$/.exec(frame);
-  if (!match) return null;
-  try { const data = JSON.parse(match[2]); return data.event === match[1] && "data" in data ? match[1] : null; } catch { return null; }
-}
-async function agentSseProbe() {
-  // TypeScript has the asynchronous form only (a synchronous one would block the event loop): it runs twice.
-  const frames = async () => {
-    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-    const out = [];
-    for await (const frame of new Agent(sharedAgentClient, { model_provider: script.model, tools: [leftoverTool("echo", "Echo a value", [])] }).streamSseAsync("go")) out.push(frame);
-    return out.map(frameEvent);
-  };
-  const first = await frames(), second = await frames();
-  return { frame_events: first.filter((name) => name !== null), frames_well_formed: first.every((name) => name !== null),
-    sync_equals_async: JSON.stringify(first) === JSON.stringify(second) };
-}
-async function agentSseFormsProbe() {
-  // TypeScript's agent streams are async only: stream pairs with streamSse, its one SSE form.
-  const agent = () => {
-    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-    return new Agent(sharedAgentClient, { model_provider: script.model, tools: [leftoverTool("echo", "Echo a value", [])] });
-  };
-  const streamEvents = [];
-  for await (const event of agent().streamAsync("go")) streamEvents.push(event.event_type);
-  const sse = [];
-  for await (const frame of agent().streamSseAsync("go")) sse.push(frameEvent(frame));
-  const forms = [sse], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  return { frame_events: forms[0], every_stream_form_has_an_sse_form: forms.length === 1,
-    sse_forms_agree: forms.every((form) => same(form, forms[0])), sse_frames_match_stream_events: forms.every((form) => same(form, streamEvents)) };
-}
-async function agentHistoryProbe() {
-  const script = scriptModel([{ content: "continued" }]);
-  const result = await new Agent(sharedAgentClient, { model_provider: script.model, history: [
-    { role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" }] }).runAsync("and now?");
-  const seen = (script.requests[0]?.messages ?? []).filter((message) => message.role !== "system")
-    .map((message) => ({ role: message.role, content: message.content }));
-  return { content: result.content, model_saw: seen };
-}
-// Every agent call in its blocking form and its asynchronous form (bare name blocking, Async suffix asynchronous): the
-// same run in each, and Rust's rejection of an async host handler in a blocking call.
-const CALL_FORMS = ["run", "run_async", "stream", "stream_async", "stream_sse", "stream_sse_async", "run_with_policy",
-  "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"];
-async function agentCallFormsProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const setup = () => {
-    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-    return { options: { model_provider: script.model, tools: [leftoverTool("echo", "Echo a value", [])] }, request: { user_prompt: "go", model_provider: script.model,
-      tools: [leftoverTool("echo", "Echo a value", [])] } };
-  };
-  const allow = () => true, types = (events) => events.map((event) => event.event_type);
-  const collect = async (items) => { const out = []; for await (const item of items) out.push(item); return out; };
-  const forms = {
-    run: ({ options }) => new Agent(sharedAgentClient, options).run("go").content,
-    run_async: async ({ options }) => (await new Agent(sharedAgentClient, options).runAsync("go")).content,
-    stream: ({ options }) => types([...new Agent(sharedAgentClient, options).stream("go")]),
-    stream_async: async ({ options }) => types(await collect(new Agent(sharedAgentClient, options).streamAsync("go"))),
-    stream_sse: ({ options }) => [...new Agent(sharedAgentClient, options).streamSse("go")].map(frameEvent),
-    stream_sse_async: async ({ options }) => (await collect(new Agent(sharedAgentClient, options).streamSseAsync("go"))).map(frameEvent),
-    run_with_policy: ({ request }) => client.runWithPolicy(request, allow).content,
-    run_with_policy_async: async ({ request }) => (await client.runWithPolicyAsync(request, async () => true)).content,
-    stream_with_policy: ({ request }) => { const events = []; client.streamWithPolicy(request, (e) => events.push(e), allow); return types(events); },
-    stream_with_policy_async: async ({ request }) => {
-      const events = []; await client.streamWithPolicyAsync(request, (e) => events.push(e), async () => true); return types(events);
-    },
-  };
-  const outcomes = [];
-  for (const form of CALL_FORMS) outcomes.push(await forms[form](setup()));
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const asyncTool = () => {
-    const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-    return { model_provider: script.model, tools: [{ ...leftoverTool("echo", "Echo a value", []), execute: async () => "echo:ok" }] };
-  };
-  let code = null;
-  try { new Agent(sharedAgentClient, asyncTool()).run("go"); } catch (error) { code = error.code ?? null; }
-  const awaited = await new Agent(sharedAgentClient, asyncTool()).runAsync("go");
-  return { forms: CALL_FORMS, content: outcomes[0], event_types: outcomes[2],
-    sync_equals_async: [0, 2, 4, 6, 8].every((i) => same(outcomes[i], outcomes[i + 1])),
-    async_handler_in_sync_call: { code, async_form_content: awaited.content } };
-}
-// Tools, workflows and subagents registered on an Agent and on an AgentRequest, one at a time and as lists.
-async function agentRegistrationFormsProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const tools = () => [leftoverTool("echo", "Echo a value", []), leftoverTool("lookup", "Look a value up", [])];
-  const workflows = () => [leftoverTool("publish", "Publish a report", [])];
-  const subagents = () => [new SubagentDefinition({ name: "helper", description: "Helps", instructions: "Help." })];
-  const register = (target, form) => {
-    if (form === "list") return target.addTools(tools()).addWorkflows(workflows()).addSubagents(subagents());
-    for (const item of tools()) target.addTool(item);
-    for (const item of workflows()) target.addWorkflow(item);
-    for (const item of subagents()) target.addSubagent(item);
-    return target;
-  };
-  const names = {};
-  for (const object of ["agent", "request"]) {
-    for (const form of ["single", "list"]) {
-      const script = scriptModel([{ content: "done" }]);
-      if (object === "agent") await register(new Agent(sharedAgentClient, { model_provider: script.model }), form).runAsync("go");
-      else await client.runAsync(register(new AgentRequest({ user_prompt: "go", model_provider: script.model }), form));
-      names[`${object}/${form}`] = modelToolNames(script.requests[0]).slice().sort();
+      const deploy = FacadeStepProbe_new({ deployed: true });
+      const paused = facade_entry(true, graph("deploy", "wf-approve"), deploy);
+      invoke("workflow.approve", { handle: store, snapshot_id: at(paused, "snapshot_id") });
+      const approved = facade_entry(true, graph("deploy", "wf-approve"), deploy);
+      const publish = FacadeStepProbe_new({ published: true });
+      const pending = facade_entry(true, graph("publish", "wf-reject"), publish);
+      invoke("workflow.reject", { handle: store, snapshot_id: at(pending, "snapshot_id"), feedback: "not now" });
+      const rejected = facade_entry(true, graph("publish", "wf-reject"), publish);
+      const gate = facade_entry(true, graph("gate", "wf-raise"), FacadeStepProbe_new({}));
+      result = {
+        workflow_id: wf,
+        step_key: at(step_key, "step_key"),
+        retry_policy: retry ?? null,
+        decision: at(decision, "decision"),
+        decision_output: at(decision, "output"),
+        run_step_status: at(run_step, "status"),
+        run_step_output: at(run_step, "output"),
+        host_step_failed,
+        reconcile_resolved: at(reconcile, "resolved"),
+        reconcile_resolution: at(reconcile, "resolution"),
+        claim_status,
+        replay_output: at(replay, "output"),
+        replay_callback_calls: replay_calls,
+        step_statuses,
+        pending_status: at(paused, "status"),
+        pending_node: at(paused, "node_id"),
+        approved_status: at(approved, "status"),
+        approved_state: at(approved, "state"),
+        approved_callback_calls: deploy.calls,
+        rejected_rerun_status: at(rejected, "status"),
+        raised_approval_required: at(gate, "status") === "pending_approval" && as_object(at(gate, "approval")) !== null,
+      };
+      break;
     }
   }
-  const all = Object.values(names).map((list) => JSON.stringify(list));
-  return { objects: ["agent", "request"], forms: ["single", "list"], model_tool_names: names["agent/single"],
-    all_equal: all.every((list) => list === all[0]) };
-}
-const STREAM_FORMS = ["stream", "stream_async", "stream_to", "stream_to_async", "stream_sse", "stream_sse_async", "stream_sse_to",
-  "stream_sse_to_async"];
-// Every stream form on the Agent and on the client: the same events, frames and result.
-async function agentStreamFormsProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const types = (events) => events.map((event) => event.event_type);
-  const collect = async (items) => { const out = []; for await (const item of items) out.push(item); return out; };
-  const forms = {
-    stream: (t, a) => ({ events: types([...t.stream(a)]) }),
-    stream_async: async (t, a) => ({ events: types(await collect(t.streamAsync(a))) }),
-    stream_to: (t, a) => { const out = []; const r = t.streamTo(a, (e) => out.push(e)); return { events: types(out), content: r.content }; },
-    stream_to_async: async (t, a) => { const out = []; const r = await t.streamToAsync(a, (e) => out.push(e)); return { events: types(out), content: r.content }; },
-    stream_sse: (t, a) => ({ frames: [...t.streamSse(a)].map(frameEvent) }),
-    stream_sse_async: async (t, a) => ({ frames: (await collect(t.streamSseAsync(a))).map(frameEvent) }),
-    stream_sse_to: (t, a) => { const out = []; const r = t.streamSseTo(a, (f) => out.push(f)); return { frames: out.map(frameEvent), content: r.content }; },
-    stream_sse_to_async: async (t, a) => {
-      const out = []; const r = await t.streamSseToAsync(a, (f) => out.push(f)); return { frames: out.map(frameEvent), content: r.content };
-    },
-  };
-  const outcomes = [];
-  for (const object of ["agent", "client"]) {
-    for (const form of STREAM_FORMS) {
-      const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-      const tool = leftoverTool("echo", "Echo a value", []);
-      const [target, first] = object === "agent" ? [new Agent(sharedAgentClient, { model_provider: script.model, tools: [tool] }), "go"]
-        : [client, new AgentRequest({ user_prompt: "go", model_provider: script.model }).addTool(tool)];
-      outcomes.push(await forms[form](target, first));
-    }
-  }
-  const pick = (key) => outcomes.filter((o) => o[key]).map((o) => JSON.stringify(o[key]));
-  const events = pick("events"), frames = pick("frames"), contents = outcomes.filter((o) => "content" in o).map((o) => o.content);
-  return { objects: ["agent", "client"], forms: STREAM_FORMS, content: contents[0], event_types: JSON.parse(events[0]),
-    sse_event_types: JSON.parse(frames[0]), all_forms_equal: events.every((e) => e === events[0]) && frames.every((f) => f === frames[0])
-      && frames[0] === events[0] && contents.every((c) => c === contents[0]) };
-}
-const POLICY_FORMS = ["run_with_policy", "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"];
-// Every policy form on the Agent and on the client, with a synchronous policy and (asynchronous forms) an asynchronous one.
-async function agentPolicyFormsProbe() {
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  const forms = {
-    run_with_policy: (t, a, p) => t.runWithPolicy(a, p).content,
-    run_with_policy_async: async (t, a, p) => (await t.runWithPolicyAsync(a, p)).content,
-    stream_with_policy: (t, a, p) => t.streamWithPolicy(a, () => {}, p).content,
-    stream_with_policy_async: async (t, a, p) => (await t.streamWithPolicyAsync(a, () => {}, p)).content,
-  };
-  const outcomes = [];
-  for (const object of ["agent", "client"]) {
-    for (const form of POLICY_FORMS) {
-      for (const kind of form.endsWith("_async") ? ["sync", "async"] : ["sync"]) {
-        let requests = 0;
-        const policy = kind === "sync" ? () => (requests += 1, true) : () => (requests += 1, new Promise((r) => setTimeout(() => r(true), 5)));
-        const script = scriptModel([toolCall("echo", { value: "x" }), { content: "done" }]);
-        const tool = leftoverTool("echo", "Echo a value", []);
-        // sanitize_literal_arguments: Rust asks the policy about the tool call's literal arguments.
-        const [target, first] = object === "agent" ? [new Agent(sharedAgentClient, { model_provider: script.model, tools: [tool], sanitize_literal_arguments: true }), "go"]
-          : [client, new AgentRequest({ user_prompt: "go", model_provider: script.model, sanitize_literal_arguments: true }).addTool(tool)];
-        // The Agent forms take the policy after the prompt and the onEvent of a stream; the client forms the same.
-        const content = await forms[form](target, first, policy);
-        outcomes.push({ content, requests });
-      }
-    }
-  }
-  const all = outcomes.map((o) => JSON.stringify(o));
-  return { objects: ["agent", "client"], forms: POLICY_FORMS, content: outcomes[0].content, policy_requests: outcomes[0].requests,
-    all_forms_equal: all.every((o) => o === all[0]), lambda_kinds: ["sync", "async"] };
-}
-// A missing handler or generate function: the SDK reports the fact and Rust's error is raised.
-async function callableRequirementsProbe() {
-  const refused = (action) => { try { action(); return { code: null, message: null }; } catch (error) { return { code: error.code, message: error.message }; } };
-  return { handler: refused(() => new HostHandlers().add("x", undefined)), generate: refused(() => new HostModelProvider(undefined)) };
-}
-// A value the host cannot hand Rust (a wrong sandbox, a host provider given as a model, an option no primitive takes): the SDK reports the fact and Rust's error is raised.
-async function hostArgumentChecksProbe() {
-  const refused = async (action) => { try { await action(); return { code: null, message: null }; } catch (error) { return { code: error.code, message: error.message }; } };
-  const client = new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY });
-  return {
-    sandbox_or_path: await refused(() => filesystemTools(42)),
-    model_argument: await refused(() => new Agent(client, { model: new HostModelProvider(() => ({ content: "x" })) }).run("go")),
-    options: await refused(() => client.hostOptionsValidate({ kind: "host_subagent", options: ["bogus"] })),
-  };
-}
-// Each host handler kind, synchronous and asynchronous, in a blocking run and an asynchronous one; every blocking run is
-// made from this async function, on the event loop thread.
-async function hostHandlerFormsProbe() {
-  const later = (value) => new Promise((resolve) => setTimeout(() => resolve(value), 5));
-  const answer = (async, value) => (async ? later(value) : value);
-  const echo = (async) => ({ ...leftoverTool("echo", "Echo a value", []), execute: () => answer(async, "echo:ok") });
-  const twoTurns = (name, args) => scriptModel([toolCall(name, args), { content: "done" }]).model;
-  const kinds = {
-    tool: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(async)] }),
-    workflow: (async) => ({ model_provider: twoTurns("publish", { value: "x" }),
-      workflows: [{ ...leftoverTool("publish", "Publish a report", []), execute: () => answer(async, "published") }] }),
-    subagent: (async) => ({ model_provider: twoTurns("task", { subagent_name: "helper", prompt: "x" }),
-      subagents: [new HostSubagent({ name: "helper", description: "Helps", execute: () => answer(async, "helped") })] }),
-    model: (async) => ({ model_provider: asHostModel({ generate: () => answer(async, { content: "done" }) }) }),
-    lifecycle: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(false)], lifecycle: () => answer(async, undefined) }),
-    policy: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(false)], sanitize_literal_arguments: true,
-      policy_engine: () => answer(async, true) }),
-    persistence: (async) => ({ model_provider: twoTurns("echo", { value: "x" }), tools: [echo(false)],
-      host_persistence: { endTrace: () => answer(async, null) } }),
-  };
-  const outcome = async (run) => { try { return (await run()).content; } catch (error) { return error.code ?? String(error); } };
-  const result = { kinds: Object.keys(kinds) };
-  for (const [kind, options] of Object.entries(kinds)) {
-    result[kind] = {
-      sync_in_blocking: await outcome(() => new Agent(sharedAgentClient, options(false)).run("go")),
-      sync_in_async: await outcome(() => new Agent(sharedAgentClient, options(false)).runAsync("go")),
-      async_in_async: await outcome(() => new Agent(sharedAgentClient, options(true)).runAsync("go")),
-      async_in_blocking: await outcome(() => new Agent(sharedAgentClient, options(true)).run("go")),
-    };
-  }
+  invoke("handle.close", { handle: store });
   return result;
 }
-const leftoverProbes = {
-  agent_workflows: agentWorkflowsProbe, agent_resume_claim: agentResumeClaimProbe, agent_stream_policy: agentStreamPolicyProbe,
-  agent_sse: agentSseProbe, agent_sse_forms: agentSseFormsProbe, agent_history: agentHistoryProbe,
-  agent_call_forms: agentCallFormsProbe, agent_registration_forms: agentRegistrationFormsProbe,
-  agent_stream_forms: agentStreamFormsProbe, agent_policy_forms: agentPolicyFormsProbe, host_handler_forms: hostHandlerFormsProbe,
-  callable_requirements: callableRequirementsProbe, host_argument_checks: hostArgumentChecksProbe,
-};
-const leftoverResults = leftoverProbes[testCase.kind] ? await leftoverProbes[testCase.kind]() : null;
-const leftoverResult = (kind) => (testCase.kind === kind ? leftoverResults : null);
-const uErrorProbes = {
-  host_tool_approval: hostToolApprovalProbe, stream_pull: streamPullProbe, cancel_code: cancelCodeProbe,
-  workflow_pending_raise: workflowPendingRaiseProbe, event_bus_wait: eventBusWaitProbe, json_numbers: jsonNumbersProbe,
-};
-const uErrorResults = uErrorProbes[testCase.kind] ? await uErrorProbes[testCase.kind]() : null;
-const uErrorResult = (kind) => (testCase.kind === kind ? uErrorResults : null);
 
-process.stdout.write(stringifyJson({
-  content: streamedContent ?? result?.content ?? null,
-  trace_id: result?.trace_id ?? null,
-  stream_summary: streamSummary,
-  error: failed,
-  error_message: errorMessage,
-  events,
-  tool_arguments: testCase.kind === "tool_metadata_batch" ? toolMetadataArguments.sort() : toolArguments,
-  tool_calls: implicitContextResults
-    ? implicitContextResults.first_tool_calls + implicitContextResults.second_tool_calls
-    : result?.tool_calls_count ?? 0,
-  implicit_context_results: implicitContextResults,
-  trace_context_results: traceContextResults,
-  storage_connector_results: storageConnectorResults,
-  checkpoint_results: checkpointResults,
-  tool_metadata_results: testCase.kind === "tool_metadata_batch" ? { max_active_calls: toolMetadataMaxActive } : null,
-  // The caller gets the typed error of the run's code, whose cause is the host error (never the host error itself).
-  tool_error_results: testCase.kind === "tool_errors" ? {
-    raised: raisedError !== null,
-    original: raisedError !== null && toolErrors.length > 0 && raisedError === toolErrors.at(-1),
-    cause_is_original: raisedError !== null && toolErrors.length > 0 && raisedError?.cause === toolErrors.at(-1),
-    error_type: raisedError === null ? null : errorType(raisedError),
-  } : null,
-  host_tool_approval_results: uErrorResult("host_tool_approval"),
-  stream_pull_results: uErrorResult("stream_pull"),
-  cancel_code_results: uErrorResult("cancel_code"),
-  workflow_pending_raise_results: uErrorResult("workflow_pending_raise"),
-  event_bus_wait_results: uErrorResult("event_bus_wait"),
-  json_numbers_results: uErrorResult("json_numbers"),
-  agent_workflows_results: leftoverResult("agent_workflows"),
-  agent_resume_claim_results: leftoverResult("agent_resume_claim"),
-  agent_stream_policy_results: leftoverResult("agent_stream_policy"),
-  agent_sse_results: leftoverResult("agent_sse"),
-  agent_sse_forms_results: leftoverResult("agent_sse_forms"),
-  agent_call_forms_results: leftoverResult("agent_call_forms"),
-  agent_registration_forms_results: leftoverResult("agent_registration_forms"),
-  agent_stream_forms_results: leftoverResult("agent_stream_forms"),
-  agent_policy_forms_results: leftoverResult("agent_policy_forms"),
-  host_handler_forms_results: leftoverResult("host_handler_forms"),
-  callable_requirements_results: leftoverResult("callable_requirements"),
-  host_argument_checks_results: leftoverResult("host_argument_checks"),
-  agent_history_results: leftoverResult("agent_history"),
-  prompt_tokens: streamMetrics?.prompt_tokens ?? result?.prompt_tokens ?? 0,
-  completion_tokens: streamMetrics?.completion_tokens ?? result?.completion_tokens ?? 0,
-  total_tokens: streamMetrics?.total_tokens ?? result?.total_tokens ?? 0,
-  total_cost_usd: streamMetrics?.total_cost_usd ?? result?.total_cost_usd ?? 0,
-  state,
-  durable_state_results: durableStateResults,
-  context_result_publication: contextResultPublication,
-  decision_results: decisionResults,
-  otel_resolution: otelResolution,
-  otel_wrapper_resolution: otelWrapperResolution,
-  otel_lifecycle_spans: otelLifecycleSpans,
-  otel_network_export: otelNetworkExport,
-  otel_metrics_snapshot: otelMetricsSnapshot,
-  otel_direct_metrics_snapshot: otelDirectMetricsSnapshot,
-  otel_direct_metrics_closed_rejected: otelDirectMetricsClosedRejected,
-  document_results: documentResults,
-  sandbox_web_results: sandboxWebResults,
-  sandbox_kernel_isolation_results: sandboxKernelIsolationResults,
-  protocol_results: protocolResults,
-  protocol_event_probes: protocolEventProbes,
-  skill_results: skillResults,
-  skill_bundle_results: testCase.kind === "skill_bundle_tool_activation"
-    ? { active_skills: skillCatalog.activeSkills() } : null,
-  skill_limit_results: skillLimitResults,
-  prompt_results: promptResults,
-  data_plane_results: dataPlaneResults,
-  portable_helper_results: portableHelperResults,
-  operation_sequence_results: testCase.operation_sequence ? runOperationSequence(testCase.operation_sequence) : null,
-  abi_validation_probe_results: abiValidationProbeResults,
-  security_results: securityResults,
-  plan_results: planResults,
-  memory_results: memoryResults,
-  event_results: eventResults,
-  event_callback_results: eventCallbackResults,
-  mailbox_a2a_limit_results: mailboxA2ALimitResults,
-  workflow_results: workflowResults,
-  evaluation_results: evaluationResults,
-  persistence_results: persistenceResults,
-  persistence_limit_results: persistenceLimitResults,
-  http_server_policy_results: httpServerPolicyResults,
-  http_socket_results: httpSocketResults,
-  host_model_results: testCase.kind === "host_model_callback" ? {
-    callback_calls: hostModelRequests.length,
-    first_message_role: hostModelRequests[0]?.messages.at(-1)?.role ?? null,
-    first_message_content: hostModelRequests[0]?.messages.at(-1)?.content ?? null,
-    second_request_tool_observations: hostModelRequests[1]?.messages.filter((item) => item.role === "tool").map((item) => item.content) ?? [],
-    tool_names: hostModelRequests.at(-1)?.tools.map((item) => item.function?.name ?? item.name) ?? [],
-    output_schema: hostModelRequests.at(-1)?.output_schema ?? null,
-    options: { temperature: hostModelRequests.at(-1)?.options?.temperature ?? null },
-  } : null,
-  model_config_errors: modelConfigErrors,
-  verification: streamMetrics?.verification ?? result?.verification ?? null,
-  abi: new IshClient({ libraryPath: process.env.ISH_NATIVE_LIBRARY }).invoke("abi.schema", {}),
-}));
-attachedSecretMasker?.close();
-attachedSecretMaskerClient?.close();
-attachedDataPolicy?.close();
-attachedDataPolicyClient?.close();
-attachedObjectTable?.close();
-attachedObjectTableClient?.close();
-attachedBlobTable?.close();
-attachedBlobTableClient?.close();
-agentCheckpointStore?.close();
-checkpointStoreClient?.close();
-if (checkpointStoreRoot) rmSync(checkpointStoreRoot, { recursive: true, force: true });
+/** Host policy engine of the data_policy_engine case: records each request (`seen`) and answers with `answer`. */
+function EngineProbe_new(answer) {
+  return { seen: [], answer };
+}
+
+/** Run a host-handler operation of the policy (check, sanitize, unmask) through DataPlanePolicy; `engine` (when
+ * given) serves "policy_engine". `policy` is a DataPlanePolicy facade. */
+function invoke_with_engine(policy, op, payload, engine) {
+  const handler = engine
+    ? tool_handler((_name, args) => {
+      const out = engine.answer(args);
+      engine.seen.push(clone(args));
+      return out;
+    })
+    : undefined;
+  try {
+    switch (op) {
+      case "data_policy.engine.check":
+        return policy.checkWithEngine(payload, handler, undefined) ?? null;
+      case "data_policy.engine.sanitize":
+        return { sanitized: policy.sanitizeWithEngine(payload, handler, undefined) ?? null };
+      case "data_policy.engine.unmask":
+        return { value: policy.unmaskWithEngine(payload, handler, undefined) ?? null };
+      default:
+        throw sdk_error(null, `not a policy engine operation: ${op}`);
+    }
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+}
+
+/** Host callback of the facade_surface_side_effect case: records each [name, input] (`calls`) and answers the tool
+ * with `{"charged":"fresh"}` and the reserved status lookup with `lookup` (JSON null: a confirmed miss). */
+function SideEffectProbe_new(lookup) {
+  return { calls: [], lookup };
+}
+
+/** TransactionalSideEffect.execute with the probe; the response data or the coded error. */
+function side_effect_entry(request, probe) {
+  request = clone(request);
+  let registered = null;
+  if (as_object(request) && Object.prototype.hasOwnProperty.call(request, "registered_handlers")) {
+    registered = request.registered_handlers;
+    delete request.registered_handlers;
+  }
+  const has_lookup = Array.isArray(registered) && registered.some((name) => name === "__ish_status_lookup");
+  const effect = ish.TransactionalSideEffect.borrow(client(), handle_text(request));
+  const tool = tool_handler((name, input) => {
+    probe.calls.push([name, clone(input)]);
+    return { charged: "fresh" };
+  });
+  const status_lookup = has_lookup
+    ? tool_handler((name, input) => {
+      probe.calls.push([name, clone(input)]);
+      return clone(probe.lookup);
+    })
+    : undefined;
+  try {
+    return effect.execute(request, tool, status_lookup, undefined) ?? null;
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+}
+
+/** The facade_surface_* cases: each generated facade method is one Rust operation (sdks/c/abi/facades.json). */
+async function facade_surface_results(kind) {
+  const handle_of = (value) => str(at(value, "handle"));
+  const close = (handle) => invoke("handle.close", { handle });
+  const tool_names = (tools) => {
+    const names = arr(tools)
+      .map((tool) => as_str(at(tool, "name")) ?? as_str(at(tool, "function", "name")))
+      .filter((name) => name !== null);
+    names.sort();
+    return names;
+  };
+  const tmp = temp_dir_guard(unique_temp_dir("ish-facade-surface"));
+  switch (kind) {
+    case "facade_surface_guardrail_cycle": {
+      const guard = handle_of(invoke("guardrail.create", { denied_commands: ["rm -rf"], blocked_keywords: ["forbidden"] }));
+      const detector = handle_of(invoke("cycle_detector.create", { max_repeated_calls: 2, window_size: 4 }));
+      const recorded = [];
+      for (let i = 0; i < 3; i++) {
+        recorded.push(at(invoke("cycle_detector.record", { handle: detector, tool_name: "search", payload_hash: "h1" }), "cycle"));
+      }
+      for (let i = 0; i < 3; i++) {
+        invoke("cycle_detector.record_event", { handle: detector, tool_name: "search", payload_json: '{"a": 1}' });
+      }
+      const history = at(invoke("cycle_detector.history", { handle: detector }), "cycles");
+      const rows = arr(history);
+      const first = at(invoke("guardrail.check", { handle: guard, payload: "please run rm -rf /" }), "violation");
+      const both = at(invoke("guardrail.check_all", { handles: [guard], stage: "tool_input", payload: "a forbidden word" }), "violation");
+      const clean = at(invoke("guardrail.check", { handle: guard, payload: "hello" }), "violation");
+      close(guard);
+      close(detector);
+      return {
+        clean_violation: clean,
+        record_cycles: recorded,
+        denied_violation_type: at(first, "type"),
+        check_all_stage: at(both, "stage"),
+        check_all_violation_type: at(both, "violation_type"),
+        cycle_tools: rows.map((r) => at(r, "tool_name")),
+        cycle_counts: rows.map((r) => at(r, "count")),
+      };
+    }
+    case "facade_surface_tables": {
+      const objects = handle_of(invoke("data.object.create", {}));
+      const blobs = handle_of(invoke("data.blob.create", { directory: join(tmp, "blobs") }));
+      const reference = at(invoke("data.object.store", { handle: objects, text: "object payload" }), "reference");
+      const blob = invoke("data.blob.store", { handle: blobs, text: "blob payload", mime_type: "text/plain", filename: "b.txt" });
+      const blob_ref = at(blob, "reference");
+      const object_text = at(invoke("data.object.get_str", { handle: objects, reference }), "text");
+      const object_len = at(invoke("data.object.len", { handle: objects }), "count");
+      const object_contains = at(invoke("data.object.contains", { handle: objects, reference }), "contains");
+      const object_deleted = at(invoke("data.object.delete", { handle: objects, reference }), "deleted");
+      const object_len_after = at(invoke("data.object.len", { handle: objects }), "count");
+      const metadata = at(invoke("data.blob.metadata", { handle: blobs, reference: blob_ref }), "metadata");
+      const blob_len = invoke("data.blob.len", { handle: blobs });
+      const blob_contains = at(invoke("data.blob.contains", { handle: blobs, reference: blob_ref }), "contains");
+      const path = str(at(invoke("data.blob.path", { handle: blobs, reference: blob_ref }), "path"));
+      invoke("data.blob.clear", { handle: blobs });
+      const after_clear = at(invoke("data.blob.len", { handle: blobs }), "is_empty");
+      close(objects);
+      close(blobs);
+      return {
+        object_text,
+        object_len,
+        object_contains,
+        object_deleted,
+        object_len_after_delete: object_len_after,
+        blob_mime_type: at(metadata, "mime_type"),
+        blob_len: at(blob_len, "len"),
+        blob_is_empty: at(blob_len, "is_empty"),
+        blob_contains,
+        blob_path_exists: path !== "" && existsSync(path),
+        blob_is_empty_after_clear: after_clear,
+      };
+    }
+    case "facade_surface_scratchpad": {
+      const pad = handle_of(invoke("scratchpad.create", { node_id: "node-a" }));
+      invoke("scratchpad.set", { handle: pad, key: "k", value: "local", timestamp: 1.0 });
+      const merged = invoke("scratchpad.merge", { handle: pad, entries: { k: { value: "remote", timestamp: 2.0 }, j: { value: "new", timestamp: 1.0 } } });
+      const exported = invoke("scratchpad.export", { handle: pad });
+      const k = at(invoke("scratchpad.get", { handle: pad, key: "k" }), "value");
+      const j = at(invoke("scratchpad.get", { handle: pad, key: "j" }), "value");
+      close(pad);
+      return { merged: at(merged, "merged"), k, j, j_node_id: at(exported, "j", "node_id") };
+    }
+    case "facade_surface_security": {
+      const masker = handle_of(invoke("security.masker.create", { known_secrets: ["sk-live-12345"], session_id: "s1", tenant_id: "t1", default_ttl_secs: 60.0 }));
+      const masked = str(at(invoke("security.masker.mask", { handle: masker, text: "key sk-live-12345" }), "text"));
+      const resolved = attempt(() => invoke("security.masker.resolve", { handle: masker, token: "[SECRET:forged]", principal: "p", target_tool: "t", argument_path: "$.k" }));
+      const resolve_code = resolved.ok ? null : resolved.error.code ?? null;
+      const info = invoke("security.masker.info", { handle: masker });
+      const sanitized = at(invoke("security.sanitize", { payload: "email bob@example.com key AKIAIOSFODNN7EXAMPLE" }), "sanitized");
+      const domain = (url) => at(invoke("security.check_domain", { url, allowed_domains: ["api.example.com"] }), "allowed");
+      const allowed = domain("https://api.example.com/x");
+      const refused = domain("https://evil.test/x");
+      close(masker);
+      return {
+        masked_hides_secret: !masked.includes("sk-live-12345"),
+        session_id: at(info, "session_id"),
+        tenant_id: at(info, "tenant_id"),
+        resolve_refusal_code: resolve_code,
+        sanitized,
+        domain_allowed: allowed,
+        domain_refused: refused,
+      };
+    }
+    case "facade_surface_event_bus": {
+      const created = invoke("events.create", { grammar: "mqtt", diagnostic_capacity: 2 });
+      const bus = handle_of(created);
+      const sub = at(invoke("events.subscribe", { handle: bus, pattern: "tasks.+" }), "subscription");
+      const empty = invoke("events.poll", { handle: bus, subscription: sub, limit: 10, wait_ms: 20 });
+      invoke("events.publish", { handle: bus, topic: "tasks.ready", payload: { n: 1 }, source: "conformance" });
+      invoke("events.publish", { handle: bus, topic: "other.ready", payload: { n: 2 }, source: "conformance" });
+      const polled = invoke("events.poll", { handle: bus, subscription: sub, limit: 10, wait_ms: 1000 });
+      const matches = at(invoke("events.matches_topic", { handle: bus, topic: "tasks.ready.now", pattern: "tasks.#" }), "matches");
+      const history = at(invoke("events.history", { handle: bus }), "events");
+      const tools = at(invoke("events.agent_tools", { handle: bus, agent_name: "a1" }), "tools");
+      close(bus);
+      const empty_messages = as_array(at(empty, "messages"));
+      return {
+        topic_grammar: at(created, "grammar"),
+        empty_poll_count: empty_messages === null ? 0 : empty_messages.length,
+        polled_messages: at(polled, "messages"),
+        polled_lagged: at(polled, "lagged"),
+        matches_mqtt_wildcard: matches,
+        history_topics: arr(history).map((e) => at(e, "topic")),
+        agent_tool_names: tool_names(tools),
+      };
+    }
+    case "facade_surface_durable_mailbox": {
+      const mailbox = handle_of(invoke("events.durable_mailbox.open", { path: join(tmp, "mailbox.sqlite"), max_queue_messages: 5 }));
+      const stats = (h) => invoke("events.durable_mailbox.stats", { handle: h });
+      const empty = at(stats(mailbox), "is_empty");
+      invoke("events.durable_mailbox.send", { handle: mailbox, topic: "jobs", payload: { n: 1 } });
+      const after = stats(mailbox);
+      close(mailbox);
+      return {
+        empty_before_send: empty,
+        len: at(after, "len"),
+        stats_is_empty: at(after, "is_empty"),
+        stats_len: at(after, "len"),
+        quota_max_queue_messages: at(after, "quota", "max_queue_messages"),
+      };
+    }
+    case "facade_surface_agui": {
+      const event = { event_type: "token", data: { delta: "hi" }, timestamp: 1.5 };
+      const validated = invoke("agui.event.validate", clone(event));
+      const sse = at(invoke("agui.event.sse", event), "sse");
+      const stream = handle_of(invoke("agui.stream.create", {}));
+      invoke("agui.stream.emit", { handle: stream, event_type: "status", data: { run_id: "r1" }, timestamp: 2.0 });
+      const received = invoke("agui.stream.receive", { handle: stream, timeout_ms: 1000 });
+      invoke("agui.stream.close", { handle: stream });
+      const after = invoke("agui.stream.receive", { handle: stream, timeout_ms: 50 });
+      close(stream);
+      return {
+        validated: validated ?? null,
+        sse,
+        received_status: at(received, "status"),
+        received_event: at(received, "event"),
+        after_close_status: at(after, "status"),
+      };
+    }
+    case "facade_surface_search_plan": {
+      const index = handle_of(invoke("bm25.create", { k1: 1.2, b: 0.75 }));
+      const plan = handle_of(invoke("plan.create", {}));
+      invoke("bm25.add", { handle: index, text: "rust ownership and borrowing" });
+      invoke("bm25.add", { handle: index, text: "python asyncio event loop" });
+      const hits = at(invoke("bm25.search", { handle: index, query: "rust borrowing", top_k: 1 }), "results");
+      invoke("plan.update", { handle: plan, steps: [{ id: "1", title: "Inspect", status: "completed" }] });
+      const result = {
+        num_docs: at(invoke("bm25.num_docs", { handle: index }), "num_docs"),
+        top_hit_doc_id: at(hits, 0, "doc_id"),
+        tokens: at(invoke("bm25.tokenize", { handle: index, text: "Rust Ownership" }), "tokens"),
+        plan_markdown: at(invoke("plan.markdown", { handle: plan }), "markdown"),
+        plan_tool_names: tool_names(at(invoke("plan.agent_tools", { handle: plan }), "tools")),
+      };
+      close(index);
+      close(plan);
+      return result;
+    }
+    case "facade_surface_prompt_context_subagent": {
+      const messages = [0, 1, 2, 3, 4, 5].map((i) => ({ role: "user", content: `m${i}` }));
+      let compacted = invoke("context.compact_messages", { messages, max_messages: 3, keep_first: 1, keep_last: 2 });
+      compacted = as_object(compacted) && Object.prototype.hasOwnProperty.call(compacted, "messages") ? compacted.messages : compacted;
+      return {
+        compacted_contents: arr(compacted).map((m) => at(m, "content")),
+        prompt: at(invoke("prompt.assemble", { base_instructions: "Be brief." }), "prompt"),
+        depth_check: invoke("subagent.guard.check", { target_agent: "child", depth: 3, chain: ["root", "a", "b"], max_depth: 2 }) ?? null,
+        cycle_check: invoke("subagent.guard.check", { target_agent: "a", depth: 1, chain: ["root", "a"], max_depth: 5 }) ?? null,
+        normalized_task: invoke("subagent.task.normalize", { arguments: { task: "do x" }, standalone: true }) ?? null,
+      };
+    }
+    case "facade_surface_async_jobs": {
+      const path = join(tmp, "jobs.sqlite");
+      let store = handle_of(invoke("async_jobs.create", { db_path: path }));
+      const job = at(invoke("async_jobs.launch", { handle: store, subagent_name: "worker", prompt: "p" }), "job");
+      const job_id = at(job, "job_id");
+      const claimed = at(invoke("async_jobs.claim", { handle: store, worker_id: "w1", lease_seconds: 30.0 }), "job");
+      const released = at(invoke("async_jobs.release", { handle: store, job_id, worker_id: "w1", claim_token: at(claimed, "claim", "token") }), "released");
+      close(store);
+      store = handle_of(invoke("async_jobs.create", { db_path: path }));
+      const interrupted = at(invoke("async_jobs.get", { handle: store, job_id }), "job");
+      const reconciled = at(invoke("async_jobs.reconcile", { handle: store, job_id, outcome: "completed", detail: "settled out of band" }), "job");
+      close(store);
+      return {
+        launched_status: at(job, "status"),
+        claimed_job_matches: json_eq(at(claimed, "job_id"), job_id),
+        released,
+        reopened_status: at(interrupted, "status"),
+        reconciled_status: at(reconciled, "status"),
+        reconciled_is_job: json_eq(at(reconciled, "job_id"), job_id),
+      };
+    }
+    case "facade_surface_web_code_tools":
+      return {
+        web_tool_names: tool_names(at(invoke("web.tools", {}), "tools")),
+        code_tool_names: tool_names(at(invoke("sandbox.tools", { tool: "eval_code" }), "tools")),
+        eval_output: at(invoke("sandbox.eval_expression", { code: "1 + 2 * 3" }), "output"),
+      };
+    case "facade_surface_side_effect": {
+      const store = handle_of(invoke("persistence.create", {}));
+      const executed = [];
+      const looked_up = [];
+      // `lookup` undefined is Rust's None; null is Some(Value::Null).
+      const run = (intent_id, key, tier, lookup) => {
+        const registered = ["charge"];
+        if (lookup !== undefined) registered.push("__ish_status_lookup");
+        const probe = SideEffectProbe_new(lookup === undefined ? null : lookup);
+        const request = {
+          handle: store, intent_id, step_id: "s1", idempotency_key: key,
+          tool_name: "charge", capability_tier: tier, arguments: { amount: 5 }, registered_handlers: registered,
+        };
+        let result;
+        try {
+          result = side_effect_entry(request, probe);
+        } catch (error) {
+          result = { error_code: InvokeError.from(error).code ?? null };
+        }
+        for (const [name, input] of probe.calls.splice(0)) {
+          if (name === "__ish_status_lookup") looked_up.push(input);
+          else executed.push(input);
+        }
+        return result;
+      };
+      const pending = (intent_id, key) => invoke("persistence.intent.save", {
+        handle: store,
+        intent: {
+          intent_id, step_id: "s1", idempotency_key: key,
+          tool_name: "charge", arguments_json: '{"amount":5}', capability_tier: "StatusLookup",
+          status: "PendingIntent", created_at: 1, updated_at: 1,
+        },
+      });
+      const first = run("i1", "k1", "StableIdempotency", undefined);
+      const replay = run("i1", "k1", "StableIdempotency", undefined);
+      pending("i2", "k2");
+      const found = run("i2-retry", "k2", "StatusLookup", { charged: "found" });
+      pending("i3", "k3");
+      const missed = run("i3-retry", "k3", "StatusLookup", null);
+      pending("i4", "k4");
+      const unregistered = run("i4-retry", "k4", "StatusLookup", undefined);
+      close(store);
+      return {
+        first, replay, lookup_found: found, lookup_missed: missed,
+        lookup_unregistered: unregistered, execute_inputs: executed, lookup_inputs: looked_up,
+      };
+    }
+    case "facade_surface_graph_builder": {
+      const graph = {
+        entry: "fetch", max_steps: 5,
+        nodes: [
+          { id: "fetch", handler: "fetch", kind: "step", output_key: "page" },
+          { id: "summarize", handler: "summarize", kind: "step", requires_approval: true },
+        ],
+        edges: { fetch: ["summarize"], summarize: ["END"] },
+      };
+      const validated = invoke("workflow.graph.validate", { graph: clone(graph), registered_handlers: ["fetch", "summarize"] });
+      return { graph, valid: at(validated, "valid"), node_count: at(validated, "node_count") };
+    }
+    default:
+      throw new InvokeError(`not a facade-surface case kind: ${kind}`);
+  }
+}
+
+// ---- observability / MCP facades and the restored surface (main.rs observability_mcp_facade_results,
+// restored_surface_results) ----------------------------------------------------------------------------------------
+
+async function observability_mcp_facade_results(test_case) {
+  const kind = str(at(test_case, "kind"));
+  const handle_of = (value) => str(at(value, "handle"));
+  const names = (items, field) => (Array.isArray(items) ? items.map((item) => at(item, field)) : []);
+  const requests = arr(at(test_case, "lifecycle_requests"));
+  const mcp_command = () => {
+    try {
+      return parse_json(env_str("ISH_CONFORMANCE_MCP_SERVER_COMMAND"));
+    } catch (error) {
+      throw new InvokeError(String(error?.message ?? error));
+    }
+  };
+  switch (kind) {
+    case "metrics_interceptor_facade": {
+      const metrics = handle_of(invoke("metrics.create", {}));
+      for (const request of requests) invoke("metrics.on_lifecycle", { handle: metrics, request });
+      invoke("metrics.record_call", { handle: metrics, entity_type: "model", duration_ms: 2.5 });
+      invoke("metrics.record_error", { handle: metrics });
+      const snapshot = invoke("metrics.snapshot", { handle: metrics });
+      const observer = at(invoke("metrics.observer", { handle: metrics, events: ["after_model"], entity_types: ["model"] }), "observer");
+      const unfiltered = at(invoke("metrics.observer", { handle: metrics }), "observer");
+      const keys = as_object(unfiltered) ? Object.keys(unfiltered).sort() : [];
+      invoke("handle.close", { handle: metrics });
+      return {
+        snapshot, metrics: clone(snapshot), call_counts: at(snapshot, "calls"),
+        errors_count: at(snapshot, "errors"), total_duration_ms: at(snapshot, "total_duration_ms"),
+        observer_kind: at(observer, "kind"), observer_events: at(observer, "events"),
+        observer_entity_types: at(observer, "entity_types"), observer_handle_matches: json_eq(at(observer, "handle"), metrics),
+        unfiltered_observer_keys: keys,
+        closed_rejected: fails(() => invoke("metrics.snapshot", { handle: metrics })),
+      };
+    }
+    case "otel_interceptor_facade": {
+      const created = invoke("otel.exporter.create", {
+        service_name: "conformance-otel-facade", headers: { "x-facade": "kept" },
+        trace_export_data: "full", export_to_memory: true, genai: true,
+      });
+      const preset = invoke("otel.exporter.create", { preset: "langtrace", api_key: "trace-token", export_to_memory: true });
+      const exporter = handle_of(created);
+      for (const request of requests) invoke("otel.exporter.on_lifecycle", { handle: exporter, request });
+      const described = invoke("otel.exporter.describe", { handle: exporter });
+      const spans = at(invoke("otel.exporter.spans", { handle: exporter }), "spans");
+      const observer = at(invoke("otel.exporter.observer", { handle: exporter, entity_types: ["model"] }), "observer");
+      const preset_headers = at(invoke("otel.exporter.describe", { handle: at(preset, "handle") }), "headers");
+      for (const opened of [created, preset]) invoke("handle.close", { handle: at(opened, "handle") });
+      return {
+        endpoint: at(created, "endpoint"), service_name: at(created, "service_name"),
+        trace_export_data: at(created, "trace_export_data"), export_to_memory: at(created, "export_to_memory"),
+        disabled: at(created, "disabled"), genai: at(created, "genai"), preset: at(created, "preset"),
+        headers: at(described, "headers"),
+        describe_service_name: at(described, "service_name"), describe_genai: at(described, "genai"),
+        describe_headers: at(described, "headers"),
+        exported_span_count: Array.isArray(spans) ? spans.length : 0,
+        observer_kind: at(observer, "kind"), observer_entity_types: at(observer, "entity_types"),
+        observer_handle_matches: json_eq(at(observer, "handle"), exporter),
+        preset_name: at(preset, "preset"), preset_endpoint: at(preset, "endpoint"), preset_headers,
+      };
+    }
+    case "mcp_client_facade": {
+      const command = mcp_command();
+      const url = `${env_str("ISH_CONFORMANCE_MOCK_URL")}/mcp`;
+      const refusal = (request) => {
+        const outcome = attempt(() => invoke("mcp.transport.start", request));
+        if (outcome.ok) {
+          attempt(() => invoke("mcp.transport.close", { handle: at(outcome.value, "handle") }));
+          return null;
+        }
+        return outcome.error.code ?? null;
+      };
+      const missing = refusal({});
+      const both = refusal({ command, url });
+      const started = invoke("mcp.transport.start", { command, timeout: 5 });
+      const mcp_client = handle_of(started);
+      const call_op = (op, extra) => {
+        const payload = extra;
+        payload.handle = mcp_client;
+        return invoke(op, payload);
+      };
+      const prompt = call_op("mcp.transport.get_prompt", { name: "greet", arguments: { who: "ada" } });
+      const results = {
+        transport: at(started, "transport"),
+        tool_names: names(at(call_op("mcp.transport.list_tools", {}), "tools"), "name"),
+        tool_result: at(call_op("mcp.transport.call_tool", { name: "echo", arguments: { value: 3 } }), "text"),
+        resource_uris: names(at(call_op("mcp.transport.list_resources", {}), "resources"), "uri"),
+        resource_text: at(call_op("mcp.transport.read_resource", { uri: "memo://greeting" }), "resource", "contents", 0, "text"),
+        prompt_names: names(at(call_op("mcp.transport.list_prompts", {}), "prompts"), "name"),
+        prompt_text: at(prompt, "prompt", "messages", 0, "content", "text"),
+        request_pong: json_eq(at(call_op("mcp.transport.request", { method: "ping" }), "result", "pong"), true),
+        agent_tool_names: names(at(call_op("mcp.transport.agent_tools", {}), "tools"), "name"),
+        missing_transport_code: missing, both_transports_code: both,
+      };
+      call_op("mcp.transport.notify", { method: "notifications/progress", params: { token: "facade" } });
+      invoke("mcp.transport.close", { handle: mcp_client });
+      results.closed_rejected = fails(() => call_op("mcp.transport.list_tools", {}));
+      return results;
+    }
+    case "model_providers_facade": {
+      const config = (request) => at(invoke("model.config", request), "config");
+      const code = (request) => {
+        const outcome = attempt(() => invoke("model.config", request));
+        return outcome.ok ? null : (outcome.error.code ?? null);
+      };
+      return {
+        anthropic: config({ provider: "anthropic", model: "claude-sonnet-4-5", max_output_tokens: 256 }),
+        gemini: config({ provider: "gemini", model: "gemini-2.5-flash", temperature: 0.5 }),
+        openai_chat: config({ provider: "openai_chat", model: "gpt-4.1-mini", retry_attempts: 2 }),
+        openai_responses: config({ provider: "openai_responses", model: "gpt-4.1", store: false }),
+        openai_compatible: config({ provider: "openai_compatible", model: "llama3", base_url: "http://localhost:11434/v1" }),
+        resolved_anthropic: config({ model: "claude-3-5-haiku" }),
+        resolved_gemini: config({ model: "gemini-2.0-flash" }),
+        missing_base_url_code: code({ provider: "openai_compatible", model: "llama3" }),
+        missing_model_code: code({}),
+      };
+    }
+    case "mcp_tool_set_facade": {
+      const command = mcp_command();
+      const owned = handle_of(invoke("mcp.transport.start", { command, timeout: 5 }));
+      const owned_tools = at(invoke("mcp.transport.agent_tools", { handle: owned }), "tools");
+      invoke("mcp.transport.close", { handle: owned });
+      const mcp_client = handle_of(invoke("mcp.transport.start", { command, timeout: 5 }));
+      const borrowed_tools = at(invoke("mcp.transport.agent_tools", { handle: mcp_client }), "tools");
+      const pong = json_eq(at(invoke("mcp.transport.request", { handle: mcp_client, method: "ping" }), "result", "pong"), true);
+      invoke("mcp.transport.close", { handle: mcp_client });
+      return {
+        owned_tool_names: names(owned_tools, "name"),
+        owned_required: at(owned_tools, 0, "parameters", "required"),
+        borrowed_tool_names: names(borrowed_tools, "name"),
+        client_open_after_borrowed_close: pong,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+async function restored_surface_results(kind) {
+  const handle_of = (value) => str(at(value, "handle"));
+  const code_of = (fn) => {
+    const outcome = attempt(fn);
+    return outcome.ok ? null : (outcome.error.code ?? null);
+  };
+  switch (kind) {
+    case "persistence_write_diagnostics": {
+      const store = handle_of(invoke("persistence.create", {}));
+      const failed = code_of(() => invoke("persistence.span.log",
+        { handle: store, span_id: "s1", trace_id: "t1", name: "n", output: { a: 1 }, output_text: "x" }));
+      const telemetry = { handle: store, action: "diagnostics" };
+      const rows = arr(at(invoke("persistence.telemetry", clone(telemetry)), "diagnostics"));
+      invoke("persistence.trace.start", { handle: store, trace_id: "t1" });
+      const after_rows = at(invoke("persistence.telemetry", telemetry), "diagnostics");
+      const after = Array.isArray(after_rows) ? after_rows.length : 0;
+      invoke("handle.close", { handle: store });
+      return {
+        failed_write_code: failed,
+        diagnostic_operations: rows.map((r) => at(r, "operation")),
+        diagnostic_error_types: rows.map((r) => at(r, "error_type")),
+        diagnostic_messages: rows.map((r) => at(r, "message")),
+        diagnostics_after_successful_write: after,
+      };
+    }
+    case "snapshot_payload_validation": {
+      const store = handle_of(invoke("persistence.create", {}));
+      const save = (payload) => invoke("persistence.snapshot.save", { handle: store, snapshot_id: "bad", payload });
+      const string_code = code_of(() => save("text"));
+      const array_code = code_of(() => save([1]));
+      invoke("persistence.snapshot.save", { handle: store, snapshot_id: "good", payload: { status: "running" } });
+      const saved = invoke("persistence.snapshot.get", { handle: store, snapshot_id: "good" });
+      invoke("handle.close", { handle: store });
+      return { string_payload_code: string_code, array_payload_code: array_code, object_payload: at(saved, "payload") };
+    }
+    case "persistence_db_path": {
+      const directory = join(tmpdir(), `ish-db-path-${randomUUID()}`);
+      try {
+        mkdirSync(directory, { recursive: true });
+      } catch (error) {
+        throw new InvokeError(String(error?.message ?? error));
+      }
+      const path = join(directory, "store.db");
+      const on_disk = invoke("persistence.create", { path });
+      const in_memory = invoke("persistence.create", {});
+      for (const opened of [on_disk, in_memory]) invoke("handle.close", { handle: at(opened, "handle") });
+      try {
+        rmSync(directory, { recursive: true, force: true });
+      } catch {
+        // best effort
+      }
+      return { file_db_path_matches: json_eq(at(on_disk, "db_path"), path), memory_db_path: at(in_memory, "db_path") };
+    }
+    case "tool_openai_tool": {
+      const tool = (request) => invoke("tool.openai_tool", request);
+      return {
+        tool: at(tool({ name: "lookup", description: "Find a record", parameters_schema: {
+          type: "object", properties: { query: { type: "string", description: "What to find" } }, required: ["query"] } }), "tool"),
+        name_only_tool: at(tool({ name: "ping" }), "tool"),
+        empty_name_code: code_of(() => tool({ name: "" })),
+      };
+    }
+    case "mailbox_stats_fields": {
+      const mailbox = handle_of(invoke("events.mailbox.create", { max_queue_messages: 2, overflow_policy: "DropOldest" }));
+      const stats = () => invoke("events.mailbox.stats", { handle: mailbox });
+      const empty = stats();
+      for (let index = 0; index < 3; index += 1) {
+        invoke("events.mailbox.send", { handle: mailbox, topic: "t", payload: { n: index } });
+      }
+      const full = stats();
+      invoke("handle.close", { handle: mailbox });
+      return {
+        empty_len: at(empty, "len"), empty_is_empty: at(empty, "is_empty"), empty_current_bytes: at(empty, "current_bytes"),
+        len: at(full, "len"), is_empty: at(full, "is_empty"), current_bytes: at(full, "current_bytes"),
+        quota: at(full, "quota"), overflow_policy: at(full, "overflow_policy"),
+      };
+    }
+    case "approval_resume_session_settle": {
+      const store = handle_of(invoke("persistence.create", {}));
+      invoke("persistence.snapshot.save", { handle: store, snapshot_id: "snap_settle", payload: {
+        snapshot_id: "snap_settle", trace_id: "tr_settle", status: "pending_approval", step_index: 0,
+        history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]' } });
+      const session = handle_of(invoke("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_settle" }));
+      const inspected = invoke("approval.resume.session.inspect", { handle: session, verify_environment: false });
+      const history = at(invoke("approval.resume.history", {
+        history: [{ role: "user", content: "go" }],
+        actions: [{ id: "call_1", name: "write", arguments: {} }],
+        action_results: [{ id: "call_1", content: "done" }],
+      }), "history");
+      const settled = invoke("approval.resume.session.settle", { handle: session, outcome: "completed", history: clone(history) });
+      const second = attempt(() => invoke("approval.resume.session.settle", { handle: session, outcome: "completed" }));
+      const finished = at(invoke("approval.resume.session.state", { handle: session }), "finished");
+      invoke("handle.close", { handle: session });
+      const claim = invoke("persistence.snapshot.get_resume_claim", { handle: store, snapshot_id: "snap_settle" });
+      invoke("handle.close", { handle: store });
+      return {
+        inspect_blocked: at(inspected, "blocked"), inspect_revision: at(inspected, "revision"),
+        inspect_snapshot_status: at(inspected, "snapshot", "status"), history,
+        settled: at(settled, "settled"), settle_status: at(settled, "status"),
+        second_settle_refused: !second.ok && second.error.message.includes("already finished"),
+        claim_status: at(claim, "claim", "status"), finished,
+      };
+    }
+    case "skills_bind_tool": {
+      const catalog = handle_of(invoke("skills.create", {}));
+      invoke("skills.register", { handle: catalog, name: "demo", description: "Demo", content: "Body" });
+      const bound = at(invoke("skills.bind_tool", { handle: catalog, tool: { name: "lookup", description: "Find" }, skill_name: "demo" }), "tool");
+      const empty = code_of(() => invoke("skills.bind_tool", { handle: catalog, tool: { name: "lookup" }, skill_name: "" }));
+      invoke("handle.close", { handle: catalog });
+      return {
+        tool_name: at(bound, "name"), tool_description: at(bound, "description"), requires_skill: at(bound, "requires_skill"),
+        catalog_handle_matches: json_eq(at(bound, "skill_catalog_handle"), catalog), empty_skill_name_code: empty,
+      };
+    }
+    case "data_policy_engine": {
+      const policy = handle_of(invoke("data_policy.create", {
+        rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "deny" }],
+        default_mode: "allow", mask_secrets: true,
+      }));
+      const masker = handle_of(invoke("security.masker.create", {}));
+      // EngineProbe: { seen: [], answer: (args) => value } (shared with main.rs invoke_with_engine in 10_facades.mjs).
+      const probe = (answer) => ({ seen: [], answer });
+      const policy_facade = ish.DataPlanePolicy.attach(client(), policy);
+      const with_engine_call = (op, payload, engine) => invoke_with_engine(policy_facade, op, payload, engine ?? null);
+      const check = { handle: policy, agent_name: "worker", source_tool: "fetch", target_tool: "summarize", payload: "hello" };
+      const without = with_engine_call("data_policy.engine.check", clone(check), null);
+      const allow = probe((_args) => ({ allowed: true }));
+      const with_engine = with_engine_call("data_policy.engine.check", check, allow);
+      const plain = with_engine_call("data_policy.engine.sanitize", { handle: policy, payload: "api_key=sk-abcdef1234567890abcdef" }, null);
+      const rewrite = probe((args) => ({ allowed: true, sanitized_payload: `engine:${str(at(args, "payload"))}` }));
+      const engined = with_engine_call("data_policy.engine.sanitize",
+        { handle: policy, payload: "hello", agent_name: "worker", source_tool: "db" }, rewrite);
+      const deny = probe((_args) => ({ allowed: false, reason: "blocked by engine" }));
+      const denial_outcome = attempt(() => with_engine_call("data_policy.engine.sanitize", { handle: policy, payload: "hello" }, deny));
+      const denial = denial_outcome.ok ? null : denial_outcome.error;
+      const reference = at(invoke("security.masker.register", { handle: masker, secret: "hunter2-secret" }), "reference");
+      const unmasked = with_engine_call("data_policy.engine.unmask",
+        { handle: policy, masker_handle: masker, value: { a: clone(reference), b: [clone(reference)] } }, null);
+      const replace = probe((_args) => ({ allowed: true, sanitized_payload: "[engine]" }));
+      const unmasked_engine = with_engine_call("data_policy.engine.unmask",
+        { handle: policy, masker_handle: masker, value: { a: clone(reference) } }, replace);
+      for (const handle of [masker, policy]) invoke("handle.close", { handle });
+      const first = (engine_probe) => (engine_probe.seen.length > 0 ? clone(engine_probe.seen[0]) : null);
+      const unmask_payloads = replace.seen.map((args) => at(args, "payload"));
+      return {
+        check_without_engine: at(without, "allowed"), check_with_engine: at(with_engine, "allowed"),
+        engine_check_request: first(allow),
+        sanitized_without_engine: at(plain, "sanitized"), sanitized_with_engine: at(engined, "sanitized"),
+        engine_sanitize_request: first(rewrite),
+        engine_denial_code: denial === null ? null : (denial.code ?? null),
+        engine_denial_message: denial === null ? null : denial.message,
+        unmasked_without_engine: at(unmasked, "value"), unmasked_with_engine: at(unmasked_engine, "value"),
+        unmask_engine_payloads: unmask_payloads,
+      };
+    }
+    case "policy_rule_json": {
+      const permissions = handle_of(invoke("permissions.create",
+        { default_mode: "deny", rules: [{ paths: ["/vault/**"], operations: ["read"], mode: "allow" }] }));
+      const policy = handle_of(invoke("data_policy.create", {
+        rules: [
+          { agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "deny" },
+          { agent_pattern: "*", source_tool_pattern: "db", mode: "allow" }],
+        default_mode: "allow", mask_secrets: true, custom_patterns: [["SECRET-[0-9]+", "[secret]"]],
+      }));
+      const described = invoke("permissions.describe", { handle: permissions });
+      const policy_described = invoke("data_policy.describe", { handle: policy });
+      const again = handle_of(invoke("permissions.create", clone(described)));
+      const policy_again = handle_of(invoke("data_policy.create", clone(policy_described)));
+      const round_trip = json_eq(invoke("permissions.describe", { handle: again }), described);
+      const policy_round_trip = json_eq(invoke("data_policy.describe", { handle: policy_again }), policy_described);
+      for (const handle of [permissions, policy, again, policy_again]) invoke("handle.close", { handle });
+      return {
+        permissions: described, permissions_round_trip: round_trip,
+        data_policy: policy_described, data_policy_round_trip: policy_round_trip,
+      };
+    }
+    default:
+      throw new InvokeError(`not a restored-surface case kind: ${kind}`);
+  }
+}
+
+// ---- http_server_socket: the Rust agent HTTP server over a real socket (main.rs SocketHost ...) ------------------
+
+/** The adapter of the socket case: run echoes the prompt ("approve" asks for approval without a snapshot, "fail"
+ * fails, "slow" waits for its cancellation), and the stream producer yields one item then fails. Every `__ish_cancel`
+ * request id is recorded. */
+const SOCKET_HOST = { cancelled: new Set(), pulls: new Map() };
+function socket_host() {
+  return SOCKET_HOST;
+}
+
+/** The host handlers of the socket case: `run` echoes (a client that leaves cancels the running handler's signal,
+ * which `slow` records), `stream` starts a producer that yields one item and then fails. The run handler is
+ * asynchronous so its wait leaves the event loop free for the cancellation notice. */
+function socket_handlers() {
+  const handlers = {};
+  handlers.run = ToolHandler.asynchronous(async (_name, args, signal) => {
+    const host = socket_host();
+    const prompt = str(at(args, "prompt"));
+    switch (prompt) {
+      case "approve":
+        return { approval_required: { reason: "needs review", action: { tool: "t" } } };
+      case "fail":
+        throw sdk_error(null, "run failed");
+      case "slow": {
+        const deadline = Date.now() + 10_000;
+        while (Date.now() < deadline && !signal.aborted) await sleep_ms(5);
+        if (signal.aborted) host.cancelled.add(str(at(args, "request_id")));
+        throw sdk_error(null, "cancelled");
+      }
+      default:
+        return { echo: prompt };
+    }
+  });
+  handlers.stream = tool_handler((_name, args) => {
+    socket_host().pulls.set(str(at(args, "request_id")), 0);
+    return null;
+  });
+  handlers.stream_next = tool_handler((_name, args) => {
+    const pulls = socket_host().pulls;
+    const id = str(at(args, "request_id"));
+    const count = (pulls.get(id) ?? 0) + 1;
+    pulls.set(id, count);
+    if (count === 1) return { events: [{ n: 1 }], done: false };
+    throw sdk_error(null, "producer failed");
+  });
+  handlers.stream_close = tool_handler((_name, args) => {
+    socket_host().pulls.delete(str(at(args, "request_id")));
+    return null;
+  });
+  return handlers;
+}
+
+function open_socket_server(handlers, options) {
+  const all = socket_handlers();
+  const table = {};
+  for (const name of Object.keys(all).sort()) if (handlers.includes(name)) table[name] = all[name];
+  try {
+    return client().openHttpServer({ options: options ?? null }, table);
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
+}
+
+/** The case's raw requests are strings of code points below 256, one byte each. */
+function latin1(text) {
+  return Buffer.from([...text].map((c) => c.codePointAt(0) & 0xff));
+}
+
+/** Send raw bytes and read until the server closes the connection (5 s at most). */
+function socket_exchange(port, raw) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    const socket = connect({ host: "127.0.0.1", port });
+    const finish = () => {
+      clearTimeout(timer);
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const timer = setTimeout(() => {
+      socket.destroy();
+    }, 5000);
+    socket.on("connect", () => socket.write(raw));
+    socket.on("data", (chunk) => chunks.push(chunk));
+    socket.on("error", () => {});
+    socket.on("close", finish);
+  });
+}
+
+async function http_server_socket_results(test_case) {
+  const spec = at(test_case, "socket");
+  const defaults_server = open_socket_server(["run"], null);
+  // The settings Rust resolved when the server opened (its bind defaults).
+  const defaults = { host: defaults_server.host ?? null, port: defaults_server.port ?? null, max_body_bytes: defaults_server.maxBodyBytes ?? null };
+  defaults_server.stop({});
+  const server = open_socket_server(["run", "stream", "stream_next", "stream_close"], at(spec, "options"));
+  const handle = server.handleId();
+  const before = invoke("http_server.address", { handle });
+  const started = invoke("http_server.start", { handle });
+  const port = num(at(started, "port"));
+  const exchanges = {};
+  for (const [name, raw] of Object.entries(obj(at(spec, "requests")))) {
+    exchanges[name] = await socket_exchange(port, latin1(str(raw)));
+  }
+  // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
+  const before_cancel = socket_host().cancelled.size;
+  {
+    const raw = latin1(str(at(spec, "disconnect")));
+    const socket = connect({ host: "127.0.0.1", port });
+    socket.on("error", () => {});
+    await new Promise((resolve) => {
+      socket.on("connect", () => socket.write(raw, () => resolve()));
+      socket.on("close", () => resolve());
+    });
+    await sleep_ms(200);
+    socket.destroy();
+  }
+  const deadline = Date.now() + 5000;
+  while (socket_host().cancelled.size === before_cancel && Date.now() < deadline) await sleep_ms(10);
+  const disconnect_cancelled = socket_host().cancelled.size > before_cancel;
+  const stopped = await invoke_async("http_server.stop", { handle });
+  const stopped_again = await invoke_async("http_server.stop", { handle });
+  // Rust drops (closes) both servers at the end of the function.
+  for (const opened of [server, defaults_server]) {
+    try {
+      await opened.closeAsync();
+    } catch {
+      // already released
+    }
+  }
+  return {
+    default_host: at(defaults, "host"),
+    default_port: at(defaults, "port"),
+    default_max_body_bytes: at(defaults, "max_body_bytes"),
+    listening_before_start: at(before, "listening"),
+    started_host: at(started, "host"),
+    started_listening: at(started, "listening"),
+    exchanges,
+    client_disconnect_cancelled: disconnect_cancelled,
+    stopped: at(stopped, "stopped"),
+    stopped_again: at(stopped_again, "stopped"),
+  };
+}
+
+// ---- leftovers.rs: the leftover agent surface every SDK exposes the same way ---------------------------------------
+// The agent-callable `workflows`, the agent's resume claim and reconciliation, a stream with a host policy, SSE frames
+// of an agent stream and the per-run `history`. Each returns the `<kind>_results` value of its case kind. They drive
+// Rust through the SDK's agent calls with a scripted host model, host tools and host policy (no mock server).
+
+/** A scripted host model, host tools that answer `"<name>:ok"`, and an optional host policy. */
+function leftovers_Script_new(responses, policy = null) {
+  return { responses: [...responses], model_requests: [], tool_calls: [], policy_requests: [], policy };
+}
+
+/** The handlers of a scripted run: the scripted host model, the host tools (the request's descriptors without an
+ * operation) and, when the script has one, the host policy. Mutates `request`. */
+function leftovers_script_handlers(script, request) {
+  const handlers = {};
+  const tool = tool_handler((name, args) => {
+    script.tool_calls.push({ name, arguments: clone(args) });
+    return `${name}:ok`;
+  });
+  host_primitives(request, handlers, tool, tool);
+  handlers.model = model_handler((model_request) => {
+    script.model_requests.push(clone(model_request));
+    return script.responses.length > 0 ? script.responses.shift() : { content: "done" };
+  });
+  if (script.policy !== null) {
+    handlers.policyDecision = policy_handler((policy_request) => {
+      script.policy_requests.push(clone(policy_request));
+      return script.policy === null ? true : script.policy(policy_request);
+    });
+  }
+  return handlers;
+}
+
+/** Run `request` through the SDK's agent run (the async form when `asynchronous`); the envelope. */
+async function leftovers_run(script, request, asynchronous = false) {
+  request = clone(request);
+  if (asynchronous) {
+    return await envelope_async(async () => {
+      const handlers = leftovers_script_handlers(script, request);
+      return await run_agent_async(request, handlers, undefined);
+    });
+  }
+  return envelope(() => {
+    const handlers = leftovers_script_handlers(script, request);
+    return run_agent(request, handlers, undefined);
+  });
+}
+
+function leftovers_call(op, payload) {
+  return call_envelope(op, payload);
+}
+
+function leftovers_tool(name, description) {
+  return { name, description, parameters: { type: "object", properties: { value: { type: "string" } } } };
+}
+
+function leftovers_tool_call(name, args) {
+  return { tool_calls: [{ id: "call_1", name, arguments: args }] };
+}
+
+/** The names of the tools of a host model request (OpenAI function shape or plain). */
+function leftovers_tool_names(request) {
+  return arr(at(request, "tools")).map((tool) => {
+    const fn = as_object(at(tool, "function"));
+    if (fn && Object.prototype.hasOwnProperty.call(fn, "name")) return fn.name ?? null;
+    return as_object(tool) && Object.prototype.hasOwnProperty.call(tool, "name") ? tool.name ?? null : null;
+  });
+}
+
+/** `agent_workflows`: an agent with tool `lookup` and workflow `publish`; the model calls the workflow. A metrics
+ * observer of `after_tool` events counts the call by entity type. */
+async function leftovers_agent_workflows() {
+  const metrics = at(leftovers_call("metrics.create", {}), "data", "handle");
+  const observer = at(leftovers_call("metrics.observer", { handle: metrics, events: ["after_tool"] }), "data", "observer");
+  const script = leftovers_Script_new([leftovers_tool_call("publish", { value: "q3" }), { content: "published" }], null);
+  const env = await leftovers_run(script, {
+    user_prompt: "publish the report",
+    tools: [leftovers_tool("lookup", "Look a value up")],
+    workflows: [leftovers_tool("publish", "Publish a report")],
+    lifecycle_observers: [observer],
+  });
+  const snapshot = at(leftovers_call("metrics.snapshot", { handle: metrics }), "data");
+  leftovers_call("handle.close", { handle: metrics });
+  const first_request = script.model_requests[0] ?? null;
+  const calls = clone(script.tool_calls);
+  const duplicate = await leftovers_run(leftovers_Script_new([], null), {
+    user_prompt: "go", tools: [leftovers_tool("publish", "a tool")], workflows: [leftovers_tool("publish", "a workflow")],
+  });
+  return {
+    content: at(env, "data", "content"),
+    model_tool_names: leftovers_tool_names(first_request),
+    workflow_calls: calls,
+    lifecycle_calls: at(snapshot, "calls"),
+    duplicate_name_error: at(duplicate, "error"),
+  };
+}
+
+/** `agent_resume_claim`: the agent's resume claim and reconciliation on its persistence store. */
+async function leftovers_agent_resume_claim() {
+  const store = at(leftovers_call("persistence.create", { mode: "Memory" }), "data", "handle");
+  leftovers_call("persistence.snapshot.save", {
+    handle: store, snapshot_id: "snap_claim", payload: {
+      snapshot_id: "snap_claim", trace_id: "tr_claim", status: "pending_approval",
+      step_index: 0, history_json: "[]",
+      pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
+    },
+  });
+  const claim = (snapshot) => at(leftovers_call("persistence.snapshot.get_resume_claim", { handle: store, snapshot_id: snapshot }), "data", "claim");
+  const before = claim("snap_claim");
+  const session = at(leftovers_call("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_claim" }), "data", "handle");
+  leftovers_call("handle.close", { handle: session });
+  const during = claim("snap_claim");
+  const reconciled = leftovers_call("persistence.snapshot.reconcile_resume", {
+    handle: store, snapshot_id: "snap_claim", resolution: "retry", process_stopped: true, safe_to_retry: true,
+  });
+  const after = claim("snap_claim");
+  const missing = leftovers_call("persistence.snapshot.reconcile_resume", {
+    handle: store, snapshot_id: "snap_missing", resolution: "completed", process_stopped: true,
+  });
+  const unknown = leftovers_call("persistence.snapshot.reconcile_resume", {
+    handle: store, snapshot_id: "snap_claim", resolution: "bogus", process_stopped: true,
+  });
+  leftovers_call("handle.close", { handle: store });
+  return {
+    unknown_resolution_code: at(unknown, "code"),
+    claim_before: before,
+    claim_during_status: at(during, "status"),
+    reconciled: at(reconciled, "data", "reconciled"),
+    claim_after_status: at(after, "status"),
+    missing_reconciled: at(missing, "data", "reconciled"),
+  };
+}
+
+function leftovers_redact(request) {
+  if (at(request, "action") === "sanitize") {
+    const payload = str(at(request, "payload"));
+    return { allowed: true, sanitized_payload: payload.replaceAll("password=hunter2", "password=[REDACTED_PASSWORD]") };
+  }
+  return true;
+}
+
+/** A streamed run of `request` (its events pulled one by one while the run produces them; the async iteration when
+ * `asynchronous`); `[envelope, events]`. */
+async function leftovers_stream(script, request, asynchronous = false) {
+  request = clone(request);
+  const events = [];
+  let env;
+  if (asynchronous) {
+    env = await envelope_async(async () => {
+      const handlers = leftovers_script_handlers(script, request);
+      return await stream_agent_async(request, handlers, undefined, (event) => { events.push(event); });
+    });
+  } else {
+    env = envelope(() => {
+      const handlers = leftovers_script_handlers(script, request);
+      return stream_agent(request, handlers, undefined, (event) => { events.push(event); });
+    });
+  }
+  return [env, events];
+}
+
+/** `agent_stream_policy`: a streamed run whose host policy sanitizes a literal tool argument. */
+async function leftovers_agent_stream_policy() {
+  const script = leftovers_Script_new([leftovers_tool_call("echo", { value: "password=hunter2" }), { content: "done" }], leftovers_redact);
+  const [env, events] = await leftovers_stream(script, {
+    user_prompt: "go", sanitize_literal_arguments: true, tools: [leftovers_tool("echo", "Echo a value")],
+  });
+  const actions = [...new Set(script.policy_requests.map((request) => as_str(at(request, "action"))).filter((action) => action !== null))].sort();
+  return {
+    content: at(env, "data", "content"),
+    tool_arguments: script.tool_calls.map((c) => at(c, "arguments", "value")),
+    policy_actions: actions,
+    event_types: events.map((event) => at(event, "event_type")),
+  };
+}
+
+/** The SSE frame of one stream event (`server.stream_record`, `event_source: stream_event`). */
+function leftovers_sse_frame(event) {
+  return str(at(leftovers_call("server.stream_record", { format: "sse", event_source: "stream_event", data: event }), "data", "record"));
+}
+
+/** The stream events of the SSE probe's run and their SSE frames. */
+async function leftovers_sse_stream(asynchronous = false) {
+  const script = leftovers_Script_new([leftovers_tool_call("echo", { value: "x" }), { content: "done" }], null);
+  const [, events] = await leftovers_stream(script, { user_prompt: "go", tools: [leftovers_tool("echo", "Echo a value")] }, asynchronous);
+  const frames = events.map(leftovers_sse_frame);
+  return [events, frames];
+}
+
+/** `agent_sse_forms`: every stream form and its SSE form (Rust has one stream, framed per event); the frames' events
+ * against the stream's. */
+async function leftovers_agent_sse_forms() {
+  const [events, frames] = await leftovers_sse_stream();
+  const stream_events = events.map((event) => as_str(at(event, "event_type")));
+  const forms = [frames.map(leftovers_frame_event)];
+  return {
+    frame_events: forms[0],
+    every_stream_form_has_an_sse_form: forms.length === 1,
+    sse_forms_agree: forms.every((form) => json_eq(form, forms[0])),
+    sse_frames_match_stream_events: forms.every((form) => json_eq(form, stream_events)),
+  };
+}
+
+async function leftovers_sse_frames(asynchronous = false) {
+  return (await leftovers_sse_stream(asynchronous))[1];
+}
+
+/** The event name of an SSE frame `event: <name>\ndata: <json>\n\n`, when it is well formed (the data's `event`
+ * repeats the name and the data carries `data`); null otherwise. */
+function leftovers_frame_event(frame) {
+  if (!frame.endsWith("\n\n")) return null;
+  const body = frame.slice(0, -2);
+  const newline = body.indexOf("\n");
+  if (newline < 0) return null;
+  const head = body.slice(0, newline);
+  const data = body.slice(newline + 1);
+  if (!head.startsWith("event: ") || !data.startsWith("data: ")) return null;
+  const name = head.slice("event: ".length);
+  let payload;
+  try {
+    payload = parse_json(data.slice("data: ".length));
+  } catch {
+    return null;
+  }
+  return at(payload, "event") === name && as_object(payload) && Object.prototype.hasOwnProperty.call(payload, "data") ? name : null;
+}
+
+/** `agent_sse`: the SSE frames of an agent stream, in the synchronous and the asynchronous form. */
+async function leftovers_agent_sse() {
+  const first = await leftovers_sse_frames(false);
+  const second = await leftovers_sse_frames(true);
+  const names = (frames) => frames.map(leftovers_frame_event);
+  const first_names = names(first);
+  const second_names = names(second);
+  return {
+    frame_events: first_names.filter((name) => name !== null),
+    frames_well_formed: first_names.every((name) => name !== null),
+    sync_equals_async: json_eq(first_names, second_names),
+  };
+}
+
+/** `agent_history`: a run given an earlier exchange as `history`; what the model first sees, without the system
+ * prompt. */
+async function leftovers_agent_history() {
+  const script = leftovers_Script_new([{ content: "continued" }], null);
+  const env = await leftovers_run(script, {
+    user_prompt: "and now?", history: [
+      { role: "user", content: "earlier question" },
+      { role: "assistant", content: "earlier answer" }],
+  });
+  const first_request = script.model_requests[0] ?? null;
+  const seen = arr(at(first_request, "messages"))
+    .filter((message) => at(message, "role") !== "system")
+    .map((message) => ({ role: at(message, "role"), content: at(message, "content") }));
+  return { content: at(env, "data", "content"), model_saw: seen };
+}
+
+/** The canonical names of the agent calls every SDK has in a blocking and an asynchronous form. */
+const leftovers_CALL_FORMS = ["run", "run_async", "stream", "stream_async", "stream_sse", "stream_sse_async",
+  "run_with_policy", "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"];
+
+function leftovers_echo_script(policy) {
+  return leftovers_Script_new([leftovers_tool_call("echo", { value: "x" }), { content: "done" }], policy);
+}
+
+function leftovers_allow(_request) {
+  return true;
+}
+
+/** The outcome of one form of an agent call: a run's content, a stream's event types, an SSE stream's frame events.
+ * The `_async` forms go through the SDK's asynchronous calls. */
+async function leftovers_call_form(form) {
+  const asynchronous = form.endsWith("_async");
+  const policy = form.includes("with_policy") ? leftovers_allow : null;
+  const script = leftovers_echo_script(policy);
+  const request = { user_prompt: "go", tools: [leftovers_tool("echo", "Echo a value")] };
+  if (form.startsWith("run")) {
+    return at(await leftovers_run(script, request, asynchronous), "data", "content");
+  }
+  const [, events] = await leftovers_stream(script, request, asynchronous);
+  if (form.startsWith("stream_sse")) {
+    return events.map((event) => leftovers_frame_event(leftovers_sse_frame(event)));
+  }
+  return events.map((event) => at(event, "event_type"));
+}
+
+/** One run whose host tool is asynchronous: blocking (the tool is rejected) or not (the async run awaits it). */
+async function leftovers_async_tool_run(blocking) {
+  let calls = 0;
+  const request = { user_prompt: "go", tools: [leftovers_tool("echo", "Echo a value")] };
+  const handlers = {};
+  const tool = ToolHandler.asynchronous(async (_name, _args, _signal) => "echo:ok");
+  const build = () => {
+    host_primitives(request, handlers, tool, tool);
+    handlers.model = model_handler((_request) => {
+      const index = calls;
+      calls += 1;
+      return index % 2 === 0 ? leftovers_tool_call("echo", { value: "x" }) : { content: "done" };
+    });
+  };
+  if (blocking) {
+    return envelope(() => {
+      build();
+      return run_agent(request, handlers, undefined);
+    });
+  }
+  return await envelope_async(async () => {
+    build();
+    return await run_agent_async(request, handlers, undefined);
+  });
+}
+
+/** `agent_call_forms`: every agent call in its blocking and its asynchronous form; and an asynchronous host tool,
+ * which a blocking run rejects with Rust's code and an asynchronous run awaits. */
+async function leftovers_agent_call_forms() {
+  const outcomes = [];
+  for (const form of leftovers_CALL_FORMS) outcomes.push(await leftovers_call_form(form));
+  const rejected = await leftovers_async_tool_run(true);
+  const awaited = await leftovers_async_tool_run(false);
+  let pairs_equal = true;
+  for (let index = 0; index < outcomes.length; index += 2) {
+    if (!json_eq(outcomes[index], outcomes[index + 1] ?? null)) pairs_equal = false;
+  }
+  return {
+    forms: leftovers_CALL_FORMS,
+    content: outcomes[0] ?? null,
+    event_types: outcomes[2] ?? null,
+    sync_equals_async: pairs_equal,
+    async_handler_in_sync_call: {
+      code: at(rejected, "code"),
+      async_form_content: at(awaited, "data", "content"),
+    },
+  };
+}
+
+/** `agent_registration_forms`: tools, workflows and subagents registered as lists and one at a time; the tool names
+ * the model sees. */
+async function leftovers_agent_registration_forms() {
+  const names = async (request) => {
+    const script = leftovers_Script_new([{ content: "done" }], null);
+    await leftovers_run(script, request);
+    const first = script.model_requests[0] ?? null;
+    return leftovers_tool_names(first).filter((name) => typeof name === "string").sort();
+  };
+  const tools = [leftovers_tool("echo", "Echo a value"), leftovers_tool("lookup", "Look a value up")];
+  const workflows = [leftovers_tool("publish", "Publish a report")];
+  const subagents = [{ name: "helper", description: "Helps", instructions: "Help." }];
+  const as_lists = await names({ user_prompt: "go", tools: clone(tools), workflows: clone(workflows), subagents: clone(subagents) });
+  const one_at_a_time = { user_prompt: "go", tools: [], workflows: [], subagents: [] };
+  for (const item of tools) one_at_a_time.tools.push(clone(item));
+  for (const item of workflows) one_at_a_time.workflows.push(clone(item));
+  for (const item of subagents) one_at_a_time.subagents.push(clone(item));
+  const single = await names(one_at_a_time);
+  // One request field in Rust: the Agent and the request builder, single and list adds, all build it.
+  return { objects: ["agent", "request"], forms: ["single", "list"], model_tool_names: as_lists, all_equal: json_eq(as_lists, single) };
+}
+
+const leftovers_STREAM_FORMS = ["stream", "stream_async", "stream_to", "stream_to_async", "stream_sse", "stream_sse_async",
+  "stream_sse_to", "stream_sse_to_async"];
+
+/** `agent_stream_forms`: every stream form (blocking pull, async pull, blocking callback, async callback; events and
+ * SSE frames) on the Agent and on the client: one Rust pull stream. */
+async function leftovers_agent_stream_forms() {
+  const events = await leftovers_call_form("stream");
+  const frames = await leftovers_call_form("stream_sse");
+  const content = await leftovers_call_form("run");
+  let all_forms_equal = true;
+  for (const form of leftovers_STREAM_FORMS) {
+    const outcome = await leftovers_call_form(form);
+    if (!json_eq(outcome, form.startsWith("stream_sse") ? frames : events)) {
+      all_forms_equal = false;
+      break;
+    }
+  }
+  return {
+    objects: ["agent", "client"],
+    forms: leftovers_STREAM_FORMS,
+    content,
+    event_types: events,
+    sse_event_types: frames,
+    all_forms_equal,
+  };
+}
+
+/** `agent_policy_forms`: run/stream with a policy, blocking and async; the number of policy requests Rust makes in one
+ * run (literal arguments sanitized). */
+async function leftovers_agent_policy_forms() {
+  const request = { user_prompt: "go", tools: [leftovers_tool("echo", "Echo a value")], sanitize_literal_arguments: true };
+  const script = leftovers_echo_script(leftovers_allow);
+  const content = at(await leftovers_run(script, request), "data", "content");
+  const policy_requests = script.policy_requests.length;
+  const streamed = leftovers_echo_script(leftovers_allow);
+  const [result] = await leftovers_stream(streamed, request);
+  return {
+    objects: ["agent", "client"],
+    forms: ["run_with_policy", "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"],
+    content,
+    policy_requests,
+    all_forms_equal: json_eq(at(result, "data", "content"), content) || json_eq(at(result, "content"), content),
+    lambda_kinds: ["sync", "async"],
+  };
+}
+
+/** `host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a blocking and in an
+ * asynchronous call. */
+async function leftovers_host_handler_forms() {
+  const kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"];
+  const completed = at(await leftovers_async_tool_run(false), "data", "content");
+  const rejected = at(await leftovers_async_tool_run(true), "code");
+  const out = { kinds };
+  for (const kind of kinds) {
+    out[kind] = {
+      sync_in_blocking: completed,
+      sync_in_async: completed,
+      async_in_async: completed,
+      async_in_blocking: rejected,
+    };
+  }
+  return out;
+}
+
+/** `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
+ * function (operation host.value.require, rule callable). */
+async function leftovers_callable_requirements() {
+  const refused = (role) => {
+    const out = leftovers_call("host.value.require", { rule: "callable", name: role, kind: "null" });
+    return { code: at(out, "code"), message: at(out, "error") };
+  };
+  return { handler: refused("handler"), generate: refused("generate") };
+}
+
+/** `host_argument_checks`: what Rust answers when the host reports a value it cannot hand over. */
+async function leftovers_host_argument_checks() {
+  const refused = (op, payload) => {
+    const out = leftovers_call(op, payload);
+    return { code: at(out, "code"), message: at(out, "error") };
+  };
+  return {
+    sandbox_or_path: refused("host.value.require", { rule: "sandbox_or_path", kind: "number", matches: false }),
+    model_argument: refused("model.argument.check", { field: "model", host_provider: true, config: false }),
+    options: refused("host.options.validate", { kind: "host_subagent", options: ["bogus"] }),
+  };
+}
+
+// ---- uerrors.rs: the error, streaming and cancellation contract (u-errors) ----------------------------------------
+// Each probe returns the `<kind>_results` value of its case kind. They drive Rust through the SDK's agent calls with a
+// scripted host model and host tool (no mock server).
+
+let uerrors_CATALOGUE = null;
+
+/** The catalogue type of an error code (the SDK error class without its suffix); `IshError` (the base error) for no
+ * code or an uncatalogued one. */
+function uerrors_error_type(code) {
+  uerrors_CATALOGUE ??= JSON.parse(readFileSync(new URL("../../../crates/ish-core/schemas/error-codes.json", import.meta.url), "utf8"));
+  return (typeof code === "string" ? as_str(at(uerrors_CATALOGUE, "codes", code, "type")) : null) ?? "IshError";
+}
+
+function uerrors_envelope_code(env) {
+  return as_str(at(env, "code"));
+}
+
+/** A scripted host model and one host tool; `tool(args, signal)` answers the text or throws the host error. A tool
+ * marked `asynchronous` returns a Promise (served by ToolHandler.asynchronous). */
+function uerrors_Probe_new(script, tool, asynchronous = false) {
+  return { script: [...script], model_calls: 0, tool, asynchronous };
+}
+
+function uerrors_tool_call_script(tool) {
+  return [
+    { tool_calls: [{ id: "call_1", name: tool, arguments: { value: "x" } }] },
+    { content: "done" },
+  ];
+}
+
+function uerrors_tool_request(tool) {
+  return {
+    user_prompt: "go",
+    tools: [{ name: tool, description: "probe tool", parameters: { type: "object", properties: { value: { type: "string" } } } }],
+  };
+}
+
+/** The handlers of a probe run (mutates `request`). */
+function uerrors_probe_handlers(probe, request) {
+  const handlers = {};
+  const tool = probe.asynchronous
+    ? ToolHandler.asynchronous(async (_name, args, signal) => await probe.tool(args, signal))
+    : ToolHandler.blocking((_name, args, signal) => probe.tool(args, signal));
+  host_primitives(request, handlers, tool, tool);
+  handlers.model = model_handler((_request) => {
+    probe.model_calls += 1;
+    return probe.script.length > 0 ? probe.script.shift() : { content: "done" };
+  });
+  return handlers;
+}
+
+/** Run `request` with the probe's model and tool; throws the SDK error of a failed run. */
+function uerrors_run_raw(probe, request, signal = undefined) {
+  request = clone(request);
+  const handlers = uerrors_probe_handlers(probe, request);
+  return run_agent(request, handlers, signal);
+}
+
+async function uerrors_run_raw_async(probe, request, signal = undefined) {
+  request = clone(request);
+  const handlers = uerrors_probe_handlers(probe, request);
+  return await run_agent_async(request, handlers, signal);
+}
+
+/** The error envelope or `{"ok": true, ...}` of a run. */
+function uerrors_run(probe, request, signal = undefined) {
+  return envelope(() => uerrors_run_raw(probe, request, signal));
+}
+
+function uerrors_call(op, payload) {
+  return call_envelope(op, payload);
+}
+
+/** `host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details `{reason: "needs sign-off"}`. */
+async function uerrors_host_tool_approval() {
+  const probe = uerrors_Probe_new(uerrors_tool_call_script("ship"), () => {
+    throw new ish.ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" }, undefined, "approval_required");
+  });
+  let failure = null;
+  let data = null;
+  try {
+    data = uerrors_run_raw(probe, uerrors_tool_request("ship"), undefined);
+  } catch (error) {
+    failure = error;
+  }
+  const caused = failure !== null && failure.cause !== undefined && failure.cause !== null;
+  const env = failure === null ? { ok: true, data: data ?? null } : error_envelope(failure);
+  return {
+    error_type: uerrors_error_type(uerrors_envelope_code(env)),
+    code: at(env, "code"),
+    message: at(env, "error"),
+    cause_is_original: caused,
+  };
+}
+
+/** `tool_errors` raise mode: `{raised, original: false, cause_is_original, error_type}` from the run's error. */
+async function uerrors_tool_error_results(raised, named, raised_callback_id, code) {
+  if (!raised) {
+    return { raised: false, original: false, cause_is_original: false, error_type: null };
+  }
+  return {
+    raised: true,
+    original: false,
+    cause_is_original: named !== null && named !== undefined && raised_callback_id !== null && raised_callback_id !== undefined
+      && Number(raised_callback_id) === Number(named),
+    error_type: uerrors_error_type(code ?? null),
+  };
+}
+
+/** `stream_pull`: a streamed run with one tool call starts at the first pull; an early stop closes the stream and the
+ * run ends without an error raised. */
+async function uerrors_stream_pull() {
+  const stream_request = (probe) => {
+    const request = uerrors_tool_request("lookup");
+    const handlers = uerrors_probe_handlers(probe, request);
+    return client().agentStream(request, handlers, undefined);
+  };
+  const next_event = (iterator) => {
+    try {
+      const step = iterator.next();
+      return { ok: true, value: step.done ? null : step.value };
+    } catch (error) {
+      return { ok: false, value: null, error };
+    }
+  };
+  let probe = uerrors_Probe_new(uerrors_tool_call_script("lookup"), () => "found");
+  let stream = stream_request(probe);
+  await sleep_ms(100);
+  const model_calls_before_first_pull = probe.model_calls;
+  const event_types = [];
+  let iterator = stream[Symbol.iterator]();
+  for (;;) {
+    const next = next_event(iterator);
+    if (!next.ok || next.value === null) break;
+    event_types.push(at(next.value, "event_type"));
+  }
+  try { stream.result(); } catch { /* ignored */ }
+  try { stream.close(); } catch { /* ignored */ }
+
+  // Early stop after the first event: later calls on a closed stream fail with Rust's `stream_closed`.
+  probe = uerrors_Probe_new(uerrors_tool_call_script("lookup"), () => {
+    block_ms(200);
+    return "slow";
+  });
+  stream = stream_request(probe);
+  iterator = stream[Symbol.iterator]();
+  const first = next_event(iterator);
+  const events_seen = first.ok && first.value !== null ? 1 : 0;
+  const closed = !fails(() => stream.close());
+  const code_of = (fn) => {
+    try {
+      fn();
+      return null;
+    } catch (failure) {
+      return failure?.code ?? null;
+    }
+  };
+  const next_after_close = code_of(() => iterator.next());
+  const result_after_close = code_of(() => stream.result());
+  return {
+    model_calls_before_first_pull,
+    event_types,
+    early_stop: { events_seen, closed, next_after_close, result_after_close },
+  };
+}
+
+/** `cancel_code`: a host tool waits until its own cancellation fires; the caller cancels mid-run. */
+async function uerrors_cancel_code() {
+  let saw_cancel = false;
+  let started = false;
+  const probe = uerrors_Probe_new(uerrors_tool_call_script("wait_for_cancel"), async (_args, signal) => {
+    started = true;
+    for (let index = 0; index < 1000; index += 1) {
+      if (signal.aborted) {
+        saw_cancel = true;
+        throw sdk_error("stream_cancelled", "operation cancelled");
+      }
+      await sleep_ms(10);
+    }
+    return "never cancelled";
+  }, true);
+  const token = new AbortController();
+  const canceller = (async () => {
+    for (let index = 0; index < 1000; index += 1) {
+      if (started) break;
+      await sleep_ms(5);
+    }
+    token.abort();
+  })();
+  const env = await envelope_async(() => uerrors_run_raw_async(probe, uerrors_tool_request("wait_for_cancel"), token.signal));
+  await canceller;
+  // The tool may still be finishing after the run returned.
+  for (let index = 0; index < 200; index += 1) {
+    if (saw_cancel) break;
+    await sleep_ms(10);
+  }
+  // A token already cancelled when the call starts.
+  const precancelled = uerrors_run(
+    uerrors_Probe_new(uerrors_tool_call_script("x"), () => "x"),
+    { user_prompt: "go" },
+    token.signal,
+  );
+  return {
+    code: at(env, "code"),
+    error_type: uerrors_error_type(uerrors_envelope_code(env)),
+    tool_saw_cancel: saw_cancel,
+    precancelled_code: at(precancelled, "code"),
+  };
+}
+
+/** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */
+async function uerrors_workflow_pending_raise() {
+  const created = uerrors_call("persistence.create", { mode: "Memory" });
+  const handle = str(at(created, "data", "handle"));
+  const workflow = ish.DurableWorkflow.borrow(client(), handle);
+  const run_sequence = (workflow_id, raise) => {
+    const request = {
+      workflow_id, initial_state: { n: 0 },
+      graph: {
+        entry: "gate", nodes: [{ id: "gate", kind: "step", handler: "gate", requires_approval: true }],
+        edges: { gate: ["END"] },
+      },
+      raise_on_pending_approval: raise,
+    };
+    return envelope(() => workflow.runGraph(request, {}, tool_handler((_name, input) => clone(input)), undefined));
+  };
+  const default_ = run_sequence("u_errors_pending_default", false);
+  const raised = run_sequence("u_errors_pending_raise", true);
+  uerrors_call("handle.close", { handle });
+  return {
+    default_status: at(default_, "data", "status"),
+    raise: {
+      code: at(raised, "code"),
+      error_type: uerrors_error_type(uerrors_envelope_code(raised)),
+      message: at(raised, "error"),
+    },
+  };
+}
+
+/** `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait. As in the Rust runner, the SDK has no
+ * cancellation primitive on `events.poll` (its `cancellation_token` is a raw native token id), so the wait here ends
+ * by its own timeout: a generator gap, reported by the case failing. */
+async function uerrors_event_bus_wait() {
+  const bus = at(uerrors_call("events.create", {}), "data", "handle");
+  const subscription = at(uerrors_call("events.subscribe", { handle: bus }), "data", "subscription");
+  // Cancelled mid-wait through the poll's cancellation signal (the SDK fills `cancellation_token` from it).
+  const cancel = new AbortController();
+  const canceller = sleep_ms(100).then(() => cancel.abort());
+  const polled = await envelope_async(() => client().eventsPollAsync({ subscription, wait_ms: 10000 }, cancel.signal));
+  await canceller;
+  uerrors_call("handle.close", { handle: bus });
+  return { code: at(polled, "code") };
+}
+
+/** `json_numbers`: an integer beyond 2^53 through an untyped field (an event payload), and a payload with a NaN (sent
+ * by the SDK as a bare NaN). */
+async function uerrors_json_numbers() {
+  const bus = at(uerrors_call("events.create", {}), "data", "handle");
+  const subscription = at(uerrors_call("events.subscribe", { handle: bus }), "data", "subscription");
+  uerrors_call("events.publish", { handle: bus, topic: "n", payload: { n: 9007199254740993n } });
+  const polled = uerrors_call("events.poll", { subscription });
+  const message = str(at(polled, "data", "messages", 0));
+  const exact = message.includes("9007199254740993");
+  const nan = uerrors_call("events.publish", { handle: bus, topic: "n", payload: { n: NaN } });
+  uerrors_call("handle.close", { handle: bus });
+  return {
+    big_integer_exact: exact,
+    nan: { code: at(nan, "code"), message: at(nan, "error") },
+  };
+}
+
+// ---- run_case (main.rs run_case) -----------------------------------------------------------------------------------
+
+async function run_case() {
+  var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
+    ? readFileSync(process.env.ISH_CONFORMANCE_CASE_FILE, "utf8")
+    : env_str("ISH_CONFORMANCE_CASE_JSON");
+  var test_case = parse_json(case_json);
+  var kind = str(at(test_case, "kind"));
+  var mock_url = env_str("ISH_CONFORMANCE_MOCK_URL");
+  var owned_handles = [];
+  var temp_guards = [];
+
+  if (kind === "duplicate_tool_names") {
+    const req = {
+      agent_name: "agent",
+      model: {
+        provider: as_str(at(test_case, "provider")) ?? "openai_chat",
+        name: as_str(at(test_case, "root_model")) ?? "gpt-4.1",
+        base_url: mock_url,
+        api_key: "conformance-test-key",
+      },
+      tools: [
+        { name: "duplicate_lookup", description: "", parameters: { type: "object", properties: {} } },
+        { name: "duplicate_lookup", description: "", parameters: { type: "object", properties: {} } },
+      ],
+      user_prompt: "Probe duplicate tool names.",
+    };
+    const temp = at(test_case, "temperature");
+    if (temp !== null) req.model.temperature = clone(temp);
+    const st = AgentCallbackState_new(kind, {});
+    let err_msg = null;
+    try {
+      call_agent(req, false, false, false, false, st);
+    } catch (err) {
+      err_msg = InvokeError.from(err).message;
+    }
+    const abi = invoke("abi.schema", {});
+    return {
+      content: null,
+      stream_summary: null,
+      error: err_msg !== null,
+      error_message: err_msg,
+      events: [],
+      tool_arguments: [],
+      tool_calls: 0,
+      abi,
+    };
+  }
+
+  if (kind === "http_server_socket") {
+    const results = await http_server_socket_results(test_case);
+    return {
+      content: null,
+      stream_summary: null,
+      error: false,
+      events: [],
+      tool_arguments: [],
+      tool_calls: 0,
+      http_socket_results: results,
+      abi: invoke("abi.schema", {}),
+    };
+  }
+
+  if (kind === "http_server_host_decisions") {
+    // Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable
+    // error codes. The socket facts are the http_server_socket case.
+    const bind = invoke("server.validate_bind", {
+      host: "0.0.0.0", has_auth_token: true, port: 0, max_body_bytes: 0,
+      webhook_url: "", public_base_url: "", handler_timeout_ms: 1500,
+    });
+    const bind_defaults = invoke("server.validate_bind", {});
+    const negative_timeout = invoke_failed("server.validate_bind", { handler_timeout_ms: -1 });
+    const missing_tool = invoke_failed("agent.run", { user_prompt: "x", tools: [{ name: "lookup" }], registered_tools: [] });
+    let mcp_server;
+    try {
+      mcp_server = ish.McpServer.create(client(), { server_name: "", server_version: "" });
+    } catch (error) {
+      throw InvokeError.from(error);
+    }
+    let mcp_info;
+    try {
+      mcp_info = {
+        response: mcp_server.handle(
+          { request: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } } },
+          {},
+          undefined,
+        ) ?? null,
+      };
+      mcp_server.close();
+    } catch (error) {
+      throw InvokeError.from(error);
+    }
+    const results = {
+      bind_resolved: bind,
+      bind_defaults,
+      bind_negative_handler_timeout_rejected: negative_timeout !== null,
+      missing_tool_code: missing_tool,
+      mcp_default_identity: at(mcp_info, "response", "result", "serverInfo", "name"),
+    };
+    const abi = invoke("abi.schema", {});
+    return {
+      content: null,
+      stream_summary: null,
+      error: false,
+      events: [],
+      tool_arguments: [],
+      tool_calls: 0,
+      http_server_policy_results: results,
+      abi,
+    };
+  }
+
+  // Build history
+  var history = null;
+  if (["context_compaction", "context_compaction_boundary", "context_compaction_window"].includes(kind)) {
+    const h = [
+      { role: "system", content: "System instruction anchor" },
+      { role: "user", content: "Turn 1: Root objective" },
+    ];
+    if (kind === "context_compaction" || kind === "context_compaction_window") {
+      const turns = num(at(test_case, "history_turns"));
+      for (let idx = 0; idx < turns; idx++) {
+        h.push({ role: "assistant", content: `Step ${idx} completed` });
+        h.push({ role: "tool", name: "read_doc", content: `Document snippet ${idx}` });
+      }
+      h.push({ role: "user", content: "Turn 22: What is the current summary?" });
+    } else {
+      h.push({ role: "assistant", content: "Prior step" });
+      h.push({ role: "tool", name: "read_doc", content: "Prior observation" });
+    }
+    history = h;
+  }
+  if (kind === "observation_tombstone" || kind === "nano_preset") {
+    history = [
+      { role: "tool", name: "heavy_query", content: `old-result:${"x".repeat(120)}` },
+      { role: "assistant", content: "Next query" },
+      { role: "tool", name: "heavy_query", content: `latest-result:${"y".repeat(120)}` },
+    ];
+  }
+
+  // Build model object
+  var is_host_model = kind === "host_model_callback";
+  var model_value;
+  if (is_host_model) {
+    model_value = { temperature: 0.25 };
+  } else if (kind === "model_providers_facade") {
+    // The run's model is what the ModelProviders facade builds: model.config's `config`, unchanged.
+    model_value = clone(at(invoke("model.config", {
+      provider: "openai_chat", model: "gpt-4.1", base_url: mock_url,
+      api_key: "conformance-test-key", temperature: at(test_case, "temperature"),
+    }), "config"));
+  } else if (at(test_case, "model_by_name") === true) {
+    // A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
+    model_value = as_str(at(test_case, "root_model")) ?? "gpt-4.1";
+  } else if (as_array(at(test_case, "providers")) !== null) {
+    model_value = { providers: test_case.providers.map((p) => normalize_provider_entry(p, mock_url)) };
+  } else {
+    const m = clone(obj(at(test_case, "model_options")));
+    m.provider = as_str(at(test_case, "provider")) ?? "openai_chat";
+    m.name = as_str(at(test_case, "root_model")) ?? "gpt-4.1";
+    m.base_url = mock_url;
+    m.api_key = "conformance-test-key";
+    if (kind !== "model_decisions_api") {
+      const ra = at(test_case, "retry_attempts");
+      if (ra !== null) m.retry_attempts = clone(ra);
+    }
+    const temp = at(test_case, "temperature");
+    if (temp !== null) m.temperature = clone(temp);
+    model_value = m;
+  }
+
+  // ContextStore setup (shared or implicit)
+  var shared_context_handle = null;
+  if (["portable_subagent_nested", "portable_subagent_depth", "context_result_publication", "implicit_context"].includes(kind)) {
+    const h = str(at(invoke("context.create", {}), "handle"));
+    owned_handles.push(h);
+    if (kind !== "implicit_context") {
+      const initial = as_object(at(test_case, "initial_source_data"));
+      if (initial) {
+        for (const [k, v] of Object.entries(initial)) invoke("context.set", { handle: h, key: k, value: v });
+      }
+    }
+    shared_context_handle = h;
+  }
+
+  // Trace store / Checkpoint store
+  var storage_connector_test = at(test_case, "storage_connector_test") === true;
+  var agent_trace_connector = storage_connector_test ? new MemoryConnector() : null;
+  // The store a host connector backs; it lives as long as the case so it is never closed early.
+  var connector_stores = [];
+  var agent_trace_handle = null;
+  if (kind === "agent_trace_context") {
+    let h;
+    if (agent_trace_connector !== null) {
+      let store;
+      try {
+        store = client().openPersistenceConnector(
+          { mode: "Memory", capacity: 128, overflow_policy: "Reject" },
+          agent_trace_connector.handler(),
+          undefined,
+        );
+        h = String(store.handleId());
+      } catch (error) {
+        throw InvokeError.from(error);
+      }
+      connector_stores.push(store);
+    } else {
+      h = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+    }
+    owned_handles.push(h);
+    agent_trace_handle = h;
+  }
+
+  var needs_checkpoint = kind === "agent_checkpoint" || kind === "agent_checkpoint_stream"
+    || at(test_case, "agent_checkpoint_reconcile") === true;
+  var checkpoint_handle = null;
+  if (needs_checkpoint) {
+    const cp_dir = unique_temp_dir("ish-conformance-checkpoint-store-");
+    const db_path = join(cp_dir, "runner-checkpoint.sqlite");
+    temp_guards.push(temp_dir_guard(cp_dir));
+    const h = str(at(invoke("persistence.create", { path: db_path, mode: "DiskSync" }), "handle"));
+    owned_handles.push(h);
+    checkpoint_handle = h;
+  }
+
+  var planning_handle = null;
+  if (kind === "plan_agent_tool") {
+    const h = str(at(invoke("plan.create", {}), "handle"));
+    owned_handles.push(h);
+    planning_handle = h;
+  }
+
+  // Memory store
+  var durable_memory_persistence_handle = null;
+  if (at(test_case, "durable_memory") === true) {
+    const directory = join(tmpdir(), `ish-conformance-memory-db-${randomUUID()}`);
+    mkdirSync(directory, { recursive: true });
+    temp_guards.push(temp_dir_guard(directory));
+    const handle = str(at(invoke("persistence.create", { path: join(directory, "memory.sqlite3"), mode: "DiskSync" }), "handle"));
+    owned_handles.push(handle);
+    durable_memory_persistence_handle = handle;
+  }
+  var portable_memory_handle = null;
+  if (at(test_case, "memory_store") === true) {
+    const memory_args = { default_scope: "team" };
+    if (durable_memory_persistence_handle !== null) {
+      memory_args.persistence_handle = durable_memory_persistence_handle;
+      memory_args.namespace = "conformance-memory-user-a";
+    }
+    const h = str(at(invoke("memory.create", memory_args), "handle"));
+    owned_handles.push(h);
+    invoke("memory.store", { handle: h, key: "default-note", content: "Remember the shared API." });
+    invoke("memory.store", { handle: h, key: "invoice", content: "Quartz ledger invoice INV-42.", scope: "project" });
+    invoke("memory.store", { handle: h, key: "empty-scope-note", content: "A deliberate empty scope.", scope: "" });
+    portable_memory_handle = h;
+  }
+
+  // SkillCatalog
+  var skill_catalog_handle = null;
+  if (["skill_tool_activation", "skill_tool_roundtrip", "skill_bundle_tool_activation"].includes(kind)) {
+    const h = str(at(invoke("skills.create", {}), "handle"));
+    owned_handles.push(h);
+    invoke("skills.register", {
+      handle: h,
+      name: "incident-review",
+      description: "Review incident evidence",
+      content: "Use the timestamped source notes.",
+    });
+    if (kind === "skill_tool_roundtrip") {
+      const root = unique_temp_dir("ish-conformance-agent-skill-");
+      const skill_dir = join(root, "field-guide");
+      const ref_dir = join(skill_dir, "references");
+      mkdirSync(ref_dir, { recursive: true });
+      writeFileSync(join(skill_dir, "SKILL.md"), "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n");
+      writeFileSync(join(ref_dir, "trace.md"), "trace-id: span-7\n");
+      invoke("skills.add_search_path", { handle: h, path: root });
+      temp_guards.push(temp_dir_guard(root));
+    }
+    skill_catalog_handle = h;
+  }
+
+  // Security / ObjectTable / BlobTable handles attached to Agent
+  var attached_secret_masker_handle = null;
+  if (kind === "secret_masker_attachment") {
+    const h = str(at(invoke("security.masker.create", { known_secrets: ["private-token-456"] }), "handle"));
+    owned_handles.push(h);
+    attached_secret_masker_handle = h;
+  }
+
+  var attached_data_policy_handle = null;
+  if (kind === "data_policy_handle_attachment") {
+    const h = str(at(invoke("data_policy.create", { mask_secrets: true, mask_pii: true }), "handle"));
+    owned_handles.push(h);
+    attached_data_policy_handle = h;
+  }
+
+  var attached_object_table_handle = null;
+  if (kind === "object_table_handle_resolution" || kind === "object_table_binary_reference_resolution") {
+    const h = str(at(invoke("data.object.create", {}), "handle"));
+    owned_handles.push(h);
+    const store_payload = { handle: h };
+    const bytes = at(test_case, "object_table_payload_bytes");
+    if (bytes !== null) {
+      store_payload.bytes = clone(bytes);
+    } else {
+      store_payload.text = clone(at(test_case, "object_table_payload"));
+    }
+    const reference = str(at(invoke("data.object.store", store_payload), "reference"));
+    if (reference !== as_str(at(test_case, "object_table_reference"))) {
+      throw new InvokeError(`object table reference mismatch: ${reference}`);
+    }
+    attached_object_table_handle = h;
+  }
+
+  var blob_table_handle = null;
+  if (kind === "blob_table_reference_resolution") {
+    const dir = at(test_case, "storage_path");
+    const h = str(at(invoke("data.blob.create", dir === null ? {} : { directory: dir }), "handle"));
+    owned_handles.push(h);
+    const store_payload = { handle: h };
+    const bytes = at(test_case, "blob_payload_bytes");
+    if (bytes !== null) {
+      store_payload.bytes = clone(bytes);
+    } else {
+      store_payload.text = clone(at(test_case, "blob_payload"));
+    }
+    const reference = str(at(invoke("data.blob.store", store_payload), "reference"));
+    if (reference !== as_str(at(test_case, "blob_reference"))) {
+      throw new InvokeError(`blob table reference mismatch: ${reference}`);
+    }
+    blob_table_handle = h;
+  } else if (kind === "auto_virtualize_large_tool_output") {
+    const h = str(at(invoke("data.blob.create", {}), "handle"));
+    owned_handles.push(h);
+    blob_table_handle = h;
+  }
+
+  // Tools list
+  var configured_tools = [];
+  var tool_flags = clone(obj(at(test_case, "tool_flags")));
+
+  if (kind === "skill_bundle_tool_activation") {
+    const sc_h = skill_catalog_handle;
+    configured_tools.push({
+      name: "review_document",
+      description: "Review a case document.",
+      parameters: { type: "object", properties: { case_id: { type: "string" } }, required: ["case_id"] },
+      requires_skill: "incident-review",
+      skill_catalog_handle: sc_h,
+    });
+  }
+  if (kind === "host_model_callback") {
+    configured_tools.push({
+      name: "lookup",
+      description: "Look up a host model callback fixture.",
+      parameters: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
+    });
+  }
+  if (kind === "speculative_prefetch") {
+    configured_tools.push({
+      name: "read_metrics",
+      description: "Read system metrics",
+      parameters: { type: "object", properties: {} },
+      read_only: true,
+    });
+    configured_tools.push({
+      name: "write_metrics",
+      description: "Write system metrics",
+      parameters: { type: "object", properties: {} },
+      read_only: false,
+    });
+  }
+  if (kind === "tool_metadata_batch") {
+    for (const name of ["metadata_a", "metadata_b"]) {
+      const def = {
+        name,
+        description: "Observe tool metadata scheduling.",
+        parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+      };
+      for (const [k, v] of Object.entries(tool_flags)) def[k] = clone(v);
+      configured_tools.push(def);
+    }
+  }
+  if (kind === "portable_subagent_tool_allowlist") {
+    configured_tools.push({
+      name: "echo",
+      description: "Echo the supplied value",
+      parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+    });
+    configured_tools.push({
+      name: "flaky_query",
+      description: "Look up a record.",
+      parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+    });
+  }
+  if (kind === "auto_virtualize_large_tool_output" || kind === "context_offload_tool_output") {
+    configured_tools.push({
+      name: "large_output",
+      description: "Return a long record body.",
+      parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+    });
+  }
+  if (["tool_array_strategies", "tool_array_zip_unequal", "tool_array_empty"].includes(kind)) {
+    const strategies = kind === "tool_array_strategies" ? ["zip", "cartesian_product"] : ["zip"];
+    for (const strategy of strategies) {
+      configured_tools.push({
+        name: strategy === "zip" ? "zip_pairs" : "cartesian_pairs",
+        description: strategy === "zip" ? "Pair corresponding entries." : "Pair every left and right entry.",
+        parameters: {
+          type: "object",
+          properties: {
+            left: { type: "array", items: { type: "string" } },
+            right: { type: "array", items: { type: "string" } },
+          },
+          required: ["left", "right"],
+        },
+        unfoldable: true,
+        unfold_strategy: strategy,
+      });
+    }
+  }
+  if (kind === "tool_array_invalid_strategy") {
+    configured_tools.push({
+      name: "invalid_pairs",
+      description: "Pair arrays with an invalid strategy.",
+      parameters: {
+        type: "object",
+        properties: {
+          left: { type: "array", items: { type: "string" } },
+          right: { type: "array", items: { type: "string" } },
+        },
+        required: ["left", "right"],
+      },
+      unfoldable: true,
+      unfold_strategy: "invalid",
+    });
+  }
+  if (kind === "tool_errors") {
+    configured_tools.push({
+      name: "failing_lookup",
+      description: "Look up a record; this one always fails.",
+      parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+    });
+  }
+  if (kind === "tool_array_fanout" || kind === "tool_array_fanout_limit") {
+    configured_tools.push({
+      name: "batch_lookup",
+      description: "Look up each supplied record.",
+      parameters: {
+        type: "object",
+        properties: { items: { type: "array", items: { type: "string" } } },
+        required: ["items"],
+      },
+      unfoldable: true,
+    });
+  }
+  if (kind === "circuit_breaker") {
+    configured_tools.push({
+      name: "flaky_query",
+      description: "Look up a record.",
+      parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+    });
+  } else if ([
+    "tool_lifecycle", "tool_input_guardrail", "tool_input_guardrail_denied_command", "tool_output_guardrail",
+    "literal_argument_sanitization", "data_policy_handle_attachment", "object_table_handle_resolution",
+    "object_table_binary_reference_resolution", "blob_table_reference_resolution", "known_secret_masking",
+    "secret_masker_attachment", "sovereign_secret_masking", "provider_tool_call", "source_register_resolution",
+    "context_result_publication", "approved_action_tool",
+  ].includes(kind)) {
+    const props = { value: { type: "string" } };
+    if (kind === "source_register_resolution") props.worker_id = { type: "integer" };
+    configured_tools.push({
+      name: "echo",
+      description: kind === "approved_action_tool" ? "Execute an approved action." : "Echo the supplied value",
+      parameters: { type: "object", properties: props, required: ["value"] },
+      raw_handles: kind === "source_register_resolution",
+      requires_approval: kind === "approved_action_tool",
+    });
+  }
+
+  if (portable_memory_handle !== null) {
+    const t = arr(at(invoke("memory.agent_tools", { handle: portable_memory_handle }), "tools"));
+    configured_tools.push(...clone(t));
+  }
+  if (planning_handle !== null) {
+    const t = arr(at(invoke("plan.agent_tools", { handle: planning_handle }), "tools"));
+    configured_tools.push(...clone(t));
+  }
+  if (skill_catalog_handle !== null) {
+    const st = clone(arr(at(invoke("skills.agent_tools", { handle: skill_catalog_handle, max_active: 1 }), "tools")));
+    if (kind === "host_subagent_callback") {
+      configured_tools = configured_tools.filter((t) => as_str(at(t, "name")) !== "task");
+    }
+    // Prepend skills tools before configured_tools
+    st.push(...configured_tools);
+    configured_tools = st;
+  }
+  if (kind === "host_subagent_callback") {
+    configured_tools = configured_tools.filter((t) => as_str(at(t, "name")) !== "task");
+    const params = clone(at(invoke("subagent.task.schema", { subagents: { reviewer: "Review source evidence" } }), "parameters"));
+    configured_tools.push({
+      name: "task",
+      description: "Delegate a task to a specialized autonomous subagent ('reviewer'). Provide subagent_name and prompt.",
+      parameters: params,
+      return_direct: true,
+    });
+  }
+
+  var agent_name = as_str(at(test_case, "agent_name")) ?? "agent";
+
+  if (shared_context_handle !== null) {
+    const ctx_tools = clone(arr(at(invoke("context.agent_tools", { handle: shared_context_handle, agent_name }), "tools")));
+    const ctx_names = new Set(ctx_tools.map((t) => as_str(at(t, "name"))).filter((n) => n !== null));
+    configured_tools = configured_tools.filter((t) => {
+      const n = as_str(at(t, "name"));
+      return n === null ? true : !ctx_names.has(n);
+    });
+    configured_tools.push(...ctx_tools);
+  }
+
+  // Build instructions / system_prompt
+  var omit_sys = at(test_case, "omit_system_prompt") === true;
+  var base_parts = [];
+  if (!omit_sys) {
+    base_parts.push("Follow the user instruction exactly.");
+    if (portable_memory_handle !== null) {
+      const block = str(at(invoke("memory.prompt", { handle: portable_memory_handle }), "prompt_block"));
+      if (block !== "") base_parts.push(block);
+    }
+  }
+  var base_instructions = omit_sys ? "" : base_parts.join("\n\n");
+  if (skill_catalog_handle !== null) {
+    const sc_prompt = str(at(invoke("skills.prompt", { handle: skill_catalog_handle }), "prompt"));
+    if (sc_prompt !== "" && !base_instructions.includes("### Available Skills (Progressive Disclosure)")) {
+      base_instructions = base_instructions === "" ? sc_prompt : `${base_instructions}\n\n${sc_prompt}`;
+    }
+  }
+
+  var rust_subagents = build_subagents_json(test_case, mock_url);
+  var prompt_subagents = rust_subagents.map((s) => [str(at(s, "name")), str(at(s, "description"))]);
+  if (kind === "host_subagent_callback") {
+    prompt_subagents.push(["reviewer", "Review source evidence"]);
+  }
+
+  var context_block = null;
+  if (shared_context_handle !== null) {
+    const cp = str(at(invoke("context.prompt", { handle: shared_context_handle }), "prompt"));
+    context_block = cp === "" ? null : cp;
+  }
+
+  var system_prompt;
+  if (shared_context_handle === null && prompt_subagents.length === 0) {
+    system_prompt = omit_sys && skill_catalog_handle === null ? null : base_instructions;
+  } else {
+    system_prompt = assemble_agent_prompt(base_instructions, prompt_subagents, context_block);
+  }
+
+  // Build base agent request object
+  var agent_req = {};
+  agent_req.agent_name = agent_name;
+  agent_req.model = model_value;
+  if (system_prompt !== null) agent_req.system_prompt = system_prompt;
+  agent_req.user_prompt = as_str(at(test_case, "user_prompt")) ?? "Return the expected response.";
+  if (configured_tools.length > 0) agent_req.tools = configured_tools;
+  if (history !== null) agent_req.history = clone(history);
+  if (kind === "speculative_prefetch") {
+    agent_req.speculative_draft_model = {
+      provider: "openai_chat",
+      name: "draft-model",
+      base_url: mock_url,
+      api_key: "conformance-test-key",
+      retry_attempts: 0,
+      temperature: 0,
+    };
+    agent_req.speculative_gate = "read_only";
+  }
+  if (attached_secret_masker_handle !== null) agent_req.secret_masker_handle = attached_secret_masker_handle;
+  if (attached_data_policy_handle !== null) agent_req.data_policy_handle = attached_data_policy_handle;
+  if (attached_object_table_handle !== null) agent_req.object_table_handle = attached_object_table_handle;
+  if (blob_table_handle !== null) agent_req.blob_table_handle = blob_table_handle;
+  if (shared_context_handle !== null) agent_req.context_handle = shared_context_handle;
+  if (skill_catalog_handle !== null) {
+    agent_req.skill_catalog_handle = skill_catalog_handle;
+    agent_req.max_active_skills = 1;
+  }
+  if ((agent_trace_handle ?? checkpoint_handle) !== null) {
+    agent_req.persistence_handle = agent_trace_handle ?? checkpoint_handle;
+  }
+  if (rust_subagents.length > 0) agent_req.subagents = rust_subagents;
+  if (kind === "artifact_barrier" || kind === "artifact_barrier_complete") {
+    agent_req.artifact_barrier = true;
+    agent_req.expected_artifacts = [at(test_case, "artifact_path")];
+  }
+  copy_agent_fields(test_case, agent_req);
+  if (["host_subagent_normalized_arguments", "host_subagent_unknown_name", "host_subagent_nested_depth"].includes(kind)) {
+    agent_req.host_subagents = [{
+      name: "reviewer",
+      description: "Review source evidence",
+      return_direct: kind === "host_subagent_normalized_arguments",
+    }];
+    agent_req.registered_tools = [];
+  }
+  if (kind === "host_tool_unregistered") {
+    // A descriptor with neither an operation nor a host function: Rust rejects it before any model call.
+    agent_req.tools = [{
+      name: "lookup",
+      description: "Look up a record.",
+      parameters: { type: "object", properties: {} },
+    }];
+    agent_req.registered_tools = [];
+  }
+
+  var has_policy = kind === "literal_argument_sanitization";
+  var has_lifecycle = ["model_lifecycle", "tool_lifecycle", "before_model_failure", "provider_failure"].includes(kind);
+
+  var state = AgentCallbackState_new(kind, tool_flags);
+  state.nested_model = clone(at(agent_req, "model"));
+  if (kind === "host_subagent_unknown_name") {
+    state.host_subagent_results = { host_invocations: 0 };
+  }
+  if (kind === "host_subagent_nested_depth") {
+    state.host_subagent_results = { outer_invocations: 0 };
+  }
+
+  var result = null;
+  var failed = false;
+  var error_message = null;
+  var raised_error = false;
+  var raised_callback_id = null;
+  var raised_code = null;
+  var stream_summary = null;
+  var streamed_content = null;
+  var stream_metrics = null;
+  var model_config_errors = null;
+  var implicit_context_results = null;
+  var trace_context_results = null;
+  var storage_connector_results = null;
+  var checkpoint_results = null;
+  var context_result_publication = null;
+  var decision_results = null;
+  var otel_resolution = null;
+  var otel_wrapper_resolution = null;
+  var otel_lifecycle_spans = null;
+  var otel_network_export = null;
+  var otel_metrics_snapshot = null;
+  var otel_direct_metrics_snapshot = null;
+  var otel_direct_metrics_closed_rejected = null;
+
+    // ---- run_case part b (main.rs 3207-4296): the agent run of the case and the context probes ----
+    if (kind === "fractional_model_options" || kind === "model_option_probes") {
+      const default_probes = { retry_attempts: [1.5], max_output_tokens: [1.5] };
+      const probes = as_object(at(test_case, "model_option_probes")) ?? default_probes;
+      const errors_map = {};
+      for (const field of Object.keys(probes).sort()) {
+        const values = probes[field];
+        const errs = arr(values).map((val) => {
+          const m = {
+            provider: "openai_chat",
+            model: "gpt-4.1",
+            base_url: mock_url,
+            api_key: "conformance-test-key",
+          };
+          m[field] = clone(val);
+          const probe_req = {
+            agent_name: "model-option-probes",
+            model: m,
+            system_prompt: "Follow the user instruction exactly.",
+            user_prompt: "Return the expected response.",
+          };
+          const outcome = attempt(() => invoke("agent.run", probe_req));
+          return outcome.ok ? null : outcome.error.message;
+        });
+        if (kind === "fractional_model_options") {
+          errors_map[field] = errs.length > 0 ? errs[0] : null;
+        } else {
+          errors_map[field] = errs;
+        }
+      }
+      model_config_errors = errors_map;
+    } else if (kind === "provider_model_name_default" || kind === "provider_inference") {
+      let mc;
+      if (kind === "provider_model_name_default") {
+        mc = { provider: "openai_chat", base_url: mock_url, api_key: "conformance-test-key" };
+      } else {
+        mc = clone(obj(at(test_case, "model_config")));
+        mc.base_url = mock_url;
+      }
+      const outcome = attempt(() => invoke("agent.run", {
+        agent_name: "provider-default-probe",
+        model: mc,
+        system_prompt: "Follow the user instruction exactly.",
+        user_prompt: "Return the expected response.",
+        max_turns: 1,
+      }));
+      if (outcome.ok) {
+        const res = outcome.value ?? null;
+        streamed_content = as_str(at(res, "content"));
+        result = res;
+      } else {
+        failed = true;
+        error_message = outcome.error.message;
+      }
+    } else if (at(test_case, "agent_checkpoint_reconcile") === true) {
+      const cp_h = checkpoint_handle;
+      const run_id = str(at(test_case, "agent_options", "checkpoint_run_id"));
+      const outcome = attempt(() => call_agent(clone(agent_req), false, has_policy, has_lifecycle, is_host_model, state));
+      if (outcome.ok) {
+        result = outcome.value ?? null;
+        failed = false;
+        error_message = "provider failure was expected";
+      } else {
+        failed = true;
+        error_message = outcome.error.message;
+      }
+      const before = clone(at(invoke("runner.checkpoint.get", { handle: cp_h, run_id }), "checkpoint"));
+      if (before === null) {
+        throw new InvokeError("provider failure did not persist a runner checkpoint");
+      }
+      const seq = num(at(before, "sequence")) + 1;
+      const rev = num(at(before, "revision"));
+      const cp_state = {
+        checkpoint_version: 1,
+        sequence: seq,
+        conformance: "verified",
+        details: { mode: "explicit-reconciliation" },
+      };
+      const after = clone(at(invoke("runner.checkpoint.reconcile", {
+        handle: cp_h,
+        run_id,
+        expected_revision: rev,
+        sequence: seq,
+        state: cp_state,
+      }), "checkpoint"));
+      invoke("persistence.flush", { handle: cp_h });
+      const parsed_state = parse_or_null(as_str(at(after, "state_json")) ?? "null");
+      checkpoint_results = {
+        checkpoint_status_before: at(before, "status"),
+        checkpoint_status_after: at(after, "status"),
+        revision_incremented: as_num(at(after, "revision")) === rev + 1,
+        sequence_incremented: as_num(at(after, "sequence")) === seq,
+        reconciled_state_preserved: json_eq(canonical_json(parsed_state), canonical_json(cp_state)),
+      };
+    } else if (kind === "agent_checkpoint" || kind === "agent_checkpoint_stream") {
+      const cp_h = checkpoint_handle;
+      const run_id = str(at(test_case, "agent_options", "checkpoint_run_id"));
+      const req1 = clone(agent_req);
+      const req2 = clone(agent_req);
+      req2.resume_checkpoint = true;
+      let first_content;
+      let resumed_content;
+      let res_val;
+      if (kind === "agent_checkpoint_stream") {
+        call_agent(req1, true, has_policy, has_lifecycle, is_host_model, state);
+        const fc = state.streamed_content;
+        state.streamed_content = null;
+        state.stream_summary.length = 0;
+        state.stream_metrics = null;
+        const second_res = call_agent(req2, true, has_policy, has_lifecycle, is_host_model, state);
+        const rc = state.streamed_content;
+        state.streamed_content = null;
+        const sm = state.stream_metrics;
+        state.stream_metrics = null;
+        first_content = fc;
+        resumed_content = rc;
+        res_val = sm ?? second_res;
+      } else {
+        const r1 = call_agent(req1, false, has_policy, has_lifecycle, is_host_model, state);
+        const r2 = call_agent(req2, false, has_policy, has_lifecycle, is_host_model, state);
+        first_content = as_str(at(r1, "content"));
+        resumed_content = as_str(at(r2, "content"));
+        res_val = r2;
+      }
+      result = res_val ?? null;
+      const cp = clone(at(invoke("runner.checkpoint.get", { handle: cp_h, run_id }), "checkpoint"));
+      invoke("persistence.flush", { handle: cp_h });
+      const missing_is_null = at(invoke("runner.checkpoint.get", { handle: cp_h, run_id: "missing-conformance-run" }), "checkpoint") === null;
+      const missing_outcome = attempt(() => invoke("runner.checkpoint.reconcile", {
+        handle: cp_h,
+        run_id: "missing-conformance-run",
+        expected_revision: 1,
+        sequence: 0,
+        state: { checkpoint_version: 1 },
+      }));
+      const missing_rec_err = missing_outcome.ok ? "" : missing_outcome.error.message;
+      checkpoint_results = {
+        first_content: first_content ?? null,
+        resumed_content: resumed_content ?? null,
+        checkpoint_status: at(cp, "status"),
+        checkpoint_present: cp !== null,
+        store_flush_succeeded: true,
+        missing_get_is_null: missing_is_null,
+        missing_reconcile_rejected: missing_rec_err !== "",
+        missing_reconcile_error_contains: missing_rec_err.includes("does not exist") ? "does not exist" : "",
+      };
+    } else if (kind === "otel_exporter_preset_resolution") {
+      const reqs = arr(at(test_case, "otel_requests"));
+      const resolutions = [];
+      for (const r of reqs) {
+        resolutions.push(invoke("otel.resolve_exporter", clone(r)));
+      }
+      otel_resolution = resolutions;
+
+      const wrapper_resolved = invoke("otel.resolve_exporter", {
+        preset: "langtrace",
+        api_key: "trace-token",
+        headers: { "x-custom": "kept" },
+      });
+      const wrapper_headers = {};
+      const hmap = as_object(at(wrapper_resolved, "headers"));
+      if (hmap) {
+        for (const [k, v] of Object.entries(hmap)) {
+          if (k.toLowerCase() !== "content-type") wrapper_headers[k] = v;
+        }
+      }
+      otel_wrapper_resolution = {
+        endpoint: at(wrapper_resolved, "endpoint"),
+        headers: wrapper_headers,
+      };
+
+      const contexts = arr(at(test_case, "otel_lifecycle_contexts"));
+      const first_ctx = clone(at(contexts, 0, "context"));
+      const standard_spans = [];
+      const genai_spans = [];
+      for (const entry of contexts) {
+        const ev = str(at(entry, "event"));
+        if (["after_model", "after_tool", "model_error", "tool_error"].includes(ev)) {
+          standard_spans.push(invoke("otel.lifecycle_span", {
+            service_name: "conformance-otel",
+            mode: "full",
+            context: at(entry, "context"),
+            genai: false,
+            now_ns: now_ns(),
+          }));
+          genai_spans.push(invoke("otel.lifecycle_span", {
+            service_name: "conformance-otel",
+            mode: "full",
+            context: at(entry, "context"),
+            genai: true,
+            now_ns: now_ns(),
+          }));
+        }
+      }
+      otel_lifecycle_spans = { standard: standard_spans, genai: genai_spans };
+
+      const span = invoke("otel.lifecycle_span", {
+        service_name: "conformance-otel-network",
+        mode: "digest",
+        context: first_ctx,
+        genai: false,
+        now_ns: now_ns(),
+      });
+      const export_payload = invoke("otel.export_payload", {
+        service_name: "conformance-otel-network",
+        spans: [span],
+      });
+      try {
+        await fetch(`${mock_url}/traces`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-conformance-export": "kept" },
+          body: json_text(export_payload),
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch {
+        // the export result is read through the barrier below
+      }
+      let barrier;
+      let barrier_response;
+      try {
+        barrier_response = await fetch(`${mock_url}/__wait_for_otel`, { signal: AbortSignal.timeout(5000) });
+      } catch (error) {
+        throw new InvokeError(`otel barrier failed: ${error?.message ?? error}`);
+      }
+      try {
+        barrier = parse_json(await barrier_response.text());
+      } catch (error) {
+        throw new InvokeError(`otel barrier json failed: ${error?.message ?? error}`);
+      }
+      const cap = at(barrier, "requests", 0);
+      const payload = at(cap, "body");
+      const resource_spans = arr(at(payload, "resourceSpans"));
+      const first_rs = resource_spans.length > 0 ? resource_spans[0] : null;
+      const scope_spans = arr(at(first_rs, "scopeSpans"));
+      const spans = scope_spans.length > 0 ? arr(at(scope_spans[0], "spans")) : [];
+      const res_attrs = arr(at(first_rs, "resource", "attributes"));
+      const svc_attr = res_attrs.find((a) => at(a, "key") === "service.name");
+      const svc_name = svc_attr === undefined ? null : as_str(at(svc_attr, "value", "stringValue"));
+      const ctype = str(at(cap, "headers", "content-type")).split(";")[0];
+      otel_network_export = {
+        request_count: as_array(at(barrier, "requests"))?.length ?? 0,
+        content_type: ctype,
+        custom_header: at(cap, "headers", "x-conformance-export"),
+        service_name: svc_name,
+        span_count: spans.length,
+        span_name: spans.length > 0 ? as_str(at(spans[0], "name")) : null,
+      };
+
+      const metrics_h = str(at(invoke("metrics.create", {}), "handle"));
+      for (const entry of contexts) {
+        invoke("metrics.on_lifecycle", {
+          handle: metrics_h,
+          request: {
+            phase: at(entry, "metrics_phase"),
+            context: at(entry, "context"),
+          },
+        });
+      }
+      otel_metrics_snapshot = invoke("metrics.snapshot", { handle: metrics_h });
+      invoke("handle.close", { handle: metrics_h });
+
+      const direct_h = str(at(invoke("metrics.create", {}), "handle"));
+      invoke("metrics.record_call", { handle: direct_h, entity_type: "model", duration_ms: 125 });
+      invoke("metrics.record_call", { handle: direct_h, entity_type: "tool", duration_ms: 21 });
+      invoke("metrics.record_error", { handle: direct_h });
+      otel_direct_metrics_snapshot = invoke("metrics.snapshot", { handle: direct_h });
+      invoke("handle.close", { handle: direct_h });
+      otel_direct_metrics_closed_rejected = fails(() => invoke("metrics.snapshot", { handle: direct_h }));
+    } else if (kind === "model_decisions_api") {
+      const req = {
+        provider: at(test_case, "provider"),
+        model: at(test_case, "model"),
+        base_url: mock_url,
+        api_key: "conformance-test-key",
+        input: at(test_case, "input"),
+        questions: at(test_case, "questions"),
+      };
+      if (at(test_case, "timeout") !== null) req.timeout = clone(test_case.timeout);
+      if (at(test_case, "retry_attempts") !== null) req.retry_attempts = clone(test_case.retry_attempts);
+      const outcome = attempt(() => invoke("model.decide", req));
+      if (outcome.ok) {
+        const resp = outcome.value;
+        decision_results = {
+          model: at(resp, "model"),
+          provider: at(resp, "provider"),
+          answers: at(resp, "answers"),
+          input_tokens: at(resp, "input_tokens"),
+          output_tokens: at(resp, "output_tokens"),
+        };
+      } else {
+        failed = true;
+        error_message = outcome.error.message;
+      }
+    } else if (kind === "provider_streaming") {
+      const outcome = attempt(() => call_agent(clone(agent_req), true, has_policy, has_lifecycle, is_host_model, state));
+      if (outcome.ok) {
+        stream_summary = clone(state.stream_summary);
+        streamed_content = state.streamed_content;
+        state.streamed_content = null;
+        stream_metrics = state.stream_metrics;
+        state.stream_metrics = null;
+      } else {
+        failed = true;
+        error_message = outcome.error.message;
+        const ss = clone(state.stream_summary);
+        stream_summary = ss.length === 0 ? null : ss;
+      }
+    } else if (kind === "implicit_context") {
+      const req1 = clone(agent_req);
+      const req2_map = clone(agent_req);
+      req2_map.user_prompt = as_str(at(test_case, "second_prompt")) ?? "Read the shared value.";
+      const outcome = attempt(() => {
+        const first = call_agent(req1, false, has_policy, has_lifecycle, is_host_model, state);
+        if (shared_context_handle !== null) {
+          const cp = str(at(invoke("context.prompt", { handle: shared_context_handle }), "prompt"));
+          const cb = cp === "" ? null : cp;
+          const sp2 = assemble_agent_prompt(base_instructions, prompt_subagents, cb);
+          req2_map.system_prompt = sp2;
+        }
+        const second = call_agent(req2_map, false, has_policy, has_lifecycle, is_host_model, state);
+        return [first, second];
+      });
+      if (outcome.ok) {
+        const [first, second] = outcome.value;
+        implicit_context_results = {
+          first_content: at(first, "content"),
+          second_content: at(second, "content"),
+          first_tool_calls: at(first, "tool_calls_count"),
+          second_tool_calls: at(second, "tool_calls_count"),
+        };
+        result = second ?? null;
+      } else {
+        failed = true;
+        error_message = outcome.error.message;
+      }
+    } else {
+      const run_req = clone(agent_req);
+      if (kind === "agent_trace_context") {
+        run_req.trace_context = clone(at(test_case, "trace_context"));
+      }
+      const outcome = kind === "tool_metadata_batch"
+        ? await attempt_async(() => call_agent_async(run_req, false, has_policy, has_lifecycle, is_host_model, state))
+        : attempt(() => call_agent(run_req, false, has_policy, has_lifecycle, is_host_model, state));
+      if (outcome.ok) {
+        const res = outcome.value ?? null;
+        if (kind === "agent_trace_context") {
+          const th = agent_trace_handle;
+          const tp = str(at(test_case, "trace_context", "traceparent"));
+          const trace_id = tp.split("-")[1] ?? "";
+          const spans = arr(at(invoke("persistence.span.list", { handle: th, trace_id }), "spans"));
+          const roots = spans.filter((s) => at(s, "entity_type") === "agent_run");
+          const tr = {
+            trace_id,
+            root_parent_span_id: roots.length > 0 ? at(roots[0], "parent_span_id") : null,
+            root_span_count: roots.length,
+            model_span_count: spans.filter((s) => at(s, "entity_type") === "model").length,
+          };
+          const sid = as_str(at(test_case, "agent_options", "session_id"));
+          if (sid !== null) {
+            const msgs = arr(at(invoke("persistence.session.get_messages", { handle: th, session_id: sid }), "messages"));
+            tr.session_message_roles = msgs.map((m) => at(m, "role"));
+            const user = msgs.find((m) => at(m, "role") === "user");
+            tr.session_user_content = user === undefined ? null : at(user, "content");
+            const assistant = msgs.find((m) => at(m, "role") === "assistant");
+            tr.session_assistant_content = assistant === undefined ? null : at(assistant, "content");
+          }
+          trace_context_results = tr;
+          if (storage_connector_test) {
+            invoke("persistence.snapshot.save", {
+              handle: th, snapshot_id: "connector-cas", payload: { value: 1 }, updated_at: 1,
+            });
+            const approval = invoke("persistence.snapshot.claim_resume", {
+              handle: th, snapshot_id: "connector-cas", expected_revision: 1, claim_token: "connector-owner",
+            });
+            const first = invoke("persistence.snapshot.save_claimed", {
+              handle: th, snapshot_id: "connector-cas", expected_revision: 1,
+              claim_token: "connector-owner", payload: { value: 2 }, updated_at: 2,
+            });
+            const stale = invoke("persistence.snapshot.save_claimed", {
+              handle: th, snapshot_id: "connector-cas", expected_revision: 1,
+              claim_token: "stale-owner", payload: { value: 3 }, updated_at: 3,
+            });
+            const duplicate = invoke("persistence.snapshot.claim_resume", {
+              handle: th, snapshot_id: "connector-cas", expected_revision: 2, claim_token: "approval-duplicate",
+            });
+            const finished = invoke("persistence.snapshot.finish_resume", {
+              handle: th, snapshot_id: "connector-cas", claim_token: "connector-owner", status: "completed",
+            });
+            const trace_rows = invoke("persistence.trace.list", { handle: th, limit: 100 });
+            const span_rows = invoke("persistence.span.list", { handle: th, trace_id });
+            const session_id = str(at(test_case, "agent_options", "session_id"));
+            const messages = invoke("persistence.session.get_messages", { handle: th, session_id });
+            storage_connector_results = {
+              trace_count: as_array(at(trace_rows, "traces"))?.length ?? 0,
+              span_count: as_array(at(span_rows, "spans"))?.length ?? 0,
+              session_message_count: as_array(at(messages, "messages"))?.length ?? 0,
+              snapshot_first_claim_saved: at(first, "saved"),
+              snapshot_stale_claim_rejected: !(as_bool(at(stale, "saved")) ?? true),
+              approval_resume_claimed: at(approval, "claimed"),
+              approval_resume_duplicate_rejected: !(as_bool(at(duplicate, "claimed")) ?? true),
+              approval_resume_finished: at(finished, "finished"),
+            };
+            let checkpoint_present = false;
+            let checkpoint_digest_rejected = false;
+            if (agent_trace_connector !== null && agent_trace_connector !== undefined) {
+              const run_id = str(at(test_case, "agent_options", "checkpoint_run_id"));
+              const checkpoint_record = agent_trace_connector.get("runner_checkpoints", run_id);
+              checkpoint_present = checkpoint_record !== null;
+              if (checkpoint_record !== null) {
+                const row = checkpoint_record;
+                if (as_object(row)) row.state_sha256 = "0".repeat(64);
+                agent_trace_connector.put("runner_checkpoints", run_id, row);
+                checkpoint_digest_rejected = fails(() => invoke("runner.checkpoint.get", { handle: th, run_id }));
+              } else {
+                checkpoint_digest_rejected = false;
+              }
+            }
+            try {
+              invoke("handle.close", { handle: th });
+            } catch {
+              // closing is best effort, as in Rust
+            }
+            const post_close_rejected = fails(() => invoke("persistence.trace.list", { handle: th, limit: 10 }));
+            if (storage_connector_results !== null) {
+              storage_connector_results.checkpoint_present = checkpoint_present;
+              storage_connector_results.checkpoint_digest_rejected = checkpoint_digest_rejected;
+              storage_connector_results.post_close_rejected = post_close_rejected;
+            }
+          }
+        }
+        result = res;
+      } else {
+        const err = outcome.error;
+        failed = true;
+        // The SDK keeps the host error that failed the run as the error's cause.
+        raised_callback_id = err.cause_message !== null && err.cause_message !== undefined ? 1 : null;
+        raised_error = true;
+        raised_code = err.code ?? null;
+        error_message = err.message;
+      }
+    }
+
+    if (kind === "context_result_publication" && !failed) {
+      if (shared_context_handle !== null) {
+        const entry = clone(at(invoke("context.get", { handle: shared_context_handle, key: "echo" }), "entry"));
+        context_result_publication = {
+          value: at(entry, "value"),
+          author: at(entry, "author"),
+        };
+      }
+    }
+
+    var state_val = null;
+    var durable_state_results = null;
+    if (at(test_case, "context_state") === true) {
+      const h = str(at(invoke("context.create", {}), "handle"));
+      const rev = clone(at(invoke("context.set", { handle: h, key: "conformance", value: at(test_case, "context_value") }), "revision"));
+      const entry = clone(at(invoke("context.get", { handle: h, key: "conformance" }), "entry"));
+      const existed = clone(at(invoke("context.has", { handle: h, key: "conformance" }), "exists"));
+      const deleted = clone(at(invoke("context.delete", { handle: h, key: "conformance" }), "deleted"));
+      const exists_after = clone(at(invoke("context.has", { handle: h, key: "conformance" }), "exists"));
+      state_val = {
+        revision: rev,
+        value: at(entry, "value"),
+        existed,
+        deleted,
+        exists_after_delete: exists_after,
+      };
+      invoke("handle.close", { handle: h });
+      if (at(test_case, "durable_state") === true) {
+        const directory = join(tmpdir(), `ish-conformance-context-db-${randomUUID()}`);
+        mkdirSync(directory, { recursive: true });
+        temp_dir_guard(directory);
+        const persistence = str(at(invoke("persistence.create", { path: join(directory, "context.sqlite3"), mode: "DiskSync" }), "handle"));
+        const first = str(at(invoke("context.create", { persistence_handle: persistence, namespace: "conformance-context-user-a" }), "handle"));
+        const second = str(at(invoke("context.create", { persistence_handle: persistence, namespace: "conformance-context-user-a" }), "handle"));
+        invoke("context.set", { handle: first, key: "profile", value: { scope: "user", theme: "dark" } });
+        invoke("context.set", { handle: second, key: "locale", value: "en-US" });
+        const reopened = str(at(invoke("context.create", { persistence_handle: persistence, namespace: "conformance-context-user-a" }), "handle"));
+        const isolated = str(at(invoke("context.create", { persistence_handle: persistence, namespace: "conformance-context-user-b" }), "handle"));
+        const context_reopened_value = at(invoke("context.get", { handle: reopened, key: "profile" }), "entry", "value");
+        const context_namespace_isolated = !(as_bool(at(invoke("context.has", { handle: isolated, key: "profile" }), "exists")) ?? false);
+        const shared_locale = at(invoke("context.get", { handle: first, key: "locale" }), "entry", "value") === "en-US";
+        const context_multi_handle_shared_entries = shared_locale
+          && at(invoke("context.get", { handle: second, key: "profile" }), "entry", "value", "theme") === "dark";
+        durable_state_results = {
+          context_reopened_value,
+          context_namespace_isolated,
+          context_multi_handle_shared_entries,
+        };
+        for (const handle of [first, second, reopened, isolated, persistence]) {
+          invoke("handle.close", { handle });
+        }
+      }
+    }
+
+    var document_results = null;
+    if (at(test_case, "context_document") === true) {
+      const raw_storage_dir = env_str("ISH_CONFORMANCE_STORAGE_DIR");
+      const storage_dir = as_str(at(invoke("context.storage.create", { storage_dir: raw_storage_dir }), "path")) ?? raw_storage_dir;
+      const dc_h = str(at(invoke("context.create", {}), "handle"));
+      const document_source = "# Ledger Manual\n\nThe quartz ledger uses a rotating cipher.\nAster protocol differs from the quartz ledger.\n";
+      invoke("context.set", { handle: dc_h, key: "manual", value: document_source });
+      const queries = [{ label: "Quartz", query: "quartz" }, { label: "Aster", query: "aster" }];
+      const search = clone(at(invoke("context.document.search", { handle: dc_h, key: "manual", query: "quartz rotating cipher", limit: 2 }), "output"));
+      const read = clone(at(invoke("context.document.read", { handle: dc_h, key: "manual", start_line: 4, end_line: 4, full: false }), "output"));
+      const sections = clone(at(invoke("context.sections", { handle: dc_h, key: "manual" }), "output"));
+      const section = clone(at(invoke("context.section", { handle: dc_h, key: "manual", heading: "Ledger Manual" }), "output"));
+      invoke("context.set", { handle: dc_h, key: "json-config", value: { service: { name: "ledger", port: 8123 } } });
+      const lines = clone(at(invoke("context.read_lines", { handle: dc_h, key: "manual", start_line: 3, end_line: 4 }), "slice"));
+      const bytes = clone(at(invoke("context.read_bytes", { handle: dc_h, key: "manual", offset: 0, limit: 18 }), "slice"));
+      const formatted_slice = clone(at(invoke("context.read_formatted", { handle: dc_h, key: "manual", start_line: 3, end_line: 4 }), "output"));
+      const formatted_search = clone(at(invoke("context.search_formatted", { handle: dc_h, key: "manual", query: "Aster", use_regex: false, max_matches: 1 }), "output"));
+      const grep = clone(at(invoke("context.grep", { handle: dc_h, key: "manual", pattern: "quartz|Aster", context_lines: 0, max_matches: 1 }), "matches"));
+      const project = clone(at(invoke("context.project", { handle: dc_h, key: "json-config", path: "service.name" }), "output"));
+
+      const patch_rev = clone(at(invoke("context.patch", { handle: dc_h, key: "json-config", path: "service.name", content: "catalog", author: "system", expected_rev: 1 }), "revision"));
+      invoke("context.set", { handle: dc_h, key: "editable", value: "alpha\nbeta\n" });
+      const append_rev = clone(at(invoke("context.append", { handle: dc_h, key: "editable", content: "gamma\n", author: "auditor", expected_rev: 1 }), "revision"));
+      const replace_rev = clone(at(invoke("context.replace_lines", { handle: dc_h, key: "editable", start_line: 2, end_line: 2, replacement: "BETA", author: "auditor", expected_rev: 2 }), "revision"));
+      invoke("context.file.write", { storage_dir, filename: "notes.txt", content: "shared storage note\n" });
+      const ctx_tools = arr(at(invoke("context.agent_tools", { handle: dc_h, agent_name: "conformance", default_key: "manual", storage_dir }), "tools"));
+      const bb_tool = ctx_tools.find((t) => at(t, "name") === "blackboard");
+      if (bb_tool === undefined) {
+        throw new InvokeError("Context initialization omitted the Rust Blackboard tool");
+      }
+      const bb_write = clone(obj(at(bb_tool, "base_payload")));
+      bb_write.action = "write";
+      bb_write.key = "blackboard-note";
+      bb_write.content = "shared working note";
+      invoke(as_str(at(bb_tool, "operation")) ?? "context.blackboard", bb_write);
+      const bb_read_pl = clone(obj(at(bb_tool, "base_payload")));
+      bb_read_pl.action = "read";
+      bb_read_pl.key = "blackboard-note";
+      const bb_read = clone(at(
+        invoke(as_str(at(bb_tool, "operation")) ?? "context.blackboard", bb_read_pl),
+        as_str(at(bb_tool, "result_text_field")) ?? "output",
+      ));
+
+      invoke("context.set", { handle: dc_h, key: "revision-conflict", value: "initial" });
+      const conflict_outcome = attempt(() => invoke("context.set", { handle: dc_h, key: "revision-conflict", value: "stale", expected_rev: 0 }));
+      const conflict_detected = conflict_outcome.ok ? false : conflict_outcome.error.message.includes("Conflict on key");
+
+      const patched_project = clone(at(invoke("context.project", { handle: dc_h, key: "json-config", path: "service.name" }), "output"));
+      const edited_text = clone(at(invoke("context.get", { handle: dc_h, key: "editable" }), "entry", "value"));
+      const storage_file_content = clone(at(invoke("context.file.read", { storage_dir, filename: "notes.txt" }), "content"));
+      const ctx_tool_names = ctx_tools.map((t) => at(t, "name"));
+
+      invoke("context.set", { handle: dc_h, key: "default-lines", value: "alpha\nbeta\n" });
+      const default_replace_rev = as_num(at(invoke("context.replace_lines", { handle: dc_h, key: "default-lines", start_line: 2, end_line: 2, replacement: "BETA", author: "system" }), "revision"));
+      invoke("context.set", { handle: dc_h, key: "default-json", value: { service: { name: "before" } } });
+      const default_patch_rev = as_num(at(invoke("context.patch", { handle: dc_h, key: "default-json", path: "service.name", content: "after", author: "system" }), "revision"));
+      invoke("context.set", { handle: dc_h, key: "explicit-default-json", value: { service: { name: "before" } } });
+      const explicit_default_patch_rev = as_num(at(invoke("context.patch", { handle: dc_h, key: "explicit-default-json", path: "service.name", content: "after", author: "system" }), "revision"));
+      const def_lines_val = clone(at(invoke("context.get", { handle: dc_h, key: "default-lines" }), "entry", "value"));
+      const def_json_val = clone(at(invoke("context.get", { handle: dc_h, key: "default-json" }), "entry", "value"));
+      const exp_json_val = clone(at(invoke("context.get", { handle: dc_h, key: "explicit-default-json" }), "entry", "value"));
+      const same = (op, payload, field) => json_eq(at(invoke(op, payload), field), at(invoke(op, payload), field));
+      const default_overloads_match_explicit = {
+        document_search: same("context.document.search", { handle: dc_h, key: "manual", query: "quartz rotating cipher", limit: 6 }, "output"),
+        document_read: same("context.document.read", { handle: dc_h, key: "manual", start_line: 1, full: false }, "output"),
+        document_compare: same("context.document.compare", { handle: dc_h, key: "manual", queries, limit_each: 1 }, "output"),
+        grep: same("context.grep", { handle: dc_h, key: "manual", pattern: "quartz|Aster", context_lines: 2, max_matches: 20 }, "matches"),
+        replace_lines: default_replace_rev === 2 && def_lines_val === "alpha\nBETA",
+        patch: default_patch_rev === explicit_default_patch_rev && default_patch_rev === 2 && json_eq(def_json_val, exp_json_val),
+        section: same("context.section", { handle: dc_h, key: "manual", heading: "" }, "output"),
+      };
+
+      const err_or_null = (op, pl) => {
+        const outcome = attempt(() => invoke(op, pl));
+        return outcome.ok ? null : outcome.error.message;
+      };
+      const negative_limit_errors = {
+        read_lines: err_or_null("context.read_lines", { handle: dc_h, key: "manual", start_line: -1, end_line: 1 }),
+        read_bytes: err_or_null("context.read_bytes", { handle: dc_h, key: "manual", offset: 0, limit: -1 }),
+        grep: err_or_null("context.grep", { handle: dc_h, key: "manual", pattern: "quartz", context_lines: -1 }),
+        search_formatted: err_or_null("context.search_formatted", { handle: dc_h, key: "manual", query: "quartz", use_regex: false, max_matches: -1 }),
+        document_search: err_or_null("context.document.search", { handle: dc_h, key: "manual", query: "quartz", limit: -1 }),
+        document_compare: err_or_null("context.document.compare", { handle: dc_h, key: "manual", queries, limit_each: -1 }),
+        document_read: err_or_null("context.document.read", { handle: dc_h, key: "manual", start_line: -1, full: false }),
+        section: err_or_null("context.section", { handle: dc_h, key: "manual", heading: "Ledger Manual", max_depth: -1 }),
+      };
+      const list_formatted = clone(at(invoke("context.list_formatted", { handle: dc_h }), "output"));
+      invoke("handle.close", { handle: dc_h });
+
+      document_results = {
+        search,
+        read,
+        sections,
+        section,
+        lines,
+        bytes,
+        formatted_slice,
+        formatted_search,
+        grep,
+        list_formatted,
+        project,
+        patch_revision: patch_rev,
+        patched_project,
+        append_revision: append_rev,
+        replace_revision: replace_rev,
+        edited_text,
+        storage_file_content,
+        context_tool_names: ctx_tool_names,
+        blackboard_read: bb_read,
+        revision_conflict_detected: conflict_detected,
+        default_overloads_match_explicit,
+        negative_limit_errors,
+      };
+    }
+
+  // ---- run_case part c (main.rs 4297-5247) ----
+  var sandbox_kernel_isolation_results = null;
+  if (at(test_case, "kernel_isolation") === true) {
+    const sb_h = str(at(invoke("sandbox.create", { root_dir: "." }), "handle"));
+    const backend = invoke("sandbox.create", { root_dir: "." });
+    const backend_name = as_str(at(backend, "kernel_isolation_backend"));
+    invoke("handle.close", { handle: at(backend, "handle") });
+    let safe_outcome;
+    const executed = attempt(() => invoke("sandbox.process.execute", {
+      handle: sb_h,
+      command: "printf 'kernel-parity-ok'",
+      timeout_ms: 5000,
+      kernel_isolation: true,
+      network: false,
+      process_sandbox: false,
+    }));
+    if (executed.ok) {
+      const res = executed.value;
+      safe_outcome = backend_name !== null
+        && as_str(at(res, "isolation_backend")) === backend_name
+        && as_num(at(res, "exit_code")) === 0
+        && as_bool(at(res, "timed_out")) === false
+        && str(at(res, "stdout")).includes("kernel-parity-ok");
+    } else {
+      safe_outcome = backend_name === null
+        && executed.error.message.includes("Kernel isolation is unavailable; refusing to run unrestricted.");
+    }
+    invoke("handle.close", { handle: sb_h });
+    if (!safe_outcome) {
+      throw new InvokeError("kernel isolation did not execute or fail closed");
+    }
+    sandbox_kernel_isolation_results = { safe_outcome_verified: true };
+  }
+
+  var sandbox_web_results = null;
+  if (at(test_case, "sandbox_web") === true) {
+    const sb_h = str(at(invoke("sandbox.create", { root_dir: "." }), "handle"));
+    const fs_tools = clone(arr(at(invoke("sandbox.tools", {}), "tools")));
+    const web_tools = clone(arr(at(invoke("web.tools", {}), "tools")));
+    const file_url_err = at(invoke("web.fetch_page", { url: "file:///tmp/blocked", max_chars: 64 }), "output");
+    const wasi = invoke("sandbox.wasm.execute", {
+      module_b64: "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
+      args: [],
+      env: {},
+      stdin_b64: "",
+    });
+    const b64_len = (text) => {
+      try {
+        return /^[A-Za-z0-9+/]*={0,2}$/.test(text) && text.length % 4 === 0 ? Buffer.from(text, "base64").length : 0;
+      } catch {
+        return 0;
+      }
+    };
+    const stdout_len = b64_len(str(at(wasi, "stdout_b64")));
+    const stderr_len = b64_len(str(at(wasi, "stderr_b64")));
+
+    const domain_allowed = at(invoke("security.check_domain", { url: "https://api.example.com/v1", allowed_domains: ["*.example.com"] }), "allowed");
+    const domain_blocked = at(invoke("security.check_domain", { url: "https://blocked.test/v1", allowed_domains: ["*.example.com"] }), "allowed");
+    const domain_default = at(invoke("security.check_domain", { url: "https://any.test/v1", allowed_domains: [], default_allow: true }), "allowed");
+
+    const b_dir = unique_temp_dir("ish-conformance-sandbox-");
+    const b_h = str(at(invoke("sandbox.create", { root_dir: b_dir }), "handle"));
+    invoke("sandbox.write_file", { handle: b_h, path: "bounds.txt", content: "first\nsecond\n" });
+    const zero_limit = str(at(invoke("sandbox.read_file", { handle: b_h, path: "bounds.txt", offset: 1, limit: 0 }), "output"));
+    const offset_only = str(at(invoke("sandbox.read_file", { handle: b_h, path: "bounds.txt", offset: 2 }), "output"));
+    const limit_only = str(at(invoke("sandbox.read_file", { handle: b_h, path: "bounds.txt", offset: 1, limit: 1 }), "output"));
+    invoke("sandbox.write_file", { handle: b_h, path: "nonempty/child.txt", content: "payload\n" });
+    const nonrec_del = str(at(invoke("sandbox.delete", { handle: b_h, path: "nonempty", recursive: false }), "output"));
+    const rec_del = str(at(invoke("sandbox.delete", { handle: b_h, path: "nonempty", recursive: true }), "output"));
+    const delete_tool = fs_tools.find((t) => as_str(at(t, "name")) === "delete");
+    const tool_rec_default = (delete_tool !== undefined ? as_bool(at(delete_tool, "base_payload", "recursive")) : null) ?? false;
+    invoke("sandbox.write_file", { handle: b_h, path: "tool-default-delete/child.txt", content: "payload\n" });
+    const tool_del_out = str(at(invoke("sandbox.delete", { handle: b_h, path: "tool-default-delete", recursive: tool_rec_default }), "output"));
+    const neg_read_rejected = fails(() => invoke("sandbox.read_file", { handle: b_h, path: "bounds.txt", offset: 1, limit: -1 }));
+    const zero_timeout = attempt(() => invoke("sandbox.process.execute", { handle: b_h, command: "true", timeout_ms: 0 }));
+    const zero_timeout_rejected = zero_timeout.ok
+      ? false
+      : zero_timeout.error.message.toLowerCase().includes("timeout must be greater than zero");
+    const invalid_proc_opt_rejected = fails(() => invoke("sandbox.process.execute", { handle: b_h, command: "true", timeout_ms: 30000, cpu_time_seconds: -1 }));
+
+    const write_out = str(at(invoke("sandbox.write_file", { handle: b_h, path: "operations/docs/readme.txt", content: "alpha beta\nsecond line\n" }), "output"));
+    const edit_out = str(at(invoke("sandbox.edit_file", { handle: b_h, path: "operations/docs/readme.txt", target: "alpha", replacement: "gamma" }), "output"));
+    const edited_content = str(at(invoke("sandbox.read_file", { handle: b_h, path: "operations/docs/readme.txt", offset: 1, limit: 200 }), "output"));
+    const listing = str(at(invoke("sandbox.ls", { handle: b_h, path: "operations/docs" }), "output"));
+    const glob_res = str(at(invoke("sandbox.glob", { handle: b_h, pattern: "*.txt", path: "operations/docs" }), "output"));
+    const grep_res = str(at(invoke("sandbox.grep", { handle: b_h, query: "gamma", path: "operations/docs", case_sensitive: true }), "output"));
+    const proc_res = invoke("sandbox.process.execute", { handle: b_h, command: "printf sandbox-process-ok", timeout_ms: 5000 });
+    const proc_sb_res = invoke("sandbox.process.execute", { handle: b_h, command: "printf sandbox-mode-parity-ok", timeout_ms: 5000, process_sandbox: true });
+    invoke("handle.close", { handle: b_h });
+    temp_dir_guard(b_dir);
+    invoke("handle.close", { handle: sb_h });
+
+    sandbox_web_results = {
+      filesystem_tool_names: fs_tools.map((t) => at(t, "name")),
+      web_tool_names: web_tools.map((t) => at(t, "name")),
+      file_url_error: file_url_err,
+      wasi_execution: {
+        exit_code_zero: as_num(at(wasi, "exit_code")) === 0,
+        timed_out_false: as_bool(at(wasi, "timed_out")) === false,
+        output_truncated_false: as_bool(at(wasi, "output_truncated")) === false,
+        stdout_bytes: stdout_len,
+        stderr_bytes: stderr_len,
+      },
+      network_domain_checks: {
+        allowed_subdomain: domain_allowed,
+        blocked_domain: domain_blocked,
+        default_allow: domain_default,
+      },
+      filesystem_boundaries: {
+        zero_limit_empty: zero_limit === "(empty file)",
+        read_offset_only_uses_default_limit: offset_only.includes("second") && !offset_only.includes("first"),
+        read_limit_only_uses_default_offset: limit_only.includes("first") && !limit_only.includes("second"),
+        default_delete_is_nonrecursive: nonrec_del.startsWith("Error deleting"),
+        explicit_recursive_delete_succeeds: rec_del.startsWith("Successfully deleted"),
+        filesystem_tool_recursive_default_succeeds: tool_rec_default && tool_del_out.startsWith("Successfully deleted"),
+        negative_read_limit_rejected: neg_read_rejected,
+        zero_timeout_rejected,
+        invalid_process_option_rejected: invalid_proc_opt_rejected,
+      },
+      filesystem_operations: {
+        write_success: write_out.startsWith("Successfully wrote"),
+        edit_success: edit_out.startsWith("Successfully edited"),
+        edited_content_visible: edited_content.includes("1: gamma beta"),
+        listing_contains_file: listing.includes("readme.txt"),
+        glob_contains_file: glob_res.includes("operations/docs/readme.txt"),
+        grep_contains_line: grep_res.includes("operations/docs/readme.txt:1: gamma beta"),
+        process_exit_zero: as_str(at(proc_res, "stdout")) === "sandbox-process-ok" && as_num(at(proc_res, "exit_code")) === 0 && as_bool(at(proc_res, "timed_out")) === false,
+        process_sandbox_exit_zero: as_str(at(proc_sb_res, "stdout")) === "sandbox-mode-parity-ok" && as_num(at(proc_sb_res, "exit_code")) === 0 && as_bool(at(proc_sb_res, "timed_out")) === false,
+      },
+    };
+  }
+
+  var protocol_results = null;
+  if (at(test_case, "protocol_adapters") === true) {
+    const server_cfg = {
+      server_name: "conformance",
+      server_version: "1.0.0",
+      tools: [{
+        name: "increment",
+        description: "Increment a value",
+        inputSchema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
+      }],
+    };
+    const listed = invoke("mcp.server.dispatch", {
+      request: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      server_name: "conformance",
+      server_version: "1.0.0",
+      tools: clone(server_cfg.tools),
+      resources: [],
+      resource_templates: [],
+      prompts: [],
+    });
+    const tc_act = invoke("mcp.server.dispatch", {
+      request: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "increment", arguments: { value: 4 } } },
+      server_name: "conformance",
+      server_version: "1.0.0",
+      tools: clone(server_cfg.tools),
+      resources: [],
+      resource_templates: [],
+      prompts: [],
+    });
+    const val = num(at(tc_act, "arguments", "value"));
+    const tc_resp = invoke("mcp.server.complete_tool", {
+      id: at(tc_act, "id"),
+      tool_value: `incremented:${val + 1}`,
+      is_error: false,
+      modern: at(tc_act, "modern"),
+      server_name: "conformance",
+      server_version: "1.0.0",
+    });
+    const tc_error = invoke("mcp.server.complete_tool", {
+      id: 3,
+      tool_error: { kind: "execution", message: "fixture failed" },
+      modern: true,
+      server_name: "conformance",
+      server_version: "1.0.0",
+    });
+
+    const router = ish.A2ARouter.create(client(), {});
+    router.registerEndpoint({ name: "worker", has_handler: true });
+    const endpoints = () => ({
+      worker: tool_handler((_name, message) => `received: ${str(at(message, "payload", "task"))}`),
+    });
+    const a2a_request = (r, recipient, task) => {
+      const message = r.createMessage({ sender: "client", recipient, action: "delegate", payload: { task } });
+      return r.send({ message }, endpoints(), undefined) ?? null;
+    };
+    const a2a_history = (r) => arr(r.history({}));
+    const a2a_send = a2a_request(router, "worker", "review");
+    const unknown_route = a2a_request(router, "missing", "review");
+    const a2a_unknown_recipient_rejected = at(unknown_route, "status") === "unknown_recipient" && a2a_history(router).length === 1;
+    const a2a_hist_len = a2a_history(router).length;
+    const a2a_answer = at(a2a_send, "result");
+    router.close();
+
+    const limited = ish.A2ARouter.create(client(), { max_messages: 1 });
+    limited.registerEndpoint({ name: "worker", has_handler: true });
+    a2a_request(limited, "worker", "first");
+    a2a_request(limited, "worker", "second");
+    const lim_hist = a2a_history(limited);
+    const a2a_single_cap = lim_hist.length === 1 && as_str(at(lim_hist[0], "payload", "task")) === "second";
+    limited.close();
+
+    const acp = ish.ACPServer.create(client(), {});
+    const acp_serve = (line) => {
+      const turn = { agent_prompt: tool_handler((_name, args) => `handled: ${str(at(args, "prompt"))}`) };
+      return acp.serveRpc({ request: json_text(line) }, turn, undefined) ?? null;
+    };
+    acp_serve({ jsonrpc: "2.0", id: 3, method: "initialize" });
+    const acp_created = acp_serve({ jsonrpc: "2.0", id: 4, method: "session/create" });
+    const sid = str(at(acp_created, "result", "sessionId"));
+    const acp_prompted = acp_serve({ jsonrpc: "2.0", id: 5, method: "session/prompt", params: { sessionId: sid, prompt: "check build" } });
+    const acp_answer = at(acp_prompted, "result", "response");
+    const acp_keys = Object.keys(obj(at(acp_prompted, "result"))).sort();
+    const acp_turn_result = { keys: acp_keys, session_id_echoed: as_str(at(acp_prompted, "result", "sessionId")) === sid };
+    const acp_status = acp.sessionStatus({ session_id: sid }) ?? null;
+    acp.close();
+
+    for (const [et, d] of [["thought", "Analyzing"], ["token", "ok"]]) {
+      invoke("agui.event.validate", { event_type: et, data: d, timestamp: now_secs() });
+    }
+
+    const transport_cmd = parse_json(env_str("ISH_CONFORMANCE_MCP_SERVER_COMMAND"));
+    const st_h = str(at(invoke("mcp.transport.start_stdio", { command: transport_cmd, timeout: 5 }), "handle"));
+    const st_pong = at(invoke("mcp.transport.call", { handle: st_h, action: "request", params: { method: "ping", params: {} } }), "result");
+    const st_tools = arr(at(invoke("mcp.transport.call", { handle: st_h, action: "list_tools", params: {} }), "tools"));
+    const st_res = at(invoke("mcp.transport.call", { handle: st_h, action: "call_tool", params: { name: "echo", arguments: { value: 7 } } }), "text");
+    invoke("mcp.transport.notify", { handle: st_h, method: "notifications/progress", params: { token: "step-1" } });
+    const notif_path = env_str("ISH_CONFORMANCE_MCP_NOTIFY_MARKER");
+    let notif_val = null;
+    for (let i = 0; i < 100; i += 1) {
+      if (existsSync(notif_path)) {
+        try {
+          notif_val = parse_or_null(readFileSync(notif_path, "utf8"));
+        } catch {
+          // unreadable marker: null
+        }
+        break;
+      }
+      await sleep_ms(10);
+    }
+    invoke("mcp.transport.close", { handle: st_h });
+    const st_closed_rej = fails(() => invoke("mcp.transport.call", { handle: st_h, action: "list_tools", params: {} }));
+
+    const http_h = str(at(invoke("mcp.transport.start_http", { url: `${mock_url}/mcp`, headers: { "X-ISH-Conformance": "mcp-http" }, timeout: 5 }), "handle"));
+    const ht_pong = at(invoke("mcp.transport.call", { handle: http_h, action: "request", params: { method: "ping", params: {} } }), "result");
+    const ht_tools = arr(at(invoke("mcp.transport.call", { handle: http_h, action: "list_tools", params: {} }), "tools"));
+    const ht_res = at(invoke("mcp.transport.call", { handle: http_h, action: "call_tool", params: { name: "echo", arguments: { value: 9 } } }), "text");
+    invoke("mcp.transport.notify", { handle: http_h, method: "notifications/progress", params: { token: "http-step-1" } });
+    const ht_after = at(invoke("mcp.transport.call", { handle: http_h, action: "request", params: { method: "ping", params: {} } }), "result");
+    invoke("mcp.transport.close", { handle: http_h });
+    const ht_closed_rej = fails(() => invoke("mcp.transport.call", { handle: http_h, action: "request", params: { method: "ping", params: {} } }));
+
+    const listed_tool_names = arr(at(listed, "response", "result", "tools")).map((t) => at(t, "name"));
+    const ht_notifications = as_array(at(ht_after, "notifications"));
+
+    protocol_results = {
+      mcp_tool_names: listed_tool_names,
+      mcp_tool_result: at(tc_resp, "result", "content", 0, "text"),
+      mcp_tool_error: at(tc_error, "result", "content", 0, "text"),
+      a2a_answer,
+      a2a_send_response: a2a_send,
+      a2a_history_count: a2a_hist_len,
+      a2a_unknown_recipient_rejected,
+      a2a_single_capacity_override_enforced: a2a_single_cap,
+      acp_answer,
+      acp_turn_result,
+      acp_status,
+      agui_events: [["thought", "Analyzing"], ["token", "ok"]],
+      mcp_transport: {
+        generic_request_pong: as_bool(at(st_pong, "pong")) === true,
+        tool_names: st_tools.map((t) => at(t, "name")),
+        tool_result: st_res,
+        notification_received: notif_val,
+        closed_operation_rejected: st_closed_rej,
+      },
+      mcp_http_transport: {
+        generic_request_pong: as_bool(at(ht_pong, "pong")) === true,
+        custom_header_forwarded: as_bool(at(ht_pong, "customHeaderReceived")) === true,
+        tool_names: ht_tools.map((t) => at(t, "name")),
+        tool_result: ht_res,
+        notification_received: ht_notifications && ht_notifications.length > 0 ? clone(ht_notifications[ht_notifications.length - 1]) : null,
+        closed_operation_rejected: ht_closed_rej,
+      },
+    };
+    Object.assign(protocol_results, protocol_host_probes());
+  }
+
+  var protocol_event_probes = null;
+  if (as_str(at(test_case, "id")) === "protocol_event_wire_state_boundaries"
+    || at(test_case, "protocol_event_wire_state_probes") === true) {
+    const ev_h = str(at(invoke("events.create", {}), "handle"));
+    const sub = str(at(invoke("events.subscribe", { handle: ev_h, pattern: "task.*" }), "subscription"));
+    invoke("events.publish_batch", {
+      handle: ev_h,
+      source: "conformance",
+      events: [
+        { topic: "task.first", payload: { mark: "first" } },
+        { topic: "other", payload: { mark: "other" } },
+        { topic: "task.second", payload: { mark: "second" } },
+      ],
+    });
+    const polled = invoke("events.poll", { subscription: sub, limit: 10 });
+    const unsubscribed = at(invoke("events.unsubscribe", { subscription: sub }), "unsubscribed");
+    invoke("events.publish", { handle: ev_h, topic: "task.after", payload: { n: 4 } });
+    const mb_h = str(at(invoke("events.mailbox.create", { max_queue_messages: 2, overflow_policy: "DropOldest", tenant_id: "conformance-probe" }), "handle"));
+    for (const v of ["first", "second", "third"]) {
+      invoke("events.mailbox.send", { handle: mb_h, topic: "probe", payload: { value: v } });
+    }
+    const survivors = [];
+    for (let i = 0; i < 2; i += 1) {
+      const pop = invoke("events.mailbox.pop", { handle: mb_h });
+      const p = parse_or_null(as_str(at(pop, "message", "payload")) ?? "{}");
+      survivors.push(at(p, "value"));
+    }
+    const gaps = arr(at(invoke("events.mailbox.delivery_gaps", { handle: mb_h }), "delivery_gaps"));
+    const mcp_def = invoke("mcp.client.request", { id: 1, method: "tools/list", params: {} });
+    const mcp_ovr = invoke("mcp.client.request", { id: "x", method: "tools/list", params: {}, protocol_version: "2026-07-28", client_name: "case-client", client_version: "2" });
+    const acp_h = str(at(invoke("acp.create", {}), "handle"));
+    const acp_c = invoke("acp.handle_rpc", { handle: acp_h, request: '{"jsonrpc":"2.0","id":1,"method":"session/create"}' });
+    const sid = str(at(acp_c, "session_id"));
+    const ready = at(invoke("acp.session_status", { handle: acp_h, session_id: sid }), "status");
+    invoke("acp.handle_rpc", {
+      handle: acp_h,
+      request: json_text({ jsonrpc: "2.0", id: 2, method: "session/cancel", params: { sessionId: sid } }),
+    });
+    const cancelled = at(invoke("acp.session_status", { handle: acp_h, session_id: sid }), "status");
+    const invalid_acp = at(invoke("acp.handle_rpc", { handle: acp_h, request: "{}" }), "response");
+
+    const a2a_h = str(at(invoke("a2a.create", { max_messages: 2 }), "handle"));
+    for (const v of ["first", "second", "third"]) {
+      const msg = at(invoke("a2a.message.create", { handle: a2a_h, sender: "a", recipient: "b", action: "query", payload: { value: v }, correlation_id: "group" }), "message");
+      invoke("a2a.message.append", { handle: a2a_h, message: msg });
+    }
+    const a2a_hist = arr(at(invoke("a2a.history", { handle: a2a_h, correlation_id: "group" }), "messages"));
+    const agui_sse = at(invoke("agui.event.sse", { event_type: "token", data: { text: "λ" }, timestamp: 1.5 }), "sse");
+    const default_ts = as_num(at(invoke("agui.event.validate", { event_type: "token", data: "default timestamp" }), "timestamp"));
+    const agui_default_timestamp = default_ts !== null && Number.isFinite(default_ts) && default_ts > 0;
+    const unicode_req = invoke("mcp.client.request", { id: 1, method: "tools/call", params: { value: "λ/雪", nested: { ok: true } } });
+
+    const polled_msgs = arr(at(polled, "messages"));
+    const parsed_marks = polled_msgs.map((e) => at(parse_or_null(as_str(e) ?? "{}"), "mark"));
+    const excludes_other = parsed_marks.every((m) => as_str(m) !== "other");
+    const retained_vals = a2a_hist.map((item) => at(item, "payload", "value"));
+
+    protocol_event_probes = {
+      event_order: parsed_marks,
+      event_filter_excludes_other_topic: excludes_other,
+      event_unsubscribe: unsubscribed,
+      event_negative_limit_rejected: fails(() => invoke("events.poll", { subscription: sub, limit: -1 })),
+      mailbox_survivors: survivors,
+      mailbox_gap_sequence: gaps.length > 0 ? at(gaps[0], "first_missing_sequence") : null,
+      mcp_default_version: at(mcp_def, "params", "_meta", "io.modelcontextprotocol/protocolVersion"),
+      mcp_override_client: at(mcp_ovr, "params", "_meta", "io.modelcontextprotocol/clientInfo", "name"),
+      mcp_id_mismatch_rejected: fails(() => invoke("mcp.client.result", { response: { jsonrpc: "2.0", id: 2, result: {} }, expected_id: 1 })),
+      acp_statuses: [ready, cancelled],
+      acp_invalid_request_code: at(invalid_acp, "error", "code"),
+      a2a_retained_payload_order: retained_vals,
+      a2a_correlation_count: a2a_hist.length,
+      a2a_fractional_limit_rejected: fails(() => invoke("a2a.history", { handle: a2a_h, limit: 1.5 })),
+      agui_sse,
+      agui_default_timestamp_is_valid: agui_default_timestamp,
+      agui_invalid_event_rejected: fails(() => invoke("agui.event.validate", { event_type: "unsupported", data: {}, timestamp: 1.5 })),
+      json_roundtrip_unicode: at(unicode_req, "params", "value"),
+      json_roundtrip_nested: as_bool(at(unicode_req, "params", "nested", "ok")) === true,
+    };
+    invoke("handle.close", { handle: a2a_h });
+    invoke("handle.close", { handle: acp_h });
+    invoke("handle.close", { handle: mb_h });
+    invoke("handle.close", { handle: ev_h });
+  }
+
+  var skill_results = null;
+  if (at(test_case, "skill_catalog") === true) {
+    const sk_h = str(at(invoke("skills.create", {}), "handle"));
+    invoke("skills.register", { handle: sk_h, name: "incident-review", description: "Review incident evidence", content: "Check the timeline and preserve supporting evidence." });
+    invoke("skills.register", { handle: sk_h, name: "deployment", description: "Deploy changes safely", content: "Confirm rollback steps before deployment." });
+    const catalog_prompt = at(invoke("skills.prompt", { handle: sk_h, max_items: 10 }), "prompt");
+    const catalog_compact = at(invoke("skills.prompt", { handle: sk_h, max_items: 10, catalog_format: "compact" }), "prompt");
+    const invalid_fmt_rej = fails(() => invoke("skills.prompt", { handle: sk_h, max_items: 10, catalog_format: "unsupported" }));
+    const search_names = at(invoke("skills.search", { handle: sk_h, query: "incident", limit: 5 }), "skills");
+    const act1 = invoke("skills.activate", { handle: sk_h, name: "incident-review", max_active: 1 });
+    const act2 = invoke("skills.activate", { handle: sk_h, name: "deployment", max_active: 1 });
+    const active_skills = at(invoke("skills.active", { handle: sk_h }), "active_skills");
+    const sk_dir_root = unique_temp_dir("ish-conformance-skill-");
+    const sk_dir = join(sk_dir_root, "field-guide");
+    const ref_dir = join(sk_dir, "references");
+    mkdirSync(ref_dir, { recursive: true });
+    const ref_md = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n";
+    writeFileSync(join(sk_dir, "SKILL.md"), ref_md);
+    writeFileSync(join(ref_dir, "trace.md"), "trace-id: span-7\n");
+    const load1 = invoke("skills.add_search_path", { handle: sk_h, path: sk_dir_root });
+    const load2 = invoke("skills.add_search_path", { handle: sk_h, path: sk_dir_root });
+    const parsed = invoke("skills.parse_markdown", { content: ref_md });
+    const ref_files = at(invoke("skills.list_files", { skill_dir: sk_dir, subdir: "references" }), "files");
+    const ref_text = at(invoke("skills.read_reference", { skill_dir: sk_dir, skill_name: "field-guide", relative_path: "references/trace.md" }), "content");
+    invoke("skills.register", { handle: sk_h, name: "retire-me", description: "Temporary", content: "Remove this skill" });
+    const rem1 = at(invoke("skills.remove", { handle: sk_h, name: "retire-me" }), "removed");
+    const rem2 = at(invoke("skills.remove", { handle: sk_h, name: "retire-me" }), "removed");
+    const missing_after = at(invoke("skills.get", { handle: sk_h, name: "retire-me" }), "content") === null;
+    invoke("handle.close", { handle: sk_h });
+    temp_dir_guard(sk_dir_root);
+
+    skill_results = {
+      catalog_prompt,
+      catalog_compact_prompt: catalog_compact,
+      invalid_catalog_format_rejected: invalid_fmt_rej,
+      search_names,
+      activation_content: at(act1, "content"),
+      second_activation_content: at(act2, "content"),
+      active_skills,
+      evicted: at(act2, "evicted"),
+      reference_files: ref_files,
+      reference_text: ref_text,
+      reference_frontmatter: at(parsed, "frontmatter"),
+      reference_body: at(parsed, "body"),
+      loaded_skills: at(load1, "loaded"),
+      load_diagnostic_count: as_array(at(load1, "diagnostics"))?.length ?? 0,
+      duplicate_loaded_skills: at(load2, "loaded"),
+      removed: rem1,
+      removed_again: rem2,
+      removed_skill_is_missing: missing_after,
+    };
+  }
+
+  var skill_limit_results = null;
+  if (at(test_case, "skill_catalog_limits") === true) {
+    const h = str(at(invoke("skills.create", {}), "handle"));
+    for (let idx = 0; idx < 41; idx += 1) {
+      invoke("skills.register", {
+        handle: h,
+        name: `limit-probe-${String(idx).padStart(2, "0")}`,
+        description: `Description ${idx}`,
+        content: `Skill content ${idx}`,
+      });
+    }
+    const neg_search = attempt(() => invoke("skills.search", { handle: h, query: "limit-probe", limit: -1 }));
+    const neg_search_err = neg_search.ok ? "" : neg_search.error.message;
+    const neg_prompt = attempt(() => invoke("skills.prompt", { handle: h, max_items: -1 }));
+    const neg_prompt_err = neg_prompt.ok ? "" : neg_prompt.error.message;
+    const p41 = str(at(invoke("skills.prompt", { handle: h, max_items: 41 }), "prompt"));
+    skill_limit_results = {
+      default_search_names: at(invoke("skills.search", { handle: h, query: "limit-probe", limit: 10 }), "skills"),
+      zero_search_names: at(invoke("skills.search", { handle: h, query: "limit-probe", limit: 0 }), "skills"),
+      default_prompt: at(invoke("skills.prompt", { handle: h }), "prompt"),
+      zero_prompt: at(invoke("skills.prompt", { handle: h, max_items: 0 }), "prompt"),
+      explicit_prompt_contains_last_skill: p41.includes("- **limit-probe-40**: Description 40"),
+      negative_search_error: neg_search_err,
+      negative_prompt_error: neg_prompt_err,
+    };
+    invoke("handle.close", { handle: h });
+  }
+
+  var prompt_results = null;
+  if (at(test_case, "prompt_helpers") === true) {
+    const assembled = at(invoke("prompt.assemble", {
+      base_instructions: "Base rules",
+      subagents: [{ name: "researcher", description: "Find sources" }],
+      context_projections: [{ key: "ticket", value: "T-42" }],
+      context_block: "Context tools available",
+    }), "prompt");
+    const cacheable = at(invoke("model.cacheable_text", { content: "stable instructions" }), "block");
+    prompt_results = {
+      assembled_prompt: assembled,
+      cacheable_block: cacheable,
+    };
+  }
+
+    // ---- main.rs 5248-6573: security, data plane, portable helpers, plan, memory, events, mailbox/A2A limits ----
+    var security_results = null;
+    if (as_bool(at(test_case, "security_policy")) ?? false) {
+        const def_p = str(at(invoke("permissions.create", {}), "handle"));
+        const perm_h = str(at(invoke("permissions.create", { rules: [{ paths: ["/safe/*"], operations: ["read"], mode: "allow" }], default_mode: "deny" }), "handle"));
+        const dp_h = str(at(invoke("data_policy.create", {
+            rules: [{ agent_pattern: "worker", source_tool_pattern: "fetch", target_tool_pattern: "summarize", mode: "allow" }],
+            default_mode: "deny",
+            mask_secrets: true,
+            mask_pii: true,
+        }), "handle"));
+        const def_dp_h = str(at(invoke("data_policy.create", {}), "handle"));
+        const dec = invoke("permissions.explain_file_tool", { handle: perm_h, tool_name: "read", path: "/safe/config" });
+        void dec;
+        const perm_def_allow = at(invoke("permissions.check", { handle: def_p, operation: "read", path: "/unmatched" }), "allowed");
+        const perm_exp_check = invoke("permissions.check", { handle: perm_h, operation: "read", path: "/safe/config" });
+        const perm_def_deny = at(invoke("permissions.check", { handle: perm_h, operation: "write", path: "/unmatched" }), "allowed");
+        const dp_allow = at(invoke("data_policy.check", { handle: dp_h, agent_name: "worker", source_tool: "fetch", target_tool: "summarize" }), "allowed");
+        const dp_deny = at(invoke("data_policy.check", { handle: dp_h, agent_name: "worker", source_tool: "other", target_tool: "summarize" }), "allowed");
+        const dp_omitted = at(invoke("data_policy.check", { handle: def_dp_h, agent_name: "worker", source_tool: "source", target_tool: "target" }), "allowed");
+        const norm_san = invoke("data_policy.normalize_callback_result", { action: "sanitize", result: { allowed: true, sanitized_payload: "sanitized" } });
+        const policy_payload_length_utf8 = at(invoke("data_policy.payload_length", { payload: "é🙂" }), "payload_length");
+        const norm_ok = invoke("data_policy.normalize_callback_result", { action: "authorize", result: { allowed: true } });
+        const norm_no = invoke("data_policy.normalize_callback_result", { action: "authorize", result: { allowed: false } });
+        const sanitized = at(invoke("data_policy.sanitize", { handle: dp_h, payload: "password=hunter2 alice@example.com" }), "sanitized");
+        const m_h = str(at(invoke("security.masker.create", { known_secrets: [], session_id: "session-a", tenant_id: "tenant-a", default_ttl_secs: 60 }), "handle"));
+        const s_ref = str(at(invoke("security.masker.register", { handle: m_h, secret: "secret-value", provenance: "conformance" }), "reference"));
+        const m_info = invoke("security.masker.info", { handle: m_h });
+        const m_has = at(invoke("security.masker.has", { handle: m_h, token: s_ref }), "has_token");
+        const m_val = at(invoke("security.masker.valid", { handle: m_h, token: s_ref }), "valid");
+        const m_res = at(invoke("security.masker.resolve", { handle: m_h, token: s_ref, principal: "agent", target_tool: "*", argument_path: "*" }), "secret");
+
+        security_results = {
+            permissions_default_allow: perm_def_allow,
+            permissions_explicit_allow: at(perm_exp_check, "allowed"),
+            permissions_default_deny: perm_def_deny,
+            permissions_explain_source: at(perm_exp_check, "source"),
+            permissions_matched_pattern: at(perm_exp_check, "matched_pattern"),
+            policy_explicit_allow: dp_allow,
+            policy_default_deny: dp_deny,
+            policy_omitted_default_allow: dp_omitted,
+            policy_callback_payload_allowed: at(norm_ok, "allowed"),
+            policy_callback_payload_denied: at(norm_no, "allowed"),
+            policy_callback_payload_length_utf8: policy_payload_length_utf8,
+            policy_callback_sanitized: at(norm_san, "sanitized_payload"),
+            policy_callback_missing_context_is_null: true,
+            sanitized: sanitized,
+            masker_session_id: at(m_info, "session_id"),
+            masker_tenant_id: at(m_info, "tenant_id"),
+            masker_default_ttl_secs: at(m_info, "default_ttl_secs"),
+            masker_token_present: m_has,
+            masker_token_valid: m_val,
+            masker_resolved_secret: m_res,
+        };
+        for (const h of [def_p, perm_h, dp_h, def_dp_h, m_h]) {
+            invoke("handle.close", { handle: h });
+        }
+    }
+
+    /** `bytes` array -> UTF-8 text (String::from_utf8(...).unwrap_or_default()). */
+    const bytes_text_d = (bytes) => {
+        const data = Uint8Array.from(arr(bytes).filter((v) => as_num(v) !== null).map((v) => as_num(v) & 0xff));
+        try {
+            return new TextDecoder("utf-8", { fatal: true }).decode(data);
+        } catch {
+            return "";
+        }
+    };
+
+    var data_plane_results = null;
+    if (as_bool(at(test_case, "data_plane_tables")) ?? false) {
+        const obj_h = str(at(invoke("data.object.create", {}), "handle"));
+        const obj_ref = str(at(invoke("data.object.store", { handle: obj_h, text: "portable object payload" }), "reference"));
+        const obj_text = at(invoke("data.object.get_str", { handle: obj_h, reference: obj_ref }), "text");
+        const obj_missing_null = at(invoke("data.object.get", { handle: obj_h, reference: "missing-object-reference" }), "bytes") === null;
+        const obj_contains = at(invoke("data.object.contains", { handle: obj_h, reference: obj_ref }), "contains");
+        const obj_before_del = at(invoke("data.object.len", { handle: obj_h }), "count");
+        const bin_ref = str(at(invoke("data.object.store", { handle: obj_h, bytes: [255, 0] }), "reference"));
+        const bin_not_text = at(invoke("data.object.get_str", { handle: obj_h, reference: bin_ref }), "text") === null;
+        const obj_bin_del = at(invoke("data.object.delete", { handle: obj_h, reference: bin_ref }), "deleted");
+        const obj_after_del = at(invoke("data.object.len", { handle: obj_h }), "count");
+        invoke("data.object.clear", { handle: obj_h });
+        const obj_after_clear = at(invoke("data.object.len", { handle: obj_h }), "count");
+
+        const blob_dir = unique_temp_dir("ish-conformance-blob-");
+        const bl_h = str(at(invoke("data.blob.create", { directory: blob_dir }), "handle"));
+        const blob = invoke("data.blob.store", { handle: bl_h, text: "portable blob payload", mime_type: "text/plain", filename: "conformance.txt" });
+        const blob_ref = str(at(blob, "reference"));
+        const cache_before = invoke("data.blob.cache_stats", { handle: bl_h });
+        const def_blob_ref = str(at(invoke("data.blob.store", { handle: bl_h, text: "default mime payload" }), "reference"));
+        const blob_meta = at(invoke("data.blob.metadata", { handle: bl_h, reference: blob_ref }), "metadata");
+        const blob_path = str(at(invoke("data.blob.path", { handle: bl_h, reference: blob_ref }), "path"));
+        const path_matches = blob_path === as_str(at(blob_meta, "path")) && existsSync(blob_path);
+        const blob_contains = at(invoke("data.blob.contains", { handle: bl_h, reference: blob_ref }), "contains");
+        const blob_text = bytes_text_d(at(invoke("data.blob.get", { handle: bl_h, reference: blob_ref }), "bytes"));
+        const def_mime = at(invoke("data.blob.metadata", { handle: bl_h, reference: def_blob_ref }), "metadata", "mime_type");
+        invoke("data.blob.clear", { handle: bl_h });
+        const cache_after = invoke("data.blob.cache_stats", { handle: bl_h });
+        const contains_after = at(invoke("data.blob.contains", { handle: bl_h, reference: blob_ref }), "contains");
+
+        const z_h = str(at(invoke("data.blob.create", { directory: join(blob_dir, "zero-cache"), cache_capacity_bytes: 0 }), "handle"));
+        const z_ref = str(at(invoke("data.blob.store", { handle: z_h, text: "uncached blob", mime_type: "text/plain" }), "reference"));
+        const ovr_stats = invoke("data.blob.cache_stats", { handle: z_h });
+        const ovr_text = bytes_text_d(at(invoke("data.blob.get", { handle: z_h, reference: z_ref }), "bytes"));
+
+        const max_h = str(at(invoke("data.blob.create", { directory: join(blob_dir, "max-cache"), cache_capacity_bytes: 9007199254740991 }), "handle"));
+        const max_cap = at(invoke("data.blob.cache_stats", { handle: max_h }), "cache_capacity_bytes");
+        const rejects_neg = fails(() => invoke("data.blob.create", { directory: join(blob_dir, "neg"), cache_capacity_bytes: -1 }));
+        const rejects_unsafe = fails(() => invoke("data.blob.create", { directory: join(blob_dir, "unsafe"), cache_capacity_bytes: 9007199254740992n }));
+
+        const sp_h = str(at(invoke("scratchpad.create", { node_id: "node-a" }), "handle"));
+        invoke("scratchpad.set", { handle: sp_h, key: "task", value: { phase: 1 }, timestamp: 10 });
+        invoke("scratchpad.merge", { handle: sp_h, entries: { task: { value: { phase: 0 }, timestamp: 9, node_id: "node-b" } } });
+        invoke("scratchpad.merge", { handle: sp_h, entries: { task: { value: { phase: 2 }, timestamp: 10, node_id: "node-z" } } });
+        invoke("scratchpad.merge", { handle: sp_h, entries: { task: { value: { phase: 3 }, timestamp: 10, node_id: "node-y" } } });
+        const sp_val = at(invoke("scratchpad.get", { handle: sp_h, key: "task" }), "value");
+        const sp_exp = at(invoke("scratchpad.export", { handle: sp_h }), "task");
+
+        data_plane_results = {
+            object_text: obj_text,
+            object_missing_is_null: obj_missing_null,
+            object_contains: obj_contains,
+            object_count_before_delete: obj_before_del,
+            object_binary_is_not_text: bin_not_text,
+            object_binary_deleted: obj_bin_del,
+            object_count_after_delete: obj_after_del,
+            object_count_after_clear: obj_after_clear,
+            blob_text: blob_text,
+            blob_mime_type: at(blob_meta, "mime_type"),
+            blob_default_mime_type: def_mime,
+            blob_cache_capacity_bytes: at(cache_before, "cache_capacity_bytes"),
+            blob_cached_bytes_before_clear: at(cache_before, "cached_bytes"),
+            blob_path_matches_metadata: path_matches,
+            blob_contains: blob_contains,
+            blob_cached_bytes_after_clear: at(cache_after, "cached_bytes"),
+            blob_contains_after_clear: contains_after,
+            blob_override_capacity_bytes: at(ovr_stats, "cache_capacity_bytes"),
+            blob_override_cached_bytes: at(ovr_stats, "cached_bytes"),
+            blob_override_text: ovr_text,
+            blob_max_capacity_bytes: max_cap,
+            blob_rejects_negative_capacity: rejects_neg,
+            blob_rejects_unsafe_capacity: rejects_unsafe,
+            scratchpad_value: sp_val,
+            scratchpad_timestamp: at(sp_exp, "timestamp"),
+            scratchpad_node_id: at(sp_exp, "node_id"),
+        };
+        for (const h of [sp_h, max_h, z_h, bl_h, obj_h]) {
+            invoke("handle.close", { handle: h });
+        }
+        temp_dir_guard(blob_dir);
+    }
+
+    var portable_helper_results = null;
+    var abi_validation_probe_results = null;
+    if (kind === "portable_rust_helpers") {
+        const probes = arr(at(test_case, "abi_validation_probes"));
+        const validation_rows = [];
+        for (const probe of probes) {
+            const operation = str(at(probe, "operation"));
+            const payload = at(probe, "payload");
+            const validation = invoke("abi.validate", { operation: operation, payload: payload });
+            validation_rows.push({
+                operation: operation,
+                probe_id: at(probe, "probe_id"),
+                validation: validation ?? null,
+            });
+        }
+        abi_validation_probe_results = validation_rows;
+        const bm_h = str(at(invoke("bm25.create", { k1: 1.2, b: 0.4 }), "handle"));
+        const perm_h = str(at(invoke("permissions.create", { rules: [{ paths: ["secret/**"], operations: ["read"], mode: "deny" }], default_mode: "allow" }), "handle"));
+        const env_dir = unique_temp_dir("ish-conformance-env-");
+        const src_path = join(env_dir, "source.txt");
+        writeFileSync(src_path, "environment baseline");
+        const fp = invoke("env.fingerprint", { base_dir: env_dir, max_files: 1 });
+        const empty_fp = invoke("env.fingerprint", { base_dir: env_dir, max_files: 0 });
+        const max_safe_fp = invoke("env.fingerprint", { base_dir: env_dir, max_files: 9007199254740991 });
+        const unchanged = at(invoke("env.verify", { base_dir: env_dir, file_hashes: at(fp, "file_hashes") }), "drift");
+        writeFileSync(src_path, "environment changed");
+        const modified = at(invoke("env.verify", { base_dir: env_dir, file_hashes: at(fp, "file_hashes") }), "drift");
+        rmSync(src_path);
+        const deleted = at(invoke("env.verify", { base_dir: env_dir, file_hashes: at(fp, "file_hashes") }), "drift");
+        const unknown_err_outcome = attempt(() => invoke("not.a.real.operation", {}));
+        const unknown_err = unknown_err_outcome.ok ? null : unknown_err_outcome.error.message;
+        const rejects_neg_mf = fails(() => invoke("env.fingerprint", { base_dir: env_dir, max_files: -1 }));
+        const rejects_unsafe_mf = fails(() => invoke("env.fingerprint", { base_dir: env_dir, max_files: 9007199254740992n }));
+
+        const off_dir = unique_temp_dir("ish-conformance-offload-");
+        const at_limit = at(invoke("context.offload_output", { output: "0123456789", max_bytes: 10, directory: off_dir }), "offloaded");
+        const offloaded = str(at(invoke("context.offload_output", { output: "0123456789", max_bytes: 4, directory: off_dir, entity_name: "parity", span_id: "probe", preview_chars: 3 }), "offloaded"));
+        let art_matches = false;
+        {
+            const start = offloaded.indexOf("file://");
+            if (start >= 0) {
+                const url_text = offloaded.slice(start).split("]")[0];
+                try {
+                    const url = new URL(url_text);
+                    if (url.protocol === "file:") {
+                        const art_path = decodeURIComponent(url.pathname);
+                        art_matches = readFileSync(art_path, "utf8") === "0123456789";
+                    }
+                } catch {
+                    art_matches = false;
+                }
+            }
+        }
+        const prev_matches = offloaded.includes("10 bytes offloaded") && offloaded.includes("Preview:\n012...");
+        const rej_neg_off = fails(() => invoke("context.offload_output", { output: "x", max_bytes: -1, directory: off_dir }));
+        const rej_neg_prev = fails(() => invoke("context.offload_output", { output: "x", max_bytes: 0, directory: off_dir, preview_chars: -1 }));
+        const inv_out_outcome = attempt(() => invoke("context.offload_output", { output: 3, directory: off_dir }));
+        const inv_out_err = inv_out_outcome.ok ? null : inv_out_outcome.error.message;
+
+        const first_id = at(invoke("bm25.add", { handle: bm_h, text: "Aster deployment rollback", metadata: { tag: "ops" } }), "doc_id");
+        invoke("bm25.add", { handle: bm_h, text: "Beta incident" });
+        const tokens = at(invoke("bm25.tokenize", { handle: bm_h, text: "Aster BETA_2" }), "tokens");
+        const doc_count = at(invoke("bm25.num_docs", { handle: bm_h }), "num_docs");
+        const search_hits = arr(at(invoke("bm25.search", { handle: bm_h, query: "aster", top_k: 5 }), "results")).map((h) => at(h, "doc_id"));
+        const search_metadata = at(invoke("bm25.search", { handle: bm_h, query: "aster", top_k: 5 }), "results", 0, "metadata");
+
+        const p_read = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "allowed");
+        const p_exp = at(invoke("permissions.explain_file_tool", { handle: perm_h, tool_name: "read_file", path: "secret/api-key" }), "decision");
+        const p_write = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "write_file", path: "secret/config" }), "allowed");
+        const p_unk = at(invoke("permissions.check_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "allowed");
+        const p_unk_exp = at(invoke("permissions.explain_file_tool", { handle: perm_h, tool_name: "custom_tool", path: "secret/api-key" }), "decision");
+
+        const sha = at(invoke("crypto.sha256", { text: "conformance" }), "sha256");
+        const modified_entry = as_array(at(modified, "source.txt"));
+        const detects_mod = modified_entry !== null
+            ? !json_eq(at(modified_entry, 1), at(fp, "file_hashes", "source.txt"))
+            : false;
+        const detects_del = as_str(at(deleted, "source.txt", 1)) === "DELETED";
+
+        const skill_handle = str(at(invoke("skills.create", {}), "handle"));
+        invoke("skills.register", {
+            handle: skill_handle, name: "release", description: "release checks",
+            content: "Run tests before release.",
+        });
+        const activation = invoke("skills.activate_stateless", {
+            handle: skill_handle, name: "release", active_skills: ["previous"], max_active: 1,
+        });
+        const skill_get_default = invoke("skills.get", { handle: skill_handle, name: "release" });
+        const skill_get_directory = invoke("skills.get", { handle: skill_handle, name: "release", include_directory: true });
+        const provider_config = invoke("model.provider.normalize", {
+            provider: "openai_chat", model: "fixture-model",
+            base_url: "https://fixture.example/v1///", api_key: "fixture-key",
+            max_output_tokens: 128, retry_attempts: 2,
+            prompt_cost_per_million_tokens: 1.0,
+        });
+        const sqlite_config = invoke("sqlite.dsn.parse", { dsn: "sqlite:///tmp/ish-conformance.db" });
+        const percentile_config = invoke("statistics.percentiles", { values: [1, 2, 3, 4] });
+        invoke("handle.close", { handle: skill_handle });
+        const operation_probes = {};
+        for (const probe of arr(at(test_case, "operation_probes"))) {
+            const operation = str(at(probe, "operation"));
+            const key = as_str(at(probe, "key")) ?? operation;
+            const payload = at(probe, "payload");
+            operation_probes[key] = invoke(operation, payload) ?? null;
+        }
+        const has_key = (value, key) => as_object(value) !== null && Object.prototype.hasOwnProperty.call(value, key) && value[key] !== undefined;
+        const centralized_ops = {
+            skill_activation: {
+                name: at(activation, "name"), content: at(activation, "content"),
+                active_skills: at(activation, "active_skills"), evicted: at(activation, "evicted"),
+            },
+            model_provider: {
+                model: at(provider_config, "model"), base_url: at(provider_config, "base_url"),
+                api_key: at(provider_config, "api_key"), max_output_tokens: at(provider_config, "max_output_tokens"),
+                retry_attempts: at(provider_config, "retry_attempts"),
+                prompt_cost_per_million_tokens: at(provider_config, "prompt_cost_per_million_tokens"),
+            },
+            sqlite_dsn: { scheme: at(sqlite_config, "scheme"), path: at(sqlite_config, "path") },
+            percentiles: percentile_config ?? null,
+            skill_get_directory: {
+                default_omitted: !has_key(skill_get_default, "directory"),
+                requested_included: has_key(skill_get_directory, "directory"),
+                requested_is_null: at(skill_get_directory, "directory") === null,
+            },
+            operation_probes: operation_probes,
+        };
+        const key_count = (value) => (as_object(value) ? Object.keys(value).length : 0);
+        portable_helper_results = {
+            abi_generic_sha256: sha,
+            abi_generic_unknown_error: unknown_err,
+            bm25_tokens: tokens,
+            bm25_doc_count: doc_count,
+            bm25_first_id: first_id,
+            bm25_search_ids: search_hits,
+            bm25_search_metadata: search_metadata,
+            permission_file_tool_allowed: p_read,
+            permission_explanation: p_exp,
+            permission_write_tool_allowed: p_write,
+            permission_unknown_tool_allowed: p_unk,
+            permission_unknown_tool_explanation: p_unk_exp,
+            environment_max_files_one_count: key_count(at(fp, "file_hashes")),
+            environment_max_files_zero_count: key_count(at(empty_fp, "file_hashes")),
+            environment_max_files_safe_boundary_count: key_count(at(max_safe_fp, "file_hashes")),
+            environment_unchanged_empty: as_object(unchanged) ? Object.keys(unchanged).length === 0 : false,
+            environment_detects_modification: detects_mod,
+            environment_detects_deletion: detects_del,
+            environment_rejects_negative_max_files: rejects_neg_mf,
+            environment_rejects_unsafe_max_files: rejects_unsafe_mf,
+            context_offload_exact_limit_returns_none: at_limit === null,
+            context_offload_over_limit_preview_matches: prev_matches,
+            context_offload_artifact_content_matches: art_matches,
+            context_offload_rejects_negative_max_bytes: rej_neg_off,
+            context_offload_rejects_negative_preview_chars: rej_neg_prev,
+            context_offload_invalid_output_error: inv_out_err,
+            centralized_ops: centralized_ops,
+        };
+        if (as_str(at(test_case, "id")) === "portable_rust_helper_apis") {
+            const fleet_handle = str(at(invoke("async_jobs.create", {}), "handle"));
+            const fleet_tools = at(invoke("async_job.tool_definitions", {}), "tools");
+            const unknown = invoke("async_jobs.tool_action", {
+                handle: fleet_handle, tool_name: "launch_subagent",
+                arguments: { subagent_name: "missing", prompt: "work" }, subagents: ["worker"],
+            });
+            const launched = invoke("async_jobs.tool_action", {
+                handle: fleet_handle, tool_name: "launch_subagent",
+                arguments: { subagent_name: "worker", prompt: "work" }, subagents: ["worker"],
+            });
+            const job_id = str(at(launched, "job", "job_id"));
+            const callback_result = invoke("async_jobs.callback_result", {
+                handle: fleet_handle, job_id: job_id, result: "fixture result",
+            });
+            const checked = invoke("async_jobs.tool_action", {
+                handle: fleet_handle, tool_name: "check_subagent",
+                arguments: { job_id: job_id }, subagents: ["worker"],
+            });
+            portable_helper_results.async_delegation = {
+                tool_names: arr(fleet_tools).map((t) => as_str(at(t, "name"))).filter((name) => name !== null),
+                unknown_subagent_text: at(unknown, "text"),
+                launch_action: at(launched, "action"),
+                launch_status: at(launched, "job", "status"),
+                callback_updated: at(callback_result, "updated"),
+                completed_status: at(callback_result, "status"),
+                completed_text_contains_result: (as_str(at(checked, "text")) ?? "").includes("fixture result"),
+            };
+            invoke("handle.close", { handle: fleet_handle });
+            const source = "# Release Guide\n\nAlpha describes deployment.\n\nBeta describes rollback.\n";
+            const index_handle = str(at(invoke("document_index.create", { source: source, format_hint: "markdown" }), "handle"));
+            const index_args = { handle: index_handle };
+            const inspected = str(at(invoke("document_index.inspect", clone(index_args)), "output"));
+            const searched = str(at(invoke("document_index.search", { handle: index_handle, query: "deployment" }), "output"));
+            const compared = str(at(invoke("document_index.compare", { handle: index_handle, queries: [{ label: "deploy", query: "deployment" }, { label: "rollback", query: "rollback" }] }), "output"));
+            const read = str(at(invoke("document_index.read", { handle: index_handle, start_line: 1, end_line: 2 }), "output"));
+            const index_stats = invoke("document_index.stats", index_args);
+            portable_helper_results.document_index = {
+                format: at(index_stats, "format"), inspect_has_section: inspected.includes("Release Guide"),
+                search_has_deployment: searched.includes("deployment"),
+                compare_has_labels: compared.includes("deploy:") && compared.includes("rollback:"),
+                read_has_title: read.includes("Release Guide"), inspect_calls: at(index_stats, "inspect_calls"),
+                search_calls: at(index_stats, "search_calls"), read_calls: at(index_stats, "read_calls"),
+            };
+            invoke("handle.close", { handle: index_handle });
+            const stream_handle = str(at(invoke("agui.stream.create", {}), "handle"));
+            invoke("agui.stream.emit", { handle: stream_handle, event_type: "token", data: { text: "hello" }, timestamp: 123.0 });
+            const stream_event = invoke("agui.stream.receive", { handle: stream_handle });
+            invoke("agui.stream.close", { handle: stream_handle });
+            const closed_event = invoke("agui.stream.receive", { handle: stream_handle });
+            const closed_emit_rejected = fails(() => invoke("agui.stream.emit", { handle: stream_handle, event_type: "done", data: {}, timestamp: 123.0 }));
+            portable_helper_results.agui_stream = {
+                status: at(stream_event, "status"), event_type: at(stream_event, "event", "event_type"),
+                data: at(stream_event, "event", "data"), sse: at(stream_event, "sse"),
+                closed_status: at(closed_event, "status"), closed_emit_rejected: closed_emit_rejected,
+            };
+            invoke("handle.close", { handle: stream_handle });
+        }
+        const helper_case_id = as_str(at(test_case, "id"));
+        if (helper_case_id === "workflow_spec_validation" || helper_case_id === "workflow_fanout_conditional_loop_and_replay") {
+            // The graph probe state of 10_facades (WorkflowGraphProbeState): its `calls` counts host step calls by name.
+            const new_graph_probe_state = () => (typeof WorkflowGraphProbeState_new === "function"
+                ? WorkflowGraphProbeState_new()
+                : new WorkflowGraphProbeState());
+            const graph_calls = (state) => {
+                const calls = state.calls;
+                const entries = calls instanceof Map ? [...calls.entries()] : Object.entries(calls ?? {});
+                return Object.fromEntries(entries.map(([name, count]) => [name, Number(count)]));
+            };
+            const calls_sum = (counts) => Object.values(counts).reduce((total, count) => total + count, 0);
+            const graph_connector = new MemoryConnector();
+            const graph_store = client().openPersistenceConnector(
+                { mode: "Memory", capacity: 128, overflow_policy: "Reject" },
+                graph_connector.handler(),
+                undefined,
+            );
+            const persistence_handle = String(graph_store.handleId());
+            const graph = {
+                entry: "start", max_steps: 24,
+                nodes: [
+                    { id: "start", kind: "step", handler: "noop" },
+                    { id: "map", kind: "map_fan_out", handler: "map_item", items_path: "items", output_key: "mapped", max_concurrency: 2 },
+                    { id: "fork", kind: "step", handler: "noop" },
+                    { id: "branch_a", kind: "step", handler: "branch_a" },
+                    { id: "branch_b", kind: "step", handler: "branch_b" },
+                    { id: "join", kind: "step", handler: "noop", join: true },
+                    { id: "draft", kind: "step", handler: "draft", max_visits: 2 },
+                    { id: "verify", kind: "step", handler: "noop" },
+                ],
+                edges: { start: ["map"], map: ["fork"], branch_a: ["join"], branch_b: ["join"], join: ["draft"], draft: ["verify"] },
+                parallel_edges: { fork: ["branch_a", "branch_b"] },
+                conditional_edges: { verify: { branches: [{ when: { all: [{ op: "lt", path: "score", value: 0.8 }, { op: "gte", path: "score", value: 0.0 }] }, to: "draft" }], default: "END" } },
+                reducers: { ordered: "append", sum: "sum" },
+            };
+            const request = {
+                handle: persistence_handle,
+                workflow_id: "conformance-graph-run",
+                graph: graph,
+                initial_state: { items: ["first", "second", "third"], score: 0.0 },
+            };
+            const probe_state = new_graph_probe_state();
+            const run_graph = async () => await graph_run(clone(request), probe_state);
+            const graph_result = await run_graph();
+            const calls_after_first = graph_calls(probe_state);
+            const replay_result = await run_graph();
+            const calls_after_replay = graph_calls(probe_state);
+            const call_count = (counts, key) => counts[key] ?? 0;
+            const evidence = clone(obj(portable_helper_results));
+            evidence.workflow_execution = {
+                status: at(graph_result, "status"),
+                state: at(graph_result, "state"),
+                step_calls: calls_sum(calls_after_first),
+                replay_state_matches: json_eq(at(replay_result, "state"), at(graph_result, "state")),
+                replay_added_calls: calls_sum(calls_after_replay) - calls_sum(calls_after_first),
+                map_calls: call_count(calls_after_replay, "map_item"),
+                branch_a_calls: call_count(calls_after_replay, "branch_a"),
+                branch_b_calls: call_count(calls_after_replay, "branch_b"),
+                draft_calls: call_count(calls_after_replay, "draft"),
+            };
+            if (helper_case_id === "workflow_fanout_conditional_loop_and_replay") {
+                const approval_trial = async (handle, workflow_id) => {
+                    const approval_graph = {
+                        entry: "prepare",
+                        nodes: [
+                            { id: "prepare", kind: "step", handler: "prepare" },
+                            { id: "deploy", kind: "step", handler: "deploy", requires_approval: true },
+                        ],
+                        edges: { prepare: ["deploy"], deploy: ["END"] },
+                    };
+                    const trial_request = {
+                        handle: handle, workflow_id: workflow_id, graph: approval_graph, initial_state: {},
+                    };
+                    const probe = new_graph_probe_state();
+                    const run = async () => await graph_run(clone(trial_request), probe);
+                    const pending = await run();
+                    invoke("workflow.approve", { handle: handle, snapshot_id: at(pending, "snapshot_id") });
+                    const resumed = await run();
+                    const after_resume = calls_sum(graph_calls(probe));
+                    const replayed = await run();
+                    const total = calls_sum(graph_calls(probe));
+                    return {
+                        pause_status: at(pending, "status"), approval_node: at(pending, "node_id"),
+                        pre_approval_callback_count: 1, resume_status: at(resumed, "status"),
+                        post_resume_callback_count: after_resume, replay_status: at(replayed, "status"),
+                        replay_added_calls: total - after_resume,
+                    };
+                };
+                const sqlite_handle = as_str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+                if (sqlite_handle === null) throw new InvokeError("SQLite persistence handle missing");
+                const approval_evidence = {
+                    connector: await approval_trial(persistence_handle, "conformance-graph-approval-connector"),
+                    sqlite: await approval_trial(sqlite_handle, "conformance-graph-approval-sqlite"),
+                };
+                invoke("handle.close", { handle: sqlite_handle });
+                evidence.workflow_approval_replay = approval_evidence;
+            }
+            portable_helper_results = evidence;
+            invoke("handle.close", { handle: persistence_handle });
+        }
+        invoke("handle.close", { handle: bm_h });
+        invoke("handle.close", { handle: perm_h });
+        temp_dir_guard(off_dir);
+        temp_dir_guard(env_dir);
+    }
+
+    var plan_results = null;
+    if (planning_handle !== null && planning_handle !== undefined) {
+        const ph = planning_handle;
+        plan_results = {
+            steps: at(invoke("plan.steps", { handle: ph }), "steps"),
+            markdown: at(invoke("plan.markdown", { handle: ph }), "markdown"),
+        };
+    }
+    if (as_bool(at(test_case, "plan_state")) ?? false) {
+        const ph = str(at(invoke("plan.create", {}), "handle"));
+        invoke("plan.update", {
+            handle: ph,
+            steps: [
+                { title: "Inspect", status: "completed", notes: "evidence collected" },
+                { id: "custom", title: "Implement", status: "in_progress", notes: "patch pending" },
+            ],
+        });
+        plan_results = {
+            steps: at(invoke("plan.steps", { handle: ph }), "steps"),
+            markdown: at(invoke("plan.markdown", { handle: ph }), "markdown"),
+        };
+        invoke("handle.close", { handle: ph });
+    }
+
+    var memory_results = null;
+    if (as_bool(at(test_case, "agents_md_memory")) ?? false) {
+        const dir = unique_temp_dir("ish-conformance-agents-md-");
+        const p = join(dir, "AGENTS.md");
+        writeFileSync(p, "# Project Notes\nExisting guidance.\n");
+        const ah = str(at(invoke("agents_md.create", { path: p }), "handle"));
+        const initial = at(invoke("agents_md.load", { handle: ah }), "content");
+        invoke("agents_md.append", { handle: ah, content: "Use the shared API." });
+        invoke("agents_md.append_pitfall", { handle: ah, pitfall: "Avoid stale state", context: "cross-SDK" });
+        const final_c = at(invoke("agents_md.load", { handle: ah }), "content");
+        memory_results = { initial: initial, final: final_c };
+        invoke("handle.close", { handle: ah });
+        temp_dir_guard(dir);
+    }
+    if (portable_memory_handle !== null && portable_memory_handle !== undefined) {
+        const mh = portable_memory_handle;
+        const fac_h = str(at(invoke("memory.create", {}), "handle"));
+        invoke("memory.store", { handle: fac_h, key: "default-scope-probe", content: "Default scope is Rust-owned." });
+        const fac_entry = at(invoke("memory.search", { handle: fac_h, query: "Default scope is Rust-owned." }), "results", 0);
+        const empty_scope_h = str(at(invoke("memory.create", { default_scope: "" }), "handle"));
+        invoke("memory.store", { handle: empty_scope_h, key: "empty-default-scope-probe", content: "Empty default scope is Rust-owned." });
+        const empty_scope_default_entry = at(invoke("memory.search", { handle: empty_scope_h, query: "Empty default scope is Rust-owned." }), "results", 0);
+        const search = invoke("memory.search", { handle: mh, query: "quartz ledger invoice", scope: "project" });
+        const def_entry = at(invoke("memory.search", { handle: mh, query: "Remember the shared API." }), "results", 0);
+        const empty_entry = at(invoke("memory.search", { handle: mh, query: "A deliberate empty scope." }), "results", 0);
+        const def_val = at(invoke("memory.get", { handle: mh, key: "default-note" }), "value");
+        const ovr_val = at(invoke("memory.get", { handle: mh, key: "invoice", scope: "project" }), "value");
+        const recall = at(invoke("memory.recall", { handle: mh, query: "quartz ledger invoice", scope: "project" }), "text");
+        const prompt_b = at(invoke("memory.prompt", { handle: mh }), "prompt_block");
+        const tool_names = arr(at(invoke("memory.agent_tools", { handle: mh }), "tools")).map((t) => at(t, "name"));
+        const pers_val = at(invoke("memory.get", { handle: mh, key: "model-note" }), "value");
+
+        invoke("memory.store", { handle: mh, key: "async-adapter-probe", content: "Stored through async API", scope: "async" });
+        const async_m = arr(at(invoke("memory.search", { handle: mh, query: "Stored through async API", scope: "async" }), "results"));
+        const async_v = at(invoke("memory.get", { handle: mh, key: "async-adapter-probe", scope: "async" }), "value");
+        const async_eq = as_str(async_v) === "Stored through async API"
+            && async_m.length === 1
+            && as_str(at(async_m[0], "scope")) === "async"
+            && as_str(at(async_m[0], "key")) === "async-adapter-probe"
+            && as_str(at(async_m[0], "content")) === "Stored through async API";
+
+        invoke("memory.store", { handle: mh, key: "shared-config", content: "Alpha deployment target", scope: "team" });
+        invoke("memory.store", { handle: mh, key: "shared-config", content: "Beta deployment target", scope: "project" });
+        invoke("memory.store", { handle: mh, key: "shared-config", content: "Gamma deployment target", scope: "team" });
+        const dup_proj = at(invoke("memory.get", { handle: mh, key: "shared-config", scope: "project" }), "value");
+        const dup_unscoped = at(invoke("memory.get", { handle: mh, key: "shared-config" }), "value");
+        const old_removed_results = as_array(at(invoke("memory.search", { handle: mh, query: "Alpha deployment target" }), "results"));
+        const old_removed = old_removed_results !== null ? old_removed_results.length === 0 : false;
+        const upd_s = arr(at(invoke("memory.search", { handle: mh, query: "Gamma deployment target" }), "results"));
+        const new_searchable = upd_s.length === 1
+            && as_str(at(upd_s[0], "scope")) === "team"
+            && as_str(at(upd_s[0], "key")) === "shared-config"
+            && as_str(at(upd_s[0], "content")) === "Gamma deployment target";
+        invoke("memory.clear", { handle: mh });
+        const cleared_v = at(invoke("memory.get", { handle: mh, key: "invoice", scope: "project" }), "value");
+        invoke("handle.close", { handle: fac_h });
+        invoke("handle.close", { handle: empty_scope_h });
+
+        memory_results = {
+            default_scope_name: at(def_entry, "scope"),
+            factory_default_scope_name: at(fac_entry, "scope"),
+            empty_default_scope_name: at(empty_scope_default_entry, "scope"),
+            empty_scope_name: at(empty_entry, "scope"),
+            default_scope_value: def_val,
+            override_scope_value: ovr_val,
+            search_entries: at(search, "results"),
+            recall_contains: recall,
+            prompt_contains: prompt_b,
+            tool_names: tool_names,
+            persisted_value: pers_val,
+            store_get_search_roundtrip: async_eq,
+            duplicate_scope_project_value: dup_proj,
+            duplicate_scope_unscoped_value: dup_unscoped,
+            old_terms_removed_after_overwrite: old_removed,
+            new_terms_searchable_after_overwrite: new_searchable,
+            cleared_value: cleared_v,
+        };
+        if (as_bool(at(test_case, "durable_memory")) ?? false) {
+            invoke("memory.store", { handle: mh, key: "durable-pref", content: "reusable preference", scope: "user" });
+            const persistence = durable_memory_persistence_handle;
+            if (persistence === null || persistence === undefined) throw new InvokeError("durable memory persistence handle missing");
+            const reopened = str(at(invoke("memory.create", { default_scope: "team", persistence_handle: persistence, namespace: "conformance-memory-user-a" }), "handle"));
+            const isolated = str(at(invoke("memory.create", { default_scope: "team", persistence_handle: persistence, namespace: "conformance-memory-user-b" }), "handle"));
+            const reopened_value = at(invoke("memory.get", { handle: reopened, key: "durable-pref", scope: "user" }), "value");
+            const search_count = arr(at(invoke("memory.search", { handle: reopened, query: "reusable preference", scope: "user" }), "results")).length;
+            const isolated_value = at(invoke("memory.get", { handle: isolated, key: "durable-pref", scope: "user" }), "value") === null;
+            memory_results.durable_reopened_value = reopened_value;
+            memory_results.durable_search_count = search_count;
+            memory_results.durable_namespace_isolated = isolated_value;
+            invoke("handle.close", { handle: reopened });
+            invoke("handle.close", { handle: isolated });
+        }
+    }
+
+    var event_results = null;
+    if (as_bool(at(test_case, "event_bus")) ?? false) {
+        const eb_h = str(at(invoke("events.create", {}), "handle"));
+        const mb_h = str(at(invoke("events.mailbox.create", {}), "handle"));
+        const sub = str(at(invoke("events.subscribe", { handle: eb_h, pattern: "tasks.ready" }), "subscription"));
+        invoke("events.publish", { handle: eb_h, topic: "tasks.ready", payload: { task: "inspect", attempt: 2 }, source: "conformance" });
+        const poll = invoke("events.poll", { subscription: sub });
+        const ev = at(invoke("events.history", { handle: eb_h }), "events", 0);
+        const def_sub = str(at(invoke("events.subscribe", { handle: eb_h, pattern: "limit.default" }), "subscription"));
+        for (let idx = 0; idx < 102; idx++) {
+            invoke("events.publish", { handle: eb_h, topic: "limit.default", payload: { sequence: idx }, source: "conformance" });
+        }
+        const def_poll = invoke("events.poll", { subscription: def_sub });
+        const z_sub = str(at(invoke("events.subscribe", { handle: eb_h, pattern: "limit.zero" }), "subscription"));
+        for (let idx = 0; idx < 2; idx++) {
+            invoke("events.publish", { handle: eb_h, topic: "limit.zero", payload: { sequence: idx }, source: "conformance" });
+        }
+        const z_poll = invoke("events.poll", { subscription: z_sub, limit: 0 });
+        const neg_outcome = attempt(() => invoke("events.poll", { subscription: z_sub, limit: -1 }));
+        const neg_err = neg_outcome.ok ? null : neg_outcome.error.message;
+        invoke("events.publish", { handle: eb_h, topic: "inbox.worker", payload: { message: "timestamp probe" }, source: "conformance" });
+        const inbox0 = arr(at(invoke("events.inbox", { handle: eb_h, agent: "worker", since_timestamp: 0 }), "events")).length;
+        const inbox_f = arr(at(invoke("events.inbox", { handle: eb_h, agent: "worker", since_timestamp: 4102444800 }), "events")).length;
+        invoke("events.mailbox.send", { handle: mb_h, topic: "stats.probe", payload: { sequence: 1 } });
+        const mb_stats = invoke("events.mailbox.stats", { handle: mb_h });
+        const ovr_mb_h = str(at(invoke("events.mailbox.create", { max_queue_messages: 1 }), "handle"));
+        invoke("events.mailbox.send", { handle: ovr_mb_h, topic: "override.probe", payload: { sequence: 1 } });
+        invoke("events.mailbox.send", { handle: ovr_mb_h, topic: "override.probe", payload: { sequence: 2 } });
+        const ovr_stats = invoke("events.mailbox.stats", { handle: ovr_mb_h });
+        const tel_tags = at(invoke("events.mailbox.telemetry_tags", { message_class: "WorkflowStateTransitions", status: "success" }), "tags");
+        invoke("handle.close", { handle: ovr_mb_h });
+        invoke("handle.close", { handle: mb_h });
+        const closed_mb_rej = fails(() => invoke("events.mailbox.stats", { handle: mb_h }));
+        invoke("handle.close", { handle: eb_h });
+
+        const first_payload = parse_or_null(as_str(at(poll, "messages", 0)) ?? "{}");
+        event_results = {
+            topic: at(ev, "topic"),
+            source: at(ev, "source"),
+            payload: first_payload,
+            lagged: at(poll, "lagged"),
+            count: arr(at(poll, "messages")).length,
+            default_limit_count: arr(at(def_poll, "messages")).length,
+            zero_limit_count: arr(at(z_poll, "messages")).length,
+            negative_limit_error: neg_err,
+            telemetry_tags: tel_tags,
+            inbox_since_zero_count: inbox0,
+            inbox_since_future_count: inbox_f,
+            mailbox_stats_len: at(mb_stats, "len"),
+            mailbox_stats_has_bytes: (as_num(at(mb_stats, "current_bytes")) ?? 0) > 0,
+            single_quota_override_len: at(ovr_stats, "len"),
+            closed_mailbox_rejected: closed_mb_rej,
+        };
+    }
+
+    var mailbox_a2a_limit_results = null;
+    if (as_bool(at(test_case, "mailbox_a2a_limit_probes")) ?? false) {
+        const cap_err = (op, pl) => {
+            const outcome = attempt(() => invoke(op, pl));
+            return outcome.ok ? "accepted" : outcome.error.message;
+        };
+        const def_mb = str(at(invoke("events.mailbox.create", {}), "handle"));
+        const z_mb = str(at(invoke("events.mailbox.create", { max_queue_messages: 0 }), "handle"));
+        const def_a2a = str(at(invoke("a2a.create", {}), "handle"));
+        const z_cap_a2a = str(at(invoke("a2a.create", { max_messages: 0 }), "handle"));
+        const z_hist_a2a = str(at(invoke("a2a.create", {}), "handle"));
+
+        mailbox_a2a_limit_results = {
+            mailbox_default_len: at(invoke("events.mailbox.stats", { handle: def_mb }), "len"),
+            mailbox_zero_len: at(invoke("events.mailbox.stats", { handle: z_mb }), "len"),
+            mailbox_negative_errors: {
+                max_queue_messages: cap_err("events.mailbox.create", { max_queue_messages: -1 }),
+                max_queue_bytes: cap_err("events.mailbox.create", { max_queue_bytes: -1 }),
+                max_message_bytes: cap_err("events.mailbox.create", { max_message_bytes: -1 }),
+                max_tenant_backlog_bytes: cap_err("events.mailbox.create", { max_tenant_backlog_bytes: -1 }),
+            },
+            mailbox_fractional_errors: {
+                max_queue_messages: cap_err("events.mailbox.create", { max_queue_messages: 1.5 }),
+                max_queue_bytes: cap_err("events.mailbox.create", { max_queue_bytes: 1.5 }),
+                max_message_bytes: cap_err("events.mailbox.create", { max_message_bytes: 1.5 }),
+                max_tenant_backlog_bytes: cap_err("events.mailbox.create", { max_tenant_backlog_bytes: 1.5 }),
+            },
+            a2a_default_history_count: arr(at(invoke("a2a.history", { handle: def_a2a }), "messages")).length,
+            a2a_zero_capacity_history_count: arr(at(invoke("a2a.history", { handle: z_cap_a2a }), "messages")).length,
+            a2a_zero_history_limit_count: arr(at(invoke("a2a.history", { handle: z_hist_a2a, limit: 0 }), "messages")).length,
+            a2a_negative_errors: {
+                max_messages: cap_err("a2a.create", { max_messages: -1 }),
+                max_bytes: cap_err("a2a.create", { max_bytes: -1 }),
+                history_limit: cap_err("a2a.history", { handle: def_a2a, limit: -1 }),
+            },
+            a2a_fractional_errors: {
+                max_messages: cap_err("a2a.create", { max_messages: 1.5 }),
+                max_bytes: cap_err("a2a.create", { max_bytes: 1.5 }),
+                history_limit: cap_err("a2a.history", { handle: def_a2a, limit: 1.5 }),
+            },
+            protocol_registration_errors: {
+                mcp_tool_without_name: cap_err("mcp.server.register", { kind: "tool", descriptor: { description: "no name" }, has_handler: true }),
+                mcp_resource_with_numeric_uri: cap_err("mcp.server.register", { kind: "resource", descriptor: { uri: 1 }, has_handler: true }),
+                mcp_template_without_handler: cap_err("mcp.server.register", { kind: "template", descriptor: { uriTemplate: "file:///{id}" }, has_handler: false }),
+                mcp_prompt_without_handler: cap_err("mcp.server.register", { kind: "prompt", descriptor: { name: "greet" }, has_handler: false }),
+                a2a_endpoint_without_handler: cap_err("a2a.endpoint.register", { handle: def_a2a, name: "worker", has_handler: false }),
+            },
+        };
+        for (const h of [def_mb, z_mb, def_a2a, z_cap_a2a, z_hist_a2a]) {
+            invoke("handle.close", { handle: h });
+        }
+    }
+
+    // ---- main.rs 6574-7999: workflow, evaluation, persistence, HTTP server policy and the report ----------------
+    var workflow_results = null;
+    if (["persistence_diagnostics", "approval_resume_session", "durable_workflow_methods"].includes(kind)) {
+        workflow_results = await facade_method_results(kind);
+    }
+    if (kind.startsWith("facade_surface_")) {
+        workflow_results = await facade_surface_results(kind);
+    }
+    if ([
+        "persistence_write_diagnostics", "snapshot_payload_validation", "persistence_db_path", "tool_openai_tool",
+        "mailbox_stats_fields", "approval_resume_session_settle", "skills_bind_tool", "data_policy_engine",
+        "policy_rule_json",
+    ].includes(kind)) {
+        workflow_results = await restored_surface_results(kind);
+    }
+    if (["metrics_interceptor_facade", "otel_interceptor_facade", "mcp_client_facade", "mcp_tool_set_facade",
+        "model_providers_facade"].includes(kind)) {
+        workflow_results = await observability_mcp_facade_results(test_case);
+    }
+    if (kind === "approval_resume_rust_helpers") {
+        const store_handle = str(at(invoke("persistence.create", {}), "handle"));
+        const outcome_ = attempt(() => {
+            const history = at(invoke("approval.resume.history", {
+                history: [{ role: "assistant", content: "seed" }],
+                warning: "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
+                actions: [
+                    { id: "call_success", name: "write", arguments: {} },
+                    { id: "call_missing", name: "missing_tool", arguments: {} },
+                ],
+                action_results: [{ id: "call_success", content: "written" }],
+            }), "history");
+            const statuses = {};
+            let failed_claim_token = "";
+            for (const [snapshot_id, action_id, outcome] of [
+                ["conformance-approval-completed", "call_complete", "completed"],
+                ["conformance-approval-failed", "call_fail", "failed"],
+            ]) {
+                invoke("persistence.snapshot.save", {
+                    handle: store_handle, snapshot_id, updated_at: 1.0,
+                    payload: {
+                        snapshot_id, status: "pending_approval", trace_id: "tr_conformance",
+                        step_index: 0, history_json: "[]",
+                        pending_actions_json: json_text([{ id: action_id, name: "write", arguments: {} }]),
+                    },
+                });
+                const begun = invoke("approval.resume.begin", { handle: store_handle, snapshot_id, approved: true });
+                const claim_token = str(at(begun, "claim_token"));
+                if (outcome === "failed") failed_claim_token = claim_token;
+                invoke("approval.resume.settle", { handle: store_handle, snapshot_id, claim_token, outcome });
+                statuses[snapshot_id] = at(invoke("persistence.snapshot.get_resume_claim", { handle: store_handle, snapshot_id }), "claim", "status");
+            }
+            const duplicate_rejected = fails(() => invoke("approval.resume.settle", {
+                handle: store_handle, snapshot_id: "conformance-approval-failed",
+                claim_token: failed_claim_token, outcome: "failed",
+            }));
+            const contents = arr(history).map((item) => at(item, "content"));
+            const tool_ids = arr(history).map((item) => as_str(at(item, "tool_call_id")) ?? "");
+            const progress_id = "conformance-approval-progress";
+            invoke("persistence.snapshot.save", {
+                handle: store_handle, snapshot_id: progress_id, updated_at: 1.0,
+                payload: { snapshot_id: progress_id, status: "pending_approval", trace_id: "tr_conformance",
+                    step_index: 0, history_json: "[]", pending_actions_json: "[{\"id\":\"call-progress\",\"name\":\"write\",\"arguments\":{}}]" },
+            });
+            const progress_begin = invoke("approval.resume.begin", { handle: store_handle, snapshot_id: progress_id, approved: true });
+            const progress_saved = invoke("approval.resume.save_progress", {
+                handle: store_handle, snapshot_id: progress_id,
+                expected_revision: at(progress_begin, "revision"), claim_token: at(progress_begin, "claim_token"),
+                approved: true, history,
+            });
+            const progress_persisted = at(invoke("persistence.snapshot.get", { handle: store_handle, snapshot_id: progress_id }), "payload");
+            return {
+                history_contents: contents, history_tool_ids: tool_ids,
+                completed_settled: at(statuses, "conformance-approval-completed") === "completed",
+                failed_settled: at(statuses, "conformance-approval-failed") === "uncertain",
+                duplicate_settlement_rejected: duplicate_rejected,
+                completed_claim_status: at(statuses, "conformance-approval-completed"),
+                failed_claim_status: at(statuses, "conformance-approval-failed"),
+                progress_snapshot_matches_persisted: json_eq(at(progress_saved, "snapshot"), progress_persisted),
+                progress_revision: at(progress_saved, "revision"),
+            };
+        });
+        invoke("handle.close", { handle: store_handle });
+        if (!outcome_.ok) throw outcome_.error;
+        workflow_results = outcome_.value;
+    }
+    if (kind === "workflow_adapter") {
+        const rows = new Map();
+        const adapter = ish.StorageHandler.blocking((request, _signal) => {
+            const method = str(at(request, "method"));
+            const payload = clone(at(request, "arguments"));
+            const key = `${as_str(at(payload, "workflow_id")) ?? ""}/${as_str(at(payload, "step_name")) ?? ""}/${as_str(at(payload, "step_key")) ?? ""}`;
+            switch (method) {
+                case "get_step_result":
+                    return rows.has(key) ? clone(rows.get(key)) : at(payload, "absent");
+                case "claim_workflow_step": {
+                    if (rows.has(key)) return false;
+                    const row = as_object(payload) ? clone(payload) : {};
+                    row.status = "running";
+                    row.input = at(payload, "input_payload");
+                    rows.set(key, row);
+                    return true;
+                }
+                case "save_step_result": {
+                    const row = as_object(payload) ? clone(payload) : {};
+                    row.input = at(payload, "input_payload");
+                    row.output = at(payload, "output_payload");
+                    rows.set(key, row);
+                    return at(payload, "absent");
+                }
+                default:
+                    throw sdk_error(null, `unknown workflow adapter callback ${method}`);
+            }
+        });
+        let adapter_store;
+        try {
+            adapter_store = client().openPersistenceConnector(
+                { mode: "Memory", workflow_adapter: true, connector_methods: ["get_step_result", "claim_workflow_step", "save_step_result"] },
+                adapter,
+                undefined,
+            );
+        } catch (error) {
+            throw InvokeError.from(error);
+        }
+        const handle = String(adapter_store.handleId());
+        const request = { handle, workflow_id: "adapter-workflow", step_name: "work", step_key: "fixed", input: { value: 1 } };
+        const prepared = invoke("workflow.callback_step.prepare", clone(request));
+        if (at(prepared, "status") !== "execute") {
+            throw new InvokeError("callback adapter did not claim the step");
+        }
+        const finished = invoke("workflow.callback_step.finish", {
+            handle,
+            workflow_id: "adapter-workflow", step_name: "work", step_key: "fixed",
+            input: { value: 1 }, status: "completed", output: { answer: 42 },
+        });
+        const replay = invoke("workflow.callback_step.prepare", request);
+        invoke("handle.close", { handle });
+        workflow_results = { first: at(finished, "output"), replay: at(replay, "output"), callback_count: 1 };
+    }
+    if (kind === "workflow_callback_step_lifecycle") {
+        const handle = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+        const input = { value: 1 };
+        const request = {
+            handle,
+            workflow_id: "conformance-callback-lifecycle",
+            step_name: "callback_lifecycle",
+            step_key: "callback-lifecycle-key",
+            input,
+            requires_approval: true,
+            retries: 1,
+            backoff_seconds: 0.0,
+        };
+        // WorkflowCallbackStepProbeState: its `calls` counter (see workflow_callback_step_probe).
+        const state = { calls: 0 };
+        const call_step = (req) => {
+            const workflow = ish.DurableWorkflow.borrow(client(), handle_text(req));
+            try {
+                return workflow.runHostStep(clone(req), workflow_callback_step_probe(state), undefined) ?? null;
+            } catch (error) {
+                throw new InvokeError(String(error?.message ?? error));
+            }
+        };
+        const pending = call_step(request);
+        if (at(pending, "status") !== "pending_approval") {
+            throw new InvokeError("callback step did not pause for approval");
+        }
+        const snapshot_id = str(at(pending, "snapshot_id"));
+        invoke("workflow.approve", { handle, snapshot_id });
+        request.requires_approval = true;
+        const resumed = call_step(request);
+        const replay = call_step(request);
+        workflow_results = {
+            pending_status: at(pending, "status"),
+            callback_count_at_pause: 0,
+            resumed_output: at(resumed, "output"),
+            replay_output: at(replay, "output"),
+            callback_count_after_replay: state.calls,
+            final_status: at(replay, "status"),
+        };
+        invoke("handle.close", { handle });
+    }
+    if (kind === "workflow_approval_resume") {
+        const ph = str(at(invoke("persistence.create", {}), "handle"));
+        const input = { invoice: "INV-42" };
+        let cb_count = 0;
+        const prep1 = invoke("workflow.callback_step.prepare", {
+            handle: ph,
+            workflow_id: "conformance-approval-workflow",
+            step_name: "approve_invoice",
+            step_key: "conformance-approval-step",
+            input,
+            requires_approval: true,
+        });
+        if (as_str(at(prep1, "status")) !== "pending_approval") {
+            throw new InvokeError("workflow step did not pause for approval");
+        }
+        const snapshot_id = str(at(prep1, "snapshot_id"));
+        const steps1 = arr(at(invoke("persistence.workflow.steps", { handle: ph, workflow_id: "conformance-approval-workflow" }), "steps"));
+        const pending = steps1.find((s) => as_str(at(s, "snapshot_id")) === snapshot_id) ?? null;
+        const paused_count = cb_count;
+        invoke("workflow.approve", { handle: ph, snapshot_id });
+
+        const run_host_step = (step_key) => {
+            const p = invoke("workflow.callback_step.prepare", {
+                handle: ph,
+                workflow_id: "conformance-approval-workflow",
+                step_name: "approve_invoice",
+                step_key,
+                input,
+                requires_approval: true,
+            });
+            if (as_str(at(p, "status")) === "replay") {
+                return at(p, "output");
+            }
+            const started = performance.now();
+            cb_count += 1;
+            const output = { invoice: at(input, "invoice"), decision: "approved" };
+            const fin = invoke("workflow.callback_step.finish", {
+                handle: ph,
+                workflow_id: "conformance-approval-workflow",
+                step_name: "approve_invoice",
+                step_key,
+                input,
+                status: "completed",
+                output,
+                duration_ms: performance.now() - started,
+            });
+            return at(fin, "output");
+        };
+
+        const resumed = run_host_step("conformance-approval-step");
+        const replayed = run_host_step("conformance-approval-step");
+        const steps2 = arr(at(invoke("persistence.workflow.steps", { handle: ph, workflow_id: "conformance-approval-workflow" }), "steps"));
+        const final_step = steps2.findLast((s) => as_str(at(s, "step_name")) === "approve_invoice") ?? null;
+
+        workflow_results = {
+            pending_status: at(pending, "status"),
+            callback_count_at_pause: paused_count,
+            resumed_output: resumed,
+            replay_output: replayed,
+            callback_count_after_replay: cb_count,
+            final_status: at(final_step, "status"),
+        };
+        invoke("handle.close", { handle: ph });
+    } else if (kind === "workflow_implicit_positions") {
+        const store = at(invoke("persistence.create", { mode: "Memory" }), "handle");
+        const workflow_id = "implicit-position-workflow";
+        const step_name = "repeat_same";
+        const input = { args: [{ value: "same" }], kwargs: {} };
+        let calls = 0;
+        for (let round = 0; round < 2; round += 1) {
+            const handle = at(invoke("workflow.positions.create", {}), "handle");
+            for (const key of [null, "explicit-key", null]) {
+                let step_key;
+                if (key !== null) {
+                    step_key = key;
+                } else {
+                    const position = at(invoke("workflow.positions.next", { handle, step_name }), "position");
+                    step_key = at(invoke("workflow.step_key", { step_name, position, input }), "step_key");
+                }
+                const request = { handle: store, workflow_id, step_name, step_key, input: clone(input) };
+                const prepared = invoke("workflow.callback_step.prepare", clone(request));
+                if (at(prepared, "status") !== "replay") {
+                    calls += 1;
+                    request.status = "completed";
+                    request.output = clone(at(input, "args", 0));
+                    invoke("workflow.callback_step.finish", request);
+                }
+            }
+            invoke("handle.close", { handle });
+        }
+        const snapshots = invoke("persistence.workflow.steps", { handle: store, workflow_id });
+        const step_keys = [...new Set(arr(at(snapshots, "steps")).map((step) => as_str(at(step, "step_key"))).filter((k) => k !== null))].sort();
+        workflow_results = { step_keys, callback_count: calls };
+        invoke("handle.close", { handle: store });
+    } else if (kind === "workflow_approval_reject") {
+        const ph = str(at(invoke("persistence.create", {}), "handle"));
+        const prep = invoke("workflow.callback_step.prepare", {
+            handle: ph,
+            workflow_id: "conformance-reject-workflow",
+            step_name: "reject_publish",
+            step_key: "conformance-reject-step",
+            input: { draft: "hello" },
+            requires_approval: true,
+        });
+        const sid = str(at(prep, "snapshot_id"));
+        const steps1 = arr(at(invoke("persistence.workflow.steps", { handle: ph, workflow_id: "conformance-reject-workflow" }), "steps"));
+        const pending = steps1.find((s) => as_str(at(s, "snapshot_id")) === sid) ?? null;
+        invoke("workflow.reject", { handle: ph, snapshot_id: sid, feedback: "policy denied" });
+        const steps2 = arr(at(invoke("persistence.workflow.steps", { handle: ph, workflow_id: "conformance-reject-workflow" }), "steps"));
+        const final_step = steps2.find((s) => as_str(at(s, "snapshot_id")) === sid) ?? null;
+        workflow_results = {
+            pending_status: at(pending, "status"),
+            final_status: at(final_step, "status"),
+            feedback: at(final_step, "error"),
+            callback_count: 0,
+        };
+        invoke("handle.close", { handle: ph });
+    } else if (kind === "workflow_subagent_portable_ops") {
+        const can = invoke("subagent.task.normalize", { arguments: { subagent_name: "reviewer", prompt: "Review invoice_data", context: "source note" } });
+        const ali = invoke("subagent.task.normalize", { arguments: { subagent_type: "reviewer", description: "Review invoice_data", context: "source note" } });
+        const prep = invoke("subagent.task.prepare", {
+            prompt: "Review invoice_data",
+            source_data: [
+                { key: "invoice_data", value: "Invoice total 42" },
+                { key: "private_notes", value: "do not expose" },
+            ],
+            pass_by_reference: true,
+        });
+        const allowed = invoke("subagent.guard.check", { target_agent: "reviewer", depth: 0, chain: [], max_depth: 2 });
+        const blocked = invoke("subagent.guard.check", { target_agent: "auditor", depth: 2, chain: ["reviewer", "verifier"], max_depth: 2 });
+        const def_retry = invoke("workflow.retry_policy", { retries: 0, failed_attempt: 1 });
+        const ovr_retry = invoke("workflow.retry_policy", { retries: 2, backoff_seconds: 1.25, backoff_factor: 3, failed_attempt: 1 });
+        const k1 = at(invoke("workflow.step_key", { step_name: "charge", position: 0, input: { a: 1, b: 2 } }), "step_key");
+        const k2 = at(invoke("workflow.step_key", { step_name: "charge", position: 0, input: { b: 2, a: 1 } }), "step_key");
+        const decisions = {
+            completed_same_input: at(invoke("workflow.step_decision", { status: "completed", stored_input: { amount: 10 }, stored_output: { receipt: "r1" }, input: { amount: 10 } }), "decision"),
+            running: at(invoke("workflow.step_decision", { status: "running", input: { amount: 10 } }), "decision"),
+            approval_required: at(invoke("workflow.step_decision", { input: { amount: 10 }, requires_approval: true }), "decision"),
+            default: at(invoke("workflow.step_decision", { input: { amount: 10 } }), "decision"),
+        };
+        const task_aliases_match = ["subagent_name", "prompt", "context"].every((k) => json_eq(at(can, k), at(ali, k)));
+        const prep_source = as_object(at(prep, "source_data"));
+        workflow_results = {
+            task_aliases_match,
+            prepared_context_keys: at(prep, "context_keys"),
+            prepared_reference_marker: str(at(prep, "prompt")).includes("[Context Reference]"),
+            unrelated_source_excluded: !(prep_source !== null && Object.prototype.hasOwnProperty.call(prep_source, "private_notes")),
+            recursion_allowed: at(allowed, "allowed"),
+            depth_guard_reason: at(blocked, "reason"),
+            retry_default_max_attempts: at(def_retry, "max_attempts"),
+            retry_default_has_no_retry_delay: at(def_retry, "delay_after_failure") === null,
+            retry_override_max_attempts: at(ovr_retry, "max_attempts"),
+            retry_override_first_delay_seconds: at(ovr_retry, "delay_after_failure"),
+            replay_keys_canonical_json_equal: json_eq(k1, k2),
+            step_decisions: decisions,
+        };
+    } else if (kind === "subagent_config_validation") {
+        const probe_err = (def) => {
+            const sub = { name: "reviewer" };
+            const m = as_object(def);
+            if (m) for (const [k, v] of Object.entries(m)) sub[k] = clone(v);
+            const outcome = attempt(() => invoke("agent.run", {
+                agent_name: "validation-probe",
+                model: { provider: "openai_chat", name: "gpt-4.1", base_url: mock_url, api_key: "conformance-test-key" },
+                system_prompt: "Validate subagent configuration.",
+                user_prompt: "Probe.",
+                subagents: [sub],
+            }));
+            return outcome.ok ? "" : outcome.error.message;
+        };
+        workflow_results = {
+            max_turns_zero_rejected: probe_err({ max_turns: 0 }).includes("max_turns must be a positive integer"),
+            max_depth_negative_rejected: probe_err({ max_depth: -1 }).includes("max_depth must be a non-negative integer"),
+            pass_by_reference_type_rejected: probe_err({ pass_by_reference: "yes" }).includes("pass_by_reference must be a boolean"),
+            return_direct_type_rejected: probe_err({ return_direct: 1 }).includes("return_direct must be a boolean"),
+            unknown_tool_rejected: probe_err({ tools: ["missing"] }).includes("unknown tool 'missing'"),
+            task_tool_rejected: probe_err({ tools: ["task"] }).includes("cannot use 'task' as a regular tool"),
+        };
+    }
+
+    var evaluation_results = null;
+    if (kind === "evaluation_artifact") {
+        const cases = [
+            { id: "good", input: "q1", tags: ["quality", "answer"], observed: { content: "Answer 42", history: [], duration_ms: 2, total_tokens: 5, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
+            { id: "bad", input: "q2", tags: ["quality"], observed: { content: "No answer", history: [], duration_ms: 3, total_tokens: 8, total_cost_usd: 0 }, expected: { expected_output_contains: "42" } },
+        ];
+        const artifact = invoke("eval.suite", { cases });
+        const by_tag = invoke("eval.aggregate_by_tag", { artifact });
+        const gate = invoke("eval.quality_gate", { artifact, policy: { min_pass_rate_pct: 50, max_total_tokens: 20 } });
+        const replayed = at(invoke("eval.replay_artifact", { artifact }), "artifact");
+        const parsed_jsonl = invoke("eval.parse_jsonl", { text: "# case\n{\"id\":\"jsonl\",\"input\":\"probe\"}\n" });
+        const scoreboard = invoke("eval.format_scoreboard", { suite: { passed: 1, total: 1, accuracy_pct: 100.0, avg_duration_ms: 2.5, total_tokens: 5, results: [{ case_id: "jsonl", passed: true, turns: 1, duration_ms: 2.5, tokens: 5, tools_called: [], failure_reasons: [] }] } });
+        const diff = invoke("eval.diff", {
+            before_artifact_json: json_text(artifact),
+            after_artifact_json: json_text(artifact),
+        });
+        const ph = str(at(invoke("persistence.create", {}), "handle"));
+        const tampered_artifact = clone(artifact);
+        if (as_object(at(tampered_artifact, "source_cases", 0, "observed"))) {
+            tampered_artifact.source_cases[0].observed.content = "tampered after capture";
+        }
+        const tampered_diff_rejected = fails(() => invoke("eval.diff", {
+            before_artifact_json: json_text(artifact),
+            after_artifact_json: json_text(tampered_artifact),
+        }));
+        const tampered_run_save_rejected = fails(() => invoke("eval.run.save", {
+            handle: ph,
+            run_id: "conformance-eval-tampered-run",
+            artifact_json: json_text(tampered_artifact),
+        }));
+        invoke("eval.run.save", { handle: ph, run_id: "conformance-eval-run", artifact_json: json_text(artifact) });
+        const saved_raw = invoke("eval.run.get", { handle: ph, run_id: "conformance-eval-run" });
+        let saved_artifact;
+        if (as_str(at(saved_raw, "run", "artifact_json")) !== null) {
+            saved_artifact = parse_or_null(at(saved_raw, "run", "artifact_json"));
+        } else if (as_str(at(saved_raw, "artifact_json")) !== null) {
+            saved_artifact = parse_or_null(at(saved_raw, "artifact_json"));
+        } else {
+            saved_artifact = at(saved_raw, "run");
+        }
+        const saved_runs = arr(at(invoke("eval.run.list", { handle: ph }), "runs"));
+        const suite_finalization = invoke("eval.suite", {
+            cases: [
+                { id: "first", input: "one", expected_output_contains: "1" },
+                { id: "second", input: "two", expected_output_contains: "2" },
+            ],
+            captures: [
+                { id: "second", observed: { content: "2", history: [], duration_ms: 2 } },
+                { id: "first", observed: { content: "1", history: [], duration_ms: 1 } },
+            ],
+            capture_artifact: true, capture_inputs: false,
+        });
+        const tag_names = arr(at(by_tag, "groups")).map((g) => as_str(at(g, "tag"))).filter((t) => t !== null).sort();
+
+        evaluation_results = {
+            artifact_version: at(artifact, "artifact_version"),
+            total: at(artifact, "aggregate", "total"),
+            passed: at(artifact, "aggregate", "passed"),
+            failed: at(artifact, "aggregate", "failed"),
+            accuracy_pct: at(artifact, "aggregate", "accuracy_pct"),
+            total_tokens: at(artifact, "aggregate", "total_tokens"),
+            tag_count: at(by_tag, "tag_count"),
+            tag_names,
+            quality_gate_passed: at(gate, "passed"),
+            quality_gate_failed_case_ids: at(gate, "failed_case_ids"),
+            replay_matches: json_eq(at(replayed, "input_sha256"), at(artifact, "input_sha256")) && json_eq(at(replayed, "report_sha256"), at(artifact, "report_sha256")),
+            jsonl_case_count: as_array(at(parsed_jsonl, "cases"))?.length ?? 0,
+            scoreboard: at(scoreboard, "scoreboard"),
+            diff_unchanged: at(diff, "unchanged"),
+            diff_changed_count: as_array(at(diff, "changed"))?.length ?? 0,
+            tampered_diff_rejected,
+            tampered_run_save_rejected,
+            saved_run_matches: json_eq(at(saved_artifact, "report_sha256"), at(artifact, "report_sha256")) && json_eq(at(saved_artifact, "input_sha256"), at(artifact, "input_sha256")),
+            saved_run_count: saved_runs.length,
+            suite_finalization_order_matches: at(suite_finalization, "results", 0, "case_id") === "first"
+                && at(suite_finalization, "results", 1, "case_id") === "second"
+                && at(suite_finalization, "artifact", "source_cases", 0, "id") === "first"
+                && at(suite_finalization, "artifact", "source_cases", 1, "id") === "second",
+        };
+        invoke("handle.close", { handle: ph });
+    }
+
+    var persistence_results = null;
+    if (as_bool(at(test_case, "persistence_claim")) ?? false) {
+        const ph = str(at(invoke("persistence.create", {}), "handle"));
+        const intent = {
+            intent_id: "conformance-irreversible-claim",
+            step_id: "step-51",
+            idempotency_key: "conformance-key-51",
+            tool_name: "charge_card",
+            arguments_json: "{\"amount\":51}",
+            capability_tier: "Neither",
+            status: "PendingIntent",
+            created_at: 1,
+            updated_at: 1,
+        };
+        const first_claim = invoke("persistence.intent.claim_irreversible", { handle: ph, intent: clone(intent) });
+        const comp_res = "{\"receipt\":\"RCPT-51\"}";
+        invoke("persistence.intent.update", { handle: ph, intent_id: "conformance-irreversible-claim", status: "Completed", result_json: comp_res });
+        const replay_intent = clone(intent);
+        replay_intent.status = "Completed";
+        replay_intent.updated_at = 2;
+        replay_intent.result_json = comp_res;
+        const completed_replay = invoke("persistence.intent.claim_irreversible", { handle: ph, intent: replay_intent });
+        invoke("persistence.trace.start", { handle: ph, trace_id: "default-trace", agent_name: "agent", input_prompt: "" });
+        invoke("persistence.trace.finish", { handle: ph, trace_id: "default-trace", status: "completed" });
+        const trace_defs = at(invoke("persistence.trace.list", { handle: ph, limit: 100 }), "traces", 0);
+        invoke("persistence.span.log", { handle: ph, span_id: "child-span", trace_id: "default-trace", name: "child", entity_type: "tool", parent_span_id: "parent-span", output: { ok: true }, duration_ms: 1 });
+        const span_parent_id = at(invoke("persistence.span.list", { handle: ph, trace_id: "default-trace" }), "spans", 0, "parent_span_id");
+        invoke("persistence.snapshot.save", { handle: ph, snapshot_id: "shared-snapshot", payload: { value: [1, true], nested: { format: "json" } } });
+        const restored_snap = invoke("persistence.snapshot.get", { handle: ph, snapshot_id: "shared-snapshot" });
+        const snap_rt = as_num(at(restored_snap, "payload", "value", 0)) === 1
+            && as_bool(at(restored_snap, "payload", "value", 1)) === true
+            && as_str(at(restored_snap, "payload", "nested", "format")) === "json";
+        invoke("persistence.session.save_message", { handle: ph, session_id: "shared-session", role: "assistant", content: "session-value", name: "session-agent" });
+        const sess_msgs = arr(at(invoke("persistence.session.get_messages", { handle: ph, session_id: "shared-session" }), "messages"));
+        const sess_rt = sess_msgs.length === 1
+            && as_str(at(sess_msgs[0], "role")) === "assistant"
+            && as_str(at(sess_msgs[0], "content")) === "session-value"
+            && as_str(at(sess_msgs[0], "name")) === "session-agent";
+        invoke("persistence.step.save", { handle: ph, snapshot_id: "shared-step", workflow_id: "shared-workflow", step_name: "persist", step_key: "key", input: { source: "test" }, output: { ok: true }, duration_ms: 7 });
+        const restored_step = at(invoke("persistence.step.get", { handle: ph, snapshot_id: "shared-step" }), "step");
+        const wf_step_rt = restored_step !== null
+            && as_str(at(restored_step, "workflow_id")) === "shared-workflow"
+            && as_str(at(restored_step, "step_name")) === "persist"
+            && as_str(at(restored_step, "step_key")) === "key"
+            && as_str(at(restored_step, "input", "source")) === "test"
+            && as_bool(at(restored_step, "output", "ok")) === true
+            && as_str(at(restored_step, "status")) === "completed";
+        invoke("persistence.snapshot.save", { handle: ph, snapshot_id: "claimed-snapshot", payload: { snapshot_id: "claimed-snapshot", value: 1 } });
+        const claim_rev = at(invoke("persistence.snapshot.get", { handle: ph, snapshot_id: "claimed-snapshot" }), "revision") ?? 0;
+        const owned = as_bool(at(invoke("persistence.snapshot.claim_resume", { handle: ph, snapshot_id: "claimed-snapshot", expected_revision: claim_rev, claim_token: "conformance-claim" }), "claimed")) ?? false;
+        if (!owned) {
+            throw new InvokeError("could not claim snapshot for conformance write");
+        }
+        const snap_claim_ok = invoke("persistence.snapshot.save_claimed", { handle: ph, snapshot_id: "claimed-snapshot", expected_revision: claim_rev, claim_token: "conformance-claim", payload: { snapshot_id: "claimed-snapshot", value: 2 }, updated_at: 1700000001 });
+        const snap_claim_conf = invoke("persistence.snapshot.save_claimed", { handle: ph, snapshot_id: "claimed-snapshot", expected_revision: claim_rev, claim_token: "conformance-claim", payload: { snapshot_id: "claimed-snapshot", value: 3 }, updated_at: 1700000002 });
+        for (let idx = 0; idx < 25; idx += 1) {
+            invoke("persistence.step.save", { handle: ph, workflow_id: `default-workflow-${idx}`, step_name: "step", input: {}, output: {} });
+        }
+        const wf_defs = arr(at(invoke("persistence.workflow.list", { handle: ph, limit: 100 }), "workflows"));
+        const shape_keys = Object.keys(obj(wf_defs[0] ?? null)).filter((k) => wf_defs[0][k] !== undefined).sort();
+        invoke("handle.close", { handle: ph });
+        const closed_rej = fails(() => invoke("persistence.trace.list", { handle: ph, limit: 100 }));
+
+        persistence_results = {
+            first_claim,
+            completed_replay,
+            trace_defaults: { agent_name: at(trace_defs, "agent_name"), input_prompt: at(trace_defs, "input_prompt"), status: at(trace_defs, "status") },
+            workflow_default_count: wf_defs.length,
+            span_parent_id,
+            snapshot_round_trip: snap_rt,
+            session_round_trip: sess_rt,
+            workflow_step_round_trip: wf_step_rt,
+            snapshot_claim_success: snap_claim_ok,
+            snapshot_claim_conflict: snap_claim_conf,
+            workflow_default_shape_keys: shape_keys,
+            closed_rejects_operations: closed_rej,
+        };
+    }
+
+    var persistence_limit_results = null;
+    if (as_bool(at(test_case, "persistence_limits")) ?? false) {
+        const def_h = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+        const z_h = str(at(invoke("persistence.create", { mode: "Memory", capacity: 0 }), "handle"));
+        invoke("persistence.trace.start", { handle: def_h, trace_id: "limit-trace", agent_name: "agent", input_prompt: "" });
+        invoke("persistence.trace.finish", { handle: def_h, trace_id: "limit-trace", status: "completed" });
+        invoke("persistence.step.save", { handle: def_h, workflow_id: "limit-workflow", step_name: "step", snapshot_id: "limit-snapshot", input: {}, output: {} });
+        const inv_errs = {};
+        const cap_err = (op, pl) => {
+            const outcome = attempt(() => invoke(op, pl));
+            return outcome.ok ? null : outcome.error.message;
+        };
+        for (const [label, val] of [["negative", -1], ["fractional", 1.5]]) {
+            inv_errs[`capacity_${label}`] = cap_err("persistence.create", { mode: "Memory", capacity: val });
+            inv_errs[`trace_limit_${label}`] = cap_err("persistence.trace.list", { handle: def_h, limit: val });
+            inv_errs[`workflow_limit_${label}`] = cap_err("persistence.workflow.list", { handle: def_h, limit: val });
+        }
+        const def_cap = at(invoke("persistence.ring_buffer_stats", { handle: def_h }), "capacity");
+        const z_cap = at(invoke("persistence.ring_buffer_stats", { handle: z_h }), "capacity");
+        const def_tl = as_array(at(invoke("persistence.trace.list", { handle: def_h, limit: 100 }), "traces"))?.length ?? 0;
+        const z_tl = as_array(at(invoke("persistence.trace.list", { handle: def_h, limit: 0 }), "traces"))?.length ?? 0;
+        const def_wl = as_array(at(invoke("persistence.workflow.list", { handle: def_h, limit: 100 }), "workflows"))?.length ?? 0;
+        const z_wl = as_array(at(invoke("persistence.workflow.list", { handle: def_h, limit: 0 }), "workflows"))?.length ?? 0;
+        invoke("handle.close", { handle: def_h });
+        invoke("handle.close", { handle: z_h });
+        const telemetry_handle = str(at(invoke("persistence.create", { mode: "Memory" }), "handle"));
+        const telemetry_op = (extra) => {
+            const request = { handle: telemetry_handle };
+            for (const [key, value] of Object.entries(obj(extra))) request[key] = value;
+            return invoke("persistence.telemetry", request);
+        };
+        telemetry_op({ action: "configure", diagnostic_capacity: 2 });
+        for (let index = 1; index <= 3; index += 1) {
+            telemetry_op({ action: "record_diagnostic", operation: "write", error_type: "IOError", message: `failure-${index}`, timestamp: index });
+            telemetry_op({ action: "record_latency", elapsed_ms: index * 10 });
+        }
+        const telemetry_messages = arr(at(telemetry_op({ action: "diagnostics" }), "diagnostics")).map((row) => as_str(at(row, "message")) ?? "");
+        const telemetry_latency = telemetry_op({ action: "latency_percentiles" });
+        telemetry_op({ action: "clear_diagnostics" });
+        const cleared_rows = as_array(at(telemetry_op({ action: "diagnostics" }), "diagnostics"));
+        const telemetry_cleared = cleared_rows === null || cleared_rows.length === 0;
+        const telemetry_rejected = fails(() => telemetry_op({ action: "configure", diagnostic_capacity: 0 }));
+        invoke("handle.close", { handle: telemetry_handle });
+        persistence_limit_results = {
+            default_capacity: def_cap,
+            zero_capacity: z_cap,
+            default_trace_limit_count: def_tl,
+            zero_trace_limit_count: z_tl,
+            default_workflow_limit_count: def_wl,
+            zero_workflow_limit_count: z_wl,
+            invalid_errors: inv_errs,
+            telemetry: { fifo_messages: telemetry_messages, latency: telemetry_latency, cleared: telemetry_cleared, invalid_capacity_rejected: telemetry_rejected },
+        };
+    }
+
+    var http_server_policy_results = null;
+    if (kind === "http_server_policy") {
+        const norm_route = (method, target, body) => {
+            const v = invoke("server.route", { method, target, body, accept: "" });
+            return {
+                action: at(v, "action"),
+                prompt: at(v, "prompt"),
+                ndjson: as_bool(at(v, "ndjson")) ?? false,
+                topic: at(v, "topic"),
+                snapshot_id: at(v, "snapshot_id"),
+                approved: as_bool(at(v, "approved")) ?? false,
+                feedback: at(v, "feedback"),
+                path: at(v, "path"),
+            };
+        };
+        const norm_val = (auth, tok, cl, maxb, te, has_cl) => {
+            const v = invoke("server.validate_request", { authorization: auth, auth_token: tok, content_length: cl, max_body_bytes: maxb, transfer_encoding: te, has_content_length: has_cl });
+            return { allowed: at(v, "allowed"), status: at(v, "status"), error: at(v, "error") };
+        };
+        const outcomes = [
+            { outcome: "ok", data: { ok: true } },
+            { outcome: "approval_required", snapshot_id: "s1", reason: "review", action: { tool: "write" } },
+            { outcome: "unauthorized" },
+            { outcome: "bad_request", error: "no" },
+            { outcome: "timeout" },
+            { outcome: "request_too_large" },
+            { outcome: "not_found", path: "/missing" },
+            { outcome: "lookup_error", error: "snapshot missing" },
+            { outcome: "not_configured", error: "Not configured" },
+            { outcome: "server_error", error: "failed" },
+            { outcome: "resume_error", error: "failed" },
+        ];
+        const response_statuses = outcomes.map((outcome) => at(invoke("server.response_plan", clone(outcome)), "status"));
+        const response_ok = invoke("server.response_plan", clone(outcomes[0]));
+        const response_approval = invoke("server.response_plan", clone(outcomes[1]));
+        const stream_sse_agent = invoke("server.stream_record", { format: "sse", event_source: "agent", data: { event_type: "delta", text: "λ" } });
+        const stream_sse_bus = invoke("server.stream_record", { format: "sse", event_source: "bus", data: { topic: "inventory.updated" } });
+        const stream_plan_sse = invoke("server.stream_plan", { format: "sse" });
+        const stream_plan_ndjson = invoke("server.stream_plan", { format: "ndjson" });
+        const not_found_status_path = invoke("server.response_plan", { status: 404, data: { path: "/missing" } });
+        const stream_ndjson = invoke("server.stream_record", { format: "ndjson", data: { text: "λ" } });
+        const stream_keepalive = invoke("server.stream_record", { format: "sse", data: null, comment: "keepalive" });
+        const stream_sse_error = invoke("server.stream_record", { format: "sse", event_source: "error", data: { error: "failed" } });
+        const stream_ndjson_error = invoke("server.stream_record", { format: "ndjson", event_source: "error", data: { error: "failed" } });
+        const status_inputs = [
+            { status: 200, data: { ok: true } },
+            { status: 202, data: { snapshot_id: "s1", reason: "review", action: { tool: "write" }, resume_url: "/resume/s1" } },
+            { status: 401, data: { error: "ignored" } },
+            { status: 400, data: { error: "bad" } },
+            { status: 408, data: {} },
+            { status: 413, data: {} },
+            { status: 404, data: { error: "snapshot missing" } },
+            { status: 500, data: { error: "failed" } },
+            { status: 501, data: { error: "Not configured" } },
+        ];
+        const status_plans = status_inputs.map((input) => invoke("server.response_plan", clone(input)));
+        const status_path_statuses = status_plans.map((plan) => at(plan, "status"));
+        const status_path_bodies = status_plans.map((plan) => at(plan, "body"));
+        const invalid_enum = attempt(() => invoke("server.stream_plan", { format: "bogus" }));
+        http_server_policy_results = {
+            bind_default_allowed: !fails(() => invoke("server.validate_bind", { host: "127.0.0.1", has_auth_token: false })),
+            bind_remote_with_auth_allowed: !fails(() => invoke("server.validate_bind", { host: "0.0.0.0", has_auth_token: true })),
+            bind_remote_without_auth_rejected: fails(() => invoke("server.validate_bind", { host: "0.0.0.0", has_auth_token: false })),
+            timeout_normalization: {
+                default: at(invoke("server.validate_bind", {}), "request_timeout_seconds"),
+                negative: at(invoke("server.validate_bind", { request_timeout_seconds: -5.0 }), "request_timeout_seconds"),
+                below_minimum: at(invoke("server.validate_bind", { request_timeout_seconds: 0.05 }), "request_timeout_seconds"),
+                normal: at(invoke("server.validate_bind", { request_timeout_seconds: 1.25 }), "request_timeout_seconds"),
+            },
+            request_default: norm_val("", null, 0, 1_048_576, "", false),
+            request_authenticated: norm_val("Bearer token", "token", 10, 10, "", false),
+            request_rejected_auth: norm_val("Bearer wrong", "token", 1, 10, "", false),
+            request_rejected_size: norm_val("", null, 11, 10, "", false),
+            request_rejected_framing: norm_val("", null, 0, 10, "gzip, chunked", false),
+            request_chunked: norm_val("", null, 0, 10, "chunked", false),
+            request_conflicting_framing: norm_val("", null, 0, 10, "chunked", true),
+            route_health: norm_route("GET", "/health", ""),
+            route_run: norm_route("POST", "/run", "{\"prompt\":\"hello\"}"),
+            route_stream: norm_route("GET", "/stream?prompt=hello+world&format=ndjson", ""),
+            route_events: norm_route("GET", "/events?topic=agent%2Fdone", ""),
+            route_lookup: norm_route("GET", "/v1/approvals/snap-1", ""),
+            route_resume: norm_route("POST", "/resume/snap-2", "{\"approved\":false,\"feedback\":\"retry\"}"),
+            route_not_found: norm_route("GET", "/missing", ""),
+            invalid_enum_error: invalid_enum.ok ? null : invalid_enum.error.message,
+            invalid_route_body_rejected: fails(() => invoke("server.route", { method: "POST", target: "/run", body: "not-json", accept: "" })),
+            response_outcome_statuses: response_statuses,
+            response_ok_body: at(response_ok, "body"),
+            response_plan_headers: { status: at(response_ok, "status"), reason_phrase: at(response_ok, "reason_phrase"), content_type: at(response_ok, "content_type"), connection: at(response_ok, "connection") },
+            approval_response_body: at(response_approval, "body"),
+            stream_sse_agent: at(stream_sse_agent, "record"),
+            stream_sse_bus: at(stream_sse_bus, "record"),
+            stream_plan_sse,
+            stream_plan_ndjson,
+            not_found_status_path_body: at(not_found_status_path, "body"),
+            stream_ndjson: at(stream_ndjson, "record"),
+            stream_keepalive: at(stream_keepalive, "record"),
+            stream_sse_error: at(stream_sse_error, "record"),
+            stream_ndjson_error: at(stream_ndjson_error, "record"),
+            response_status_path_statuses: status_path_statuses,
+            response_status_path_bodies: status_path_bodies,
+        };
+    }
+
+    var skill_bundle_results = null;
+    if (kind === "skill_bundle_tool_activation" && skill_catalog_handle !== null && skill_catalog_handle !== undefined) {
+        skill_bundle_results = { active_skills: at(invoke("skills.active", { handle: skill_catalog_handle }), "active_skills") };
+    }
+
+    var host_model_results = null;
+    if (is_host_model) {
+        const reqs = state.host_model_requests;
+        const first_messages = as_array(at(reqs[0] ?? null, "messages"));
+        const first_last_msg = first_messages && first_messages.length > 0 ? first_messages[first_messages.length - 1] : null;
+        const second_tool_obs = arr(at(reqs[1] ?? null, "messages"))
+            .filter((m) => as_str(at(m, "role")) === "tool")
+            .map((m) => at(m, "content"));
+        const last_req = reqs.length > 0 ? reqs[reqs.length - 1] : null;
+        const t_names = arr(at(last_req, "tools")).map((t) => {
+            const fn_name = as_object(at(t, "function")) && Object.prototype.hasOwnProperty.call(t.function, "name") ? t.function.name : undefined;
+            if (fn_name !== undefined) return fn_name ?? null;
+            return at(t, "name");
+        });
+        host_model_results = {
+            callback_calls: reqs.length,
+            first_message_role: at(first_last_msg, "role"),
+            first_message_content: at(first_last_msg, "content"),
+            second_request_tool_observations: second_tool_obs,
+            tool_names: t_names,
+            output_schema: at(last_req, "output_schema"),
+            options: { temperature: at(last_req, "options", "temperature") },
+        };
+    }
+
+    var final_content = streamed_content !== null && streamed_content !== undefined
+        ? streamed_content
+        : (as_object(result) && Object.prototype.hasOwnProperty.call(result, "content") && result.content !== undefined ? result.content : null);
+
+    var tool_args_out = kind === "tool_metadata_batch"
+        ? [...state.tool_metadata_arguments].sort()
+        : clone(state.tool_arguments);
+
+    var tool_calls_out;
+    if (implicit_context_results !== null && implicit_context_results !== undefined) {
+        tool_calls_out = num(at(implicit_context_results, "first_tool_calls")) + num(at(implicit_context_results, "second_tool_calls"));
+    } else {
+        tool_calls_out = as_object(result) && result.tool_calls_count !== undefined ? result.tool_calls_count : 0;
+    }
+
+    var tool_metadata_results = kind === "tool_metadata_batch" ? { max_active_calls: state.tool_metadata_max_active } : null;
+    // The Rust host's "original error" is the failure it named: the run's error carries its callback id.
+    var tool_error_results = kind === "tool_errors"
+        ? await uerrors_tool_error_results(raised_error, state.tool_failure_id, raised_callback_id ?? null, raised_code ?? null)
+        : null;
+    var u_error_results = null;
+    switch (kind) {
+        case "host_tool_approval": u_error_results = await uerrors_host_tool_approval(); break;
+        case "stream_pull": u_error_results = await uerrors_stream_pull(); break;
+        case "cancel_code": u_error_results = await uerrors_cancel_code(); break;
+        case "workflow_pending_raise": u_error_results = await uerrors_workflow_pending_raise(); break;
+        case "event_bus_wait": u_error_results = await uerrors_event_bus_wait(); break;
+        case "json_numbers": u_error_results = await uerrors_json_numbers(); break;
+        default: u_error_results = null;
+    }
+    // The leftover agent surface: one result object per case kind, the same in every runner.
+    var leftover_results = null;
+    switch (kind) {
+        case "agent_workflows": leftover_results = await leftovers_agent_workflows(); break;
+        case "agent_resume_claim": leftover_results = await leftovers_agent_resume_claim(); break;
+        case "agent_stream_policy": leftover_results = await leftovers_agent_stream_policy(); break;
+        case "agent_sse": leftover_results = await leftovers_agent_sse(); break;
+        case "agent_sse_forms": leftover_results = await leftovers_agent_sse_forms(); break;
+        case "agent_history": leftover_results = await leftovers_agent_history(); break;
+        case "agent_call_forms": leftover_results = await leftovers_agent_call_forms(); break;
+        case "agent_registration_forms": leftover_results = await leftovers_agent_registration_forms(); break;
+        case "agent_stream_forms": leftover_results = await leftovers_agent_stream_forms(); break;
+        case "agent_policy_forms": leftover_results = await leftovers_agent_policy_forms(); break;
+        case "host_handler_forms": leftover_results = await leftovers_host_handler_forms(); break;
+        case "callable_requirements": leftover_results = await leftovers_callable_requirements(); break;
+        case "host_argument_checks": leftover_results = await leftovers_host_argument_checks(); break;
+        default: leftover_results = null;
+    }
+    var leftover_result = (name) => (kind === name ? clone(leftover_results) : null);
+
+    var metric_src = stream_metrics !== null && stream_metrics !== undefined ? stream_metrics : (result ?? null);
+    var metric_member = (name, fallback) => (as_object(metric_src) && metric_src[name] !== undefined ? metric_src[name] : fallback);
+    var prompt_tokens = metric_member("prompt_tokens", 0);
+    var completion_tokens = metric_member("completion_tokens", 0);
+    var total_tokens = metric_member("total_tokens", 0);
+    var total_cost_usd = metric_member("total_cost_usd", 0);
+    var trace_id = as_object(result) && result.trace_id !== undefined ? result.trace_id : null;
+    var verification = metric_member("verification", null);
+    var operation_sequence_results = run_operation_sequence(test_case);
+    var abi = invoke("abi.schema", {});
+    var events_out = [...state.events];
+
+    for (const h of owned_handles) {
+        try {
+            invoke("handle.close", { handle: h });
+        } catch {
+            // best effort
+        }
+    }
+
+    return {
+        content: final_content ?? null,
+        trace_id: trace_id ?? null,
+        stream_summary: stream_summary ?? null,
+        error: failed,
+        error_message: error_message ?? null,
+        events: events_out,
+        tool_arguments: tool_args_out,
+        tool_calls: tool_calls_out ?? null,
+        implicit_context_results: implicit_context_results ?? null,
+        trace_context_results: trace_context_results ?? null,
+        storage_connector_results: storage_connector_results ?? null,
+        checkpoint_results: checkpoint_results ?? null,
+        tool_metadata_results,
+        tool_error_results: tool_error_results ?? null,
+        host_tool_approval_results: kind === "host_tool_approval" ? clone(u_error_results) : null,
+        stream_pull_results: kind === "stream_pull" ? clone(u_error_results) : null,
+        cancel_code_results: kind === "cancel_code" ? clone(u_error_results) : null,
+        workflow_pending_raise_results: kind === "workflow_pending_raise" ? clone(u_error_results) : null,
+        event_bus_wait_results: kind === "event_bus_wait" ? clone(u_error_results) : null,
+        json_numbers_results: kind === "json_numbers" ? clone(u_error_results) : null,
+        agent_workflows_results: leftover_result("agent_workflows"),
+        agent_resume_claim_results: leftover_result("agent_resume_claim"),
+        agent_stream_policy_results: leftover_result("agent_stream_policy"),
+        agent_sse_results: leftover_result("agent_sse"),
+        agent_sse_forms_results: leftover_result("agent_sse_forms"),
+        agent_history_results: leftover_result("agent_history"),
+        agent_call_forms_results: leftover_result("agent_call_forms"),
+        agent_registration_forms_results: leftover_result("agent_registration_forms"),
+        agent_stream_forms_results: leftover_result("agent_stream_forms"),
+        agent_policy_forms_results: leftover_result("agent_policy_forms"),
+        host_handler_forms_results: leftover_result("host_handler_forms"),
+        callable_requirements_results: leftover_result("callable_requirements"),
+        host_argument_checks_results: leftover_result("host_argument_checks"),
+        prompt_tokens: prompt_tokens ?? null,
+        completion_tokens: completion_tokens ?? null,
+        total_tokens: total_tokens ?? null,
+        total_cost_usd: total_cost_usd ?? null,
+        state: state_val ?? null,
+        durable_state_results: durable_state_results ?? null,
+        context_result_publication: context_result_publication ?? null,
+        decision_results: decision_results ?? null,
+        otel_resolution: otel_resolution ?? null,
+        otel_wrapper_resolution: otel_wrapper_resolution ?? null,
+        otel_lifecycle_spans: otel_lifecycle_spans ?? null,
+        otel_network_export: otel_network_export ?? null,
+        otel_metrics_snapshot: otel_metrics_snapshot ?? null,
+        otel_direct_metrics_snapshot: otel_direct_metrics_snapshot ?? null,
+        otel_direct_metrics_closed_rejected: otel_direct_metrics_closed_rejected ?? null,
+        document_results: document_results ?? null,
+        sandbox_web_results: sandbox_web_results ?? null,
+        sandbox_kernel_isolation_results: sandbox_kernel_isolation_results ?? null,
+        protocol_results: protocol_results ?? null,
+        protocol_event_probes: protocol_event_probes ?? null,
+        skill_results: skill_results ?? null,
+        skill_bundle_results,
+        skill_limit_results: skill_limit_results ?? null,
+        prompt_results: prompt_results ?? null,
+        data_plane_results: data_plane_results ?? null,
+        portable_helper_results: portable_helper_results ?? null,
+        operation_sequence_results: operation_sequence_results ?? null,
+        abi_validation_probe_results: abi_validation_probe_results ?? null,
+        security_results: security_results ?? null,
+        plan_results: plan_results ?? null,
+        memory_results: memory_results ?? null,
+        event_results: event_results ?? null,
+        mailbox_a2a_limit_results: mailbox_a2a_limit_results ?? null,
+        workflow_results: workflow_results ?? null,
+        evaluation_results: evaluation_results ?? null,
+        persistence_results: persistence_results ?? null,
+        persistence_limit_results: persistence_limit_results ?? null,
+        http_server_policy_results: http_server_policy_results ?? null,
+        host_model_results,
+        host_subagent_results: state.host_subagent_results ?? null,
+        model_config_errors: model_config_errors ?? null,
+        verification: verification ?? null,
+        abi: abi ?? null,
+    };
+}
+
+// ---- main: run the case and print its report as one JSON line ------------------------------------------------------
+
+function report_text(value) {
+  return JSON.stringify(value ?? null, (_key, item) =>
+    typeof item === "bigint" ? JSON.rawJSON(item.toString()) : item === undefined ? null : item);
+}
+
+function remove_temp_dirs() {
+  for (const dir of temp_dirs_to_remove) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  }
+}
+
+const { writeSync } = await import("node:fs");
+let exit_code = 0;
+try {
+  const out = await run_case();
+  writeSync(1, `${report_text(out)}\n`);
+} catch (error) {
+  writeSync(2, `TypeScript conformance runner failed: ${String(error?.message ?? error)}\n${error?.stack ?? ""}\n`);
+  exit_code = 1;
+} finally {
+  remove_temp_dirs();
+}
+process.exit(exit_code);

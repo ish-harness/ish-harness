@@ -6,10 +6,11 @@
     "rootDir": "src",
     "outDir": "dist",
     "declaration": true,
+    "stripInternal": true,
     "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts"]
+  "include": [
+    "src/**/*.ts"
+  ]
 }
