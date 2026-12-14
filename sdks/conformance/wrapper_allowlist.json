@@ -131,38 +131,6 @@
       "max_branches": 4
     },
     {
-      "sdk": "csharp",
-      "file": "sdks/csharp/kernel/Kernel.cs",
-      "symbol": "KernelClient.Notify",
-      "category": "callback-invoke",
-      "reason": "delivers a Rust-initiated host callback to the registered host handler",
-      "max_branches": 9
-    },
-    {
-      "sdk": "csharp",
-      "file": "sdks/csharp/kernel/Kernel.cs",
-      "symbol": "KernelClient.Notify.<anonymous@139>",
-      "category": "callback-invoke",
-      "reason": "delivers a Rust-initiated host callback to the registered host handler",
-      "max_branches": 5
-    },
-    {
-      "sdk": "csharp",
-      "file": "sdks/csharp/native/NativeLoader.g.cs",
-      "symbol": "NativeLoader.Locate",
-      "category": "native-load",
-      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
-      "max_branches": 4
-    },
-    {
-      "sdk": "csharp",
-      "file": "sdks/csharp/native/NativeLoader.g.cs",
-      "symbol": "NativeLoader.Load",
-      "category": "native-load",
-      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
-      "max_branches": 6
-    },
-    {
       "sdk": "java",
       "file": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
       "symbol": "Kernel.session",
@@ -184,6 +152,102 @@
       "symbol": "Kernel.notify.<anonymous@120>",
       "category": "callback-invoke",
       "reason": "delivers a Rust-initiated host callback to the registered host handler",
+      "max_branches": 4
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Agent.g.cs",
+      "symbol": "IshClient.ComposeAgent",
+      "category": "host-fact",
+      "reason": "reports the host primitives to Rust and routes its answer to the host handlers",
+      "max_branches": 25
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Errors.g.cs",
+      "symbol": "Errors.Create",
+      "category": "abi-marshal",
+      "reason": "maps the stable code of an error envelope to the class of the catalogue",
+      "max_branches": 51
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Errors.g.cs",
+      "symbol": "Errors.FromEnvelope",
+      "category": "abi-marshal",
+      "reason": "decodes the Rust status/envelope into the host error; the error text is Rust's",
+      "max_branches": 13
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Runtime.g.cs",
+      "symbol": "Runtime.OpenEnvelope",
+      "category": "abi-marshal",
+      "reason": "decodes the Rust status/envelope into the host's result or error; the error text is Rust's",
+      "max_branches": 6
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Runtime.g.cs",
+      "symbol": "Runtime.Opened",
+      "category": "handle-ownership",
+      "reason": "releases a handle Rust opened when the host cannot decode the open answer",
+      "max_branches": 5
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Runtime.g.cs",
+      "symbol": "Session.Notify",
+      "category": "callback-invoke",
+      "reason": "delivers a Rust-initiated host callback to the registered host handler",
+      "max_branches": 5
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Runtime.g.cs",
+      "symbol": "Session.Notice",
+      "category": "callback-invoke",
+      "reason": "delivers a Rust-initiated host callback to the registered host handler",
+      "max_branches": 8
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/ish/Runtime.g.cs",
+      "symbol": "Session.Serve",
+      "category": "callback-invoke",
+      "reason": "delivers a Rust-initiated host callback to the registered host handler",
+      "max_branches": 5
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/native/Native.g.cs",
+      "symbol": "Library.Locate",
+      "category": "native-load",
+      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
+      "max_branches": 4
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/native/Native.g.cs",
+      "symbol": "Library.Load",
+      "category": "native-load",
+      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
+      "max_branches": 7
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/native/Native.g.cs",
+      "symbol": "Library.SameFile",
+      "category": "native-load",
+      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
+      "max_branches": 5
+    },
+    {
+      "sdk": "csharp",
+      "file": "sdks/csharp/native/Native.g.cs",
+      "symbol": "Library.OpenCompletion",
+      "category": "abi-marshal",
+      "reason": "selects the native open entry point by name (C-ABI marshalling)",
       "max_branches": 4
     }
   ]

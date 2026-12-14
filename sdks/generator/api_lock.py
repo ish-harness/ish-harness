@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOCK_DIR = Path(__file__).resolve().parent / "api"
 SOURCES = {
     "go": [ROOT / "sdks/go/ish"],
-    "csharp": [ROOT / "sdks/csharp/ish", ROOT / "sdks/csharp/kernel"],
+    "csharp": [ROOT / "sdks/csharp/ish"],
     "java": [ROOT / "sdks/java/src/main/java/io/github/ishharness"],
     "python": [ROOT / "sdks/python/src/ish"],
     "typescript": [ROOT / "sdks/typescript/src"],
