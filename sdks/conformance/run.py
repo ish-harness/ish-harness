@@ -899,9 +899,16 @@ def case_library(case):
     path = SDK_LIB.with_name(SDK_LIB.stem + "_without_server" + SDK_LIB.suffix)
     if os.environ.get("ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"):
         path = Path(os.environ["ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"])
+    elif not path.is_file():
+        # Built on demand, like the Rust runner's variant: the same sources without the `server` feature, in a target
+        # directory of its own so the shared library is not overwritten.
+        target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "without-server"
+        _tool_run(["cargo", "build", "-p", "ish-core", "--release", "--locked", "--no-default-features", "--features", "wasm",
+                   "--target-dir", str(target_dir)], cwd=ROOT, check=True)
+        shutil.copy2(target_dir / "release" / SDK_LIB.name, path)
     if not path.is_file():
-        raise SystemExit(f"case {case['id']} needs {path}: build it with `cargo build -p ish-core --no-default-features` and copy "
-                         "libish_core there (or set ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY)")
+        raise SystemExit(f"case {case['id']} needs {path}: build it with `cargo build -p ish-core --no-default-features --features wasm` "
+                         "and copy libish_core there (or set ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY)")
     return path
 
 

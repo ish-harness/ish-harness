@@ -336,13 +336,15 @@ int main(int argc, char **argv) {
     snprintf(mailbox_request, sizeof(mailbox_request),
              "{\"handle\":\"%s\",\"topic\":\"c.smoke\",\"payload\":\"durable\"}",
              mailbox_handle);
+    char mailbox_close_request[256];
+    snprintf(mailbox_close_request, sizeof(mailbox_close_request), "{\"handle\":\"%s\"}", mailbox_handle);
     response = call("events.durable_mailbox.send", mailbox_request);
     if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
         strstr(response, "\"sequence\":1") == NULL) {
         fprintf(stderr, "unexpected durable mailbox send response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
@@ -354,7 +356,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "durable mailbox claim accepted an invalid handle: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
@@ -367,7 +369,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "unexpected durable mailbox claim response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
@@ -378,7 +380,7 @@ int main(int argc, char **argv) {
     if (token_length == 0 || token_length >= 64) {
         fprintf(stderr, "invalid durable mailbox lease token: %s\n", response);
         free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
@@ -395,7 +397,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "unexpected durable mailbox ack response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
@@ -409,7 +411,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "unexpected durable mailbox second send response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
@@ -422,7 +424,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "unexpected durable mailbox stats response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
@@ -434,13 +436,13 @@ int main(int argc, char **argv) {
         fprintf(stderr, "unexpected durable mailbox pop response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) free_response(response);
-        call("events.durable_mailbox.close", mailbox_request);
+        call("handle.close", mailbox_close_request);
         remove(mailbox_path);
         ISH_CLOSE(library);
         return 1;
     }
     free_response(response);
-    response = call("events.durable_mailbox.close", mailbox_request);
+    response = call("handle.close", mailbox_close_request);
     if (response == NULL || strstr(response, "\"closed\":true") == NULL) {
         fprintf(stderr, "unexpected durable mailbox close response: %s\n",
                 response == NULL ? "(null)" : response);
