@@ -402,7 +402,7 @@ class Model:
             if d.kind == "field" and (
                     (sdk == "python" and not d.ret and owner.decl is not None and owner.decl.type_kind == "enum")
                     or (sdk == "typescript" and re.match(r'^"[^"]*"$', d.ret.strip()) and "readonly" in d.raw)
-                    or (sdk == "java" and d.static and d.ret.strip() == d.owner)):
+                    or (sdk in ("java", "csharp") and d.static and d.ret.strip() == d.owner)):
                 owner.constants.append(key(d.name))  # an enum constant
                 continue
             if d.kind == "const":

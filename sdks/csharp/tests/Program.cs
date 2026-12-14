@@ -3,14 +3,8 @@
 //   dotnet run -c Release                 run every test
 //   dotnet run -c Release -- <substring>  run the tests whose name contains the substring
 //
-// Child mode used by the mutation tests: `--mutation-child [operation]` or ISH_MUTATION_CHILD=<operation> prints one JSON snapshot line.
 using System.Reflection;
 using Ish.Harness.Tests;
-
-if (args.Length > 0 && args[0] == "--mutation-child")
-    return MutationTests.Child(args.Length > 1 ? args[1] : "");
-if (Environment.GetEnvironmentVariable("ISH_MUTATION_CHILD") is { } only)
-    return MutationTests.Child(only);
 
 var filter = args.Length > 0 ? args[0] : "";
 var tests = typeof(Check).Assembly.GetTypes()

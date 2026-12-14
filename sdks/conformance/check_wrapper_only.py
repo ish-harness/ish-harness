@@ -64,7 +64,7 @@ PLUMBING_FILES = {
     "python": ("sdks/python/src/ish/_kernel.py", "sdks/python/src/ish/_native.py"),
     "typescript": ("sdks/typescript/src/runtime.ts", "sdks/typescript/src/native.ts"),
     "go": ("sdks/go/internal/kernel/", "sdks/go/native/"),
-    "csharp": ("sdks/csharp/kernel/", "sdks/csharp/native/"),
+    "csharp": ("sdks/csharp/ish/Runtime.g.cs", "sdks/csharp/ish/Errors.g.cs", "sdks/csharp/ish/Agent.g.cs", "sdks/csharp/native/"),
     "java": ("sdks/java/src/main/java/io/github/ishharness/Kernel.java", "sdks/java/src/main/java/io/github/ishharness/Cancellation.java",
              "sdks/java/src/main/java/io/github/ishharness/ffi/"),
     "rust": ("crates/ish-harness/src/kernel.rs",),
