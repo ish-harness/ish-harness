@@ -63103,7 +63103,8 @@
      "field": "db_path",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": true
     }
    ],
    "methods": [
@@ -63733,7 +63734,8 @@
      "field": "storage_dir",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": true
     }
    ],
    "methods": [
@@ -64741,14 +64743,16 @@
      "field": "kernel_isolation_backend",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": true
     },
     {
      "name": "root_dir",
      "field": "root_dir",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     }
    ],
    "methods": [
@@ -66093,49 +66097,56 @@
      "field": "url",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "address",
      "field": "address",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "host",
      "field": "host",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "port",
      "field": "port",
      "type": {
       "k": "integer"
-     }
+     },
+     "optional": false
     },
     {
      "name": "database_path",
      "field": "database_path",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "workspace",
      "field": "workspace",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "admin_api_key",
      "field": "admin_api_key",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": true
     }
    ],
    "methods": [
@@ -67223,7 +67234,8 @@
      "field": "node_id",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     }
    ],
    "methods": [
@@ -67593,7 +67605,8 @@
      "type": {
       "k": "type",
       "name": "EventsCreateResponseGrammar"
-     }
+     },
+     "optional": false
     }
    ],
    "methods": [
@@ -68153,7 +68166,8 @@
      "field": "path",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     }
    ],
    "methods": [
@@ -69121,49 +69135,56 @@
      "field": "endpoint",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "service_name",
      "field": "service_name",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "trace_export_data",
      "field": "trace_export_data",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": false
     },
     {
      "name": "export_to_memory",
      "field": "export_to_memory",
      "type": {
       "k": "boolean"
-     }
+     },
+     "optional": false
     },
     {
      "name": "disabled",
      "field": "disabled",
      "type": {
       "k": "boolean"
-     }
+     },
+     "optional": false
     },
     {
      "name": "genai",
      "field": "genai",
      "type": {
       "k": "boolean"
-     }
+     },
+     "optional": false
     },
     {
      "name": "preset",
      "field": "preset",
      "type": {
       "k": "string"
-     }
+     },
+     "optional": true
     }
    ],
    "methods": [
@@ -69254,7 +69275,8 @@
      "type": {
       "k": "type",
       "name": "McpTransportStartResponseTransport"
-     }
+     },
+     "optional": false
     }
    ],
    "methods": [

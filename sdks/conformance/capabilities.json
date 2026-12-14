@@ -737,7 +737,7 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/java/conformance/src/io/github/ishharness/conformance/ConformanceRunner.java",
         "sdks/go/ish/client.go"
       ]
@@ -766,7 +766,7 @@
         "crates/ish-core/src/ffi.rs",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
         "sdks/csharp/conformance/Program.cs",
@@ -789,7 +789,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ]
     },
@@ -808,7 +808,7 @@
       "source_files": [
         "sdks/csharp/ish/Client.g.cs",
         "sdks/go/ish/client.go",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/typescript/src/index.ts"
       ]
     },
@@ -841,7 +841,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ]
     },
@@ -878,7 +878,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ]
     },
@@ -913,7 +913,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/conformance/runners/python.py",
         "sdks/conformance/runners/typescript.mjs",
         "sdks/csharp/conformance/Program.cs",
@@ -937,7 +937,7 @@
         "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go",
         "crates/ish-core/src/ffi.rs",
         "crates/ish-core/src/ffi/handles.rs"
@@ -989,7 +989,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/java/src/main/java/io/github/ishharness/McpServer.java",
         "sdks/go/ish/client.go"
       ]
@@ -1008,7 +1008,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ]
     },
@@ -1058,7 +1058,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ]
     },
@@ -1097,7 +1097,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ]
     },
@@ -1116,7 +1116,7 @@
       "source_files": [
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ]
     },
@@ -1309,7 +1309,7 @@
         "crates/ish-core/src/ffi/handles.rs",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
-        "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
+        "sdks/java/src/main/java/io/github/ishharness/Client.java",
         "sdks/go/ish/client.go"
       ],
       "cases": []

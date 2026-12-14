@@ -186,7 +186,7 @@ def build() -> dict:
         props = []
         for prop, field in f.get("constructor_response_properties", {}).items():
             ft = field_type(creator["response"], field)
-            props.append({"name": snake(prop), "field": field, "type": ft["type"]})
+            props.append({"name": snake(prop), "field": field, "type": ft["type"], "optional": ft["nullable"] or not ft["required"]})
         callbacks = []
         for c in f.get("callback_methods", []):
             e = entry_types[c["entry"]]

@@ -45,11 +45,21 @@ CLIENT = "client"  # the decided name of the client class (Client) in every SDK
 RAW_JSON = {"json", "map<string,json>", "list<json>", "inline-object", "void-json"}
 GLOBAL_CLIENT = re.compile(r"(?i)(default|global|current|shared|ambient)_?client|set_?default|configure(client)?$|^init$")
 STREAM_REQUIRED = ("iter", "aiter", "result", "close")
+ERROR_BASE_MEMBERS = {"message", "cause"}
+# The language's own iteration / disposal protocol members: each is one member of the protocol (`__enter__` and `__aenter__` are two
+# protocols), never a blocking/async pair of one call.
+PROTOCOL_KEYS = {"iter", "aiter", "enter", "aenter", "exit", "aexit"}
 OPEN_STRING_SHAPE = "open-string"
 # The members runtime.json itself prescribes (the client's open/close/is_closed/abi_version, the stream's next/request/result/close)
 # have their own decided shape, so the request/response rule does not apply to them and the stream may carry next and request.
 RUNTIME = json.loads((ROOT / "sdks/generator/describe/runtime.json").read_text(encoding="utf-8"))
 STREAM_MEMBERS = {m["name"] for m in RUNTIME["streams"]["methods"]}
+# The operations whose Rust response is not an object (the description gives them no response type): the SDK returns the raw JSON value
+# in every language (a wrapper type would be an SDK-only type). Client methods and the facade methods that run such an operation.
+DESCRIPTION = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
+RAW_RESPONSE = {(CLIENT, key(m["name"])) for m in DESCRIPTION["client_methods"] if m["response"] is None} | {
+    (key(cls), key(m["name"])) for cls, f in DESCRIPTION["facades"].items()
+    for m in (*f["methods"], *f["callback_methods"], *f["dynamic_handler_methods"]) if m["response"] is None}
 CLIENT_MEMBERS = {key(m) for m in RUNTIME["client"]["methods"]}
 
 
@@ -65,7 +75,11 @@ def eq_cat(a: str, b: str) -> bool:
     if a == b:
         return True
     number = {"number", "int", "float"}
-    return a in number and b in number and "number" in (a, b)
+    if a in number and b in number and "number" in (a, b):
+        return True
+    ma, mb = re.match(r"^(list|map)<(.*)>$", a), re.match(r"^(list|map)<(.*)>$", b)
+    # the same rule inside a collection: TypeScript's one `number` stands for the int or float elements of the others
+    return bool(ma and mb and ma.group(1) == mb.group(1) and eq_cat(ma.group(2), mb.group(2)))
 
 
 def eq_sig(a: sm.Sig, b: sm.Sig) -> str | None:
@@ -95,6 +109,13 @@ def groups_of(items: dict, same) -> list[list[str]]:
         else:
             groups.append([sdk])
     return groups
+
+
+# Types that are a language's own async / cancellation primitive or value wrapper, not part of the described API: the async
+# primitive (Go `Future`, Rust `BoxFuture`, the nested `Async`/`Blocking` handler interfaces of Java), the cancellation primitive
+# (Python/Java `Cancellation`, Rust `CancellationToken`), Java's `Builder` and Rust's `Float`/`Json` wrappers of the number and JSON
+# value types. Only casing, the async primitive and the cancellation primitive may differ, so these are not compared.
+NATIVE_TYPES = {"async", "blocking", "builder", "boxfuture", "future", "cancellation", "cancellationtoken", "float", "json"}
 
 
 def holder_move(models: dict) -> None:
@@ -177,8 +198,8 @@ def check_async_forms(models: dict, f: Findings) -> None:
     # a call needs both forms: in every SDK, every IshClient method and any member whose twin exists in some SDK
     for sdk, model in models.items():
         for t in [*model.types.values(), model.module]:
-            blocking = {k for (kind, a, k) in t.members if kind == "method" and not a}
-            asynch = {k for (kind, a, k) in t.members if kind == "method" and a}
+            blocking = {k for (kind, a, k) in t.members if kind == "method" and not a} - PROTOCOL_KEYS
+            asynch = {k for (kind, a, k) in t.members if kind == "method" and a} - PROTOCOL_KEYS
             for k in sorted(blocking - asynch):
                 if t.key == CLIENT or any(("method", True, k) in o.types.get(t.key, o.module if t.key == "" else sm.TypeInfo("", "")).members
                                          for o in models.values()):
@@ -202,7 +223,8 @@ def check_request_shape(models: dict, f: Findings) -> None:
                     continue
                 for sig in m.sigs:
                     label = f"{t.name}.{member_label(mk)}"
-                    ps = [p for p in sig.params if not p[1].endswith(("handler", "handlers", "handler>")) and p[0] != "client"]  # the explicit client and the handlers are what the host serves, not request data
+                    ps = [p for p in sig.params if not p[1].endswith(("handler", "handlers", "handler>")) and p[0] != "client"
+                          and not (mk[2] in ("create", "attach", "borrow") and p[1] == t.key + "options")]  # the explicit client and the handlers are what the host serves, not request data
                     named = [p for p in ps if p[1] not in sm.PRIMS and not p[1].startswith(("list<", "map<", "union(", "callable"))
                              and p[1] not in ("json", "inline-object", "generic", "number")]
                     if len(ps) != 1:
@@ -212,7 +234,9 @@ def check_request_shape(models: dict, f: Findings) -> None:
                         f.add("request-shape", label, f"{sdk}: parameter {ps[0][0]!r} is {ps[0][1]}, not a typed request object", [sdk])
                     elif ps[0] not in named and False:
                         pass
-                    if sig.ret in RAW_JSON or sig.ret.startswith(("map<", "list<", "union(")):
+                    if (t.key, m.key) in RAW_RESPONSE:
+                        pass
+                    elif sig.ret in RAW_JSON or sig.ret.startswith(("map<", "list<", "union(")):
                         f.add("request-shape", label, f"{sdk}: returns {sig.ret}, not a typed response", [sdk])
                     if sig.ret == "void" and t.key == CLIENT:
                         f.add("request-shape", label, f"{sdk}: returns nothing, not a typed response", [sdk])
@@ -399,6 +423,18 @@ def check_errors(models: dict, f: Findings) -> None:
 def run(locks: Path | None = None) -> Findings:
     models = sm.load_models(locks)
     holder_move(models)
+    for m in models.values():
+        for k in NATIVE_TYPES:
+            m.types.pop(k, None)
+        root = m.types.get("error:ish")
+        for t in m.types.values():  # an error class has the members of the root error it extends (inherited or, in Rust, wrapped)
+            if root is not None and t is not root and t.key.startswith("error:") and "error:ish" in t.bases:
+                for mk, member in root.members.items():
+                    t.members.setdefault(mk, member)
+        for t in m.types.values():  # `message` and `cause` are the host language exception base's own members (they are constructor parameters, compared there)
+            if t.key.startswith("error:"):
+                for mk in [mk for mk in t.members if mk[2] in ERROR_BASE_MEMBERS]:
+                    del t.members[mk]
     f = Findings()
     for sdk, m in models.items():
         for p in m.problems:

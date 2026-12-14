@@ -64,8 +64,8 @@ PROTOCOL_MAP = {
                    "[Symbol.dispose]": "__exit__", "[Symbol.asyncDispose]": "__aexit__"},
     "go": {},
     "csharp": {"GetEnumerator": "__iter__", "GetAsyncEnumerator": "__aiter__", "Dispose": "__exit__", "DisposeAsync": "__aexit__"},
-    "java": {"iterator": "__iter__", "close": "__exit__"},
-    "rust": {"__iter__": "__iter__"},
+    "java": {"iterator": "__iter__"},
+    "rust": {"__iter__": "__iter__", "__aiter__": "__aiter__"},
 }
 INTRINSIC = {
     "python": re.compile(r"^__(?!iter__|aiter__|enter__|exit__|aenter__|aexit__|init__)\w+__$"),
@@ -76,6 +76,12 @@ INTRINSIC = {
     "rust": re.compile(r"^$"),
 }
 BUILDER_MEMBERS = {"builder", "tobuilder"}
+# Scope protocols (`with`/`using`/try-with-resources/`Symbol.dispose`) are language syntax around close(), which is the compared member:
+# Go and Rust have no such hook, so entering and exiting a scope is not a feature.
+SCOPE_PROTOCOL = {"enter", "aenter", "exit", "aexit"}
+# Go has no static methods: the package function `<Kind><Type>[Async]` is the static member `Type.<kind>[Async]` (as `New<Type>` is the
+# constructor). Kinds: the facade constructors (create/attach/borrow/open) and the handler constructors (blocking/asynchronous).
+GO_FACTORY = re.compile(r"^(Create|Attach|Borrow|Open|Blocking|Asynchronous)([A-Z]\w*?)(Async)?$")
 
 FUTURE = re.compile(r"^(?:java\.util\.concurrent\.)?(Promise|Task|ValueTask|CompletableFuture|Future|Awaitable|Coroutine|\*Future|CompletionStage)\b\s*[<\[]?")
 
@@ -225,15 +231,15 @@ class Canon:
             return inner, True
         t = re.sub(r"^(?:java\.util\.|java\.lang\.|System\.Collections\.Generic\.|System\.Text\.Json\.Nodes\.|System\.Text\.Json\.|"
                    r"typing\.|collections\.abc\.)", "", t)
+        # TypeScript arrays / tuples
+        if t.endswith("[]") and not t.startswith("[]"):
+            return "list<" + self.cat(t[:-2])[0] + ">", optional
         # TypeScript inline object / index signature
         if t.startswith("{"):
             m = re.match(r"^\{\s*\[\w+:\s*string\]:\s*(.*?);?\s*\}$", t, re.S)
             if m:
                 return "map<string," + self.cat(m.group(1))[0] + ">", optional
             return "inline-object", optional
-        # TypeScript arrays / tuples
-        if t.endswith("[]") and not t.startswith("[]"):
-            return "list<" + self.cat(t[:-2])[0] + ">", optional
         if t.startswith("[]"):  # Go slice
             inner = t[2:]
             if inner == "byte":
@@ -281,9 +287,11 @@ class Canon:
 
 def is_cancellation(sdk: str, p) -> bool:
     n = key(p.name.lstrip("*"))
-    if n in CANCELLATION_NAMES and (CANCELLATION_TYPES.search(p.type) or sdk in ("python", "typescript") and n in ("cancellation", "signal")):
+    # The parameter IS the primitive: its whole type is the cancellation type, not a callback type that merely mentions it.
+    primitive = CANCELLATION_TYPES.fullmatch(re.sub(r"^&|^Option<(?:&)?(.*)>$", r"\1", p.type.strip()).strip().rstrip("?"))
+    if n in CANCELLATION_NAMES and (primitive or sdk in ("python", "typescript") and n in ("cancellation", "signal")):
         return True
-    return bool(CANCELLATION_TYPES.search(p.type)) and sdk in ("go", "csharp", "java")
+    return bool(primitive) and sdk in ("go", "csharp", "java")
 
 
 def unwrap_result(canon: Canon, ret: str) -> tuple[str, bool, bool]:
@@ -416,18 +424,30 @@ class Model:
                     self.module.constants.append(key(d.name))
                 continue
             name = d.name
+            factory = GO_FACTORY.match(name) if sdk == "go" and d.kind in ("method", "function") and not d.owner else None
+            if factory and key(factory.group(2)) in self.types:  # Go has no static methods: CreateX(client, request) is X.create(client, request)
+                owner, name = self.types[key(factory.group(2))], factory.group(1).lower() + (factory.group(3) or "")
+            elif sdk == "go" and d.kind in ("method", "function") and not d.owner:
+                # likewise any package function named after a type, `<Type><Name>` (ModelConfigFromName), is the static member Type.<name>
+                named = [t for t in self.types.values() if t.name and len(name) > len(t.name) and name.startswith(t.name) and name[len(t.name)].isupper()
+                         and t.decl is not None and t.decl.type_kind not in ("func",)] if len(name) > 1 else []
+                if named:
+                    t = max(named, key=lambda t: len(t.name))
+                    owner, name = t, name[len(t.name)].lower() + name[len(t.name) + 1:]
             if sdk == "typescript" and d.kind == "field" and d.name == "extra":
-                owner.members[("field", False, "extra")] = Member("extra", "field", "extra", sigs=[Sig((), "map<string,json>", False, False, d.raw)], optional=True)
+                owner.members[("field", False, "extra")] = Member("extra", "field", "extra", sigs=[Sig((), "map<string,json>", False, False, d.raw)], optional=False)
                 continue
             # protocol and intrinsic members
             if sdk in PROTOCOL_MAP and name in PROTOCOL_MAP[sdk] and d.kind == "method":
                 name = PROTOCOL_MAP[sdk][name]
+                if key(name) in SCOPE_PROTOCOL:
+                    continue
                 mk = ("method", False, key(name))
                 m = owner.members.setdefault(mk, Member(key(name), "method", name))
                 m.sigs.append(signature(canon, d))
                 m.raw.append(d.raw)
                 continue
-            if INTRINSIC[sdk].match(name) or (sdk == "java" and key(name) in BUILDER_MEMBERS):
+            if (INTRINSIC[sdk].match(name) and d.kind != "field") or (sdk == "java" and key(name) in BUILDER_MEMBERS):
                 continue
             if d.kind == "ctor":
                 mk = ("ctor", False, "new")
@@ -535,6 +555,8 @@ def parse_rust(line: str):
         d.type_kind = {"struct": "record", "enum": "enum", "trait": "interface", "type": "alias"}[m.group(1)]
         tail = m.group(3).strip()
         d.ret = tail[1:-1] if tail.startswith("(") else tail.lstrip("= ").strip()
+        if m.group(1) == "struct" and d.ret == "Error":  # a newtype over the one root error is Rust's way to extend it
+            d.bases = ["Error"]
         return d
     m = re.match(r"^field ish\.(\w+)\.(\w+): (.*)$", line)
     if m:
@@ -551,6 +573,10 @@ def parse_rust(line: str):
     m = re.match(r"^impl ish\.(\w+): Iterator<Item = (.*)>$", line)
     if m:  # std iteration is the canonical `__iter__`
         d.kind, d.owner, d.name, d.ret = "method", m.group(1), "__iter__", "Iterator<" + m.group(2) + ">"
+        return d
+    m = re.match(r"^impl ish\.(\w+): Stream<Item = (.*)>$", line)
+    if m:  # std async iteration (futures::Stream) is the canonical `__aiter__`
+        d.kind, d.owner, d.name, d.ret = "method", m.group(1), "__aiter__", "Stream<" + m.group(2) + ">"
         return d
     d.kind = "?"
     return d

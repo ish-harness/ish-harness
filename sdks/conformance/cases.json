@@ -6084,12 +6084,6 @@
     {
       "id": "host_subagent_normalized_arguments_and_aliases",
       "kind": "host_subagent_normalized_arguments",
-      "sdks": [
-        "rust",
-        "go",
-        "csharp",
-        "java"
-      ],
       "agent_name": "agent",
       "temperature": null,
       "user_prompt": "Inspect the shared API.",
@@ -6115,12 +6109,6 @@
     {
       "id": "host_subagent_unknown_name_rust_owned_error",
       "kind": "host_subagent_unknown_name",
-      "sdks": [
-        "rust",
-        "go",
-        "csharp",
-        "java"
-      ],
       "agent_name": "agent",
       "temperature": null,
       "max_turns": 2,
@@ -6140,12 +6128,6 @@
     {
       "id": "host_subagent_nested_depth_guard",
       "kind": "host_subagent_nested_depth",
-      "sdks": [
-        "rust",
-        "go",
-        "csharp",
-        "java"
-      ],
       "agent_name": "agent",
       "temperature": null,
       "max_turns": 2,
@@ -6167,12 +6149,6 @@
     {
       "id": "host_tool_unregistered_name_rust_owned_error",
       "kind": "host_tool_unregistered",
-      "sdks": [
-        "rust",
-        "go",
-        "csharp",
-        "java"
-      ],
       "temperature": null,
       "expected": {
         "request_temperature": 0.7,
@@ -6184,9 +6160,6 @@
     {
       "id": "http_server_rust_owned_host_decisions",
       "kind": "http_server_host_decisions",
-      "sdks": [
-        "rust"
-      ],
       "temperature": null,
       "expected": {
         "request_temperature": 0.7,
