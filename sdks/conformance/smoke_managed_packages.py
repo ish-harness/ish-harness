@@ -64,14 +64,14 @@ def main() -> None:
             "using System.Text.Json.Nodes;\n"
             "using Ish.Harness;\n"
             "var path = Environment.GetEnvironmentVariable(\"ISH_NATIVE_LIBRARY\")!;\n"
-            "using var client = new IshClient(path);\n"
+            "using var client = Client.Open(new ClientOptions { NativeLibrary = path });\n"
             "var digest = client.CryptoSha256(new CryptoSha256Request { Text = \"hello\" }).Sha256;\n"
             "if (digest.Length != 64 || !digest.All(Uri.IsHexDigit)) "
             "throw new Exception(\"Installed NuGet package returned an invalid Rust digest.\");\n"
-            "var adapter = new HttpAgentAdapter "
-            "{ RunAsync = (_, _) => ValueTask.FromResult<JsonNode?>(JsonValue.Create(\"ok\")) };\n"
-            "using var server = new AgentHttpServer(client, adapter, new HttpServerOptions { Port = 0 });\n"
-            "var address = server.Start();\n"
+            "using var server = client.OpenHttpServer(new HttpServerOpenRequest { Options = new HttpServerOptions { Port = 0 } }, "
+            "new Dictionary<string, ToolHandler> { [\"run\"] = ToolHandler.Blocking((name, arguments, cancellationToken) => "
+            "System.Text.Json.JsonSerializer.SerializeToElement(\"ok\")) });\n"
+            "var address = server.Start(new HttpServerStartRequest());\n"
             "using var http = new HttpClient();\n"
             "var health = await http.GetFromJsonAsync<JsonNode>(new Uri(address.Url + \"/health\"));\n"
             "if (health?[\"status\"]?.GetValue<string>() != \"ok\") "
@@ -105,13 +105,14 @@ def main() -> None:
             """package smoke;
 
 import io.github.ishharness.CryptoSha256Request;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.Client;
+import io.github.ishharness.ClientOptions;
 import java.util.Map;
 import java.util.Optional;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
-    try (var client = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
+    try (var client = Client.open(new ClientOptions(Optional.of(System.getenv("ISH_NATIVE_LIBRARY"))))) {
       String digest = client.cryptoSha256(new CryptoSha256Request(Optional.of("hello"), Optional.empty(), Optional.empty(), Map.of())).sha256();
       if (!digest.matches("[0-9a-f]{64}")) {
         throw new IllegalStateException("Installed Maven package returned an invalid Rust digest.");
@@ -166,7 +167,7 @@ public final class PackageSmoke {
         )
 
     print(
-        "Clean base NuGet, ASP.NET Core NuGet, and Maven consumers loaded the "
+        "Clean NuGet and Maven consumers loaded the "
         "shared Rust library successfully."
     )
 

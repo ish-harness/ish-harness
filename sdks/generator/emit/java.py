@@ -213,7 +213,7 @@ class Emitter(ClassesMixin):
             "public class IshException extends RuntimeException {\n"
             "  /** How the class of a code is built from an error answer. */\n  @FunctionalInterface\n  interface Maker {\n    IshException make(String message, String code, Map<String, JsonNode> details);\n  }\n\n"
             f"  private static final Map<String, Maker> MAKERS = Map.ofEntries(\n      {rows});\n\n"
-            "  /** The class name of the error: `<Type>Exception`, `IshException` for an unknown or absent code. */\n  public String type() {\n    return getClass().getSimpleName();\n  }\n\n"
+            "  /** The class name of the error: {@code <Type>Exception}, {@code IshException} for an unknown or absent code. */\n  public String type() {\n    return getClass().getSimpleName();\n  }\n\n"
             "  /** The stable machine code (empty for an error that does not come from Rust). */\n  public final String code;\n"
             "  /** The details object (an empty object when Rust sent none). */\n  public final Map<String, JsonNode> details;\n\n"
             "  /** An error with a message and no code (the code is empty). */\n  public IshException(String message) {\n    this(message, \"\", Map.of(), null);\n  }\n\n"

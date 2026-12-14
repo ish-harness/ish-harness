@@ -67,7 +67,7 @@ public class IshException extends RuntimeException {
       Map.entry("not_implemented", UnimplementedException::new),
       Map.entry("feature_disabled", FeatureDisabledException::new));
 
-  /** The class name of the error: `<Type>Exception`, `IshException` for an unknown or absent code. */
+  /** The class name of the error: {@code <Type>Exception}, {@code IshException} for an unknown or absent code. */
   public String type() {
     return getClass().getSimpleName();
   }
