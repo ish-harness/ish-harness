@@ -38,8 +38,9 @@ impl InvokeError {
         Self {
             message: error.message().to_string(),
             code: error.code().map(str::to_string),
-            details: Some(error.details().clone())
-                .filter(|details| !details.is_null() && details.as_object().map_or(true, |o| !o.is_empty())),
+            details: Some(error.details().clone()).filter(|details| {
+                !details.is_null() && details.as_object().map_or(true, |o| !o.is_empty())
+            }),
             cause: error.cause().map(|cause| cause.message().to_string()),
         }
     }
@@ -61,7 +62,10 @@ pub fn to_json<T: Serialize>(value: T) -> Result<Value, Error> {
 
 /// The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON.
 pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
-    let operation = if matches!(operation, "mcp.transport.close" | "events.durable_mailbox.close") {
+    let operation = if matches!(
+        operation,
+        "mcp.transport.close" | "events.durable_mailbox.close"
+    ) {
         "handle.close"
     } else {
         operation
@@ -268,7 +272,8 @@ impl MemoryConnector {
     pub fn handler(&self) -> StorageHandler {
         let this = self.clone();
         StorageHandler::blocking(move |request, _cancel| {
-            let request = serde_json::to_value(&request).map_err(|e| Error::new(None, e.to_string()))?;
+            let request =
+                serde_json::to_value(&request).map_err(|e| Error::new(None, e.to_string()))?;
             this.serve(&request)
         })
     }
@@ -303,9 +308,9 @@ impl MemoryConnector {
                     .all(collection)
                     .into_iter()
                     .filter(|row| {
-                        request["filters"]
-                            .as_object()
-                            .map_or(true, |filters| filters.iter().all(|(k, v)| row.get(k) == Some(v)))
+                        request["filters"].as_object().map_or(true, |filters| {
+                            filters.iter().all(|(k, v)| row.get(k) == Some(v))
+                        })
                     })
                     .collect();
                 if let Some(order_by) = request["order_by"].as_str() {
@@ -328,7 +333,10 @@ impl MemoryConnector {
                     .remove(&(collection.to_string(), key.to_string()))
                     .is_some(),
             )),
-            other => Err(Error::new(None, format!("unsupported storage operation {other}"))),
+            other => Err(Error::new(
+                None,
+                format!("unsupported storage operation {other}"),
+            )),
         }
     }
 }

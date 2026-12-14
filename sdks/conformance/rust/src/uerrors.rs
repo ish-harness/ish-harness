@@ -3,7 +3,9 @@
 //! with a scripted host model and host tool, so they need no mock server.
 
 use crate::host::{self, client, tool_handler};
-use ish_harness::{AgentHandlers, CancellationToken, DurableWorkflow, DurableWorkflowOptions, Error, ToolHandler};
+use ish_harness::{
+    AgentHandlers, CancellationToken, DurableWorkflow, DurableWorkflowOptions, Error, ToolHandler,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
@@ -109,7 +111,10 @@ pub fn host_tool_approval() -> Value {
         }),
     );
     let outcome = run_raw(&probe, &tool_request("ship"), None);
-    let caused = outcome.as_ref().err().is_some_and(|error| error.cause().is_some());
+    let caused = outcome
+        .as_ref()
+        .err()
+        .is_some_and(|error| error.cause().is_some());
     let envelope = host::envelope(outcome);
     json!({
         "error_type": error_type(envelope_code(&envelope)),
@@ -277,7 +282,8 @@ pub fn workflow_pending_raise() -> Value {
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let workflow = DurableWorkflow::borrow(client(), handle.clone(), DurableWorkflowOptions::default());
+    let workflow =
+        DurableWorkflow::borrow(client(), handle.clone(), DurableWorkflowOptions::default());
     let run_sequence = |workflow_id: &str, raise: bool| -> Value {
         let request = json!({
             "workflow_id": workflow_id, "initial_state": {"n": 0},

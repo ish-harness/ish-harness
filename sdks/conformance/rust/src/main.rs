@@ -8,8 +8,8 @@ mod uerrors;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use host::{client, invoke, tool_handler, typed, InvokeError};
 use ish_harness::{
-    AgentHandlers, DataPlanePolicy, DurableWorkflow, DurableWorkflowOptions,
-    Error, McpServer, ToolHandler, TransactionalSideEffect,
+    AgentHandlers, DataPlanePolicy, DurableWorkflow, DurableWorkflowOptions, Error, McpServer,
+    ToolHandler, TransactionalSideEffect,
 };
 use parking_lot::Mutex;
 use reqwest::blocking::Client as HttpClient;
@@ -388,7 +388,10 @@ fn invoke_with_engine(
         "data_policy.engine.unmask" => typed(payload)
             .and_then(|request| policy.unmask_with_engine(request, handler, None))
             .map(|value| json!({"value": value})),
-        other => Err(Error::new(None, format!("not a policy engine operation: {other}"))),
+        other => Err(Error::new(
+            None,
+            format!("not a policy engine operation: {other}"),
+        )),
     };
     outcome.map_err(InvokeError::from)
 }
@@ -1503,7 +1506,9 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
     let server = McpServer::create(client(), typed(json!({}))?)?;
     let mut names = BTreeSet::new();
     for descriptor in dup_tools.as_array().cloned().unwrap_or_default() {
-        let registered = server.register(typed(json!({"kind": "tool", "descriptor": descriptor, "has_handler": true}))?)?;
+        let registered = server.register(typed(
+            json!({"kind": "tool", "descriptor": descriptor, "has_handler": true}),
+        )?)?;
         names.insert(registered.handler);
     }
     // first registration wins: the host table holds the first handler for tool:dup
@@ -1919,7 +1924,6 @@ fn call_agent(
     })
 }
 
-
 fn assemble_agent_prompt(
     base_instructions: &str,
     subagents: &[(String, String)],
@@ -2299,7 +2303,10 @@ fn run_case() -> Result<Value, InvokeError> {
             "agent.run",
             json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
         );
-        let mcp_server = McpServer::create(client(), typed(json!({"server_name": "", "server_version": ""}))?)?;
+        let mcp_server = McpServer::create(
+            client(),
+            typed(json!({"server_name": "", "server_version": ""}))?,
+        )?;
         let mcp_info = json!({"response": mcp_server.handle(
             typed(json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {"protocolVersion": "2024-11-05"}}}))?,
@@ -6033,11 +6040,11 @@ fn run_case() -> Result<Value, InvokeError> {
                 "reducers":{"ordered":"append","sum":"sum"}
             });
             let request = json!({
-                    "handle": persistence_handle,
-                    "workflow_id": "conformance-graph-run",
-                    "graph": graph,
-                    "initial_state": {"items":["first","second","third"],"score":0.0}
-                });
+                "handle": persistence_handle,
+                "workflow_id": "conformance-graph-run",
+                "graph": graph,
+                "initial_state": {"items":["first","second","third"],"score":0.0}
+            });
             let probe_state = Arc::new(WorkflowGraphProbeState::default());
             let run_graph = || graph_run(&request, &probe_state);
             let graph_result = run_graph()?;
@@ -6750,7 +6757,9 @@ fn run_case() -> Result<Value, InvokeError> {
             );
             let mut rows = rows_for_store.lock();
             match method {
-                "get_step_result" => Ok(rows.get(&key).cloned().unwrap_or(payload["absent"].clone())),
+                "get_step_result" => {
+                    Ok(rows.get(&key).cloned().unwrap_or(payload["absent"].clone()))
+                }
                 "claim_workflow_step" => {
                     if rows.contains_key(&key) {
                         return Ok(false.into());
@@ -8049,10 +8058,10 @@ fn socket_handlers() -> BTreeMap<String, ToolHandler> {
     handlers.insert(
         "stream".to_string(),
         tool_handler(|_name, args| {
-            socket_host()
-                .pulls
-                .lock()
-                .insert(args["request_id"].as_str().unwrap_or_default().to_string(), 0);
+            socket_host().pulls.lock().insert(
+                args["request_id"].as_str().unwrap_or_default().to_string(),
+                0,
+            );
             Ok(Value::Null)
         }),
     );
@@ -8119,10 +8128,7 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let defaults_server = open_socket_server(&["run"], Value::Null)?;
     let defaults = host::to_json(defaults_server.address(typed(json!({}))?)?)?;
     defaults_server.stop(typed(json!({}))?)?;
-    let server = open_socket_server(
-        &["run", "stream"],
-        spec["options"].clone(),
-    )?;
+    let server = open_socket_server(&["run", "stream"], spec["options"].clone())?;
     let handle = Value::from(server.handle_id()?);
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;
