@@ -42,7 +42,8 @@ SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 CLASS = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 HANDLE_KIND_KEYS = {"creator", "close", "owned_prefix", "request_field"}
 FACADE_KEYS = {"handle_kind", "prefixes", "methods", "excluded", "constructor_handle_fields", "constructor_response_properties",
-               "request_defaults", "uses_handle", "constructor_fields", "callback_methods", "graph", "host_engine"}
+               "request_defaults", "uses_handle", "constructor_fields", "callback_methods", "graph", "host_engine",
+               "dynamic_handler_methods"}
 USES_HANDLE_KEYS = {"kind", "create"}
 CALLBACK_METHOD_KEYS = {"name", "entry", "result"}
 CALLBACK_METHOD_OPTIONAL_KEYS = {"reserved"}
@@ -298,7 +299,16 @@ def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dic
                 err(f"{where}: {op} is both a method and excluded")
             if not isinstance(why, str) or len(why.strip()) < 10:
                 err(f"{where}: excluded {op} needs a reason")
-        accounted = set(method_ops) | set(excluded) | graph_ops
+        dynamic = f.get("dynamic_handler_methods", [])
+        with_handlers = entries.get("ish_ffi_call_with_handlers", {}).get("operations", {})
+        for m in dynamic:
+            if set(m) != {"name", "entry", "op", "result"} or m["entry"] != "ish_ffi_call_with_handlers":
+                err(f"{where}: dynamic handler method {m.get('name')!r} needs name, entry ish_ffi_call_with_handlers, op, result")
+            elif m["op"] not in with_handlers or m["op"] not in ops:
+                err(f"{where}: dynamic handler method {m['name']} op {m['op']!r} is not an ish_ffi_call_with_handlers operation")
+            elif m["result"] != "*" and m["result"] not in props(res(m["op"])):
+                err(f"{where}: dynamic handler method {m['name']} result {m['result']!r} is not a response field of {m['op']}")
+        accounted = set(method_ops) | set(excluded) | graph_ops | {m["op"] for m in dynamic if isinstance(m, dict)}
         if k:
             accounted |= {k["creator"], k["close"]}
         for op in sorted(ops):

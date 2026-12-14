@@ -11,7 +11,8 @@
     "graph": "The facade is also a builder for the graph the 'run' entry point executes: it keeps the graph definition (built with the generated graph builder) and the step callbacks registered inline (a node handler given as a callback is registered under the node id). Validate sends {graph} to the 'validate' operation; Run sends the graph, the initial state, the carried handle and the constructor fields to 'run' with the registered callbacks and an optional fallback callback, under the native cancellation; without a fallback it also sends the registered callback names as registered_handlers, so Rust refuses a node with no handler before any step runs. The graph builder is public in every SDK as <graph definition>Builder (WorkflowGraphBuilder), derived from the run entry's graph definition: a setter per scalar member, Add<item> per array or map of arrays, Set<item> per other map, Add<kind> per node kind, and Build.",
     "handlers": "A method with 'handlers' runs its operation through ish_ffi_call_with_handlers (an operation of host-callbacks.json ish_ffi_call_with_handlers 'operations'): besides the request it takes one host function per listed handler name, each optional, and the language's native cancellation. The names of the functions given are sent as registered_handlers; a handler left out is never called and Rust applies its own behaviour. A handler receives the operation's handler arguments and returns its JSON result.",
     "reserved": "A callback method's optional 'reserved' lists reserved callback names of its entry point (host-callbacks.json dispatch.reserved_names). Besides the host callback serving every other name, the method takes one optional host function per reserved name (named after it without the __ish_ prefix), which receives that name's arguments object and returns its JSON result. The method sends the entry's registered field (dispatch.registered_field) naming what it serves: the value of the request's dispatch field (dispatch.by) and each reserved name whose function is given; for a reserved name left out Rust applies its own behaviour.",
-    "host_engine": "A facade with 'host_engine' keeps one host engine, the handler of that name that some of its methods take (policy_engine): with_engine(engine) installs it (a blocking or an async handler) and returns the facade, engine is not exposed; the facade's *_with_engine methods use it when given no handler."
+    "host_engine": "A facade with 'host_engine' keeps one host engine, the handler of that name that some of its methods take (policy_engine): with_engine(engine) installs it (a blocking or an async handler) and returns the facade, engine is not exposed; the facade's *_with_engine methods use it when given no handler.",
+    "dynamic_handler_methods": "Methods that run an ish_ffi_call_with_handlers operation whose handler names Rust derives from the request (host-callbacks.json operations[op].dispatch.name_template, e.g. mcp.server.handle: tool:<name>). The facade's 'register' method (the kind's registration operation) answers each handler's name; the method takes the request, one host handler per registered name (a map name -> handler) and the native cancellation, and sends the names given as registered_handlers. 'result' is '*' or a response field."
   },
   "handle_kinds": {
     "persistence": {
@@ -174,6 +175,24 @@
       "creator": "mcp.transport.start",
       "close": "handle.close",
       "owned_prefix": "mcp.transport.",
+      "request_field": "handle"
+    },
+    "runner_registers": {
+      "creator": "runner.registers.create",
+      "close": "handle.close",
+      "owned_prefix": "runner.registers.",
+      "request_field": "handle"
+    },
+    "workflow_graph": {
+      "creator": "workflow.graph.create",
+      "close": "handle.close",
+      "owned_prefix": "workflow.graph.",
+      "request_field": "handle"
+    },
+    "mcp_server": {
+      "creator": "mcp.server.create",
+      "close": "handle.close",
+      "owned_prefix": "mcp.server.",
       "request_field": "handle"
     }
   },
@@ -2591,6 +2610,132 @@
         }
       ],
       "excluded": {}
+    },
+    "RunnerRegisters": {
+      "handle_kind": "runner_registers",
+      "prefixes": [
+        "runner.registers."
+      ],
+      "methods": [
+        {
+          "name": "get",
+          "op": "runner.registers.get",
+          "result": "value"
+        },
+        {
+          "name": "set",
+          "op": "runner.registers.set",
+          "result": null
+        },
+        {
+          "name": "publish",
+          "op": "runner.registers.publish",
+          "result": "count"
+        },
+        {
+          "name": "defer",
+          "op": "runner.registers.defer",
+          "result": "pending"
+        },
+        {
+          "name": "finish",
+          "op": "runner.registers.finish",
+          "result": "published"
+        },
+        {
+          "name": "clone",
+          "op": "runner.registers.clone",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "WorkflowGraph": {
+      "handle_kind": "workflow_graph",
+      "prefixes": [
+        "workflow.graph."
+      ],
+      "methods": [
+        {
+          "name": "configure",
+          "op": "workflow.graph.configure",
+          "result": null
+        },
+        {
+          "name": "add_node",
+          "op": "workflow.graph.add_node",
+          "result": "*"
+        },
+        {
+          "name": "add_edge",
+          "op": "workflow.graph.add_edge",
+          "result": "targets"
+        },
+        {
+          "name": "add_parallel",
+          "op": "workflow.graph.add_parallel",
+          "result": null
+        },
+        {
+          "name": "add_conditional",
+          "op": "workflow.graph.add_conditional",
+          "result": "branches"
+        },
+        {
+          "name": "set_reducer",
+          "op": "workflow.graph.set_reducer",
+          "result": null
+        },
+        {
+          "name": "build",
+          "op": "workflow.graph.build",
+          "result": "*"
+        },
+        {
+          "name": "validate",
+          "op": "workflow.graph.validate",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "McpServer": {
+      "handle_kind": "mcp_server",
+      "prefixes": [
+        "mcp.server."
+      ],
+      "methods": [
+        {
+          "name": "configure",
+          "op": "mcp.server.configure",
+          "result": null
+        },
+        {
+          "name": "register",
+          "op": "mcp.server.register",
+          "result": "*"
+        }
+      ],
+      "dynamic_handler_methods": [
+        {
+          "name": "handle",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "mcp.server.handle",
+          "result": "response"
+        },
+        {
+          "name": "serve_stdio",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "mcp.server.serve_stdio",
+          "result": "messages"
+        }
+      ],
+      "excluded": {
+        "mcp.server.complete_result": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
+        "mcp.server.complete_tool": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
+        "mcp.server.dispatch": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
+        "mcp.server.error": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves."
+      }
     }
   }
 }
