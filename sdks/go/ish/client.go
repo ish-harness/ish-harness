@@ -24,16 +24,16 @@ type Client struct {
 }
 
 // OpenClient opens a client: it loads (once per process) and checks the native library.
-func OpenClient(options ClientOptions) (*Client, error) {
+func OpenClient(options ClientOptions) (Client, error) {
 	if message := native.Load(deref(options.NativeLibrary)); message != "" {
-		return nil, fromEnvelope("", message, nil)
+		return Client{}, fromEnvelope("", message, nil)
 	}
-	return &Client{core: &clientCore{}}, nil
+	return Client{core: &clientCore{}}, nil
 }
 
 // OpenClientAsync is the async form of OpenClient.
-func OpenClientAsync(options ClientOptions) *Future[*Client] {
-	return spawn(func() (*Client, error) { return OpenClient(options) })
+func OpenClientAsync(options ClientOptions) *Future[Client] {
+	return spawn(func() (Client, error) { return OpenClient(options) })
 }
 
 func deref[T any](value *T) T {
@@ -45,23 +45,23 @@ func deref[T any](value *T) T {
 }
 
 // Close closes the client; every later call fails with Rust's client_closed error. Idempotent.
-func (c *Client) Close() error {
+func (c Client) Close() error {
 	c.core.closed.Store(true)
 	return nil
 }
 
 // CloseAsync is the async form of Close.
-func (c *Client) CloseAsync() *Future[struct{}] {
+func (c Client) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, c.Close() })
 }
 
 // IsClosed reports whether Close was called.
-func (c *Client) IsClosed() bool {
+func (c Client) IsClosed() bool {
 	return c.core.closed.Load()
 }
 
 // AbiVersion is the ABI version of the native core.
-func (c *Client) AbiVersion() (AbiVersion, error) {
+func (c Client) AbiVersion() (AbiVersion, error) {
 	if err := c.requireOpen(); err != nil {
 		return AbiVersion{}, err
 	}
@@ -70,18 +70,18 @@ func (c *Client) AbiVersion() (AbiVersion, error) {
 }
 
 // AbiVersionAsync is the async form of AbiVersion.
-func (c *Client) AbiVersionAsync() *Future[AbiVersion] {
+func (c Client) AbiVersionAsync() *Future[AbiVersion] {
 	return spawn(c.AbiVersion)
 }
 
-func (c *Client) requireOpen() error {
+func (c Client) requireOpen() error {
 	if c.IsClosed() {
 		return require("client", "closed", "")
 	}
 	return nil
 }
 
-func (c *Client) callRaw(operation string, request any) ([]byte, error) {
+func (c Client) callRaw(operation string, request any) ([]byte, error) {
 	if err := c.requireOpen(); err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (c *Client) callRaw(operation string, request any) ([]byte, error) {
 	return nativeCall(operation, payload)
 }
 
-func callOp[R any](c *Client, operation string, request any) (R, error) {
+func callOp[R any](c Client, operation string, request any) (R, error) {
 	data, err := c.callRaw(operation, request)
 	if err != nil {
 		var zero R
@@ -102,4679 +102,4679 @@ func callOp[R any](c *Client, operation string, request any) (R, error) {
 }
 
 // A2aClear runs `a2a.clear`.
-func (c *Client) A2aClear(request A2aClearRequest) (A2aClearResponse, error) {
+func (c Client) A2aClear(request A2aClearRequest) (A2aClearResponse, error) {
 	return callOp[A2aClearResponse](c, "a2a.clear", request)
 }
 
 // A2aClearAsync is the async form of A2aClear.
-func (c *Client) A2aClearAsync(request A2aClearRequest) *Future[A2aClearResponse] {
+func (c Client) A2aClearAsync(request A2aClearRequest) *Future[A2aClearResponse] {
 	return spawn(func() (A2aClearResponse, error) { return c.A2aClear(request) })
 }
 
 // A2aCreate runs `a2a.create`.
-func (c *Client) A2aCreate(request A2aCreateRequest) (A2aCreateResponse, error) {
+func (c Client) A2aCreate(request A2aCreateRequest) (A2aCreateResponse, error) {
 	return callOp[A2aCreateResponse](c, "a2a.create", request)
 }
 
 // A2aCreateAsync is the async form of A2aCreate.
-func (c *Client) A2aCreateAsync(request A2aCreateRequest) *Future[A2aCreateResponse] {
+func (c Client) A2aCreateAsync(request A2aCreateRequest) *Future[A2aCreateResponse] {
 	return spawn(func() (A2aCreateResponse, error) { return c.A2aCreate(request) })
 }
 
 // A2aEndpointRegister runs `a2a.endpoint.register`.
-func (c *Client) A2aEndpointRegister(request A2aEndpointRegisterRequest) (A2aEndpointRegisterResponse, error) {
+func (c Client) A2aEndpointRegister(request A2aEndpointRegisterRequest) (A2aEndpointRegisterResponse, error) {
 	return callOp[A2aEndpointRegisterResponse](c, "a2a.endpoint.register", request)
 }
 
 // A2aEndpointRegisterAsync is the async form of A2aEndpointRegister.
-func (c *Client) A2aEndpointRegisterAsync(request A2aEndpointRegisterRequest) *Future[A2aEndpointRegisterResponse] {
+func (c Client) A2aEndpointRegisterAsync(request A2aEndpointRegisterRequest) *Future[A2aEndpointRegisterResponse] {
 	return spawn(func() (A2aEndpointRegisterResponse, error) { return c.A2aEndpointRegister(request) })
 }
 
 // A2aEndpointUnregister runs `a2a.endpoint.unregister`.
-func (c *Client) A2aEndpointUnregister(request A2aEndpointUnregisterRequest) (A2aEndpointUnregisterResponse, error) {
+func (c Client) A2aEndpointUnregister(request A2aEndpointUnregisterRequest) (A2aEndpointUnregisterResponse, error) {
 	return callOp[A2aEndpointUnregisterResponse](c, "a2a.endpoint.unregister", request)
 }
 
 // A2aEndpointUnregisterAsync is the async form of A2aEndpointUnregister.
-func (c *Client) A2aEndpointUnregisterAsync(request A2aEndpointUnregisterRequest) *Future[A2aEndpointUnregisterResponse] {
+func (c Client) A2aEndpointUnregisterAsync(request A2aEndpointUnregisterRequest) *Future[A2aEndpointUnregisterResponse] {
 	return spawn(func() (A2aEndpointUnregisterResponse, error) { return c.A2aEndpointUnregister(request) })
 }
 
 // A2aHistory runs `a2a.history`.
-func (c *Client) A2aHistory(request A2aHistoryRequest) (A2aHistoryResponse, error) {
+func (c Client) A2aHistory(request A2aHistoryRequest) (A2aHistoryResponse, error) {
 	return callOp[A2aHistoryResponse](c, "a2a.history", request)
 }
 
 // A2aHistoryAsync is the async form of A2aHistory.
-func (c *Client) A2aHistoryAsync(request A2aHistoryRequest) *Future[A2aHistoryResponse] {
+func (c Client) A2aHistoryAsync(request A2aHistoryRequest) *Future[A2aHistoryResponse] {
 	return spawn(func() (A2aHistoryResponse, error) { return c.A2aHistory(request) })
 }
 
 // A2aLimits runs `a2a.limits`.
-func (c *Client) A2aLimits(request A2aLimitsRequest) (A2aLimitsResponse, error) {
+func (c Client) A2aLimits(request A2aLimitsRequest) (A2aLimitsResponse, error) {
 	return callOp[A2aLimitsResponse](c, "a2a.limits", request)
 }
 
 // A2aLimitsAsync is the async form of A2aLimits.
-func (c *Client) A2aLimitsAsync(request A2aLimitsRequest) *Future[A2aLimitsResponse] {
+func (c Client) A2aLimitsAsync(request A2aLimitsRequest) *Future[A2aLimitsResponse] {
 	return spawn(func() (A2aLimitsResponse, error) { return c.A2aLimits(request) })
 }
 
 // A2aMessageAppend runs `a2a.message.append`.
-func (c *Client) A2aMessageAppend(request A2aMessageAppendRequest) (A2aMessageAppendResponse, error) {
+func (c Client) A2aMessageAppend(request A2aMessageAppendRequest) (A2aMessageAppendResponse, error) {
 	return callOp[A2aMessageAppendResponse](c, "a2a.message.append", request)
 }
 
 // A2aMessageAppendAsync is the async form of A2aMessageAppend.
-func (c *Client) A2aMessageAppendAsync(request A2aMessageAppendRequest) *Future[A2aMessageAppendResponse] {
+func (c Client) A2aMessageAppendAsync(request A2aMessageAppendRequest) *Future[A2aMessageAppendResponse] {
 	return spawn(func() (A2aMessageAppendResponse, error) { return c.A2aMessageAppend(request) })
 }
 
 // A2aMessageCreate runs `a2a.message.create`.
-func (c *Client) A2aMessageCreate(request A2aMessageCreateRequest) (A2aMessageCreateResponse, error) {
+func (c Client) A2aMessageCreate(request A2aMessageCreateRequest) (A2aMessageCreateResponse, error) {
 	return callOp[A2aMessageCreateResponse](c, "a2a.message.create", request)
 }
 
 // A2aMessageCreateAsync is the async form of A2aMessageCreate.
-func (c *Client) A2aMessageCreateAsync(request A2aMessageCreateRequest) *Future[A2aMessageCreateResponse] {
+func (c Client) A2aMessageCreateAsync(request A2aMessageCreateRequest) *Future[A2aMessageCreateResponse] {
 	return spawn(func() (A2aMessageCreateResponse, error) { return c.A2aMessageCreate(request) })
 }
 
 // A2aMessageRoute runs `a2a.message.route`.
-func (c *Client) A2aMessageRoute(request A2aMessageRouteRequest) (A2aMessageRouteResponse, error) {
+func (c Client) A2aMessageRoute(request A2aMessageRouteRequest) (A2aMessageRouteResponse, error) {
 	return callOp[A2aMessageRouteResponse](c, "a2a.message.route", request)
 }
 
 // A2aMessageRouteAsync is the async form of A2aMessageRoute.
-func (c *Client) A2aMessageRouteAsync(request A2aMessageRouteRequest) *Future[A2aMessageRouteResponse] {
+func (c Client) A2aMessageRouteAsync(request A2aMessageRouteRequest) *Future[A2aMessageRouteResponse] {
 	return spawn(func() (A2aMessageRouteResponse, error) { return c.A2aMessageRoute(request) })
 }
 
 // A2aStats runs `a2a.stats`.
-func (c *Client) A2aStats(request A2aStatsRequest) (A2aStatsResponse, error) {
+func (c Client) A2aStats(request A2aStatsRequest) (A2aStatsResponse, error) {
 	return callOp[A2aStatsResponse](c, "a2a.stats", request)
 }
 
 // A2aStatsAsync is the async form of A2aStats.
-func (c *Client) A2aStatsAsync(request A2aStatsRequest) *Future[A2aStatsResponse] {
+func (c Client) A2aStatsAsync(request A2aStatsRequest) *Future[A2aStatsResponse] {
 	return spawn(func() (A2aStatsResponse, error) { return c.A2aStats(request) })
 }
 
 // AbiSchema runs `abi.schema`.
-func (c *Client) AbiSchema(request AbiSchemaRequest) (AbiSchemaResponse, error) {
+func (c Client) AbiSchema(request AbiSchemaRequest) (AbiSchemaResponse, error) {
 	return callOp[AbiSchemaResponse](c, "abi.schema", request)
 }
 
 // AbiSchemaAsync is the async form of AbiSchema.
-func (c *Client) AbiSchemaAsync(request AbiSchemaRequest) *Future[AbiSchemaResponse] {
+func (c Client) AbiSchemaAsync(request AbiSchemaRequest) *Future[AbiSchemaResponse] {
 	return spawn(func() (AbiSchemaResponse, error) { return c.AbiSchema(request) })
 }
 
 // AbiValidate runs `abi.validate`.
-func (c *Client) AbiValidate(request AbiValidateRequest) (AbiValidation, error) {
+func (c Client) AbiValidate(request AbiValidateRequest) (AbiValidation, error) {
 	return callOp[AbiValidation](c, "abi.validate", request)
 }
 
 // AbiValidateAsync is the async form of AbiValidate.
-func (c *Client) AbiValidateAsync(request AbiValidateRequest) *Future[AbiValidation] {
+func (c Client) AbiValidateAsync(request AbiValidateRequest) *Future[AbiValidation] {
 	return spawn(func() (AbiValidation, error) { return c.AbiValidate(request) })
 }
 
 // AcpCompleteTurn runs `acp.complete_turn`.
-func (c *Client) AcpCompleteTurn(request AcpCompleteTurnRequest) (AcpCompleteTurnResponse, error) {
+func (c Client) AcpCompleteTurn(request AcpCompleteTurnRequest) (AcpCompleteTurnResponse, error) {
 	return callOp[AcpCompleteTurnResponse](c, "acp.complete_turn", request)
 }
 
 // AcpCompleteTurnAsync is the async form of AcpCompleteTurn.
-func (c *Client) AcpCompleteTurnAsync(request AcpCompleteTurnRequest) *Future[AcpCompleteTurnResponse] {
+func (c Client) AcpCompleteTurnAsync(request AcpCompleteTurnRequest) *Future[AcpCompleteTurnResponse] {
 	return spawn(func() (AcpCompleteTurnResponse, error) { return c.AcpCompleteTurn(request) })
 }
 
 // AcpCreate runs `acp.create`.
-func (c *Client) AcpCreate(request AcpCreateRequest) (AcpCreateResponse, error) {
+func (c Client) AcpCreate(request AcpCreateRequest) (AcpCreateResponse, error) {
 	return callOp[AcpCreateResponse](c, "acp.create", request)
 }
 
 // AcpCreateAsync is the async form of AcpCreate.
-func (c *Client) AcpCreateAsync(request AcpCreateRequest) *Future[AcpCreateResponse] {
+func (c Client) AcpCreateAsync(request AcpCreateRequest) *Future[AcpCreateResponse] {
 	return spawn(func() (AcpCreateResponse, error) { return c.AcpCreate(request) })
 }
 
 // AcpHandleRpc runs `acp.handle_rpc`.
-func (c *Client) AcpHandleRpc(request AcpHandleRpcRequest) (AcpHandleRpcResponse, error) {
+func (c Client) AcpHandleRpc(request AcpHandleRpcRequest) (AcpHandleRpcResponse, error) {
 	return callOp[AcpHandleRpcResponse](c, "acp.handle_rpc", request)
 }
 
 // AcpHandleRpcAsync is the async form of AcpHandleRpc.
-func (c *Client) AcpHandleRpcAsync(request AcpHandleRpcRequest) *Future[AcpHandleRpcResponse] {
+func (c Client) AcpHandleRpcAsync(request AcpHandleRpcRequest) *Future[AcpHandleRpcResponse] {
 	return spawn(func() (AcpHandleRpcResponse, error) { return c.AcpHandleRpc(request) })
 }
 
 // AcpSessionStatus runs `acp.session_status`.
-func (c *Client) AcpSessionStatus(request AcpSessionStatusRequest) (AcpSessionStatusResponse, error) {
+func (c Client) AcpSessionStatus(request AcpSessionStatusRequest) (AcpSessionStatusResponse, error) {
 	return callOp[AcpSessionStatusResponse](c, "acp.session_status", request)
 }
 
 // AcpSessionStatusAsync is the async form of AcpSessionStatus.
-func (c *Client) AcpSessionStatusAsync(request AcpSessionStatusRequest) *Future[AcpSessionStatusResponse] {
+func (c Client) AcpSessionStatusAsync(request AcpSessionStatusRequest) *Future[AcpSessionStatusResponse] {
 	return spawn(func() (AcpSessionStatusResponse, error) { return c.AcpSessionStatus(request) })
 }
 
 // Normalises what a host-object runner read off its model, tools and handles into the agent.run request
-func (c *Client) AgentHostRunnerPrepare(request AgentHostRunnerPrepareRequest) (AgentHostRunnerPrepareResponse, error) {
+func (c Client) AgentHostRunnerPrepare(request AgentHostRunnerPrepareRequest) (AgentHostRunnerPrepareResponse, error) {
 	return callOp[AgentHostRunnerPrepareResponse](c, "agent.host_runner.prepare", request)
 }
 
 // AgentHostRunnerPrepareAsync is the async form of AgentHostRunnerPrepare.
-func (c *Client) AgentHostRunnerPrepareAsync(request AgentHostRunnerPrepareRequest) *Future[AgentHostRunnerPrepareResponse] {
+func (c Client) AgentHostRunnerPrepareAsync(request AgentHostRunnerPrepareRequest) *Future[AgentHostRunnerPrepareResponse] {
 	return spawn(func() (AgentHostRunnerPrepareResponse, error) { return c.AgentHostRunnerPrepare(request) })
 }
 
 // AgentOptionsValidate runs `agent.options.validate`.
-func (c *Client) AgentOptionsValidate(request AgentOptionsValidateRequest) (AgentOptionsValidateResponse, error) {
+func (c Client) AgentOptionsValidate(request AgentOptionsValidateRequest) (AgentOptionsValidateResponse, error) {
 	return callOp[AgentOptionsValidateResponse](c, "agent.options.validate", request)
 }
 
 // AgentOptionsValidateAsync is the async form of AgentOptionsValidate.
-func (c *Client) AgentOptionsValidateAsync(request AgentOptionsValidateRequest) *Future[AgentOptionsValidateResponse] {
+func (c Client) AgentOptionsValidateAsync(request AgentOptionsValidateRequest) *Future[AgentOptionsValidateResponse] {
 	return spawn(func() (AgentOptionsValidateResponse, error) { return c.AgentOptionsValidate(request) })
 }
 
 // AgentRequestCompose runs `agent.request.compose`.
-func (c *Client) AgentRequestCompose(request AgentRequestComposeRequest) (AgentRequestComposeResponse, error) {
+func (c Client) AgentRequestCompose(request AgentRequestComposeRequest) (AgentRequestComposeResponse, error) {
 	return callOp[AgentRequestComposeResponse](c, "agent.request.compose", request)
 }
 
 // AgentRequestComposeAsync is the async form of AgentRequestCompose.
-func (c *Client) AgentRequestComposeAsync(request AgentRequestComposeRequest) *Future[AgentRequestComposeResponse] {
+func (c Client) AgentRequestComposeAsync(request AgentRequestComposeRequest) *Future[AgentRequestComposeResponse] {
 	return spawn(func() (AgentRequestComposeResponse, error) { return c.AgentRequestCompose(request) })
 }
 
 // Layers a host carries (a facade's constructor defaults, a runner's configuration, the run's own fields), lowest first. A member absent from a layer keeps the lower layers' value; a present member overrides it whatever its value (null, ”, 0, false, empty array or object); arrays and objects replace as a whole. A null layer is empty.
-func (c *Client) AgentRequestLayer(request AgentRequestLayerRequest) (AgentRequestLayerResponse, error) {
+func (c Client) AgentRequestLayer(request AgentRequestLayerRequest) (AgentRequestLayerResponse, error) {
 	return callOp[AgentRequestLayerResponse](c, "agent.request.layer", request)
 }
 
 // AgentRequestLayerAsync is the async form of AgentRequestLayer.
-func (c *Client) AgentRequestLayerAsync(request AgentRequestLayerRequest) *Future[AgentRequestLayerResponse] {
+func (c Client) AgentRequestLayerAsync(request AgentRequestLayerRequest) *Future[AgentRequestLayerResponse] {
 	return spawn(func() (AgentRequestLayerResponse, error) { return c.AgentRequestLayer(request) })
 }
 
 // AgentResumePlan runs `agent.resume.plan`.
-func (c *Client) AgentResumePlan(request AgentResumePlanRequest) (AgentResumePlanResponse, error) {
+func (c Client) AgentResumePlan(request AgentResumePlanRequest) (AgentResumePlanResponse, error) {
 	return callOp[AgentResumePlanResponse](c, "agent.resume.plan", request)
 }
 
 // AgentResumePlanAsync is the async form of AgentResumePlan.
-func (c *Client) AgentResumePlanAsync(request AgentResumePlanRequest) *Future[AgentResumePlanResponse] {
+func (c Client) AgentResumePlanAsync(request AgentResumePlanRequest) *Future[AgentResumePlanResponse] {
 	return spawn(func() (AgentResumePlanResponse, error) { return c.AgentResumePlan(request) })
 }
 
 // Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run. The event is null once the stream ended (every event taken, or closed).
-func (c *Client) AgentStreamAdvance(request AgentStreamAdvanceRequest) (AgentStreamAdvanceResponse, error) {
+func (c Client) AgentStreamAdvance(request AgentStreamAdvanceRequest) (AgentStreamAdvanceResponse, error) {
 	return callOp[AgentStreamAdvanceResponse](c, "agent.stream.advance", request)
 }
 
 // AgentStreamAdvanceAsync is the async form of AgentStreamAdvance.
-func (c *Client) AgentStreamAdvanceAsync(request AgentStreamAdvanceRequest) *Future[AgentStreamAdvanceResponse] {
+func (c Client) AgentStreamAdvanceAsync(request AgentStreamAdvanceRequest) *Future[AgentStreamAdvanceResponse] {
 	return spawn(func() (AgentStreamAdvanceResponse, error) { return c.AgentStreamAdvance(request) })
 }
 
 // Stop a stream early: discard the buffered events and the outstanding demand, and cancel its run. Idempotent.
-func (c *Client) AgentStreamClose(request AgentStreamCloseRequest) (AgentStreamCloseResponse, error) {
+func (c Client) AgentStreamClose(request AgentStreamCloseRequest) (AgentStreamCloseResponse, error) {
 	return callOp[AgentStreamCloseResponse](c, "agent.stream.close", request)
 }
 
 // AgentStreamCloseAsync is the async form of AgentStreamClose.
-func (c *Client) AgentStreamCloseAsync(request AgentStreamCloseRequest) *Future[AgentStreamCloseResponse] {
+func (c Client) AgentStreamCloseAsync(request AgentStreamCloseRequest) *Future[AgentStreamCloseResponse] {
 	return spawn(func() (AgentStreamCloseResponse, error) { return c.AgentStreamClose(request) })
 }
 
 // A host consumer's Reactive Streams request(n): add n to the stream's outstanding demand. Rust keeps the demand (saturating at 9223372036854775807) and discards it when the stream is closed; n that is not a positive integer fails with code invalid_argument and the message 'request must be positive' (as stream.demand.validate). agent.stream.advance with demanded true takes one unit.
-func (c *Client) AgentStreamDemand(request AgentStreamDemandRequest) (AgentStreamDemandResponse, error) {
+func (c Client) AgentStreamDemand(request AgentStreamDemandRequest) (AgentStreamDemandResponse, error) {
 	return callOp[AgentStreamDemandResponse](c, "agent.stream.demand", request)
 }
 
 // AgentStreamDemandAsync is the async form of AgentStreamDemand.
-func (c *Client) AgentStreamDemandAsync(request AgentStreamDemandRequest) *Future[AgentStreamDemandResponse] {
+func (c Client) AgentStreamDemandAsync(request AgentStreamDemandRequest) *Future[AgentStreamDemandResponse] {
 	return spawn(func() (AgentStreamDemandResponse, error) { return c.AgentStreamDemand(request) })
 }
 
 // The current event of a stream: the one the last agent.stream.advance took. Fails when there is none.
-func (c *Client) AgentStreamEvent(request AgentStreamEventRequest) (AgentStreamEventResponse, error) {
+func (c Client) AgentStreamEvent(request AgentStreamEventRequest) (AgentStreamEventResponse, error) {
 	return callOp[AgentStreamEventResponse](c, "agent.stream.event", request)
 }
 
 // AgentStreamEventAsync is the async form of AgentStreamEvent.
-func (c *Client) AgentStreamEventAsync(request AgentStreamEventRequest) *Future[AgentStreamEventResponse] {
+func (c Client) AgentStreamEventAsync(request AgentStreamEventRequest) *Future[AgentStreamEventResponse] {
 	return spawn(func() (AgentStreamEventResponse, error) { return c.AgentStreamEvent(request) })
 }
 
 // Open a Rust-owned bounded agent stream (capacity 64 events). Pass the handle as stream_handle of an agent run request; release it with handle.close.
-func (c *Client) AgentStreamOpen(request AgentStreamOpenRequest) (AgentStreamOpenResponse, error) {
+func (c Client) AgentStreamOpen(request AgentStreamOpenRequest) (AgentStreamOpenResponse, error) {
 	return callOp[AgentStreamOpenResponse](c, "agent.stream.open", request)
 }
 
 // AgentStreamOpenAsync is the async form of AgentStreamOpen.
-func (c *Client) AgentStreamOpenAsync(request AgentStreamOpenRequest) *Future[AgentStreamOpenResponse] {
+func (c Client) AgentStreamOpenAsync(request AgentStreamOpenRequest) *Future[AgentStreamOpenResponse] {
 	return spawn(func() (AgentStreamOpenResponse, error) { return c.AgentStreamOpen(request) })
 }
 
 // The outcome of a stream's run: null while the stream runs; once it ended (or was closed), waits for the run and returns its result, or fails with the run's failure. An early stop's cancellation (close without a failure) is null.
-func (c *Client) AgentStreamResult(request AgentStreamResultRequest) (AgentStreamResultResponse, error) {
+func (c Client) AgentStreamResult(request AgentStreamResultRequest) (AgentStreamResultResponse, error) {
 	return callOp[AgentStreamResultResponse](c, "agent.stream.result", request)
 }
 
 // AgentStreamResultAsync is the async form of AgentStreamResult.
-func (c *Client) AgentStreamResultAsync(request AgentStreamResultRequest) *Future[AgentStreamResultResponse] {
+func (c Client) AgentStreamResultAsync(request AgentStreamResultRequest) *Future[AgentStreamResultResponse] {
 	return spawn(func() (AgentStreamResultResponse, error) { return c.AgentStreamResult(request) })
 }
 
 // The host reports whether a host subagent has an execute handler and whether it has an agent instance; Rust decides: one with neither fails with code invalid_argument and the message 'a subagent needs an execute handler or an agent instance', the same in every SDK.
-func (c *Client) AgentSubagentRequireExecutor(request AgentSubagentRequireExecutorRequest) (AgentSubagentRequireExecutorResponse, error) {
+func (c Client) AgentSubagentRequireExecutor(request AgentSubagentRequireExecutorRequest) (AgentSubagentRequireExecutorResponse, error) {
 	return callOp[AgentSubagentRequireExecutorResponse](c, "agent.subagent.require_executor", request)
 }
 
 // AgentSubagentRequireExecutorAsync is the async form of AgentSubagentRequireExecutor.
-func (c *Client) AgentSubagentRequireExecutorAsync(request AgentSubagentRequireExecutorRequest) *Future[AgentSubagentRequireExecutorResponse] {
+func (c Client) AgentSubagentRequireExecutorAsync(request AgentSubagentRequireExecutorRequest) *Future[AgentSubagentRequireExecutorResponse] {
 	return spawn(func() (AgentSubagentRequireExecutorResponse, error) { return c.AgentSubagentRequireExecutor(request) })
 }
 
 // AgentsMdAppend runs `agents_md.append`.
-func (c *Client) AgentsMdAppend(request AgentsMdAppendRequest) (AgentsMdAppendResponse, error) {
+func (c Client) AgentsMdAppend(request AgentsMdAppendRequest) (AgentsMdAppendResponse, error) {
 	return callOp[AgentsMdAppendResponse](c, "agents_md.append", request)
 }
 
 // AgentsMdAppendAsync is the async form of AgentsMdAppend.
-func (c *Client) AgentsMdAppendAsync(request AgentsMdAppendRequest) *Future[AgentsMdAppendResponse] {
+func (c Client) AgentsMdAppendAsync(request AgentsMdAppendRequest) *Future[AgentsMdAppendResponse] {
 	return spawn(func() (AgentsMdAppendResponse, error) { return c.AgentsMdAppend(request) })
 }
 
 // AgentsMdAppendPitfall runs `agents_md.append_pitfall`.
-func (c *Client) AgentsMdAppendPitfall(request AgentsMdAppendPitfallRequest) (AgentsMdAppendPitfallResponse, error) {
+func (c Client) AgentsMdAppendPitfall(request AgentsMdAppendPitfallRequest) (AgentsMdAppendPitfallResponse, error) {
 	return callOp[AgentsMdAppendPitfallResponse](c, "agents_md.append_pitfall", request)
 }
 
 // AgentsMdAppendPitfallAsync is the async form of AgentsMdAppendPitfall.
-func (c *Client) AgentsMdAppendPitfallAsync(request AgentsMdAppendPitfallRequest) *Future[AgentsMdAppendPitfallResponse] {
+func (c Client) AgentsMdAppendPitfallAsync(request AgentsMdAppendPitfallRequest) *Future[AgentsMdAppendPitfallResponse] {
 	return spawn(func() (AgentsMdAppendPitfallResponse, error) { return c.AgentsMdAppendPitfall(request) })
 }
 
 // AgentsMdCreate runs `agents_md.create`.
-func (c *Client) AgentsMdCreate(request AgentsMdCreateRequest) (AgentsMdCreateResponse, error) {
+func (c Client) AgentsMdCreate(request AgentsMdCreateRequest) (AgentsMdCreateResponse, error) {
 	return callOp[AgentsMdCreateResponse](c, "agents_md.create", request)
 }
 
 // AgentsMdCreateAsync is the async form of AgentsMdCreate.
-func (c *Client) AgentsMdCreateAsync(request AgentsMdCreateRequest) *Future[AgentsMdCreateResponse] {
+func (c Client) AgentsMdCreateAsync(request AgentsMdCreateRequest) *Future[AgentsMdCreateResponse] {
 	return spawn(func() (AgentsMdCreateResponse, error) { return c.AgentsMdCreate(request) })
 }
 
 // AgentsMdLoad runs `agents_md.load`.
-func (c *Client) AgentsMdLoad(request AgentsMdLoadRequest) (AgentsMdLoadResponse, error) {
+func (c Client) AgentsMdLoad(request AgentsMdLoadRequest) (AgentsMdLoadResponse, error) {
 	return callOp[AgentsMdLoadResponse](c, "agents_md.load", request)
 }
 
 // AgentsMdLoadAsync is the async form of AgentsMdLoad.
-func (c *Client) AgentsMdLoadAsync(request AgentsMdLoadRequest) *Future[AgentsMdLoadResponse] {
+func (c Client) AgentsMdLoadAsync(request AgentsMdLoadRequest) *Future[AgentsMdLoadResponse] {
 	return spawn(func() (AgentsMdLoadResponse, error) { return c.AgentsMdLoad(request) })
 }
 
 // AguiEventSse runs `agui.event.sse`.
-func (c *Client) AguiEventSse(request AguiEventSseRequest) (AguiEventSseResponse, error) {
+func (c Client) AguiEventSse(request AguiEventSseRequest) (AguiEventSseResponse, error) {
 	return callOp[AguiEventSseResponse](c, "agui.event.sse", request)
 }
 
 // AguiEventSseAsync is the async form of AguiEventSse.
-func (c *Client) AguiEventSseAsync(request AguiEventSseRequest) *Future[AguiEventSseResponse] {
+func (c Client) AguiEventSseAsync(request AguiEventSseRequest) *Future[AguiEventSseResponse] {
 	return spawn(func() (AguiEventSseResponse, error) { return c.AguiEventSse(request) })
 }
 
 // AguiEventValidate runs `agui.event.validate`.
-func (c *Client) AguiEventValidate(request AguiEventValidateRequest) (AguiEventValidateResponse, error) {
+func (c Client) AguiEventValidate(request AguiEventValidateRequest) (AguiEventValidateResponse, error) {
 	return callOp[AguiEventValidateResponse](c, "agui.event.validate", request)
 }
 
 // AguiEventValidateAsync is the async form of AguiEventValidate.
-func (c *Client) AguiEventValidateAsync(request AguiEventValidateRequest) *Future[AguiEventValidateResponse] {
+func (c Client) AguiEventValidateAsync(request AguiEventValidateRequest) *Future[AguiEventValidateResponse] {
 	return spawn(func() (AguiEventValidateResponse, error) { return c.AguiEventValidate(request) })
 }
 
 // AguiStreamClose runs `agui.stream.close`.
-func (c *Client) AguiStreamClose(request AguiStreamCloseRequest) (AguiStreamCloseResponse, error) {
+func (c Client) AguiStreamClose(request AguiStreamCloseRequest) (AguiStreamCloseResponse, error) {
 	return callOp[AguiStreamCloseResponse](c, "agui.stream.close", request)
 }
 
 // AguiStreamCloseAsync is the async form of AguiStreamClose.
-func (c *Client) AguiStreamCloseAsync(request AguiStreamCloseRequest) *Future[AguiStreamCloseResponse] {
+func (c Client) AguiStreamCloseAsync(request AguiStreamCloseRequest) *Future[AguiStreamCloseResponse] {
 	return spawn(func() (AguiStreamCloseResponse, error) { return c.AguiStreamClose(request) })
 }
 
 // AguiStreamCreate runs `agui.stream.create`.
-func (c *Client) AguiStreamCreate(request AguiStreamCreateRequest) (AguiStreamCreateResponse, error) {
+func (c Client) AguiStreamCreate(request AguiStreamCreateRequest) (AguiStreamCreateResponse, error) {
 	return callOp[AguiStreamCreateResponse](c, "agui.stream.create", request)
 }
 
 // AguiStreamCreateAsync is the async form of AguiStreamCreate.
-func (c *Client) AguiStreamCreateAsync(request AguiStreamCreateRequest) *Future[AguiStreamCreateResponse] {
+func (c Client) AguiStreamCreateAsync(request AguiStreamCreateRequest) *Future[AguiStreamCreateResponse] {
 	return spawn(func() (AguiStreamCreateResponse, error) { return c.AguiStreamCreate(request) })
 }
 
 // AguiStreamEmit runs `agui.stream.emit`.
-func (c *Client) AguiStreamEmit(request AguiStreamEmitRequest) (AguiStreamEmitResponse, error) {
+func (c Client) AguiStreamEmit(request AguiStreamEmitRequest) (AguiStreamEmitResponse, error) {
 	return callOp[AguiStreamEmitResponse](c, "agui.stream.emit", request)
 }
 
 // AguiStreamEmitAsync is the async form of AguiStreamEmit.
-func (c *Client) AguiStreamEmitAsync(request AguiStreamEmitRequest) *Future[AguiStreamEmitResponse] {
+func (c Client) AguiStreamEmitAsync(request AguiStreamEmitRequest) *Future[AguiStreamEmitResponse] {
 	return spawn(func() (AguiStreamEmitResponse, error) { return c.AguiStreamEmit(request) })
 }
 
 // AguiStreamReceive runs `agui.stream.receive`.
-func (c *Client) AguiStreamReceive(request AguiStreamReceiveRequest) (AguiStreamReceiveResponse, error) {
+func (c Client) AguiStreamReceive(request AguiStreamReceiveRequest) (AguiStreamReceiveResponse, error) {
 	return callOp[AguiStreamReceiveResponse](c, "agui.stream.receive", request)
 }
 
 // AguiStreamReceiveAsync is the async form of AguiStreamReceive.
-func (c *Client) AguiStreamReceiveAsync(request AguiStreamReceiveRequest) *Future[AguiStreamReceiveResponse] {
+func (c Client) AguiStreamReceiveAsync(request AguiStreamReceiveRequest) *Future[AguiStreamReceiveResponse] {
 	return spawn(func() (AguiStreamReceiveResponse, error) { return c.AguiStreamReceive(request) })
 }
 
 // ApprovalActionsIndex runs `approval.actions.index`.
-func (c *Client) ApprovalActionsIndex(request ApprovalActionsIndexRequest) (ApprovalActionsIndexResponse, error) {
+func (c Client) ApprovalActionsIndex(request ApprovalActionsIndexRequest) (ApprovalActionsIndexResponse, error) {
 	return callOp[ApprovalActionsIndexResponse](c, "approval.actions.index", request)
 }
 
 // ApprovalActionsIndexAsync is the async form of ApprovalActionsIndex.
-func (c *Client) ApprovalActionsIndexAsync(request ApprovalActionsIndexRequest) *Future[ApprovalActionsIndexResponse] {
+func (c Client) ApprovalActionsIndexAsync(request ApprovalActionsIndexRequest) *Future[ApprovalActionsIndexResponse] {
 	return spawn(func() (ApprovalActionsIndexResponse, error) { return c.ApprovalActionsIndex(request) })
 }
 
 // ApprovalActionsValidate runs `approval.actions.validate`.
-func (c *Client) ApprovalActionsValidate(request ApprovalActionsValidateRequest) (ApprovalActionsValidateResponse, error) {
+func (c Client) ApprovalActionsValidate(request ApprovalActionsValidateRequest) (ApprovalActionsValidateResponse, error) {
 	return callOp[ApprovalActionsValidateResponse](c, "approval.actions.validate", request)
 }
 
 // ApprovalActionsValidateAsync is the async form of ApprovalActionsValidate.
-func (c *Client) ApprovalActionsValidateAsync(request ApprovalActionsValidateRequest) *Future[ApprovalActionsValidateResponse] {
+func (c Client) ApprovalActionsValidateAsync(request ApprovalActionsValidateRequest) *Future[ApprovalActionsValidateResponse] {
 	return spawn(func() (ApprovalActionsValidateResponse, error) { return c.ApprovalActionsValidate(request) })
 }
 
 // ApprovalResumeBegin runs `approval.resume.begin`.
-func (c *Client) ApprovalResumeBegin(request ApprovalResumeBeginRequest) (ApprovalResumeBeginResponse, error) {
+func (c Client) ApprovalResumeBegin(request ApprovalResumeBeginRequest) (ApprovalResumeBeginResponse, error) {
 	return callOp[ApprovalResumeBeginResponse](c, "approval.resume.begin", request)
 }
 
 // ApprovalResumeBeginAsync is the async form of ApprovalResumeBegin.
-func (c *Client) ApprovalResumeBeginAsync(request ApprovalResumeBeginRequest) *Future[ApprovalResumeBeginResponse] {
+func (c Client) ApprovalResumeBeginAsync(request ApprovalResumeBeginRequest) *Future[ApprovalResumeBeginResponse] {
 	return spawn(func() (ApprovalResumeBeginResponse, error) { return c.ApprovalResumeBegin(request) })
 }
 
 // ApprovalResumeFinish runs `approval.resume.finish`.
-func (c *Client) ApprovalResumeFinish(request ApprovalResumeFinishRequest) (ApprovalResumeFinishResponse, error) {
+func (c Client) ApprovalResumeFinish(request ApprovalResumeFinishRequest) (ApprovalResumeFinishResponse, error) {
 	return callOp[ApprovalResumeFinishResponse](c, "approval.resume.finish", request)
 }
 
 // ApprovalResumeFinishAsync is the async form of ApprovalResumeFinish.
-func (c *Client) ApprovalResumeFinishAsync(request ApprovalResumeFinishRequest) *Future[ApprovalResumeFinishResponse] {
+func (c Client) ApprovalResumeFinishAsync(request ApprovalResumeFinishRequest) *Future[ApprovalResumeFinishResponse] {
 	return spawn(func() (ApprovalResumeFinishResponse, error) { return c.ApprovalResumeFinish(request) })
 }
 
 // ApprovalResumeHistory runs `approval.resume.history`.
-func (c *Client) ApprovalResumeHistory(request ApprovalResumeHistoryRequest) (ApprovalResumeHistoryResponse, error) {
+func (c Client) ApprovalResumeHistory(request ApprovalResumeHistoryRequest) (ApprovalResumeHistoryResponse, error) {
 	return callOp[ApprovalResumeHistoryResponse](c, "approval.resume.history", request)
 }
 
 // ApprovalResumeHistoryAsync is the async form of ApprovalResumeHistory.
-func (c *Client) ApprovalResumeHistoryAsync(request ApprovalResumeHistoryRequest) *Future[ApprovalResumeHistoryResponse] {
+func (c Client) ApprovalResumeHistoryAsync(request ApprovalResumeHistoryRequest) *Future[ApprovalResumeHistoryResponse] {
 	return spawn(func() (ApprovalResumeHistoryResponse, error) { return c.ApprovalResumeHistory(request) })
 }
 
 // ApprovalResumeInspect runs `approval.resume.inspect`.
-func (c *Client) ApprovalResumeInspect(request ApprovalResumeInspectRequest) (ApprovalResumeInspectResponse, error) {
+func (c Client) ApprovalResumeInspect(request ApprovalResumeInspectRequest) (ApprovalResumeInspectResponse, error) {
 	return callOp[ApprovalResumeInspectResponse](c, "approval.resume.inspect", request)
 }
 
 // ApprovalResumeInspectAsync is the async form of ApprovalResumeInspect.
-func (c *Client) ApprovalResumeInspectAsync(request ApprovalResumeInspectRequest) *Future[ApprovalResumeInspectResponse] {
+func (c Client) ApprovalResumeInspectAsync(request ApprovalResumeInspectRequest) *Future[ApprovalResumeInspectResponse] {
 	return spawn(func() (ApprovalResumeInspectResponse, error) { return c.ApprovalResumeInspect(request) })
 }
 
 // ApprovalResumePersistReapproval runs `approval.resume.persist_reapproval`.
-func (c *Client) ApprovalResumePersistReapproval(request ApprovalResumePersistReapprovalRequest) (ApprovalResumePersistReapprovalResponse, error) {
+func (c Client) ApprovalResumePersistReapproval(request ApprovalResumePersistReapprovalRequest) (ApprovalResumePersistReapprovalResponse, error) {
 	return callOp[ApprovalResumePersistReapprovalResponse](c, "approval.resume.persist_reapproval", request)
 }
 
 // ApprovalResumePersistReapprovalAsync is the async form of ApprovalResumePersistReapproval.
-func (c *Client) ApprovalResumePersistReapprovalAsync(request ApprovalResumePersistReapprovalRequest) *Future[ApprovalResumePersistReapprovalResponse] {
+func (c Client) ApprovalResumePersistReapprovalAsync(request ApprovalResumePersistReapprovalRequest) *Future[ApprovalResumePersistReapprovalResponse] {
 	return spawn(func() (ApprovalResumePersistReapprovalResponse, error) {
 		return c.ApprovalResumePersistReapproval(request)
 	})
 }
 
 // ApprovalResumeSaveProgress runs `approval.resume.save_progress`.
-func (c *Client) ApprovalResumeSaveProgress(request ApprovalResumeSaveProgressRequest) (ApprovalResumeSaveProgressResponse, error) {
+func (c Client) ApprovalResumeSaveProgress(request ApprovalResumeSaveProgressRequest) (ApprovalResumeSaveProgressResponse, error) {
 	return callOp[ApprovalResumeSaveProgressResponse](c, "approval.resume.save_progress", request)
 }
 
 // ApprovalResumeSaveProgressAsync is the async form of ApprovalResumeSaveProgress.
-func (c *Client) ApprovalResumeSaveProgressAsync(request ApprovalResumeSaveProgressRequest) *Future[ApprovalResumeSaveProgressResponse] {
+func (c Client) ApprovalResumeSaveProgressAsync(request ApprovalResumeSaveProgressRequest) *Future[ApprovalResumeSaveProgressResponse] {
 	return spawn(func() (ApprovalResumeSaveProgressResponse, error) { return c.ApprovalResumeSaveProgress(request) })
 }
 
 // ApprovalResumeSessionBegin runs `approval.resume.session.begin`.
-func (c *Client) ApprovalResumeSessionBegin(request ApprovalResumeSessionBeginRequest) (ApprovalResumeSessionBeginResponse, error) {
+func (c Client) ApprovalResumeSessionBegin(request ApprovalResumeSessionBeginRequest) (ApprovalResumeSessionBeginResponse, error) {
 	return callOp[ApprovalResumeSessionBeginResponse](c, "approval.resume.session.begin", request)
 }
 
 // ApprovalResumeSessionBeginAsync is the async form of ApprovalResumeSessionBegin.
-func (c *Client) ApprovalResumeSessionBeginAsync(request ApprovalResumeSessionBeginRequest) *Future[ApprovalResumeSessionBeginResponse] {
+func (c Client) ApprovalResumeSessionBeginAsync(request ApprovalResumeSessionBeginRequest) *Future[ApprovalResumeSessionBeginResponse] {
 	return spawn(func() (ApprovalResumeSessionBeginResponse, error) { return c.ApprovalResumeSessionBegin(request) })
 }
 
 // ApprovalResumeSessionFinish runs `approval.resume.session.finish`.
-func (c *Client) ApprovalResumeSessionFinish(request ApprovalResumeSessionFinishRequest) (ApprovalResumeSessionFinishResponse, error) {
+func (c Client) ApprovalResumeSessionFinish(request ApprovalResumeSessionFinishRequest) (ApprovalResumeSessionFinishResponse, error) {
 	return callOp[ApprovalResumeSessionFinishResponse](c, "approval.resume.session.finish", request)
 }
 
 // ApprovalResumeSessionFinishAsync is the async form of ApprovalResumeSessionFinish.
-func (c *Client) ApprovalResumeSessionFinishAsync(request ApprovalResumeSessionFinishRequest) *Future[ApprovalResumeSessionFinishResponse] {
+func (c Client) ApprovalResumeSessionFinishAsync(request ApprovalResumeSessionFinishRequest) *Future[ApprovalResumeSessionFinishResponse] {
 	return spawn(func() (ApprovalResumeSessionFinishResponse, error) { return c.ApprovalResumeSessionFinish(request) })
 }
 
 // approval.resume.inspect for the session's claimed snapshot.
-func (c *Client) ApprovalResumeSessionInspect(request ApprovalResumeSessionInspectRequest) (ApprovalResumeSessionInspectResponse, error) {
+func (c Client) ApprovalResumeSessionInspect(request ApprovalResumeSessionInspectRequest) (ApprovalResumeSessionInspectResponse, error) {
 	return callOp[ApprovalResumeSessionInspectResponse](c, "approval.resume.session.inspect", request)
 }
 
 // ApprovalResumeSessionInspectAsync is the async form of ApprovalResumeSessionInspect.
-func (c *Client) ApprovalResumeSessionInspectAsync(request ApprovalResumeSessionInspectRequest) *Future[ApprovalResumeSessionInspectResponse] {
+func (c Client) ApprovalResumeSessionInspectAsync(request ApprovalResumeSessionInspectRequest) *Future[ApprovalResumeSessionInspectResponse] {
 	return spawn(func() (ApprovalResumeSessionInspectResponse, error) { return c.ApprovalResumeSessionInspect(request) })
 }
 
 // ApprovalResumeSessionSaveProgress runs `approval.resume.session.save_progress`.
-func (c *Client) ApprovalResumeSessionSaveProgress(request ApprovalResumeSessionSaveProgressRequest) (ApprovalResumeSessionSaveProgressResponse, error) {
+func (c Client) ApprovalResumeSessionSaveProgress(request ApprovalResumeSessionSaveProgressRequest) (ApprovalResumeSessionSaveProgressResponse, error) {
 	return callOp[ApprovalResumeSessionSaveProgressResponse](c, "approval.resume.session.save_progress", request)
 }
 
 // ApprovalResumeSessionSaveProgressAsync is the async form of ApprovalResumeSessionSaveProgress.
-func (c *Client) ApprovalResumeSessionSaveProgressAsync(request ApprovalResumeSessionSaveProgressRequest) *Future[ApprovalResumeSessionSaveProgressResponse] {
+func (c Client) ApprovalResumeSessionSaveProgressAsync(request ApprovalResumeSessionSaveProgressRequest) *Future[ApprovalResumeSessionSaveProgressResponse] {
 	return spawn(func() (ApprovalResumeSessionSaveProgressResponse, error) {
 		return c.ApprovalResumeSessionSaveProgress(request)
 	})
 }
 
 // approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished.
-func (c *Client) ApprovalResumeSessionSettle(request ApprovalResumeSessionSettleRequest) (ApprovalResumeSessionSettleResponse, error) {
+func (c Client) ApprovalResumeSessionSettle(request ApprovalResumeSessionSettleRequest) (ApprovalResumeSessionSettleResponse, error) {
 	return callOp[ApprovalResumeSessionSettleResponse](c, "approval.resume.session.settle", request)
 }
 
 // ApprovalResumeSessionSettleAsync is the async form of ApprovalResumeSessionSettle.
-func (c *Client) ApprovalResumeSessionSettleAsync(request ApprovalResumeSessionSettleRequest) *Future[ApprovalResumeSessionSettleResponse] {
+func (c Client) ApprovalResumeSessionSettleAsync(request ApprovalResumeSessionSettleRequest) *Future[ApprovalResumeSessionSettleResponse] {
 	return spawn(func() (ApprovalResumeSessionSettleResponse, error) { return c.ApprovalResumeSessionSettle(request) })
 }
 
 // ApprovalResumeSessionState runs `approval.resume.session.state`.
-func (c *Client) ApprovalResumeSessionState(request ApprovalResumeSessionStateRequest) (ApprovalResumeSessionStateResponse, error) {
+func (c Client) ApprovalResumeSessionState(request ApprovalResumeSessionStateRequest) (ApprovalResumeSessionStateResponse, error) {
 	return callOp[ApprovalResumeSessionStateResponse](c, "approval.resume.session.state", request)
 }
 
 // ApprovalResumeSessionStateAsync is the async form of ApprovalResumeSessionState.
-func (c *Client) ApprovalResumeSessionStateAsync(request ApprovalResumeSessionStateRequest) *Future[ApprovalResumeSessionStateResponse] {
+func (c Client) ApprovalResumeSessionStateAsync(request ApprovalResumeSessionStateRequest) *Future[ApprovalResumeSessionStateResponse] {
 	return spawn(func() (ApprovalResumeSessionStateResponse, error) { return c.ApprovalResumeSessionState(request) })
 }
 
 // ApprovalResumeSettle runs `approval.resume.settle`.
-func (c *Client) ApprovalResumeSettle(request ApprovalResumeSettleRequest) (ApprovalResumeSettleResponse, error) {
+func (c Client) ApprovalResumeSettle(request ApprovalResumeSettleRequest) (ApprovalResumeSettleResponse, error) {
 	return callOp[ApprovalResumeSettleResponse](c, "approval.resume.settle", request)
 }
 
 // ApprovalResumeSettleAsync is the async form of ApprovalResumeSettle.
-func (c *Client) ApprovalResumeSettleAsync(request ApprovalResumeSettleRequest) *Future[ApprovalResumeSettleResponse] {
+func (c Client) ApprovalResumeSettleAsync(request ApprovalResumeSettleRequest) *Future[ApprovalResumeSettleResponse] {
 	return spawn(func() (ApprovalResumeSettleResponse, error) { return c.ApprovalResumeSettle(request) })
 }
 
 // AsyncFleetCancel runs `async_fleet.cancel`.
-func (c *Client) AsyncFleetCancel(request AsyncFleetCancelRequest) (AsyncFleetCancelResponse, error) {
+func (c Client) AsyncFleetCancel(request AsyncFleetCancelRequest) (AsyncFleetCancelResponse, error) {
 	return callOp[AsyncFleetCancelResponse](c, "async_fleet.cancel", request)
 }
 
 // AsyncFleetCancelAsync is the async form of AsyncFleetCancel.
-func (c *Client) AsyncFleetCancelAsync(request AsyncFleetCancelRequest) *Future[AsyncFleetCancelResponse] {
+func (c Client) AsyncFleetCancelAsync(request AsyncFleetCancelRequest) *Future[AsyncFleetCancelResponse] {
 	return spawn(func() (AsyncFleetCancelResponse, error) { return c.AsyncFleetCancel(request) })
 }
 
 // Close the fleet: cancel every running job, wait until every job handler has returned (a handler that closes its own fleet is not waited for), then release the host callback (the host receives the __ish_fleet_closed notice once) and the job store; the job records survive in the store as cancelled. A close that arrives while another close of the same fleet is still running waits for it and answers the same (closed true, the same cancelled). Idempotent: a fleet whose close has finished or that is unknown answers closed false (cancelled 0), never an error.
-func (c *Client) AsyncFleetClose(request AsyncFleetCloseRequest) (AsyncFleetCloseResponse, error) {
+func (c Client) AsyncFleetClose(request AsyncFleetCloseRequest) (AsyncFleetCloseResponse, error) {
 	return callOp[AsyncFleetCloseResponse](c, "async_fleet.close", request)
 }
 
 // AsyncFleetCloseAsync is the async form of AsyncFleetClose.
-func (c *Client) AsyncFleetCloseAsync(request AsyncFleetCloseRequest) *Future[AsyncFleetCloseResponse] {
+func (c Client) AsyncFleetCloseAsync(request AsyncFleetCloseRequest) *Future[AsyncFleetCloseResponse] {
 	return spawn(func() (AsyncFleetCloseResponse, error) { return c.AsyncFleetClose(request) })
 }
 
 // AsyncFleetDrain runs `async_fleet.drain`.
-func (c *Client) AsyncFleetDrain(request AsyncFleetDrainRequest) (AsyncFleetDrainResponse, error) {
+func (c Client) AsyncFleetDrain(request AsyncFleetDrainRequest) (AsyncFleetDrainResponse, error) {
 	return callOp[AsyncFleetDrainResponse](c, "async_fleet.drain", request)
 }
 
 // AsyncFleetDrainAsync is the async form of AsyncFleetDrain.
-func (c *Client) AsyncFleetDrainAsync(request AsyncFleetDrainRequest) *Future[AsyncFleetDrainResponse] {
+func (c Client) AsyncFleetDrainAsync(request AsyncFleetDrainRequest) *Future[AsyncFleetDrainResponse] {
 	return spawn(func() (AsyncFleetDrainResponse, error) { return c.AsyncFleetDrain(request) })
 }
 
 // AsyncFleetGet runs `async_fleet.get`.
-func (c *Client) AsyncFleetGet(request AsyncFleetGetRequest) (AsyncFleetGetResponse, error) {
+func (c Client) AsyncFleetGet(request AsyncFleetGetRequest) (AsyncFleetGetResponse, error) {
 	return callOp[AsyncFleetGetResponse](c, "async_fleet.get", request)
 }
 
 // AsyncFleetGetAsync is the async form of AsyncFleetGet.
-func (c *Client) AsyncFleetGetAsync(request AsyncFleetGetRequest) *Future[AsyncFleetGetResponse] {
+func (c Client) AsyncFleetGetAsync(request AsyncFleetGetRequest) *Future[AsyncFleetGetResponse] {
 	return spawn(func() (AsyncFleetGetResponse, error) { return c.AsyncFleetGet(request) })
 }
 
 // AsyncFleetLaunch runs `async_fleet.launch`.
-func (c *Client) AsyncFleetLaunch(request AsyncFleetLaunchRequest) (AsyncFleetLaunchResponse, error) {
+func (c Client) AsyncFleetLaunch(request AsyncFleetLaunchRequest) (AsyncFleetLaunchResponse, error) {
 	return callOp[AsyncFleetLaunchResponse](c, "async_fleet.launch", request)
 }
 
 // AsyncFleetLaunchAsync is the async form of AsyncFleetLaunch.
-func (c *Client) AsyncFleetLaunchAsync(request AsyncFleetLaunchRequest) *Future[AsyncFleetLaunchResponse] {
+func (c Client) AsyncFleetLaunchAsync(request AsyncFleetLaunchRequest) *Future[AsyncFleetLaunchResponse] {
 	return spawn(func() (AsyncFleetLaunchResponse, error) { return c.AsyncFleetLaunch(request) })
 }
 
 // AsyncFleetList runs `async_fleet.list`.
-func (c *Client) AsyncFleetList(request AsyncFleetListRequest) (AsyncFleetListResponse, error) {
+func (c Client) AsyncFleetList(request AsyncFleetListRequest) (AsyncFleetListResponse, error) {
 	return callOp[AsyncFleetListResponse](c, "async_fleet.list", request)
 }
 
 // AsyncFleetListAsync is the async form of AsyncFleetList.
-func (c *Client) AsyncFleetListAsync(request AsyncFleetListRequest) *Future[AsyncFleetListResponse] {
+func (c Client) AsyncFleetListAsync(request AsyncFleetListRequest) *Future[AsyncFleetListResponse] {
 	return spawn(func() (AsyncFleetListResponse, error) { return c.AsyncFleetList(request) })
 }
 
 // AsyncFleetRegisterSubagent runs `async_fleet.register_subagent`.
-func (c *Client) AsyncFleetRegisterSubagent(request AsyncFleetRegisterSubagentRequest) (AsyncFleetRegisterSubagentResponse, error) {
+func (c Client) AsyncFleetRegisterSubagent(request AsyncFleetRegisterSubagentRequest) (AsyncFleetRegisterSubagentResponse, error) {
 	return callOp[AsyncFleetRegisterSubagentResponse](c, "async_fleet.register_subagent", request)
 }
 
 // AsyncFleetRegisterSubagentAsync is the async form of AsyncFleetRegisterSubagent.
-func (c *Client) AsyncFleetRegisterSubagentAsync(request AsyncFleetRegisterSubagentRequest) *Future[AsyncFleetRegisterSubagentResponse] {
+func (c Client) AsyncFleetRegisterSubagentAsync(request AsyncFleetRegisterSubagentRequest) *Future[AsyncFleetRegisterSubagentResponse] {
 	return spawn(func() (AsyncFleetRegisterSubagentResponse, error) { return c.AsyncFleetRegisterSubagent(request) })
 }
 
 // AsyncFleetToolAction runs `async_fleet.tool_action`.
-func (c *Client) AsyncFleetToolAction(request AsyncFleetToolActionRequest) (AsyncFleetToolActionResponse, error) {
+func (c Client) AsyncFleetToolAction(request AsyncFleetToolActionRequest) (AsyncFleetToolActionResponse, error) {
 	return callOp[AsyncFleetToolActionResponse](c, "async_fleet.tool_action", request)
 }
 
 // AsyncFleetToolActionAsync is the async form of AsyncFleetToolAction.
-func (c *Client) AsyncFleetToolActionAsync(request AsyncFleetToolActionRequest) *Future[AsyncFleetToolActionResponse] {
+func (c Client) AsyncFleetToolActionAsync(request AsyncFleetToolActionRequest) *Future[AsyncFleetToolActionResponse] {
 	return spawn(func() (AsyncFleetToolActionResponse, error) { return c.AsyncFleetToolAction(request) })
 }
 
 // AsyncFleetToolDefinitions runs `async_fleet.tool_definitions`.
-func (c *Client) AsyncFleetToolDefinitions(request AsyncFleetToolDefinitionsRequest) (AsyncFleetToolDefinitionsResponse, error) {
+func (c Client) AsyncFleetToolDefinitions(request AsyncFleetToolDefinitionsRequest) (AsyncFleetToolDefinitionsResponse, error) {
 	return callOp[AsyncFleetToolDefinitionsResponse](c, "async_fleet.tool_definitions", request)
 }
 
 // AsyncFleetToolDefinitionsAsync is the async form of AsyncFleetToolDefinitions.
-func (c *Client) AsyncFleetToolDefinitionsAsync(request AsyncFleetToolDefinitionsRequest) *Future[AsyncFleetToolDefinitionsResponse] {
+func (c Client) AsyncFleetToolDefinitionsAsync(request AsyncFleetToolDefinitionsRequest) *Future[AsyncFleetToolDefinitionsResponse] {
 	return spawn(func() (AsyncFleetToolDefinitionsResponse, error) { return c.AsyncFleetToolDefinitions(request) })
 }
 
 // AsyncJobFormat runs `async_job.format`.
-func (c *Client) AsyncJobFormat(request AsyncJobFormatRequest) (AsyncJobFormatResponse, error) {
+func (c Client) AsyncJobFormat(request AsyncJobFormatRequest) (AsyncJobFormatResponse, error) {
 	return callOp[AsyncJobFormatResponse](c, "async_job.format", request)
 }
 
 // AsyncJobFormatAsync is the async form of AsyncJobFormat.
-func (c *Client) AsyncJobFormatAsync(request AsyncJobFormatRequest) *Future[AsyncJobFormatResponse] {
+func (c Client) AsyncJobFormatAsync(request AsyncJobFormatRequest) *Future[AsyncJobFormatResponse] {
 	return spawn(func() (AsyncJobFormatResponse, error) { return c.AsyncJobFormat(request) })
 }
 
 // AsyncJobToolDefinitions runs `async_job.tool_definitions`.
-func (c *Client) AsyncJobToolDefinitions(request AsyncJobToolDefinitionsRequest) (AsyncJobToolDefinitionsResponse, error) {
+func (c Client) AsyncJobToolDefinitions(request AsyncJobToolDefinitionsRequest) (AsyncJobToolDefinitionsResponse, error) {
 	return callOp[AsyncJobToolDefinitionsResponse](c, "async_job.tool_definitions", request)
 }
 
 // AsyncJobToolDefinitionsAsync is the async form of AsyncJobToolDefinitions.
-func (c *Client) AsyncJobToolDefinitionsAsync(request AsyncJobToolDefinitionsRequest) *Future[AsyncJobToolDefinitionsResponse] {
+func (c Client) AsyncJobToolDefinitionsAsync(request AsyncJobToolDefinitionsRequest) *Future[AsyncJobToolDefinitionsResponse] {
 	return spawn(func() (AsyncJobToolDefinitionsResponse, error) { return c.AsyncJobToolDefinitions(request) })
 }
 
 // AsyncJobsCallbackResult runs `async_jobs.callback_result`.
-func (c *Client) AsyncJobsCallbackResult(request AsyncJobsCallbackResultRequest) (AsyncJobsCallbackResultResponse, error) {
+func (c Client) AsyncJobsCallbackResult(request AsyncJobsCallbackResultRequest) (AsyncJobsCallbackResultResponse, error) {
 	return callOp[AsyncJobsCallbackResultResponse](c, "async_jobs.callback_result", request)
 }
 
 // AsyncJobsCallbackResultAsync is the async form of AsyncJobsCallbackResult.
-func (c *Client) AsyncJobsCallbackResultAsync(request AsyncJobsCallbackResultRequest) *Future[AsyncJobsCallbackResultResponse] {
+func (c Client) AsyncJobsCallbackResultAsync(request AsyncJobsCallbackResultRequest) *Future[AsyncJobsCallbackResultResponse] {
 	return spawn(func() (AsyncJobsCallbackResultResponse, error) { return c.AsyncJobsCallbackResult(request) })
 }
 
 // AsyncJobsCancel runs `async_jobs.cancel`.
-func (c *Client) AsyncJobsCancel(request AsyncJobsCancelRequest) (AsyncJobsCancelResponse, error) {
+func (c Client) AsyncJobsCancel(request AsyncJobsCancelRequest) (AsyncJobsCancelResponse, error) {
 	return callOp[AsyncJobsCancelResponse](c, "async_jobs.cancel", request)
 }
 
 // AsyncJobsCancelAsync is the async form of AsyncJobsCancel.
-func (c *Client) AsyncJobsCancelAsync(request AsyncJobsCancelRequest) *Future[AsyncJobsCancelResponse] {
+func (c Client) AsyncJobsCancelAsync(request AsyncJobsCancelRequest) *Future[AsyncJobsCancelResponse] {
 	return spawn(func() (AsyncJobsCancelResponse, error) { return c.AsyncJobsCancel(request) })
 }
 
 // AsyncJobsCancelClaimed runs `async_jobs.cancel_claimed`.
-func (c *Client) AsyncJobsCancelClaimed(request AsyncJobsCancelClaimedRequest) (AsyncJobsCancelClaimedResponse, error) {
+func (c Client) AsyncJobsCancelClaimed(request AsyncJobsCancelClaimedRequest) (AsyncJobsCancelClaimedResponse, error) {
 	return callOp[AsyncJobsCancelClaimedResponse](c, "async_jobs.cancel_claimed", request)
 }
 
 // AsyncJobsCancelClaimedAsync is the async form of AsyncJobsCancelClaimed.
-func (c *Client) AsyncJobsCancelClaimedAsync(request AsyncJobsCancelClaimedRequest) *Future[AsyncJobsCancelClaimedResponse] {
+func (c Client) AsyncJobsCancelClaimedAsync(request AsyncJobsCancelClaimedRequest) *Future[AsyncJobsCancelClaimedResponse] {
 	return spawn(func() (AsyncJobsCancelClaimedResponse, error) { return c.AsyncJobsCancelClaimed(request) })
 }
 
 // AsyncJobsClaim runs `async_jobs.claim`.
-func (c *Client) AsyncJobsClaim(request AsyncJobsClaimRequest) (AsyncJobsClaimResponse, error) {
+func (c Client) AsyncJobsClaim(request AsyncJobsClaimRequest) (AsyncJobsClaimResponse, error) {
 	return callOp[AsyncJobsClaimResponse](c, "async_jobs.claim", request)
 }
 
 // AsyncJobsClaimAsync is the async form of AsyncJobsClaim.
-func (c *Client) AsyncJobsClaimAsync(request AsyncJobsClaimRequest) *Future[AsyncJobsClaimResponse] {
+func (c Client) AsyncJobsClaimAsync(request AsyncJobsClaimRequest) *Future[AsyncJobsClaimResponse] {
 	return spawn(func() (AsyncJobsClaimResponse, error) { return c.AsyncJobsClaim(request) })
 }
 
 // AsyncJobsComplete runs `async_jobs.complete`.
-func (c *Client) AsyncJobsComplete(request AsyncJobsCompleteRequest) (AsyncJobsCompleteResponse, error) {
+func (c Client) AsyncJobsComplete(request AsyncJobsCompleteRequest) (AsyncJobsCompleteResponse, error) {
 	return callOp[AsyncJobsCompleteResponse](c, "async_jobs.complete", request)
 }
 
 // AsyncJobsCompleteAsync is the async form of AsyncJobsComplete.
-func (c *Client) AsyncJobsCompleteAsync(request AsyncJobsCompleteRequest) *Future[AsyncJobsCompleteResponse] {
+func (c Client) AsyncJobsCompleteAsync(request AsyncJobsCompleteRequest) *Future[AsyncJobsCompleteResponse] {
 	return spawn(func() (AsyncJobsCompleteResponse, error) { return c.AsyncJobsComplete(request) })
 }
 
 // AsyncJobsCompleteClaimed runs `async_jobs.complete_claimed`.
-func (c *Client) AsyncJobsCompleteClaimed(request AsyncJobsCompleteClaimedRequest) (AsyncJobsCompleteClaimedResponse, error) {
+func (c Client) AsyncJobsCompleteClaimed(request AsyncJobsCompleteClaimedRequest) (AsyncJobsCompleteClaimedResponse, error) {
 	return callOp[AsyncJobsCompleteClaimedResponse](c, "async_jobs.complete_claimed", request)
 }
 
 // AsyncJobsCompleteClaimedAsync is the async form of AsyncJobsCompleteClaimed.
-func (c *Client) AsyncJobsCompleteClaimedAsync(request AsyncJobsCompleteClaimedRequest) *Future[AsyncJobsCompleteClaimedResponse] {
+func (c Client) AsyncJobsCompleteClaimedAsync(request AsyncJobsCompleteClaimedRequest) *Future[AsyncJobsCompleteClaimedResponse] {
 	return spawn(func() (AsyncJobsCompleteClaimedResponse, error) { return c.AsyncJobsCompleteClaimed(request) })
 }
 
 // AsyncJobsCreate runs `async_jobs.create`.
-func (c *Client) AsyncJobsCreate(request AsyncJobsCreateRequest) (AsyncJobsCreateResponse, error) {
+func (c Client) AsyncJobsCreate(request AsyncJobsCreateRequest) (AsyncJobsCreateResponse, error) {
 	return callOp[AsyncJobsCreateResponse](c, "async_jobs.create", request)
 }
 
 // AsyncJobsCreateAsync is the async form of AsyncJobsCreate.
-func (c *Client) AsyncJobsCreateAsync(request AsyncJobsCreateRequest) *Future[AsyncJobsCreateResponse] {
+func (c Client) AsyncJobsCreateAsync(request AsyncJobsCreateRequest) *Future[AsyncJobsCreateResponse] {
 	return spawn(func() (AsyncJobsCreateResponse, error) { return c.AsyncJobsCreate(request) })
 }
 
 // AsyncJobsFail runs `async_jobs.fail`.
-func (c *Client) AsyncJobsFail(request AsyncJobsFailRequest) (AsyncJobsFailResponse, error) {
+func (c Client) AsyncJobsFail(request AsyncJobsFailRequest) (AsyncJobsFailResponse, error) {
 	return callOp[AsyncJobsFailResponse](c, "async_jobs.fail", request)
 }
 
 // AsyncJobsFailAsync is the async form of AsyncJobsFail.
-func (c *Client) AsyncJobsFailAsync(request AsyncJobsFailRequest) *Future[AsyncJobsFailResponse] {
+func (c Client) AsyncJobsFailAsync(request AsyncJobsFailRequest) *Future[AsyncJobsFailResponse] {
 	return spawn(func() (AsyncJobsFailResponse, error) { return c.AsyncJobsFail(request) })
 }
 
 // AsyncJobsFailClaimed runs `async_jobs.fail_claimed`.
-func (c *Client) AsyncJobsFailClaimed(request AsyncJobsFailClaimedRequest) (AsyncJobsFailClaimedResponse, error) {
+func (c Client) AsyncJobsFailClaimed(request AsyncJobsFailClaimedRequest) (AsyncJobsFailClaimedResponse, error) {
 	return callOp[AsyncJobsFailClaimedResponse](c, "async_jobs.fail_claimed", request)
 }
 
 // AsyncJobsFailClaimedAsync is the async form of AsyncJobsFailClaimed.
-func (c *Client) AsyncJobsFailClaimedAsync(request AsyncJobsFailClaimedRequest) *Future[AsyncJobsFailClaimedResponse] {
+func (c Client) AsyncJobsFailClaimedAsync(request AsyncJobsFailClaimedRequest) *Future[AsyncJobsFailClaimedResponse] {
 	return spawn(func() (AsyncJobsFailClaimedResponse, error) { return c.AsyncJobsFailClaimed(request) })
 }
 
 // AsyncJobsGet runs `async_jobs.get`.
-func (c *Client) AsyncJobsGet(request AsyncJobsGetRequest) (AsyncJobsGetResponse, error) {
+func (c Client) AsyncJobsGet(request AsyncJobsGetRequest) (AsyncJobsGetResponse, error) {
 	return callOp[AsyncJobsGetResponse](c, "async_jobs.get", request)
 }
 
 // AsyncJobsGetAsync is the async form of AsyncJobsGet.
-func (c *Client) AsyncJobsGetAsync(request AsyncJobsGetRequest) *Future[AsyncJobsGetResponse] {
+func (c Client) AsyncJobsGetAsync(request AsyncJobsGetRequest) *Future[AsyncJobsGetResponse] {
 	return spawn(func() (AsyncJobsGetResponse, error) { return c.AsyncJobsGet(request) })
 }
 
 // AsyncJobsLaunch runs `async_jobs.launch`.
-func (c *Client) AsyncJobsLaunch(request AsyncJobsLaunchRequest) (AsyncJobsLaunchResponse, error) {
+func (c Client) AsyncJobsLaunch(request AsyncJobsLaunchRequest) (AsyncJobsLaunchResponse, error) {
 	return callOp[AsyncJobsLaunchResponse](c, "async_jobs.launch", request)
 }
 
 // AsyncJobsLaunchAsync is the async form of AsyncJobsLaunch.
-func (c *Client) AsyncJobsLaunchAsync(request AsyncJobsLaunchRequest) *Future[AsyncJobsLaunchResponse] {
+func (c Client) AsyncJobsLaunchAsync(request AsyncJobsLaunchRequest) *Future[AsyncJobsLaunchResponse] {
 	return spawn(func() (AsyncJobsLaunchResponse, error) { return c.AsyncJobsLaunch(request) })
 }
 
 // AsyncJobsList runs `async_jobs.list`.
-func (c *Client) AsyncJobsList(request AsyncJobsListRequest) (AsyncJobsListResponse, error) {
+func (c Client) AsyncJobsList(request AsyncJobsListRequest) (AsyncJobsListResponse, error) {
 	return callOp[AsyncJobsListResponse](c, "async_jobs.list", request)
 }
 
 // AsyncJobsListAsync is the async form of AsyncJobsList.
-func (c *Client) AsyncJobsListAsync(request AsyncJobsListRequest) *Future[AsyncJobsListResponse] {
+func (c Client) AsyncJobsListAsync(request AsyncJobsListRequest) *Future[AsyncJobsListResponse] {
 	return spawn(func() (AsyncJobsListResponse, error) { return c.AsyncJobsList(request) })
 }
 
 // AsyncJobsReconcile runs `async_jobs.reconcile`.
-func (c *Client) AsyncJobsReconcile(request AsyncJobsReconcileRequest) (AsyncJobsReconcileResponse, error) {
+func (c Client) AsyncJobsReconcile(request AsyncJobsReconcileRequest) (AsyncJobsReconcileResponse, error) {
 	return callOp[AsyncJobsReconcileResponse](c, "async_jobs.reconcile", request)
 }
 
 // AsyncJobsReconcileAsync is the async form of AsyncJobsReconcile.
-func (c *Client) AsyncJobsReconcileAsync(request AsyncJobsReconcileRequest) *Future[AsyncJobsReconcileResponse] {
+func (c Client) AsyncJobsReconcileAsync(request AsyncJobsReconcileRequest) *Future[AsyncJobsReconcileResponse] {
 	return spawn(func() (AsyncJobsReconcileResponse, error) { return c.AsyncJobsReconcile(request) })
 }
 
 // AsyncJobsRelease runs `async_jobs.release`.
-func (c *Client) AsyncJobsRelease(request AsyncJobsReleaseRequest) (AsyncJobsReleaseResponse, error) {
+func (c Client) AsyncJobsRelease(request AsyncJobsReleaseRequest) (AsyncJobsReleaseResponse, error) {
 	return callOp[AsyncJobsReleaseResponse](c, "async_jobs.release", request)
 }
 
 // AsyncJobsReleaseAsync is the async form of AsyncJobsRelease.
-func (c *Client) AsyncJobsReleaseAsync(request AsyncJobsReleaseRequest) *Future[AsyncJobsReleaseResponse] {
+func (c Client) AsyncJobsReleaseAsync(request AsyncJobsReleaseRequest) *Future[AsyncJobsReleaseResponse] {
 	return spawn(func() (AsyncJobsReleaseResponse, error) { return c.AsyncJobsRelease(request) })
 }
 
 // AsyncJobsRenew runs `async_jobs.renew`.
-func (c *Client) AsyncJobsRenew(request AsyncJobsRenewRequest) (AsyncJobsRenewResponse, error) {
+func (c Client) AsyncJobsRenew(request AsyncJobsRenewRequest) (AsyncJobsRenewResponse, error) {
 	return callOp[AsyncJobsRenewResponse](c, "async_jobs.renew", request)
 }
 
 // AsyncJobsRenewAsync is the async form of AsyncJobsRenew.
-func (c *Client) AsyncJobsRenewAsync(request AsyncJobsRenewRequest) *Future[AsyncJobsRenewResponse] {
+func (c Client) AsyncJobsRenewAsync(request AsyncJobsRenewRequest) *Future[AsyncJobsRenewResponse] {
 	return spawn(func() (AsyncJobsRenewResponse, error) { return c.AsyncJobsRenew(request) })
 }
 
 // AsyncJobsToolAction runs `async_jobs.tool_action`.
-func (c *Client) AsyncJobsToolAction(request AsyncJobsToolActionRequest) (AsyncJobsToolActionResponse, error) {
+func (c Client) AsyncJobsToolAction(request AsyncJobsToolActionRequest) (AsyncJobsToolActionResponse, error) {
 	return callOp[AsyncJobsToolActionResponse](c, "async_jobs.tool_action", request)
 }
 
 // AsyncJobsToolActionAsync is the async form of AsyncJobsToolAction.
-func (c *Client) AsyncJobsToolActionAsync(request AsyncJobsToolActionRequest) *Future[AsyncJobsToolActionResponse] {
+func (c Client) AsyncJobsToolActionAsync(request AsyncJobsToolActionRequest) *Future[AsyncJobsToolActionResponse] {
 	return spawn(func() (AsyncJobsToolActionResponse, error) { return c.AsyncJobsToolAction(request) })
 }
 
 // AsyncJobsUpdate runs `async_jobs.update`.
-func (c *Client) AsyncJobsUpdate(request AsyncJobsUpdateRequest) (AsyncJobsUpdateResponse, error) {
+func (c Client) AsyncJobsUpdate(request AsyncJobsUpdateRequest) (AsyncJobsUpdateResponse, error) {
 	return callOp[AsyncJobsUpdateResponse](c, "async_jobs.update", request)
 }
 
 // AsyncJobsUpdateAsync is the async form of AsyncJobsUpdate.
-func (c *Client) AsyncJobsUpdateAsync(request AsyncJobsUpdateRequest) *Future[AsyncJobsUpdateResponse] {
+func (c Client) AsyncJobsUpdateAsync(request AsyncJobsUpdateRequest) *Future[AsyncJobsUpdateResponse] {
 	return spawn(func() (AsyncJobsUpdateResponse, error) { return c.AsyncJobsUpdate(request) })
 }
 
 // AsyncJobsUpdateClaimed runs `async_jobs.update_claimed`.
-func (c *Client) AsyncJobsUpdateClaimed(request AsyncJobsUpdateClaimedRequest) (AsyncJobsUpdateClaimedResponse, error) {
+func (c Client) AsyncJobsUpdateClaimed(request AsyncJobsUpdateClaimedRequest) (AsyncJobsUpdateClaimedResponse, error) {
 	return callOp[AsyncJobsUpdateClaimedResponse](c, "async_jobs.update_claimed", request)
 }
 
 // AsyncJobsUpdateClaimedAsync is the async form of AsyncJobsUpdateClaimed.
-func (c *Client) AsyncJobsUpdateClaimedAsync(request AsyncJobsUpdateClaimedRequest) *Future[AsyncJobsUpdateClaimedResponse] {
+func (c Client) AsyncJobsUpdateClaimedAsync(request AsyncJobsUpdateClaimedRequest) *Future[AsyncJobsUpdateClaimedResponse] {
 	return spawn(func() (AsyncJobsUpdateClaimedResponse, error) { return c.AsyncJobsUpdateClaimed(request) })
 }
 
 // Bm25Add runs `bm25.add`.
-func (c *Client) Bm25Add(request Bm25AddRequest) (Bm25AddResponse, error) {
+func (c Client) Bm25Add(request Bm25AddRequest) (Bm25AddResponse, error) {
 	return callOp[Bm25AddResponse](c, "bm25.add", request)
 }
 
 // Bm25AddAsync is the async form of Bm25Add.
-func (c *Client) Bm25AddAsync(request Bm25AddRequest) *Future[Bm25AddResponse] {
+func (c Client) Bm25AddAsync(request Bm25AddRequest) *Future[Bm25AddResponse] {
 	return spawn(func() (Bm25AddResponse, error) { return c.Bm25Add(request) })
 }
 
 // Bm25Create runs `bm25.create`.
-func (c *Client) Bm25Create(request Bm25CreateRequest) (Bm25CreateResponse, error) {
+func (c Client) Bm25Create(request Bm25CreateRequest) (Bm25CreateResponse, error) {
 	return callOp[Bm25CreateResponse](c, "bm25.create", request)
 }
 
 // Bm25CreateAsync is the async form of Bm25Create.
-func (c *Client) Bm25CreateAsync(request Bm25CreateRequest) *Future[Bm25CreateResponse] {
+func (c Client) Bm25CreateAsync(request Bm25CreateRequest) *Future[Bm25CreateResponse] {
 	return spawn(func() (Bm25CreateResponse, error) { return c.Bm25Create(request) })
 }
 
 // Bm25NumDocs runs `bm25.num_docs`.
-func (c *Client) Bm25NumDocs(request Bm25NumDocsRequest) (Bm25NumDocsResponse, error) {
+func (c Client) Bm25NumDocs(request Bm25NumDocsRequest) (Bm25NumDocsResponse, error) {
 	return callOp[Bm25NumDocsResponse](c, "bm25.num_docs", request)
 }
 
 // Bm25NumDocsAsync is the async form of Bm25NumDocs.
-func (c *Client) Bm25NumDocsAsync(request Bm25NumDocsRequest) *Future[Bm25NumDocsResponse] {
+func (c Client) Bm25NumDocsAsync(request Bm25NumDocsRequest) *Future[Bm25NumDocsResponse] {
 	return spawn(func() (Bm25NumDocsResponse, error) { return c.Bm25NumDocs(request) })
 }
 
 // Bm25Search runs `bm25.search`.
-func (c *Client) Bm25Search(request Bm25SearchRequest) (Bm25SearchResponse, error) {
+func (c Client) Bm25Search(request Bm25SearchRequest) (Bm25SearchResponse, error) {
 	return callOp[Bm25SearchResponse](c, "bm25.search", request)
 }
 
 // Bm25SearchAsync is the async form of Bm25Search.
-func (c *Client) Bm25SearchAsync(request Bm25SearchRequest) *Future[Bm25SearchResponse] {
+func (c Client) Bm25SearchAsync(request Bm25SearchRequest) *Future[Bm25SearchResponse] {
 	return spawn(func() (Bm25SearchResponse, error) { return c.Bm25Search(request) })
 }
 
 // Bm25Tokenize runs `bm25.tokenize`.
-func (c *Client) Bm25Tokenize(request Bm25TokenizeRequest) (Bm25TokenizeResponse, error) {
+func (c Client) Bm25Tokenize(request Bm25TokenizeRequest) (Bm25TokenizeResponse, error) {
 	return callOp[Bm25TokenizeResponse](c, "bm25.tokenize", request)
 }
 
 // Bm25TokenizeAsync is the async form of Bm25Tokenize.
-func (c *Client) Bm25TokenizeAsync(request Bm25TokenizeRequest) *Future[Bm25TokenizeResponse] {
+func (c Client) Bm25TokenizeAsync(request Bm25TokenizeRequest) *Future[Bm25TokenizeResponse] {
 	return spawn(func() (Bm25TokenizeResponse, error) { return c.Bm25Tokenize(request) })
 }
 
 // ContextAgentTools runs `context.agent_tools`.
-func (c *Client) ContextAgentTools(request ContextAgentToolsRequest) (ContextAgentToolsResponse, error) {
+func (c Client) ContextAgentTools(request ContextAgentToolsRequest) (ContextAgentToolsResponse, error) {
 	return callOp[ContextAgentToolsResponse](c, "context.agent_tools", request)
 }
 
 // ContextAgentToolsAsync is the async form of ContextAgentTools.
-func (c *Client) ContextAgentToolsAsync(request ContextAgentToolsRequest) *Future[ContextAgentToolsResponse] {
+func (c Client) ContextAgentToolsAsync(request ContextAgentToolsRequest) *Future[ContextAgentToolsResponse] {
 	return spawn(func() (ContextAgentToolsResponse, error) { return c.ContextAgentTools(request) })
 }
 
 // ContextAppend runs `context.append`.
-func (c *Client) ContextAppend(request ContextAppendRequest) (ContextAppendResponse, error) {
+func (c Client) ContextAppend(request ContextAppendRequest) (ContextAppendResponse, error) {
 	return callOp[ContextAppendResponse](c, "context.append", request)
 }
 
 // ContextAppendAsync is the async form of ContextAppend.
-func (c *Client) ContextAppendAsync(request ContextAppendRequest) *Future[ContextAppendResponse] {
+func (c Client) ContextAppendAsync(request ContextAppendRequest) *Future[ContextAppendResponse] {
 	return spawn(func() (ContextAppendResponse, error) { return c.ContextAppend(request) })
 }
 
 // ContextBlackboardAction runs `context.blackboard.action`.
-func (c *Client) ContextBlackboardAction(request ContextBlackboardActionRequest) (ContextBlackboardActionResponse, error) {
+func (c Client) ContextBlackboardAction(request ContextBlackboardActionRequest) (ContextBlackboardActionResponse, error) {
 	return callOp[ContextBlackboardActionResponse](c, "context.blackboard.action", request)
 }
 
 // ContextBlackboardActionAsync is the async form of ContextBlackboardAction.
-func (c *Client) ContextBlackboardActionAsync(request ContextBlackboardActionRequest) *Future[ContextBlackboardActionResponse] {
+func (c Client) ContextBlackboardActionAsync(request ContextBlackboardActionRequest) *Future[ContextBlackboardActionResponse] {
 	return spawn(func() (ContextBlackboardActionResponse, error) { return c.ContextBlackboardAction(request) })
 }
 
 // ContextCheckStoragePath runs `context.check_storage_path`.
-func (c *Client) ContextCheckStoragePath(request ContextCheckStoragePathRequest) (ContextCheckStoragePathResponse, error) {
+func (c Client) ContextCheckStoragePath(request ContextCheckStoragePathRequest) (ContextCheckStoragePathResponse, error) {
 	return callOp[ContextCheckStoragePathResponse](c, "context.check_storage_path", request)
 }
 
 // ContextCheckStoragePathAsync is the async form of ContextCheckStoragePath.
-func (c *Client) ContextCheckStoragePathAsync(request ContextCheckStoragePathRequest) *Future[ContextCheckStoragePathResponse] {
+func (c Client) ContextCheckStoragePathAsync(request ContextCheckStoragePathRequest) *Future[ContextCheckStoragePathResponse] {
 	return spawn(func() (ContextCheckStoragePathResponse, error) { return c.ContextCheckStoragePath(request) })
 }
 
 // ContextClear runs `context.clear`.
-func (c *Client) ContextClear(request ContextClearRequest) (ContextClearResponse, error) {
+func (c Client) ContextClear(request ContextClearRequest) (ContextClearResponse, error) {
 	return callOp[ContextClearResponse](c, "context.clear", request)
 }
 
 // ContextClearAsync is the async form of ContextClear.
-func (c *Client) ContextClearAsync(request ContextClearRequest) *Future[ContextClearResponse] {
+func (c Client) ContextClearAsync(request ContextClearRequest) *Future[ContextClearResponse] {
 	return spawn(func() (ContextClearResponse, error) { return c.ContextClear(request) })
 }
 
 // ContextCompactMessages runs `context.compact_messages`.
-func (c *Client) ContextCompactMessages(request ContextCompactMessagesRequest) (any, error) {
+func (c Client) ContextCompactMessages(request ContextCompactMessagesRequest) (any, error) {
 	return callOp[any](c, "context.compact_messages", request)
 }
 
 // ContextCompactMessagesAsync is the async form of ContextCompactMessages.
-func (c *Client) ContextCompactMessagesAsync(request ContextCompactMessagesRequest) *Future[any] {
+func (c Client) ContextCompactMessagesAsync(request ContextCompactMessagesRequest) *Future[any] {
 	return spawn(func() (any, error) { return c.ContextCompactMessages(request) })
 }
 
 // ContextCreate runs `context.create`.
-func (c *Client) ContextCreate(request ContextCreateRequest) (ContextCreateResponse, error) {
+func (c Client) ContextCreate(request ContextCreateRequest) (ContextCreateResponse, error) {
 	return callOp[ContextCreateResponse](c, "context.create", request)
 }
 
 // ContextCreateAsync is the async form of ContextCreate.
-func (c *Client) ContextCreateAsync(request ContextCreateRequest) *Future[ContextCreateResponse] {
+func (c Client) ContextCreateAsync(request ContextCreateRequest) *Future[ContextCreateResponse] {
 	return spawn(func() (ContextCreateResponse, error) { return c.ContextCreate(request) })
 }
 
 // ContextDelete runs `context.delete`.
-func (c *Client) ContextDelete(request ContextDeleteRequest) (ContextDeleteResponse, error) {
+func (c Client) ContextDelete(request ContextDeleteRequest) (ContextDeleteResponse, error) {
 	return callOp[ContextDeleteResponse](c, "context.delete", request)
 }
 
 // ContextDeleteAsync is the async form of ContextDelete.
-func (c *Client) ContextDeleteAsync(request ContextDeleteRequest) *Future[ContextDeleteResponse] {
+func (c Client) ContextDeleteAsync(request ContextDeleteRequest) *Future[ContextDeleteResponse] {
 	return spawn(func() (ContextDeleteResponse, error) { return c.ContextDelete(request) })
 }
 
 // ContextDocumentCompare runs `context.document.compare`.
-func (c *Client) ContextDocumentCompare(request ContextDocumentCompareRequest) (ContextDocumentCompareResponse, error) {
+func (c Client) ContextDocumentCompare(request ContextDocumentCompareRequest) (ContextDocumentCompareResponse, error) {
 	return callOp[ContextDocumentCompareResponse](c, "context.document.compare", request)
 }
 
 // ContextDocumentCompareAsync is the async form of ContextDocumentCompare.
-func (c *Client) ContextDocumentCompareAsync(request ContextDocumentCompareRequest) *Future[ContextDocumentCompareResponse] {
+func (c Client) ContextDocumentCompareAsync(request ContextDocumentCompareRequest) *Future[ContextDocumentCompareResponse] {
 	return spawn(func() (ContextDocumentCompareResponse, error) { return c.ContextDocumentCompare(request) })
 }
 
 // ContextDocumentInspect runs `context.document.inspect`.
-func (c *Client) ContextDocumentInspect(request ContextDocumentInspectRequest) (ContextDocumentInspectResponse, error) {
+func (c Client) ContextDocumentInspect(request ContextDocumentInspectRequest) (ContextDocumentInspectResponse, error) {
 	return callOp[ContextDocumentInspectResponse](c, "context.document.inspect", request)
 }
 
 // ContextDocumentInspectAsync is the async form of ContextDocumentInspect.
-func (c *Client) ContextDocumentInspectAsync(request ContextDocumentInspectRequest) *Future[ContextDocumentInspectResponse] {
+func (c Client) ContextDocumentInspectAsync(request ContextDocumentInspectRequest) *Future[ContextDocumentInspectResponse] {
 	return spawn(func() (ContextDocumentInspectResponse, error) { return c.ContextDocumentInspect(request) })
 }
 
 // ContextDocumentRead runs `context.document.read`.
-func (c *Client) ContextDocumentRead(request ContextDocumentReadRequest) (ContextDocumentReadResponse, error) {
+func (c Client) ContextDocumentRead(request ContextDocumentReadRequest) (ContextDocumentReadResponse, error) {
 	return callOp[ContextDocumentReadResponse](c, "context.document.read", request)
 }
 
 // ContextDocumentReadAsync is the async form of ContextDocumentRead.
-func (c *Client) ContextDocumentReadAsync(request ContextDocumentReadRequest) *Future[ContextDocumentReadResponse] {
+func (c Client) ContextDocumentReadAsync(request ContextDocumentReadRequest) *Future[ContextDocumentReadResponse] {
 	return spawn(func() (ContextDocumentReadResponse, error) { return c.ContextDocumentRead(request) })
 }
 
 // ContextDocumentSearch runs `context.document.search`.
-func (c *Client) ContextDocumentSearch(request ContextDocumentSearchRequest) (ContextDocumentSearchResponse, error) {
+func (c Client) ContextDocumentSearch(request ContextDocumentSearchRequest) (ContextDocumentSearchResponse, error) {
 	return callOp[ContextDocumentSearchResponse](c, "context.document.search", request)
 }
 
 // ContextDocumentSearchAsync is the async form of ContextDocumentSearch.
-func (c *Client) ContextDocumentSearchAsync(request ContextDocumentSearchRequest) *Future[ContextDocumentSearchResponse] {
+func (c Client) ContextDocumentSearchAsync(request ContextDocumentSearchRequest) *Future[ContextDocumentSearchResponse] {
 	return spawn(func() (ContextDocumentSearchResponse, error) { return c.ContextDocumentSearch(request) })
 }
 
 // ContextDocumentStats runs `context.document.stats`.
-func (c *Client) ContextDocumentStats(request ContextDocumentStatsRequest) (ContextDocumentStatsResponse, error) {
+func (c Client) ContextDocumentStats(request ContextDocumentStatsRequest) (ContextDocumentStatsResponse, error) {
 	return callOp[ContextDocumentStatsResponse](c, "context.document.stats", request)
 }
 
 // ContextDocumentStatsAsync is the async form of ContextDocumentStats.
-func (c *Client) ContextDocumentStatsAsync(request ContextDocumentStatsRequest) *Future[ContextDocumentStatsResponse] {
+func (c Client) ContextDocumentStatsAsync(request ContextDocumentStatsRequest) *Future[ContextDocumentStatsResponse] {
 	return spawn(func() (ContextDocumentStatsResponse, error) { return c.ContextDocumentStats(request) })
 }
 
 // ContextFileRead runs `context.file.read`.
-func (c *Client) ContextFileRead(request ContextFileReadRequest) (ContextFileReadResponse, error) {
+func (c Client) ContextFileRead(request ContextFileReadRequest) (ContextFileReadResponse, error) {
 	return callOp[ContextFileReadResponse](c, "context.file.read", request)
 }
 
 // ContextFileReadAsync is the async form of ContextFileRead.
-func (c *Client) ContextFileReadAsync(request ContextFileReadRequest) *Future[ContextFileReadResponse] {
+func (c Client) ContextFileReadAsync(request ContextFileReadRequest) *Future[ContextFileReadResponse] {
 	return spawn(func() (ContextFileReadResponse, error) { return c.ContextFileRead(request) })
 }
 
 // ContextFileWrite runs `context.file.write`.
-func (c *Client) ContextFileWrite(request ContextFileWriteRequest) (ContextFileWriteResponse, error) {
+func (c Client) ContextFileWrite(request ContextFileWriteRequest) (ContextFileWriteResponse, error) {
 	return callOp[ContextFileWriteResponse](c, "context.file.write", request)
 }
 
 // ContextFileWriteAsync is the async form of ContextFileWrite.
-func (c *Client) ContextFileWriteAsync(request ContextFileWriteRequest) *Future[ContextFileWriteResponse] {
+func (c Client) ContextFileWriteAsync(request ContextFileWriteRequest) *Future[ContextFileWriteResponse] {
 	return spawn(func() (ContextFileWriteResponse, error) { return c.ContextFileWrite(request) })
 }
 
 // ContextGet runs `context.get`.
-func (c *Client) ContextGet(request ContextGetRequest) (ContextGetResponse, error) {
+func (c Client) ContextGet(request ContextGetRequest) (ContextGetResponse, error) {
 	return callOp[ContextGetResponse](c, "context.get", request)
 }
 
 // ContextGetAsync is the async form of ContextGet.
-func (c *Client) ContextGetAsync(request ContextGetRequest) *Future[ContextGetResponse] {
+func (c Client) ContextGetAsync(request ContextGetRequest) *Future[ContextGetResponse] {
 	return spawn(func() (ContextGetResponse, error) { return c.ContextGet(request) })
 }
 
 // ContextGrep runs `context.grep`.
-func (c *Client) ContextGrep(request ContextGrepRequest) (ContextGrepResponse, error) {
+func (c Client) ContextGrep(request ContextGrepRequest) (ContextGrepResponse, error) {
 	return callOp[ContextGrepResponse](c, "context.grep", request)
 }
 
 // ContextGrepAsync is the async form of ContextGrep.
-func (c *Client) ContextGrepAsync(request ContextGrepRequest) *Future[ContextGrepResponse] {
+func (c Client) ContextGrepAsync(request ContextGrepRequest) *Future[ContextGrepResponse] {
 	return spawn(func() (ContextGrepResponse, error) { return c.ContextGrep(request) })
 }
 
 // ContextHas runs `context.has`.
-func (c *Client) ContextHas(request ContextHasRequest) (ContextHasResponse, error) {
+func (c Client) ContextHas(request ContextHasRequest) (ContextHasResponse, error) {
 	return callOp[ContextHasResponse](c, "context.has", request)
 }
 
 // ContextHasAsync is the async form of ContextHas.
-func (c *Client) ContextHasAsync(request ContextHasRequest) *Future[ContextHasResponse] {
+func (c Client) ContextHasAsync(request ContextHasRequest) *Future[ContextHasResponse] {
 	return spawn(func() (ContextHasResponse, error) { return c.ContextHas(request) })
 }
 
 // ContextList runs `context.list`.
-func (c *Client) ContextList(request ContextListRequest) (ContextListResponse, error) {
+func (c Client) ContextList(request ContextListRequest) (ContextListResponse, error) {
 	return callOp[ContextListResponse](c, "context.list", request)
 }
 
 // ContextListAsync is the async form of ContextList.
-func (c *Client) ContextListAsync(request ContextListRequest) *Future[ContextListResponse] {
+func (c Client) ContextListAsync(request ContextListRequest) *Future[ContextListResponse] {
 	return spawn(func() (ContextListResponse, error) { return c.ContextList(request) })
 }
 
 // ContextListFormatted runs `context.list_formatted`.
-func (c *Client) ContextListFormatted(request ContextListFormattedRequest) (ContextListFormattedResponse, error) {
+func (c Client) ContextListFormatted(request ContextListFormattedRequest) (ContextListFormattedResponse, error) {
 	return callOp[ContextListFormattedResponse](c, "context.list_formatted", request)
 }
 
 // ContextListFormattedAsync is the async form of ContextListFormatted.
-func (c *Client) ContextListFormattedAsync(request ContextListFormattedRequest) *Future[ContextListFormattedResponse] {
+func (c Client) ContextListFormattedAsync(request ContextListFormattedRequest) *Future[ContextListFormattedResponse] {
 	return spawn(func() (ContextListFormattedResponse, error) { return c.ContextListFormatted(request) })
 }
 
 // ContextOffloadOutput runs `context.offload_output`.
-func (c *Client) ContextOffloadOutput(request ContextOffloadOutputRequest) (ContextOffloadOutputResponse, error) {
+func (c Client) ContextOffloadOutput(request ContextOffloadOutputRequest) (ContextOffloadOutputResponse, error) {
 	return callOp[ContextOffloadOutputResponse](c, "context.offload_output", request)
 }
 
 // ContextOffloadOutputAsync is the async form of ContextOffloadOutput.
-func (c *Client) ContextOffloadOutputAsync(request ContextOffloadOutputRequest) *Future[ContextOffloadOutputResponse] {
+func (c Client) ContextOffloadOutputAsync(request ContextOffloadOutputRequest) *Future[ContextOffloadOutputResponse] {
 	return spawn(func() (ContextOffloadOutputResponse, error) { return c.ContextOffloadOutput(request) })
 }
 
 // ContextPatch runs `context.patch`.
-func (c *Client) ContextPatch(request ContextPatchRequest) (ContextPatchResponse, error) {
+func (c Client) ContextPatch(request ContextPatchRequest) (ContextPatchResponse, error) {
 	return callOp[ContextPatchResponse](c, "context.patch", request)
 }
 
 // ContextPatchAsync is the async form of ContextPatch.
-func (c *Client) ContextPatchAsync(request ContextPatchRequest) *Future[ContextPatchResponse] {
+func (c Client) ContextPatchAsync(request ContextPatchRequest) *Future[ContextPatchResponse] {
 	return spawn(func() (ContextPatchResponse, error) { return c.ContextPatch(request) })
 }
 
 // ContextProject runs `context.project`.
-func (c *Client) ContextProject(request ContextProjectRequest) (ContextProjectResponse, error) {
+func (c Client) ContextProject(request ContextProjectRequest) (ContextProjectResponse, error) {
 	return callOp[ContextProjectResponse](c, "context.project", request)
 }
 
 // ContextProjectAsync is the async form of ContextProject.
-func (c *Client) ContextProjectAsync(request ContextProjectRequest) *Future[ContextProjectResponse] {
+func (c Client) ContextProjectAsync(request ContextProjectRequest) *Future[ContextProjectResponse] {
 	return spawn(func() (ContextProjectResponse, error) { return c.ContextProject(request) })
 }
 
 // ContextPrompt runs `context.prompt`.
-func (c *Client) ContextPrompt(request ContextPromptRequest) (ContextPromptResponse, error) {
+func (c Client) ContextPrompt(request ContextPromptRequest) (ContextPromptResponse, error) {
 	return callOp[ContextPromptResponse](c, "context.prompt", request)
 }
 
 // ContextPromptAsync is the async form of ContextPrompt.
-func (c *Client) ContextPromptAsync(request ContextPromptRequest) *Future[ContextPromptResponse] {
+func (c Client) ContextPromptAsync(request ContextPromptRequest) *Future[ContextPromptResponse] {
 	return spawn(func() (ContextPromptResponse, error) { return c.ContextPrompt(request) })
 }
 
 // ContextPromptProjection runs `context.prompt_projection`.
-func (c *Client) ContextPromptProjection(request ContextPromptProjectionRequest) (ContextPromptProjectionResponse, error) {
+func (c Client) ContextPromptProjection(request ContextPromptProjectionRequest) (ContextPromptProjectionResponse, error) {
 	return callOp[ContextPromptProjectionResponse](c, "context.prompt_projection", request)
 }
 
 // ContextPromptProjectionAsync is the async form of ContextPromptProjection.
-func (c *Client) ContextPromptProjectionAsync(request ContextPromptProjectionRequest) *Future[ContextPromptProjectionResponse] {
+func (c Client) ContextPromptProjectionAsync(request ContextPromptProjectionRequest) *Future[ContextPromptProjectionResponse] {
 	return spawn(func() (ContextPromptProjectionResponse, error) { return c.ContextPromptProjection(request) })
 }
 
 // ContextReadBytes runs `context.read_bytes`.
-func (c *Client) ContextReadBytes(request ContextReadBytesRequest) (ContextReadBytesResponse, error) {
+func (c Client) ContextReadBytes(request ContextReadBytesRequest) (ContextReadBytesResponse, error) {
 	return callOp[ContextReadBytesResponse](c, "context.read_bytes", request)
 }
 
 // ContextReadBytesAsync is the async form of ContextReadBytes.
-func (c *Client) ContextReadBytesAsync(request ContextReadBytesRequest) *Future[ContextReadBytesResponse] {
+func (c Client) ContextReadBytesAsync(request ContextReadBytesRequest) *Future[ContextReadBytesResponse] {
 	return spawn(func() (ContextReadBytesResponse, error) { return c.ContextReadBytes(request) })
 }
 
 // ContextReadFormatted runs `context.read_formatted`.
-func (c *Client) ContextReadFormatted(request ContextReadFormattedRequest) (ContextReadFormattedResponse, error) {
+func (c Client) ContextReadFormatted(request ContextReadFormattedRequest) (ContextReadFormattedResponse, error) {
 	return callOp[ContextReadFormattedResponse](c, "context.read_formatted", request)
 }
 
 // ContextReadFormattedAsync is the async form of ContextReadFormatted.
-func (c *Client) ContextReadFormattedAsync(request ContextReadFormattedRequest) *Future[ContextReadFormattedResponse] {
+func (c Client) ContextReadFormattedAsync(request ContextReadFormattedRequest) *Future[ContextReadFormattedResponse] {
 	return spawn(func() (ContextReadFormattedResponse, error) { return c.ContextReadFormatted(request) })
 }
 
 // ContextReadLines runs `context.read_lines`.
-func (c *Client) ContextReadLines(request ContextReadLinesRequest) (ContextReadLinesResponse, error) {
+func (c Client) ContextReadLines(request ContextReadLinesRequest) (ContextReadLinesResponse, error) {
 	return callOp[ContextReadLinesResponse](c, "context.read_lines", request)
 }
 
 // ContextReadLinesAsync is the async form of ContextReadLines.
-func (c *Client) ContextReadLinesAsync(request ContextReadLinesRequest) *Future[ContextReadLinesResponse] {
+func (c Client) ContextReadLinesAsync(request ContextReadLinesRequest) *Future[ContextReadLinesResponse] {
 	return spawn(func() (ContextReadLinesResponse, error) { return c.ContextReadLines(request) })
 }
 
 // ContextReplaceLines runs `context.replace_lines`.
-func (c *Client) ContextReplaceLines(request ContextReplaceLinesRequest) (ContextReplaceLinesResponse, error) {
+func (c Client) ContextReplaceLines(request ContextReplaceLinesRequest) (ContextReplaceLinesResponse, error) {
 	return callOp[ContextReplaceLinesResponse](c, "context.replace_lines", request)
 }
 
 // ContextReplaceLinesAsync is the async form of ContextReplaceLines.
-func (c *Client) ContextReplaceLinesAsync(request ContextReplaceLinesRequest) *Future[ContextReplaceLinesResponse] {
+func (c Client) ContextReplaceLinesAsync(request ContextReplaceLinesRequest) *Future[ContextReplaceLinesResponse] {
 	return spawn(func() (ContextReplaceLinesResponse, error) { return c.ContextReplaceLines(request) })
 }
 
 // ContextSearchFormatted runs `context.search_formatted`.
-func (c *Client) ContextSearchFormatted(request ContextSearchFormattedRequest) (ContextSearchFormattedResponse, error) {
+func (c Client) ContextSearchFormatted(request ContextSearchFormattedRequest) (ContextSearchFormattedResponse, error) {
 	return callOp[ContextSearchFormattedResponse](c, "context.search_formatted", request)
 }
 
 // ContextSearchFormattedAsync is the async form of ContextSearchFormatted.
-func (c *Client) ContextSearchFormattedAsync(request ContextSearchFormattedRequest) *Future[ContextSearchFormattedResponse] {
+func (c Client) ContextSearchFormattedAsync(request ContextSearchFormattedRequest) *Future[ContextSearchFormattedResponse] {
 	return spawn(func() (ContextSearchFormattedResponse, error) { return c.ContextSearchFormatted(request) })
 }
 
 // ContextSection runs `context.section`.
-func (c *Client) ContextSection(request ContextSectionRequest) (ContextSectionResponse, error) {
+func (c Client) ContextSection(request ContextSectionRequest) (ContextSectionResponse, error) {
 	return callOp[ContextSectionResponse](c, "context.section", request)
 }
 
 // ContextSectionAsync is the async form of ContextSection.
-func (c *Client) ContextSectionAsync(request ContextSectionRequest) *Future[ContextSectionResponse] {
+func (c Client) ContextSectionAsync(request ContextSectionRequest) *Future[ContextSectionResponse] {
 	return spawn(func() (ContextSectionResponse, error) { return c.ContextSection(request) })
 }
 
 // ContextSections runs `context.sections`.
-func (c *Client) ContextSections(request ContextSectionsRequest) (ContextSectionsResponse, error) {
+func (c Client) ContextSections(request ContextSectionsRequest) (ContextSectionsResponse, error) {
 	return callOp[ContextSectionsResponse](c, "context.sections", request)
 }
 
 // ContextSectionsAsync is the async form of ContextSections.
-func (c *Client) ContextSectionsAsync(request ContextSectionsRequest) *Future[ContextSectionsResponse] {
+func (c Client) ContextSectionsAsync(request ContextSectionsRequest) *Future[ContextSectionsResponse] {
 	return spawn(func() (ContextSectionsResponse, error) { return c.ContextSections(request) })
 }
 
 // ContextSet runs `context.set`.
-func (c *Client) ContextSet(request ContextSetRequest) (ContextSetResponse, error) {
+func (c Client) ContextSet(request ContextSetRequest) (ContextSetResponse, error) {
 	return callOp[ContextSetResponse](c, "context.set", request)
 }
 
 // ContextSetAsync is the async form of ContextSet.
-func (c *Client) ContextSetAsync(request ContextSetRequest) *Future[ContextSetResponse] {
+func (c Client) ContextSetAsync(request ContextSetRequest) *Future[ContextSetResponse] {
 	return spawn(func() (ContextSetResponse, error) { return c.ContextSet(request) })
 }
 
 // ContextStorageCreate runs `context.storage.create`.
-func (c *Client) ContextStorageCreate(request ContextStorageCreateRequest) (ContextStorageCreateResponse, error) {
+func (c Client) ContextStorageCreate(request ContextStorageCreateRequest) (ContextStorageCreateResponse, error) {
 	return callOp[ContextStorageCreateResponse](c, "context.storage.create", request)
 }
 
 // ContextStorageCreateAsync is the async form of ContextStorageCreate.
-func (c *Client) ContextStorageCreateAsync(request ContextStorageCreateRequest) *Future[ContextStorageCreateResponse] {
+func (c Client) ContextStorageCreateAsync(request ContextStorageCreateRequest) *Future[ContextStorageCreateResponse] {
 	return spawn(func() (ContextStorageCreateResponse, error) { return c.ContextStorageCreate(request) })
 }
 
 // ContextToolAction runs `context.tool_action`.
-func (c *Client) ContextToolAction(request ContextToolActionRequest) (ContextToolActionResponse, error) {
+func (c Client) ContextToolAction(request ContextToolActionRequest) (ContextToolActionResponse, error) {
 	return callOp[ContextToolActionResponse](c, "context.tool_action", request)
 }
 
 // ContextToolActionAsync is the async form of ContextToolAction.
-func (c *Client) ContextToolActionAsync(request ContextToolActionRequest) *Future[ContextToolActionResponse] {
+func (c Client) ContextToolActionAsync(request ContextToolActionRequest) *Future[ContextToolActionResponse] {
 	return spawn(func() (ContextToolActionResponse, error) { return c.ContextToolAction(request) })
 }
 
 // Start the ish-server control plane (HTTP/SSE API, SQLite control state, audit chain) on Rust-owned threads in this process. Fails with code invalid_argument for a bad option or missing admin key, and with code feature_disabled when ish-core was built without the server feature.
-func (c *Client) ControlPlaneStart(request ControlPlaneStartRequest) (ControlPlaneStartResult, error) {
+func (c Client) ControlPlaneStart(request ControlPlaneStartRequest) (ControlPlaneStartResult, error) {
 	return callOp[ControlPlaneStartResult](c, "control_plane.start", request)
 }
 
 // ControlPlaneStartAsync is the async form of ControlPlaneStart.
-func (c *Client) ControlPlaneStartAsync(request ControlPlaneStartRequest) *Future[ControlPlaneStartResult] {
+func (c Client) ControlPlaneStartAsync(request ControlPlaneStartRequest) *Future[ControlPlaneStartResult] {
 	return spawn(func() (ControlPlaneStartResult, error) { return c.ControlPlaneStart(request) })
 }
 
 // Report a running control plane. An unknown or stopped handle fails with code invalid_argument.
-func (c *Client) ControlPlaneStatus(request ControlPlaneStatusRequest) (ControlPlaneStatus, error) {
+func (c Client) ControlPlaneStatus(request ControlPlaneStatusRequest) (ControlPlaneStatus, error) {
 	return callOp[ControlPlaneStatus](c, "control_plane.status", request)
 }
 
 // ControlPlaneStatusAsync is the async form of ControlPlaneStatus.
-func (c *Client) ControlPlaneStatusAsync(request ControlPlaneStatusRequest) *Future[ControlPlaneStatus] {
+func (c Client) ControlPlaneStatusAsync(request ControlPlaneStatusRequest) *Future[ControlPlaneStatus] {
 	return spawn(func() (ControlPlaneStatus, error) { return c.ControlPlaneStatus(request) })
 }
 
 // Stop accepting connections, drain open connections for up to timeout_ms and release the handle. Stopping an unknown or already stopped handle returns stopped=false.
-func (c *Client) ControlPlaneStop(request ControlPlaneStopRequest) (ControlPlaneStopResult, error) {
+func (c Client) ControlPlaneStop(request ControlPlaneStopRequest) (ControlPlaneStopResult, error) {
 	return callOp[ControlPlaneStopResult](c, "control_plane.stop", request)
 }
 
 // ControlPlaneStopAsync is the async form of ControlPlaneStop.
-func (c *Client) ControlPlaneStopAsync(request ControlPlaneStopRequest) *Future[ControlPlaneStopResult] {
+func (c Client) ControlPlaneStopAsync(request ControlPlaneStopRequest) *Future[ControlPlaneStopResult] {
 	return spawn(func() (ControlPlaneStopResult, error) { return c.ControlPlaneStop(request) })
 }
 
 // CryptoInfo runs `crypto.info`.
-func (c *Client) CryptoInfo(request CryptoInfoRequest) (CryptoInfoResponse, error) {
+func (c Client) CryptoInfo(request CryptoInfoRequest) (CryptoInfoResponse, error) {
 	return callOp[CryptoInfoResponse](c, "crypto.info", request)
 }
 
 // CryptoInfoAsync is the async form of CryptoInfo.
-func (c *Client) CryptoInfoAsync(request CryptoInfoRequest) *Future[CryptoInfoResponse] {
+func (c Client) CryptoInfoAsync(request CryptoInfoRequest) *Future[CryptoInfoResponse] {
 	return spawn(func() (CryptoInfoResponse, error) { return c.CryptoInfo(request) })
 }
 
 // CryptoSha256 runs `crypto.sha256`.
-func (c *Client) CryptoSha256(request CryptoSha256Request) (CryptoSha256Response, error) {
+func (c Client) CryptoSha256(request CryptoSha256Request) (CryptoSha256Response, error) {
 	return callOp[CryptoSha256Response](c, "crypto.sha256", request)
 }
 
 // CryptoSha256Async is the async form of CryptoSha256.
-func (c *Client) CryptoSha256Async(request CryptoSha256Request) *Future[CryptoSha256Response] {
+func (c Client) CryptoSha256Async(request CryptoSha256Request) *Future[CryptoSha256Response] {
 	return spawn(func() (CryptoSha256Response, error) { return c.CryptoSha256(request) })
 }
 
 // CycleDetectorBeforeTool runs `cycle_detector.before_tool`.
-func (c *Client) CycleDetectorBeforeTool(request CycleDetectorBeforeToolRequest) (CycleDetectorBeforeToolResponse, error) {
+func (c Client) CycleDetectorBeforeTool(request CycleDetectorBeforeToolRequest) (CycleDetectorBeforeToolResponse, error) {
 	return callOp[CycleDetectorBeforeToolResponse](c, "cycle_detector.before_tool", request)
 }
 
 // CycleDetectorBeforeToolAsync is the async form of CycleDetectorBeforeTool.
-func (c *Client) CycleDetectorBeforeToolAsync(request CycleDetectorBeforeToolRequest) *Future[CycleDetectorBeforeToolResponse] {
+func (c Client) CycleDetectorBeforeToolAsync(request CycleDetectorBeforeToolRequest) *Future[CycleDetectorBeforeToolResponse] {
 	return spawn(func() (CycleDetectorBeforeToolResponse, error) { return c.CycleDetectorBeforeTool(request) })
 }
 
 // CycleDetectorCreate runs `cycle_detector.create`.
-func (c *Client) CycleDetectorCreate(request CycleDetectorCreateRequest) (CycleDetectorCreateResponse, error) {
+func (c Client) CycleDetectorCreate(request CycleDetectorCreateRequest) (CycleDetectorCreateResponse, error) {
 	return callOp[CycleDetectorCreateResponse](c, "cycle_detector.create", request)
 }
 
 // CycleDetectorCreateAsync is the async form of CycleDetectorCreate.
-func (c *Client) CycleDetectorCreateAsync(request CycleDetectorCreateRequest) *Future[CycleDetectorCreateResponse] {
+func (c Client) CycleDetectorCreateAsync(request CycleDetectorCreateRequest) *Future[CycleDetectorCreateResponse] {
 	return spawn(func() (CycleDetectorCreateResponse, error) { return c.CycleDetectorCreate(request) })
 }
 
 // CycleDetectorHistory runs `cycle_detector.history`.
-func (c *Client) CycleDetectorHistory(request CycleDetectorHistoryRequest) (CycleDetectorHistoryResponse, error) {
+func (c Client) CycleDetectorHistory(request CycleDetectorHistoryRequest) (CycleDetectorHistoryResponse, error) {
 	return callOp[CycleDetectorHistoryResponse](c, "cycle_detector.history", request)
 }
 
 // CycleDetectorHistoryAsync is the async form of CycleDetectorHistory.
-func (c *Client) CycleDetectorHistoryAsync(request CycleDetectorHistoryRequest) *Future[CycleDetectorHistoryResponse] {
+func (c Client) CycleDetectorHistoryAsync(request CycleDetectorHistoryRequest) *Future[CycleDetectorHistoryResponse] {
 	return spawn(func() (CycleDetectorHistoryResponse, error) { return c.CycleDetectorHistory(request) })
 }
 
 // CycleDetectorRecord runs `cycle_detector.record`.
-func (c *Client) CycleDetectorRecord(request CycleDetectorRecordRequest) (CycleDetectorRecordResponse, error) {
+func (c Client) CycleDetectorRecord(request CycleDetectorRecordRequest) (CycleDetectorRecordResponse, error) {
 	return callOp[CycleDetectorRecordResponse](c, "cycle_detector.record", request)
 }
 
 // CycleDetectorRecordAsync is the async form of CycleDetectorRecord.
-func (c *Client) CycleDetectorRecordAsync(request CycleDetectorRecordRequest) *Future[CycleDetectorRecordResponse] {
+func (c Client) CycleDetectorRecordAsync(request CycleDetectorRecordRequest) *Future[CycleDetectorRecordResponse] {
 	return spawn(func() (CycleDetectorRecordResponse, error) { return c.CycleDetectorRecord(request) })
 }
 
 // CycleDetectorRecordEvent runs `cycle_detector.record_event`.
-func (c *Client) CycleDetectorRecordEvent(request CycleDetectorRecordEventRequest) (CycleDetectorRecordEventResponse, error) {
+func (c Client) CycleDetectorRecordEvent(request CycleDetectorRecordEventRequest) (CycleDetectorRecordEventResponse, error) {
 	return callOp[CycleDetectorRecordEventResponse](c, "cycle_detector.record_event", request)
 }
 
 // CycleDetectorRecordEventAsync is the async form of CycleDetectorRecordEvent.
-func (c *Client) CycleDetectorRecordEventAsync(request CycleDetectorRecordEventRequest) *Future[CycleDetectorRecordEventResponse] {
+func (c Client) CycleDetectorRecordEventAsync(request CycleDetectorRecordEventRequest) *Future[CycleDetectorRecordEventResponse] {
 	return spawn(func() (CycleDetectorRecordEventResponse, error) { return c.CycleDetectorRecordEvent(request) })
 }
 
 // DataBlobCacheStats runs `data.blob.cache_stats`.
-func (c *Client) DataBlobCacheStats(request DataBlobCacheStatsRequest) (DataBlobCacheStatsResponse, error) {
+func (c Client) DataBlobCacheStats(request DataBlobCacheStatsRequest) (DataBlobCacheStatsResponse, error) {
 	return callOp[DataBlobCacheStatsResponse](c, "data.blob.cache_stats", request)
 }
 
 // DataBlobCacheStatsAsync is the async form of DataBlobCacheStats.
-func (c *Client) DataBlobCacheStatsAsync(request DataBlobCacheStatsRequest) *Future[DataBlobCacheStatsResponse] {
+func (c Client) DataBlobCacheStatsAsync(request DataBlobCacheStatsRequest) *Future[DataBlobCacheStatsResponse] {
 	return spawn(func() (DataBlobCacheStatsResponse, error) { return c.DataBlobCacheStats(request) })
 }
 
 // DataBlobClear runs `data.blob.clear`.
-func (c *Client) DataBlobClear(request DataBlobClearRequest) (DataBlobClearResponse, error) {
+func (c Client) DataBlobClear(request DataBlobClearRequest) (DataBlobClearResponse, error) {
 	return callOp[DataBlobClearResponse](c, "data.blob.clear", request)
 }
 
 // DataBlobClearAsync is the async form of DataBlobClear.
-func (c *Client) DataBlobClearAsync(request DataBlobClearRequest) *Future[DataBlobClearResponse] {
+func (c Client) DataBlobClearAsync(request DataBlobClearRequest) *Future[DataBlobClearResponse] {
 	return spawn(func() (DataBlobClearResponse, error) { return c.DataBlobClear(request) })
 }
 
 // DataBlobClearCache runs `data.blob.clear_cache`.
-func (c *Client) DataBlobClearCache(request DataBlobClearCacheRequest) (DataBlobClearCacheResponse, error) {
+func (c Client) DataBlobClearCache(request DataBlobClearCacheRequest) (DataBlobClearCacheResponse, error) {
 	return callOp[DataBlobClearCacheResponse](c, "data.blob.clear_cache", request)
 }
 
 // DataBlobClearCacheAsync is the async form of DataBlobClearCache.
-func (c *Client) DataBlobClearCacheAsync(request DataBlobClearCacheRequest) *Future[DataBlobClearCacheResponse] {
+func (c Client) DataBlobClearCacheAsync(request DataBlobClearCacheRequest) *Future[DataBlobClearCacheResponse] {
 	return spawn(func() (DataBlobClearCacheResponse, error) { return c.DataBlobClearCache(request) })
 }
 
 // DataBlobContains runs `data.blob.contains`.
-func (c *Client) DataBlobContains(request DataBlobContainsRequest) (DataBlobContainsResponse, error) {
+func (c Client) DataBlobContains(request DataBlobContainsRequest) (DataBlobContainsResponse, error) {
 	return callOp[DataBlobContainsResponse](c, "data.blob.contains", request)
 }
 
 // DataBlobContainsAsync is the async form of DataBlobContains.
-func (c *Client) DataBlobContainsAsync(request DataBlobContainsRequest) *Future[DataBlobContainsResponse] {
+func (c Client) DataBlobContainsAsync(request DataBlobContainsRequest) *Future[DataBlobContainsResponse] {
 	return spawn(func() (DataBlobContainsResponse, error) { return c.DataBlobContains(request) })
 }
 
 // DataBlobCreate runs `data.blob.create`.
-func (c *Client) DataBlobCreate(request DataBlobCreateRequest) (DataBlobCreateResponse, error) {
+func (c Client) DataBlobCreate(request DataBlobCreateRequest) (DataBlobCreateResponse, error) {
 	return callOp[DataBlobCreateResponse](c, "data.blob.create", request)
 }
 
 // DataBlobCreateAsync is the async form of DataBlobCreate.
-func (c *Client) DataBlobCreateAsync(request DataBlobCreateRequest) *Future[DataBlobCreateResponse] {
+func (c Client) DataBlobCreateAsync(request DataBlobCreateRequest) *Future[DataBlobCreateResponse] {
 	return spawn(func() (DataBlobCreateResponse, error) { return c.DataBlobCreate(request) })
 }
 
 // DataBlobDelete runs `data.blob.delete`.
-func (c *Client) DataBlobDelete(request DataBlobDeleteRequest) (DataBlobDeleteResponse, error) {
+func (c Client) DataBlobDelete(request DataBlobDeleteRequest) (DataBlobDeleteResponse, error) {
 	return callOp[DataBlobDeleteResponse](c, "data.blob.delete", request)
 }
 
 // DataBlobDeleteAsync is the async form of DataBlobDelete.
-func (c *Client) DataBlobDeleteAsync(request DataBlobDeleteRequest) *Future[DataBlobDeleteResponse] {
+func (c Client) DataBlobDeleteAsync(request DataBlobDeleteRequest) *Future[DataBlobDeleteResponse] {
 	return spawn(func() (DataBlobDeleteResponse, error) { return c.DataBlobDelete(request) })
 }
 
 // DataBlobGet runs `data.blob.get`.
-func (c *Client) DataBlobGet(request DataBlobGetRequest) (DataBlobGetResponse, error) {
+func (c Client) DataBlobGet(request DataBlobGetRequest) (DataBlobGetResponse, error) {
 	return callOp[DataBlobGetResponse](c, "data.blob.get", request)
 }
 
 // DataBlobGetAsync is the async form of DataBlobGet.
-func (c *Client) DataBlobGetAsync(request DataBlobGetRequest) *Future[DataBlobGetResponse] {
+func (c Client) DataBlobGetAsync(request DataBlobGetRequest) *Future[DataBlobGetResponse] {
 	return spawn(func() (DataBlobGetResponse, error) { return c.DataBlobGet(request) })
 }
 
 // DataBlobLen runs `data.blob.len`.
-func (c *Client) DataBlobLen(request DataBlobLenRequest) (DataBlobLenResponse, error) {
+func (c Client) DataBlobLen(request DataBlobLenRequest) (DataBlobLenResponse, error) {
 	return callOp[DataBlobLenResponse](c, "data.blob.len", request)
 }
 
 // DataBlobLenAsync is the async form of DataBlobLen.
-func (c *Client) DataBlobLenAsync(request DataBlobLenRequest) *Future[DataBlobLenResponse] {
+func (c Client) DataBlobLenAsync(request DataBlobLenRequest) *Future[DataBlobLenResponse] {
 	return spawn(func() (DataBlobLenResponse, error) { return c.DataBlobLen(request) })
 }
 
 // DataBlobMetadata runs `data.blob.metadata`.
-func (c *Client) DataBlobMetadata(request DataBlobMetadataRequest) (DataBlobMetadataResponse, error) {
+func (c Client) DataBlobMetadata(request DataBlobMetadataRequest) (DataBlobMetadataResponse, error) {
 	return callOp[DataBlobMetadataResponse](c, "data.blob.metadata", request)
 }
 
 // DataBlobMetadataAsync is the async form of DataBlobMetadata.
-func (c *Client) DataBlobMetadataAsync(request DataBlobMetadataRequest) *Future[DataBlobMetadataResponse] {
+func (c Client) DataBlobMetadataAsync(request DataBlobMetadataRequest) *Future[DataBlobMetadataResponse] {
 	return spawn(func() (DataBlobMetadataResponse, error) { return c.DataBlobMetadata(request) })
 }
 
 // DataBlobPath runs `data.blob.path`.
-func (c *Client) DataBlobPath(request DataBlobPathRequest) (DataBlobPathResponse, error) {
+func (c Client) DataBlobPath(request DataBlobPathRequest) (DataBlobPathResponse, error) {
 	return callOp[DataBlobPathResponse](c, "data.blob.path", request)
 }
 
 // DataBlobPathAsync is the async form of DataBlobPath.
-func (c *Client) DataBlobPathAsync(request DataBlobPathRequest) *Future[DataBlobPathResponse] {
+func (c Client) DataBlobPathAsync(request DataBlobPathRequest) *Future[DataBlobPathResponse] {
 	return spawn(func() (DataBlobPathResponse, error) { return c.DataBlobPath(request) })
 }
 
 // DataBlobPurge runs `data.blob.purge`.
-func (c *Client) DataBlobPurge(request DataBlobPurgeRequest) (DataBlobPurgeResponse, error) {
+func (c Client) DataBlobPurge(request DataBlobPurgeRequest) (DataBlobPurgeResponse, error) {
 	return callOp[DataBlobPurgeResponse](c, "data.blob.purge", request)
 }
 
 // DataBlobPurgeAsync is the async form of DataBlobPurge.
-func (c *Client) DataBlobPurgeAsync(request DataBlobPurgeRequest) *Future[DataBlobPurgeResponse] {
+func (c Client) DataBlobPurgeAsync(request DataBlobPurgeRequest) *Future[DataBlobPurgeResponse] {
 	return spawn(func() (DataBlobPurgeResponse, error) { return c.DataBlobPurge(request) })
 }
 
 // DataBlobStore runs `data.blob.store`.
-func (c *Client) DataBlobStore(request DataBlobStoreRequest) (DataBlobStoreResponse, error) {
+func (c Client) DataBlobStore(request DataBlobStoreRequest) (DataBlobStoreResponse, error) {
 	return callOp[DataBlobStoreResponse](c, "data.blob.store", request)
 }
 
 // DataBlobStoreAsync is the async form of DataBlobStore.
-func (c *Client) DataBlobStoreAsync(request DataBlobStoreRequest) *Future[DataBlobStoreResponse] {
+func (c Client) DataBlobStoreAsync(request DataBlobStoreRequest) *Future[DataBlobStoreResponse] {
 	return spawn(func() (DataBlobStoreResponse, error) { return c.DataBlobStore(request) })
 }
 
 // DataObjectClear runs `data.object.clear`.
-func (c *Client) DataObjectClear(request DataObjectClearRequest) (DataObjectClearResponse, error) {
+func (c Client) DataObjectClear(request DataObjectClearRequest) (DataObjectClearResponse, error) {
 	return callOp[DataObjectClearResponse](c, "data.object.clear", request)
 }
 
 // DataObjectClearAsync is the async form of DataObjectClear.
-func (c *Client) DataObjectClearAsync(request DataObjectClearRequest) *Future[DataObjectClearResponse] {
+func (c Client) DataObjectClearAsync(request DataObjectClearRequest) *Future[DataObjectClearResponse] {
 	return spawn(func() (DataObjectClearResponse, error) { return c.DataObjectClear(request) })
 }
 
 // DataObjectContains runs `data.object.contains`.
-func (c *Client) DataObjectContains(request DataObjectContainsRequest) (DataObjectContainsResponse, error) {
+func (c Client) DataObjectContains(request DataObjectContainsRequest) (DataObjectContainsResponse, error) {
 	return callOp[DataObjectContainsResponse](c, "data.object.contains", request)
 }
 
 // DataObjectContainsAsync is the async form of DataObjectContains.
-func (c *Client) DataObjectContainsAsync(request DataObjectContainsRequest) *Future[DataObjectContainsResponse] {
+func (c Client) DataObjectContainsAsync(request DataObjectContainsRequest) *Future[DataObjectContainsResponse] {
 	return spawn(func() (DataObjectContainsResponse, error) { return c.DataObjectContains(request) })
 }
 
 // DataObjectCreate runs `data.object.create`.
-func (c *Client) DataObjectCreate(request DataObjectCreateRequest) (DataObjectCreateResponse, error) {
+func (c Client) DataObjectCreate(request DataObjectCreateRequest) (DataObjectCreateResponse, error) {
 	return callOp[DataObjectCreateResponse](c, "data.object.create", request)
 }
 
 // DataObjectCreateAsync is the async form of DataObjectCreate.
-func (c *Client) DataObjectCreateAsync(request DataObjectCreateRequest) *Future[DataObjectCreateResponse] {
+func (c Client) DataObjectCreateAsync(request DataObjectCreateRequest) *Future[DataObjectCreateResponse] {
 	return spawn(func() (DataObjectCreateResponse, error) { return c.DataObjectCreate(request) })
 }
 
 // DataObjectDelete runs `data.object.delete`.
-func (c *Client) DataObjectDelete(request DataObjectDeleteRequest) (DataObjectDeleteResponse, error) {
+func (c Client) DataObjectDelete(request DataObjectDeleteRequest) (DataObjectDeleteResponse, error) {
 	return callOp[DataObjectDeleteResponse](c, "data.object.delete", request)
 }
 
 // DataObjectDeleteAsync is the async form of DataObjectDelete.
-func (c *Client) DataObjectDeleteAsync(request DataObjectDeleteRequest) *Future[DataObjectDeleteResponse] {
+func (c Client) DataObjectDeleteAsync(request DataObjectDeleteRequest) *Future[DataObjectDeleteResponse] {
 	return spawn(func() (DataObjectDeleteResponse, error) { return c.DataObjectDelete(request) })
 }
 
 // DataObjectGet runs `data.object.get`.
-func (c *Client) DataObjectGet(request DataObjectGetRequest) (DataObjectGetResponse, error) {
+func (c Client) DataObjectGet(request DataObjectGetRequest) (DataObjectGetResponse, error) {
 	return callOp[DataObjectGetResponse](c, "data.object.get", request)
 }
 
 // DataObjectGetAsync is the async form of DataObjectGet.
-func (c *Client) DataObjectGetAsync(request DataObjectGetRequest) *Future[DataObjectGetResponse] {
+func (c Client) DataObjectGetAsync(request DataObjectGetRequest) *Future[DataObjectGetResponse] {
 	return spawn(func() (DataObjectGetResponse, error) { return c.DataObjectGet(request) })
 }
 
 // DataObjectGetStr runs `data.object.get_str`.
-func (c *Client) DataObjectGetStr(request DataObjectGetStrRequest) (DataObjectGetStrResponse, error) {
+func (c Client) DataObjectGetStr(request DataObjectGetStrRequest) (DataObjectGetStrResponse, error) {
 	return callOp[DataObjectGetStrResponse](c, "data.object.get_str", request)
 }
 
 // DataObjectGetStrAsync is the async form of DataObjectGetStr.
-func (c *Client) DataObjectGetStrAsync(request DataObjectGetStrRequest) *Future[DataObjectGetStrResponse] {
+func (c Client) DataObjectGetStrAsync(request DataObjectGetStrRequest) *Future[DataObjectGetStrResponse] {
 	return spawn(func() (DataObjectGetStrResponse, error) { return c.DataObjectGetStr(request) })
 }
 
 // DataObjectLen runs `data.object.len`.
-func (c *Client) DataObjectLen(request DataObjectLenRequest) (DataObjectLenResponse, error) {
+func (c Client) DataObjectLen(request DataObjectLenRequest) (DataObjectLenResponse, error) {
 	return callOp[DataObjectLenResponse](c, "data.object.len", request)
 }
 
 // DataObjectLenAsync is the async form of DataObjectLen.
-func (c *Client) DataObjectLenAsync(request DataObjectLenRequest) *Future[DataObjectLenResponse] {
+func (c Client) DataObjectLenAsync(request DataObjectLenRequest) *Future[DataObjectLenResponse] {
 	return spawn(func() (DataObjectLenResponse, error) { return c.DataObjectLen(request) })
 }
 
 // DataObjectStore runs `data.object.store`.
-func (c *Client) DataObjectStore(request DataObjectStoreRequest) (DataObjectStoreResponse, error) {
+func (c Client) DataObjectStore(request DataObjectStoreRequest) (DataObjectStoreResponse, error) {
 	return callOp[DataObjectStoreResponse](c, "data.object.store", request)
 }
 
 // DataObjectStoreAsync is the async form of DataObjectStore.
-func (c *Client) DataObjectStoreAsync(request DataObjectStoreRequest) *Future[DataObjectStoreResponse] {
+func (c Client) DataObjectStoreAsync(request DataObjectStoreRequest) *Future[DataObjectStoreResponse] {
 	return spawn(func() (DataObjectStoreResponse, error) { return c.DataObjectStore(request) })
 }
 
 // DataPolicyCheck runs `data_policy.check`.
-func (c *Client) DataPolicyCheck(request DataPolicyCheckRequest) (DataPolicyCheckResponse, error) {
+func (c Client) DataPolicyCheck(request DataPolicyCheckRequest) (DataPolicyCheckResponse, error) {
 	return callOp[DataPolicyCheckResponse](c, "data_policy.check", request)
 }
 
 // DataPolicyCheckAsync is the async form of DataPolicyCheck.
-func (c *Client) DataPolicyCheckAsync(request DataPolicyCheckRequest) *Future[DataPolicyCheckResponse] {
+func (c Client) DataPolicyCheckAsync(request DataPolicyCheckRequest) *Future[DataPolicyCheckResponse] {
 	return spawn(func() (DataPolicyCheckResponse, error) { return c.DataPolicyCheck(request) })
 }
 
 // DataPolicyCreate runs `data_policy.create`.
-func (c *Client) DataPolicyCreate(request DataPolicyCreateRequest) (DataPolicyCreateResponse, error) {
+func (c Client) DataPolicyCreate(request DataPolicyCreateRequest) (DataPolicyCreateResponse, error) {
 	return callOp[DataPolicyCreateResponse](c, "data_policy.create", request)
 }
 
 // DataPolicyCreateAsync is the async form of DataPolicyCreate.
-func (c *Client) DataPolicyCreateAsync(request DataPolicyCreateRequest) *Future[DataPolicyCreateResponse] {
+func (c Client) DataPolicyCreateAsync(request DataPolicyCreateRequest) *Future[DataPolicyCreateResponse] {
 	return spawn(func() (DataPolicyCreateResponse, error) { return c.DataPolicyCreate(request) })
 }
 
 // DataPolicyDescribe runs `data_policy.describe`.
-func (c *Client) DataPolicyDescribe(request DataPolicyDescribeRequest) (DataPolicyDescribeResponse, error) {
+func (c Client) DataPolicyDescribe(request DataPolicyDescribeRequest) (DataPolicyDescribeResponse, error) {
 	return callOp[DataPolicyDescribeResponse](c, "data_policy.describe", request)
 }
 
 // DataPolicyDescribeAsync is the async form of DataPolicyDescribe.
-func (c *Client) DataPolicyDescribeAsync(request DataPolicyDescribeRequest) *Future[DataPolicyDescribeResponse] {
+func (c Client) DataPolicyDescribeAsync(request DataPolicyDescribeRequest) *Future[DataPolicyDescribeResponse] {
 	return spawn(func() (DataPolicyDescribeResponse, error) { return c.DataPolicyDescribe(request) })
 }
 
 // DataPolicyNormalizeCallbackResult runs `data_policy.normalize_callback_result`.
-func (c *Client) DataPolicyNormalizeCallbackResult(request DataPolicyNormalizeCallbackResultRequest) (PolicyDecision, error) {
+func (c Client) DataPolicyNormalizeCallbackResult(request DataPolicyNormalizeCallbackResultRequest) (PolicyDecision, error) {
 	return callOp[PolicyDecision](c, "data_policy.normalize_callback_result", request)
 }
 
 // DataPolicyNormalizeCallbackResultAsync is the async form of DataPolicyNormalizeCallbackResult.
-func (c *Client) DataPolicyNormalizeCallbackResultAsync(request DataPolicyNormalizeCallbackResultRequest) *Future[PolicyDecision] {
+func (c Client) DataPolicyNormalizeCallbackResultAsync(request DataPolicyNormalizeCallbackResultRequest) *Future[PolicyDecision] {
 	return spawn(func() (PolicyDecision, error) { return c.DataPolicyNormalizeCallbackResult(request) })
 }
 
 // DataPolicyPayloadLength runs `data_policy.payload_length`.
-func (c *Client) DataPolicyPayloadLength(request DataPolicyPayloadLengthRequest) (DataPolicyPayloadLengthResponse, error) {
+func (c Client) DataPolicyPayloadLength(request DataPolicyPayloadLengthRequest) (DataPolicyPayloadLengthResponse, error) {
 	return callOp[DataPolicyPayloadLengthResponse](c, "data_policy.payload_length", request)
 }
 
 // DataPolicyPayloadLengthAsync is the async form of DataPolicyPayloadLength.
-func (c *Client) DataPolicyPayloadLengthAsync(request DataPolicyPayloadLengthRequest) *Future[DataPolicyPayloadLengthResponse] {
+func (c Client) DataPolicyPayloadLengthAsync(request DataPolicyPayloadLengthRequest) *Future[DataPolicyPayloadLengthResponse] {
 	return spawn(func() (DataPolicyPayloadLengthResponse, error) { return c.DataPolicyPayloadLength(request) })
 }
 
 // DataPolicySanitize runs `data_policy.sanitize`.
-func (c *Client) DataPolicySanitize(request DataPolicySanitizeRequest) (DataPolicySanitizeResponse, error) {
+func (c Client) DataPolicySanitize(request DataPolicySanitizeRequest) (DataPolicySanitizeResponse, error) {
 	return callOp[DataPolicySanitizeResponse](c, "data_policy.sanitize", request)
 }
 
 // DataPolicySanitizeAsync is the async form of DataPolicySanitize.
-func (c *Client) DataPolicySanitizeAsync(request DataPolicySanitizeRequest) *Future[DataPolicySanitizeResponse] {
+func (c Client) DataPolicySanitizeAsync(request DataPolicySanitizeRequest) *Future[DataPolicySanitizeResponse] {
 	return spawn(func() (DataPolicySanitizeResponse, error) { return c.DataPolicySanitize(request) })
 }
 
 // DataPolicySanitizeNested runs `data_policy.sanitize_nested`.
-func (c *Client) DataPolicySanitizeNested(request DataPolicySanitizeNestedRequest) (DataPolicySanitizeNestedResponse, error) {
+func (c Client) DataPolicySanitizeNested(request DataPolicySanitizeNestedRequest) (DataPolicySanitizeNestedResponse, error) {
 	return callOp[DataPolicySanitizeNestedResponse](c, "data_policy.sanitize_nested", request)
 }
 
 // DataPolicySanitizeNestedAsync is the async form of DataPolicySanitizeNested.
-func (c *Client) DataPolicySanitizeNestedAsync(request DataPolicySanitizeNestedRequest) *Future[DataPolicySanitizeNestedResponse] {
+func (c Client) DataPolicySanitizeNestedAsync(request DataPolicySanitizeNestedRequest) *Future[DataPolicySanitizeNestedResponse] {
 	return spawn(func() (DataPolicySanitizeNestedResponse, error) { return c.DataPolicySanitizeNested(request) })
 }
 
 // DocumentIndexCompare runs `document_index.compare`.
-func (c *Client) DocumentIndexCompare(request DocumentIndexCompareRequest) (DocumentIndexCompareResponse, error) {
+func (c Client) DocumentIndexCompare(request DocumentIndexCompareRequest) (DocumentIndexCompareResponse, error) {
 	return callOp[DocumentIndexCompareResponse](c, "document_index.compare", request)
 }
 
 // DocumentIndexCompareAsync is the async form of DocumentIndexCompare.
-func (c *Client) DocumentIndexCompareAsync(request DocumentIndexCompareRequest) *Future[DocumentIndexCompareResponse] {
+func (c Client) DocumentIndexCompareAsync(request DocumentIndexCompareRequest) *Future[DocumentIndexCompareResponse] {
 	return spawn(func() (DocumentIndexCompareResponse, error) { return c.DocumentIndexCompare(request) })
 }
 
 // DocumentIndexCreate runs `document_index.create`.
-func (c *Client) DocumentIndexCreate(request DocumentIndexCreateRequest) (DocumentIndexCreateResponse, error) {
+func (c Client) DocumentIndexCreate(request DocumentIndexCreateRequest) (DocumentIndexCreateResponse, error) {
 	return callOp[DocumentIndexCreateResponse](c, "document_index.create", request)
 }
 
 // DocumentIndexCreateAsync is the async form of DocumentIndexCreate.
-func (c *Client) DocumentIndexCreateAsync(request DocumentIndexCreateRequest) *Future[DocumentIndexCreateResponse] {
+func (c Client) DocumentIndexCreateAsync(request DocumentIndexCreateRequest) *Future[DocumentIndexCreateResponse] {
 	return spawn(func() (DocumentIndexCreateResponse, error) { return c.DocumentIndexCreate(request) })
 }
 
 // DocumentIndexInspect runs `document_index.inspect`.
-func (c *Client) DocumentIndexInspect(request DocumentIndexInspectRequest) (DocumentIndexInspectResponse, error) {
+func (c Client) DocumentIndexInspect(request DocumentIndexInspectRequest) (DocumentIndexInspectResponse, error) {
 	return callOp[DocumentIndexInspectResponse](c, "document_index.inspect", request)
 }
 
 // DocumentIndexInspectAsync is the async form of DocumentIndexInspect.
-func (c *Client) DocumentIndexInspectAsync(request DocumentIndexInspectRequest) *Future[DocumentIndexInspectResponse] {
+func (c Client) DocumentIndexInspectAsync(request DocumentIndexInspectRequest) *Future[DocumentIndexInspectResponse] {
 	return spawn(func() (DocumentIndexInspectResponse, error) { return c.DocumentIndexInspect(request) })
 }
 
 // DocumentIndexRead runs `document_index.read`.
-func (c *Client) DocumentIndexRead(request DocumentIndexReadRequest) (DocumentIndexReadResponse, error) {
+func (c Client) DocumentIndexRead(request DocumentIndexReadRequest) (DocumentIndexReadResponse, error) {
 	return callOp[DocumentIndexReadResponse](c, "document_index.read", request)
 }
 
 // DocumentIndexReadAsync is the async form of DocumentIndexRead.
-func (c *Client) DocumentIndexReadAsync(request DocumentIndexReadRequest) *Future[DocumentIndexReadResponse] {
+func (c Client) DocumentIndexReadAsync(request DocumentIndexReadRequest) *Future[DocumentIndexReadResponse] {
 	return spawn(func() (DocumentIndexReadResponse, error) { return c.DocumentIndexRead(request) })
 }
 
 // DocumentIndexSearch runs `document_index.search`.
-func (c *Client) DocumentIndexSearch(request DocumentIndexSearchRequest) (DocumentIndexSearchResponse, error) {
+func (c Client) DocumentIndexSearch(request DocumentIndexSearchRequest) (DocumentIndexSearchResponse, error) {
 	return callOp[DocumentIndexSearchResponse](c, "document_index.search", request)
 }
 
 // DocumentIndexSearchAsync is the async form of DocumentIndexSearch.
-func (c *Client) DocumentIndexSearchAsync(request DocumentIndexSearchRequest) *Future[DocumentIndexSearchResponse] {
+func (c Client) DocumentIndexSearchAsync(request DocumentIndexSearchRequest) *Future[DocumentIndexSearchResponse] {
 	return spawn(func() (DocumentIndexSearchResponse, error) { return c.DocumentIndexSearch(request) })
 }
 
 // DocumentIndexStats runs `document_index.stats`.
-func (c *Client) DocumentIndexStats(request DocumentIndexStatsRequest) (DocumentIndexStatsResponse, error) {
+func (c Client) DocumentIndexStats(request DocumentIndexStatsRequest) (DocumentIndexStatsResponse, error) {
 	return callOp[DocumentIndexStatsResponse](c, "document_index.stats", request)
 }
 
 // DocumentIndexStatsAsync is the async form of DocumentIndexStats.
-func (c *Client) DocumentIndexStatsAsync(request DocumentIndexStatsRequest) *Future[DocumentIndexStatsResponse] {
+func (c Client) DocumentIndexStatsAsync(request DocumentIndexStatsRequest) *Future[DocumentIndexStatsResponse] {
 	return spawn(func() (DocumentIndexStatsResponse, error) { return c.DocumentIndexStats(request) })
 }
 
 // EnvFingerprint runs `env.fingerprint`.
-func (c *Client) EnvFingerprint(request EnvFingerprintRequest) (EnvironmentFingerprint, error) {
+func (c Client) EnvFingerprint(request EnvFingerprintRequest) (EnvironmentFingerprint, error) {
 	return callOp[EnvironmentFingerprint](c, "env.fingerprint", request)
 }
 
 // EnvFingerprintAsync is the async form of EnvFingerprint.
-func (c *Client) EnvFingerprintAsync(request EnvFingerprintRequest) *Future[EnvironmentFingerprint] {
+func (c Client) EnvFingerprintAsync(request EnvFingerprintRequest) *Future[EnvironmentFingerprint] {
 	return spawn(func() (EnvironmentFingerprint, error) { return c.EnvFingerprint(request) })
 }
 
 // EnvVerify runs `env.verify`.
-func (c *Client) EnvVerify(request EnvVerifyRequest) (EnvVerifyResponse, error) {
+func (c Client) EnvVerify(request EnvVerifyRequest) (EnvVerifyResponse, error) {
 	return callOp[EnvVerifyResponse](c, "env.verify", request)
 }
 
 // EnvVerifyAsync is the async form of EnvVerify.
-func (c *Client) EnvVerifyAsync(request EnvVerifyRequest) *Future[EnvVerifyResponse] {
+func (c Client) EnvVerifyAsync(request EnvVerifyRequest) *Future[EnvVerifyResponse] {
 	return spawn(func() (EnvVerifyResponse, error) { return c.EnvVerify(request) })
 }
 
 // EvalAggregate runs `eval.aggregate`.
-func (c *Client) EvalAggregate(request EvalAggregateRequest) (EvalAggregateResponse, error) {
+func (c Client) EvalAggregate(request EvalAggregateRequest) (EvalAggregateResponse, error) {
 	return callOp[EvalAggregateResponse](c, "eval.aggregate", request)
 }
 
 // EvalAggregateAsync is the async form of EvalAggregate.
-func (c *Client) EvalAggregateAsync(request EvalAggregateRequest) *Future[EvalAggregateResponse] {
+func (c Client) EvalAggregateAsync(request EvalAggregateRequest) *Future[EvalAggregateResponse] {
 	return spawn(func() (EvalAggregateResponse, error) { return c.EvalAggregate(request) })
 }
 
 // EvalAggregateByTag runs `eval.aggregate_by_tag`.
-func (c *Client) EvalAggregateByTag(request EvalAggregateByTagRequest) (EvalAggregateByTagResponse, error) {
+func (c Client) EvalAggregateByTag(request EvalAggregateByTagRequest) (EvalAggregateByTagResponse, error) {
 	return callOp[EvalAggregateByTagResponse](c, "eval.aggregate_by_tag", request)
 }
 
 // EvalAggregateByTagAsync is the async form of EvalAggregateByTag.
-func (c *Client) EvalAggregateByTagAsync(request EvalAggregateByTagRequest) *Future[EvalAggregateByTagResponse] {
+func (c Client) EvalAggregateByTagAsync(request EvalAggregateByTagRequest) *Future[EvalAggregateByTagResponse] {
 	return spawn(func() (EvalAggregateByTagResponse, error) { return c.EvalAggregateByTag(request) })
 }
 
 // EvalAssert runs `eval.assert`.
-func (c *Client) EvalAssert(request EvalAssertRequest) (EvalAssertResponse, error) {
+func (c Client) EvalAssert(request EvalAssertRequest) (EvalAssertResponse, error) {
 	return callOp[EvalAssertResponse](c, "eval.assert", request)
 }
 
 // EvalAssertAsync is the async form of EvalAssert.
-func (c *Client) EvalAssertAsync(request EvalAssertRequest) *Future[EvalAssertResponse] {
+func (c Client) EvalAssertAsync(request EvalAssertRequest) *Future[EvalAssertResponse] {
 	return spawn(func() (EvalAssertResponse, error) { return c.EvalAssert(request) })
 }
 
 // EvalCase runs `eval.case`.
-func (c *Client) EvalCase(request EvalCaseRequest) (EvalCaseResponse, error) {
+func (c Client) EvalCase(request EvalCaseRequest) (EvalCaseResponse, error) {
 	return callOp[EvalCaseResponse](c, "eval.case", request)
 }
 
 // EvalCaseAsync is the async form of EvalCase.
-func (c *Client) EvalCaseAsync(request EvalCaseRequest) *Future[EvalCaseResponse] {
+func (c Client) EvalCaseAsync(request EvalCaseRequest) *Future[EvalCaseResponse] {
 	return spawn(func() (EvalCaseResponse, error) { return c.EvalCase(request) })
 }
 
 // EvalCaseId runs `eval.case_id`.
-func (c *Client) EvalCaseId(request EvalCaseIdRequest) (EvalCaseIdResponse, error) {
+func (c Client) EvalCaseId(request EvalCaseIdRequest) (EvalCaseIdResponse, error) {
 	return callOp[EvalCaseIdResponse](c, "eval.case_id", request)
 }
 
 // EvalCaseIdAsync is the async form of EvalCaseId.
-func (c *Client) EvalCaseIdAsync(request EvalCaseIdRequest) *Future[EvalCaseIdResponse] {
+func (c Client) EvalCaseIdAsync(request EvalCaseIdRequest) *Future[EvalCaseIdResponse] {
 	return spawn(func() (EvalCaseIdResponse, error) { return c.EvalCaseId(request) })
 }
 
 // EvalDiff runs `eval.diff`.
-func (c *Client) EvalDiff(request EvalDiffRequest) (EvalDiffResponse, error) {
+func (c Client) EvalDiff(request EvalDiffRequest) (EvalDiffResponse, error) {
 	return callOp[EvalDiffResponse](c, "eval.diff", request)
 }
 
 // EvalDiffAsync is the async form of EvalDiff.
-func (c *Client) EvalDiffAsync(request EvalDiffRequest) *Future[EvalDiffResponse] {
+func (c Client) EvalDiffAsync(request EvalDiffRequest) *Future[EvalDiffResponse] {
 	return spawn(func() (EvalDiffResponse, error) { return c.EvalDiff(request) })
 }
 
 // EvalFormatScoreboard runs `eval.format_scoreboard`.
-func (c *Client) EvalFormatScoreboard(request EvalFormatScoreboardRequest) (EvalFormatScoreboardResponse, error) {
+func (c Client) EvalFormatScoreboard(request EvalFormatScoreboardRequest) (EvalFormatScoreboardResponse, error) {
 	return callOp[EvalFormatScoreboardResponse](c, "eval.format_scoreboard", request)
 }
 
 // EvalFormatScoreboardAsync is the async form of EvalFormatScoreboard.
-func (c *Client) EvalFormatScoreboardAsync(request EvalFormatScoreboardRequest) *Future[EvalFormatScoreboardResponse] {
+func (c Client) EvalFormatScoreboardAsync(request EvalFormatScoreboardRequest) *Future[EvalFormatScoreboardResponse] {
 	return spawn(func() (EvalFormatScoreboardResponse, error) { return c.EvalFormatScoreboard(request) })
 }
 
 // EvalNormalizeConcurrency runs `eval.normalize_concurrency`.
-func (c *Client) EvalNormalizeConcurrency(request EvalNormalizeConcurrencyRequest) (EvalNormalizeConcurrencyResponse, error) {
+func (c Client) EvalNormalizeConcurrency(request EvalNormalizeConcurrencyRequest) (EvalNormalizeConcurrencyResponse, error) {
 	return callOp[EvalNormalizeConcurrencyResponse](c, "eval.normalize_concurrency", request)
 }
 
 // EvalNormalizeConcurrencyAsync is the async form of EvalNormalizeConcurrency.
-func (c *Client) EvalNormalizeConcurrencyAsync(request EvalNormalizeConcurrencyRequest) *Future[EvalNormalizeConcurrencyResponse] {
+func (c Client) EvalNormalizeConcurrencyAsync(request EvalNormalizeConcurrencyRequest) *Future[EvalNormalizeConcurrencyResponse] {
 	return spawn(func() (EvalNormalizeConcurrencyResponse, error) { return c.EvalNormalizeConcurrency(request) })
 }
 
 // EvalParseJsonl runs `eval.parse_jsonl`.
-func (c *Client) EvalParseJsonl(request EvalParseJsonlRequest) (EvalParseJsonlResponse, error) {
+func (c Client) EvalParseJsonl(request EvalParseJsonlRequest) (EvalParseJsonlResponse, error) {
 	return callOp[EvalParseJsonlResponse](c, "eval.parse_jsonl", request)
 }
 
 // EvalParseJsonlAsync is the async form of EvalParseJsonl.
-func (c *Client) EvalParseJsonlAsync(request EvalParseJsonlRequest) *Future[EvalParseJsonlResponse] {
+func (c Client) EvalParseJsonlAsync(request EvalParseJsonlRequest) *Future[EvalParseJsonlResponse] {
 	return spawn(func() (EvalParseJsonlResponse, error) { return c.EvalParseJsonl(request) })
 }
 
 // EvalQualityGate runs `eval.quality_gate`.
-func (c *Client) EvalQualityGate(request EvalQualityGateRequest) (EvalQualityGateResponse, error) {
+func (c Client) EvalQualityGate(request EvalQualityGateRequest) (EvalQualityGateResponse, error) {
 	return callOp[EvalQualityGateResponse](c, "eval.quality_gate", request)
 }
 
 // EvalQualityGateAsync is the async form of EvalQualityGate.
-func (c *Client) EvalQualityGateAsync(request EvalQualityGateRequest) *Future[EvalQualityGateResponse] {
+func (c Client) EvalQualityGateAsync(request EvalQualityGateRequest) *Future[EvalQualityGateResponse] {
 	return spawn(func() (EvalQualityGateResponse, error) { return c.EvalQualityGate(request) })
 }
 
 // EvalReplayArtifact runs `eval.replay_artifact`.
-func (c *Client) EvalReplayArtifact(request EvalReplayArtifactRequest) (EvalReplayArtifactResponse, error) {
+func (c Client) EvalReplayArtifact(request EvalReplayArtifactRequest) (EvalReplayArtifactResponse, error) {
 	return callOp[EvalReplayArtifactResponse](c, "eval.replay_artifact", request)
 }
 
 // EvalReplayArtifactAsync is the async form of EvalReplayArtifact.
-func (c *Client) EvalReplayArtifactAsync(request EvalReplayArtifactRequest) *Future[EvalReplayArtifactResponse] {
+func (c Client) EvalReplayArtifactAsync(request EvalReplayArtifactRequest) *Future[EvalReplayArtifactResponse] {
 	return spawn(func() (EvalReplayArtifactResponse, error) { return c.EvalReplayArtifact(request) })
 }
 
 // EvalRunClaim runs `eval.run.claim`.
-func (c *Client) EvalRunClaim(request EvalRunClaimRequest) (EvalRunClaimResponse, error) {
+func (c Client) EvalRunClaim(request EvalRunClaimRequest) (EvalRunClaimResponse, error) {
 	return callOp[EvalRunClaimResponse](c, "eval.run.claim", request)
 }
 
 // EvalRunClaimAsync is the async form of EvalRunClaim.
-func (c *Client) EvalRunClaimAsync(request EvalRunClaimRequest) *Future[EvalRunClaimResponse] {
+func (c Client) EvalRunClaimAsync(request EvalRunClaimRequest) *Future[EvalRunClaimResponse] {
 	return spawn(func() (EvalRunClaimResponse, error) { return c.EvalRunClaim(request) })
 }
 
 // EvalRunFinish runs `eval.run.finish`.
-func (c *Client) EvalRunFinish(request EvalRunFinishRequest) (EvalRunFinishResponse, error) {
+func (c Client) EvalRunFinish(request EvalRunFinishRequest) (EvalRunFinishResponse, error) {
 	return callOp[EvalRunFinishResponse](c, "eval.run.finish", request)
 }
 
 // EvalRunFinishAsync is the async form of EvalRunFinish.
-func (c *Client) EvalRunFinishAsync(request EvalRunFinishRequest) *Future[EvalRunFinishResponse] {
+func (c Client) EvalRunFinishAsync(request EvalRunFinishRequest) *Future[EvalRunFinishResponse] {
 	return spawn(func() (EvalRunFinishResponse, error) { return c.EvalRunFinish(request) })
 }
 
 // EvalRunGet runs `eval.run.get`.
-func (c *Client) EvalRunGet(request EvalRunGetRequest) (EvalRunGetResponse, error) {
+func (c Client) EvalRunGet(request EvalRunGetRequest) (EvalRunGetResponse, error) {
 	return callOp[EvalRunGetResponse](c, "eval.run.get", request)
 }
 
 // EvalRunGetAsync is the async form of EvalRunGet.
-func (c *Client) EvalRunGetAsync(request EvalRunGetRequest) *Future[EvalRunGetResponse] {
+func (c Client) EvalRunGetAsync(request EvalRunGetRequest) *Future[EvalRunGetResponse] {
 	return spawn(func() (EvalRunGetResponse, error) { return c.EvalRunGet(request) })
 }
 
 // EvalRunList runs `eval.run.list`.
-func (c *Client) EvalRunList(request EvalRunListRequest) (EvalRunListResponse, error) {
+func (c Client) EvalRunList(request EvalRunListRequest) (EvalRunListResponse, error) {
 	return callOp[EvalRunListResponse](c, "eval.run.list", request)
 }
 
 // EvalRunListAsync is the async form of EvalRunList.
-func (c *Client) EvalRunListAsync(request EvalRunListRequest) *Future[EvalRunListResponse] {
+func (c Client) EvalRunListAsync(request EvalRunListRequest) *Future[EvalRunListResponse] {
 	return spawn(func() (EvalRunListResponse, error) { return c.EvalRunList(request) })
 }
 
 // EvalRunPrepare runs `eval.run.prepare`.
-func (c *Client) EvalRunPrepare(request EvalRunPrepareRequest) (EvalRunPrepareResponse, error) {
+func (c Client) EvalRunPrepare(request EvalRunPrepareRequest) (EvalRunPrepareResponse, error) {
 	return callOp[EvalRunPrepareResponse](c, "eval.run.prepare", request)
 }
 
 // EvalRunPrepareAsync is the async form of EvalRunPrepare.
-func (c *Client) EvalRunPrepareAsync(request EvalRunPrepareRequest) *Future[EvalRunPrepareResponse] {
+func (c Client) EvalRunPrepareAsync(request EvalRunPrepareRequest) *Future[EvalRunPrepareResponse] {
 	return spawn(func() (EvalRunPrepareResponse, error) { return c.EvalRunPrepare(request) })
 }
 
 // EvalRunRecordCase runs `eval.run.record_case`.
-func (c *Client) EvalRunRecordCase(request EvalRunRecordCaseRequest) (EvalRunRecordCaseResponse, error) {
+func (c Client) EvalRunRecordCase(request EvalRunRecordCaseRequest) (EvalRunRecordCaseResponse, error) {
 	return callOp[EvalRunRecordCaseResponse](c, "eval.run.record_case", request)
 }
 
 // EvalRunRecordCaseAsync is the async form of EvalRunRecordCase.
-func (c *Client) EvalRunRecordCaseAsync(request EvalRunRecordCaseRequest) *Future[EvalRunRecordCaseResponse] {
+func (c Client) EvalRunRecordCaseAsync(request EvalRunRecordCaseRequest) *Future[EvalRunRecordCaseResponse] {
 	return spawn(func() (EvalRunRecordCaseResponse, error) { return c.EvalRunRecordCase(request) })
 }
 
 // EvalRunRelease runs `eval.run.release`.
-func (c *Client) EvalRunRelease(request EvalRunReleaseRequest) (EvalRunReleaseResponse, error) {
+func (c Client) EvalRunRelease(request EvalRunReleaseRequest) (EvalRunReleaseResponse, error) {
 	return callOp[EvalRunReleaseResponse](c, "eval.run.release", request)
 }
 
 // EvalRunReleaseAsync is the async form of EvalRunRelease.
-func (c *Client) EvalRunReleaseAsync(request EvalRunReleaseRequest) *Future[EvalRunReleaseResponse] {
+func (c Client) EvalRunReleaseAsync(request EvalRunReleaseRequest) *Future[EvalRunReleaseResponse] {
 	return spawn(func() (EvalRunReleaseResponse, error) { return c.EvalRunRelease(request) })
 }
 
 // EvalRunSave runs `eval.run.save`.
-func (c *Client) EvalRunSave(request EvalRunSaveRequest) (EvalRunSaveResponse, error) {
+func (c Client) EvalRunSave(request EvalRunSaveRequest) (EvalRunSaveResponse, error) {
 	return callOp[EvalRunSaveResponse](c, "eval.run.save", request)
 }
 
 // EvalRunSaveAsync is the async form of EvalRunSave.
-func (c *Client) EvalRunSaveAsync(request EvalRunSaveRequest) *Future[EvalRunSaveResponse] {
+func (c Client) EvalRunSaveAsync(request EvalRunSaveRequest) *Future[EvalRunSaveResponse] {
 	return spawn(func() (EvalRunSaveResponse, error) { return c.EvalRunSave(request) })
 }
 
 // EvalRunSaveClaimed runs `eval.run.save_claimed`.
-func (c *Client) EvalRunSaveClaimed(request EvalRunSaveClaimedRequest) (EvalRunSaveClaimedResponse, error) {
+func (c Client) EvalRunSaveClaimed(request EvalRunSaveClaimedRequest) (EvalRunSaveClaimedResponse, error) {
 	return callOp[EvalRunSaveClaimedResponse](c, "eval.run.save_claimed", request)
 }
 
 // EvalRunSaveClaimedAsync is the async form of EvalRunSaveClaimed.
-func (c *Client) EvalRunSaveClaimedAsync(request EvalRunSaveClaimedRequest) *Future[EvalRunSaveClaimedResponse] {
+func (c Client) EvalRunSaveClaimedAsync(request EvalRunSaveClaimedRequest) *Future[EvalRunSaveClaimedResponse] {
 	return spawn(func() (EvalRunSaveClaimedResponse, error) { return c.EvalRunSaveClaimed(request) })
 }
 
 // EvalSuite runs `eval.suite`.
-func (c *Client) EvalSuite(request EvalSuiteRequest) (EvalSuiteResponse, error) {
+func (c Client) EvalSuite(request EvalSuiteRequest) (EvalSuiteResponse, error) {
 	return callOp[EvalSuiteResponse](c, "eval.suite", request)
 }
 
 // EvalSuiteAsync is the async form of EvalSuite.
-func (c *Client) EvalSuiteAsync(request EvalSuiteRequest) *Future[EvalSuiteResponse] {
+func (c Client) EvalSuiteAsync(request EvalSuiteRequest) *Future[EvalSuiteResponse] {
 	return spawn(func() (EvalSuiteResponse, error) { return c.EvalSuite(request) })
 }
 
 // EvalValidateCases runs `eval.validate_cases`.
-func (c *Client) EvalValidateCases(request EvalValidateCasesRequest) (EvalValidateCasesResponse, error) {
+func (c Client) EvalValidateCases(request EvalValidateCasesRequest) (EvalValidateCasesResponse, error) {
 	return callOp[EvalValidateCasesResponse](c, "eval.validate_cases", request)
 }
 
 // EvalValidateCasesAsync is the async form of EvalValidateCases.
-func (c *Client) EvalValidateCasesAsync(request EvalValidateCasesRequest) *Future[EvalValidateCasesResponse] {
+func (c Client) EvalValidateCasesAsync(request EvalValidateCasesRequest) *Future[EvalValidateCasesResponse] {
 	return spawn(func() (EvalValidateCasesResponse, error) { return c.EvalValidateCases(request) })
 }
 
 // EventsAgentTools runs `events.agent_tools`.
-func (c *Client) EventsAgentTools(request EventsAgentToolsRequest) (EventsAgentToolsResponse, error) {
+func (c Client) EventsAgentTools(request EventsAgentToolsRequest) (EventsAgentToolsResponse, error) {
 	return callOp[EventsAgentToolsResponse](c, "events.agent_tools", request)
 }
 
 // EventsAgentToolsAsync is the async form of EventsAgentTools.
-func (c *Client) EventsAgentToolsAsync(request EventsAgentToolsRequest) *Future[EventsAgentToolsResponse] {
+func (c Client) EventsAgentToolsAsync(request EventsAgentToolsRequest) *Future[EventsAgentToolsResponse] {
 	return spawn(func() (EventsAgentToolsResponse, error) { return c.EventsAgentTools(request) })
 }
 
 // ISH events.clear_failures request/response
-func (c *Client) EventsClearFailures(request EventsClearFailuresRequest) (EventsClearFailuresResponse, error) {
+func (c Client) EventsClearFailures(request EventsClearFailuresRequest) (EventsClearFailuresResponse, error) {
 	return callOp[EventsClearFailuresResponse](c, "events.clear_failures", request)
 }
 
 // EventsClearFailuresAsync is the async form of EventsClearFailures.
-func (c *Client) EventsClearFailuresAsync(request EventsClearFailuresRequest) *Future[EventsClearFailuresResponse] {
+func (c Client) EventsClearFailuresAsync(request EventsClearFailuresRequest) *Future[EventsClearFailuresResponse] {
 	return spawn(func() (EventsClearFailuresResponse, error) { return c.EventsClearFailures(request) })
 }
 
 // EventsClearHistory runs `events.clear_history`.
-func (c *Client) EventsClearHistory(request EventsClearHistoryRequest) (EventsClearHistoryResponse, error) {
+func (c Client) EventsClearHistory(request EventsClearHistoryRequest) (EventsClearHistoryResponse, error) {
 	return callOp[EventsClearHistoryResponse](c, "events.clear_history", request)
 }
 
 // EventsClearHistoryAsync is the async form of EventsClearHistory.
-func (c *Client) EventsClearHistoryAsync(request EventsClearHistoryRequest) *Future[EventsClearHistoryResponse] {
+func (c Client) EventsClearHistoryAsync(request EventsClearHistoryRequest) *Future[EventsClearHistoryResponse] {
 	return spawn(func() (EventsClearHistoryResponse, error) { return c.EventsClearHistory(request) })
 }
 
 // ISH events.create request/response
-func (c *Client) EventsCreate(request EventsCreateRequest) (EventsCreateResponse, error) {
+func (c Client) EventsCreate(request EventsCreateRequest) (EventsCreateResponse, error) {
 	return callOp[EventsCreateResponse](c, "events.create", request)
 }
 
 // EventsCreateAsync is the async form of EventsCreate.
-func (c *Client) EventsCreateAsync(request EventsCreateRequest) *Future[EventsCreateResponse] {
+func (c Client) EventsCreateAsync(request EventsCreateRequest) *Future[EventsCreateResponse] {
 	return spawn(func() (EventsCreateResponse, error) { return c.EventsCreate(request) })
 }
 
 // EventsDurableMailboxAck runs `events.durable_mailbox.ack`.
-func (c *Client) EventsDurableMailboxAck(request EventsDurableMailboxAckRequest) (EventsDurableMailboxAckResponse, error) {
+func (c Client) EventsDurableMailboxAck(request EventsDurableMailboxAckRequest) (EventsDurableMailboxAckResponse, error) {
 	return callOp[EventsDurableMailboxAckResponse](c, "events.durable_mailbox.ack", request)
 }
 
 // EventsDurableMailboxAckAsync is the async form of EventsDurableMailboxAck.
-func (c *Client) EventsDurableMailboxAckAsync(request EventsDurableMailboxAckRequest) *Future[EventsDurableMailboxAckResponse] {
+func (c Client) EventsDurableMailboxAckAsync(request EventsDurableMailboxAckRequest) *Future[EventsDurableMailboxAckResponse] {
 	return spawn(func() (EventsDurableMailboxAckResponse, error) { return c.EventsDurableMailboxAck(request) })
 }
 
 // EventsDurableMailboxClaim runs `events.durable_mailbox.claim`.
-func (c *Client) EventsDurableMailboxClaim(request EventsDurableMailboxClaimRequest) (EventsDurableMailboxClaimResponse, error) {
+func (c Client) EventsDurableMailboxClaim(request EventsDurableMailboxClaimRequest) (EventsDurableMailboxClaimResponse, error) {
 	return callOp[EventsDurableMailboxClaimResponse](c, "events.durable_mailbox.claim", request)
 }
 
 // EventsDurableMailboxClaimAsync is the async form of EventsDurableMailboxClaim.
-func (c *Client) EventsDurableMailboxClaimAsync(request EventsDurableMailboxClaimRequest) *Future[EventsDurableMailboxClaimResponse] {
+func (c Client) EventsDurableMailboxClaimAsync(request EventsDurableMailboxClaimRequest) *Future[EventsDurableMailboxClaimResponse] {
 	return spawn(func() (EventsDurableMailboxClaimResponse, error) { return c.EventsDurableMailboxClaim(request) })
 }
 
 // EventsDurableMailboxOpen runs `events.durable_mailbox.open`.
-func (c *Client) EventsDurableMailboxOpen(request EventsDurableMailboxOpenRequest) (EventsDurableMailboxOpenResponse, error) {
+func (c Client) EventsDurableMailboxOpen(request EventsDurableMailboxOpenRequest) (EventsDurableMailboxOpenResponse, error) {
 	return callOp[EventsDurableMailboxOpenResponse](c, "events.durable_mailbox.open", request)
 }
 
 // EventsDurableMailboxOpenAsync is the async form of EventsDurableMailboxOpen.
-func (c *Client) EventsDurableMailboxOpenAsync(request EventsDurableMailboxOpenRequest) *Future[EventsDurableMailboxOpenResponse] {
+func (c Client) EventsDurableMailboxOpenAsync(request EventsDurableMailboxOpenRequest) *Future[EventsDurableMailboxOpenResponse] {
 	return spawn(func() (EventsDurableMailboxOpenResponse, error) { return c.EventsDurableMailboxOpen(request) })
 }
 
 // EventsDurableMailboxPop runs `events.durable_mailbox.pop`.
-func (c *Client) EventsDurableMailboxPop(request EventsDurableMailboxPopRequest) (EventsDurableMailboxPopResponse, error) {
+func (c Client) EventsDurableMailboxPop(request EventsDurableMailboxPopRequest) (EventsDurableMailboxPopResponse, error) {
 	return callOp[EventsDurableMailboxPopResponse](c, "events.durable_mailbox.pop", request)
 }
 
 // EventsDurableMailboxPopAsync is the async form of EventsDurableMailboxPop.
-func (c *Client) EventsDurableMailboxPopAsync(request EventsDurableMailboxPopRequest) *Future[EventsDurableMailboxPopResponse] {
+func (c Client) EventsDurableMailboxPopAsync(request EventsDurableMailboxPopRequest) *Future[EventsDurableMailboxPopResponse] {
 	return spawn(func() (EventsDurableMailboxPopResponse, error) { return c.EventsDurableMailboxPop(request) })
 }
 
 // EventsDurableMailboxSend runs `events.durable_mailbox.send`.
-func (c *Client) EventsDurableMailboxSend(request EventsDurableMailboxSendRequest) (EventsDurableMailboxSendResponse, error) {
+func (c Client) EventsDurableMailboxSend(request EventsDurableMailboxSendRequest) (EventsDurableMailboxSendResponse, error) {
 	return callOp[EventsDurableMailboxSendResponse](c, "events.durable_mailbox.send", request)
 }
 
 // EventsDurableMailboxSendAsync is the async form of EventsDurableMailboxSend.
-func (c *Client) EventsDurableMailboxSendAsync(request EventsDurableMailboxSendRequest) *Future[EventsDurableMailboxSendResponse] {
+func (c Client) EventsDurableMailboxSendAsync(request EventsDurableMailboxSendRequest) *Future[EventsDurableMailboxSendResponse] {
 	return spawn(func() (EventsDurableMailboxSendResponse, error) { return c.EventsDurableMailboxSend(request) })
 }
 
 // EventsDurableMailboxStats runs `events.durable_mailbox.stats`.
-func (c *Client) EventsDurableMailboxStats(request EventsDurableMailboxStatsRequest) (EventsDurableMailboxStatsResponse, error) {
+func (c Client) EventsDurableMailboxStats(request EventsDurableMailboxStatsRequest) (EventsDurableMailboxStatsResponse, error) {
 	return callOp[EventsDurableMailboxStatsResponse](c, "events.durable_mailbox.stats", request)
 }
 
 // EventsDurableMailboxStatsAsync is the async form of EventsDurableMailboxStats.
-func (c *Client) EventsDurableMailboxStatsAsync(request EventsDurableMailboxStatsRequest) *Future[EventsDurableMailboxStatsResponse] {
+func (c Client) EventsDurableMailboxStatsAsync(request EventsDurableMailboxStatsRequest) *Future[EventsDurableMailboxStatsResponse] {
 	return spawn(func() (EventsDurableMailboxStatsResponse, error) { return c.EventsDurableMailboxStats(request) })
 }
 
 // ISH events.failures request/response
-func (c *Client) EventsFailures(request EventsFailuresRequest) (EventsFailuresResponse, error) {
+func (c Client) EventsFailures(request EventsFailuresRequest) (EventsFailuresResponse, error) {
 	return callOp[EventsFailuresResponse](c, "events.failures", request)
 }
 
 // EventsFailuresAsync is the async form of EventsFailures.
-func (c *Client) EventsFailuresAsync(request EventsFailuresRequest) *Future[EventsFailuresResponse] {
+func (c Client) EventsFailuresAsync(request EventsFailuresRequest) *Future[EventsFailuresResponse] {
 	return spawn(func() (EventsFailuresResponse, error) { return c.EventsFailures(request) })
 }
 
 // EventsHistory runs `events.history`.
-func (c *Client) EventsHistory(request EventsHistoryRequest) (EventsHistoryResponse, error) {
+func (c Client) EventsHistory(request EventsHistoryRequest) (EventsHistoryResponse, error) {
 	return callOp[EventsHistoryResponse](c, "events.history", request)
 }
 
 // EventsHistoryAsync is the async form of EventsHistory.
-func (c *Client) EventsHistoryAsync(request EventsHistoryRequest) *Future[EventsHistoryResponse] {
+func (c Client) EventsHistoryAsync(request EventsHistoryRequest) *Future[EventsHistoryResponse] {
 	return spawn(func() (EventsHistoryResponse, error) { return c.EventsHistory(request) })
 }
 
 // EventsInbox runs `events.inbox`.
-func (c *Client) EventsInbox(request EventsInboxRequest) (EventsInboxResponse, error) {
+func (c Client) EventsInbox(request EventsInboxRequest) (EventsInboxResponse, error) {
 	return callOp[EventsInboxResponse](c, "events.inbox", request)
 }
 
 // EventsInboxAsync is the async form of EventsInbox.
-func (c *Client) EventsInboxAsync(request EventsInboxRequest) *Future[EventsInboxResponse] {
+func (c Client) EventsInboxAsync(request EventsInboxRequest) *Future[EventsInboxResponse] {
 	return spawn(func() (EventsInboxResponse, error) { return c.EventsInbox(request) })
 }
 
 // EventsMailboxCreate runs `events.mailbox.create`.
-func (c *Client) EventsMailboxCreate(request EventsMailboxCreateRequest) (EventsMailboxCreateResponse, error) {
+func (c Client) EventsMailboxCreate(request EventsMailboxCreateRequest) (EventsMailboxCreateResponse, error) {
 	return callOp[EventsMailboxCreateResponse](c, "events.mailbox.create", request)
 }
 
 // EventsMailboxCreateAsync is the async form of EventsMailboxCreate.
-func (c *Client) EventsMailboxCreateAsync(request EventsMailboxCreateRequest) *Future[EventsMailboxCreateResponse] {
+func (c Client) EventsMailboxCreateAsync(request EventsMailboxCreateRequest) *Future[EventsMailboxCreateResponse] {
 	return spawn(func() (EventsMailboxCreateResponse, error) { return c.EventsMailboxCreate(request) })
 }
 
 // EventsMailboxDeliveryGaps runs `events.mailbox.delivery_gaps`.
-func (c *Client) EventsMailboxDeliveryGaps(request EventsMailboxDeliveryGapsRequest) (EventsMailboxDeliveryGapsResponse, error) {
+func (c Client) EventsMailboxDeliveryGaps(request EventsMailboxDeliveryGapsRequest) (EventsMailboxDeliveryGapsResponse, error) {
 	return callOp[EventsMailboxDeliveryGapsResponse](c, "events.mailbox.delivery_gaps", request)
 }
 
 // EventsMailboxDeliveryGapsAsync is the async form of EventsMailboxDeliveryGaps.
-func (c *Client) EventsMailboxDeliveryGapsAsync(request EventsMailboxDeliveryGapsRequest) *Future[EventsMailboxDeliveryGapsResponse] {
+func (c Client) EventsMailboxDeliveryGapsAsync(request EventsMailboxDeliveryGapsRequest) *Future[EventsMailboxDeliveryGapsResponse] {
 	return spawn(func() (EventsMailboxDeliveryGapsResponse, error) { return c.EventsMailboxDeliveryGaps(request) })
 }
 
 // EventsMailboxPop runs `events.mailbox.pop`.
-func (c *Client) EventsMailboxPop(request EventsMailboxPopRequest) (EventsMailboxPopResponse, error) {
+func (c Client) EventsMailboxPop(request EventsMailboxPopRequest) (EventsMailboxPopResponse, error) {
 	return callOp[EventsMailboxPopResponse](c, "events.mailbox.pop", request)
 }
 
 // EventsMailboxPopAsync is the async form of EventsMailboxPop.
-func (c *Client) EventsMailboxPopAsync(request EventsMailboxPopRequest) *Future[EventsMailboxPopResponse] {
+func (c Client) EventsMailboxPopAsync(request EventsMailboxPopRequest) *Future[EventsMailboxPopResponse] {
 	return spawn(func() (EventsMailboxPopResponse, error) { return c.EventsMailboxPop(request) })
 }
 
 // EventsMailboxSend runs `events.mailbox.send`.
-func (c *Client) EventsMailboxSend(request EventsMailboxSendRequest) (EventsMailboxSendResponse, error) {
+func (c Client) EventsMailboxSend(request EventsMailboxSendRequest) (EventsMailboxSendResponse, error) {
 	return callOp[EventsMailboxSendResponse](c, "events.mailbox.send", request)
 }
 
 // EventsMailboxSendAsync is the async form of EventsMailboxSend.
-func (c *Client) EventsMailboxSendAsync(request EventsMailboxSendRequest) *Future[EventsMailboxSendResponse] {
+func (c Client) EventsMailboxSendAsync(request EventsMailboxSendRequest) *Future[EventsMailboxSendResponse] {
 	return spawn(func() (EventsMailboxSendResponse, error) { return c.EventsMailboxSend(request) })
 }
 
 // EventsMailboxStats runs `events.mailbox.stats`.
-func (c *Client) EventsMailboxStats(request EventsMailboxStatsRequest) (EventsMailboxStatsResponse, error) {
+func (c Client) EventsMailboxStats(request EventsMailboxStatsRequest) (EventsMailboxStatsResponse, error) {
 	return callOp[EventsMailboxStatsResponse](c, "events.mailbox.stats", request)
 }
 
 // EventsMailboxStatsAsync is the async form of EventsMailboxStats.
-func (c *Client) EventsMailboxStatsAsync(request EventsMailboxStatsRequest) *Future[EventsMailboxStatsResponse] {
+func (c Client) EventsMailboxStatsAsync(request EventsMailboxStatsRequest) *Future[EventsMailboxStatsResponse] {
 	return spawn(func() (EventsMailboxStatsResponse, error) { return c.EventsMailboxStats(request) })
 }
 
 // EventsMailboxTelemetryTags runs `events.mailbox.telemetry_tags`.
-func (c *Client) EventsMailboxTelemetryTags(request EventsMailboxTelemetryTagsRequest) (EventsMailboxTelemetryTagsResponse, error) {
+func (c Client) EventsMailboxTelemetryTags(request EventsMailboxTelemetryTagsRequest) (EventsMailboxTelemetryTagsResponse, error) {
 	return callOp[EventsMailboxTelemetryTagsResponse](c, "events.mailbox.telemetry_tags", request)
 }
 
 // EventsMailboxTelemetryTagsAsync is the async form of EventsMailboxTelemetryTags.
-func (c *Client) EventsMailboxTelemetryTagsAsync(request EventsMailboxTelemetryTagsRequest) *Future[EventsMailboxTelemetryTagsResponse] {
+func (c Client) EventsMailboxTelemetryTagsAsync(request EventsMailboxTelemetryTagsRequest) *Future[EventsMailboxTelemetryTagsResponse] {
 	return spawn(func() (EventsMailboxTelemetryTagsResponse, error) { return c.EventsMailboxTelemetryTags(request) })
 }
 
 // EventsMatchesTopic runs `events.matches_topic`.
-func (c *Client) EventsMatchesTopic(request EventsMatchesTopicRequest) (EventsMatchesTopicResponse, error) {
+func (c Client) EventsMatchesTopic(request EventsMatchesTopicRequest) (EventsMatchesTopicResponse, error) {
 	return callOp[EventsMatchesTopicResponse](c, "events.matches_topic", request)
 }
 
 // EventsMatchesTopicAsync is the async form of EventsMatchesTopic.
-func (c *Client) EventsMatchesTopicAsync(request EventsMatchesTopicRequest) *Future[EventsMatchesTopicResponse] {
+func (c Client) EventsMatchesTopicAsync(request EventsMatchesTopicRequest) *Future[EventsMatchesTopicResponse] {
 	return spawn(func() (EventsMatchesTopicResponse, error) { return c.EventsMatchesTopic(request) })
 }
 
 // EventsPoll runs `events.poll`.
-func (c *Client) EventsPoll(request EventsPollRequest) (EventsPollResponse, error) {
+func (c Client) EventsPoll(request EventsPollRequest) (EventsPollResponse, error) {
 	return callOp[EventsPollResponse](c, "events.poll", request)
 }
 
 // EventsPollAsync is the async form of EventsPoll.
-func (c *Client) EventsPollAsync(request EventsPollRequest) *Future[EventsPollResponse] {
+func (c Client) EventsPollAsync(request EventsPollRequest) *Future[EventsPollResponse] {
 	return spawn(func() (EventsPollResponse, error) { return c.EventsPoll(request) })
 }
 
 // EventsPublish runs `events.publish`.
-func (c *Client) EventsPublish(request EventsPublishRequest) (EventsPublishResponse, error) {
+func (c Client) EventsPublish(request EventsPublishRequest) (EventsPublishResponse, error) {
 	return callOp[EventsPublishResponse](c, "events.publish", request)
 }
 
 // EventsPublishAsync is the async form of EventsPublish.
-func (c *Client) EventsPublishAsync(request EventsPublishRequest) *Future[EventsPublishResponse] {
+func (c Client) EventsPublishAsync(request EventsPublishRequest) *Future[EventsPublishResponse] {
 	return spawn(func() (EventsPublishResponse, error) { return c.EventsPublish(request) })
 }
 
 // EventsPublishBatch runs `events.publish_batch`.
-func (c *Client) EventsPublishBatch(request EventsPublishBatchRequest) (EventsPublishBatchResponse, error) {
+func (c Client) EventsPublishBatch(request EventsPublishBatchRequest) (EventsPublishBatchResponse, error) {
 	return callOp[EventsPublishBatchResponse](c, "events.publish_batch", request)
 }
 
 // EventsPublishBatchAsync is the async form of EventsPublishBatch.
-func (c *Client) EventsPublishBatchAsync(request EventsPublishBatchRequest) *Future[EventsPublishBatchResponse] {
+func (c Client) EventsPublishBatchAsync(request EventsPublishBatchRequest) *Future[EventsPublishBatchResponse] {
 	return spawn(func() (EventsPublishBatchResponse, error) { return c.EventsPublishBatch(request) })
 }
 
 // EventsSubscribe runs `events.subscribe`.
-func (c *Client) EventsSubscribe(request EventsSubscribeRequest) (EventsSubscribeResponse, error) {
+func (c Client) EventsSubscribe(request EventsSubscribeRequest) (EventsSubscribeResponse, error) {
 	return callOp[EventsSubscribeResponse](c, "events.subscribe", request)
 }
 
 // EventsSubscribeAsync is the async form of EventsSubscribe.
-func (c *Client) EventsSubscribeAsync(request EventsSubscribeRequest) *Future[EventsSubscribeResponse] {
+func (c Client) EventsSubscribeAsync(request EventsSubscribeRequest) *Future[EventsSubscribeResponse] {
 	return spawn(func() (EventsSubscribeResponse, error) { return c.EventsSubscribe(request) })
 }
 
 // EventsToolAction runs `events.tool_action`.
-func (c *Client) EventsToolAction(request EventsToolActionRequest) (EventsToolActionResponse, error) {
+func (c Client) EventsToolAction(request EventsToolActionRequest) (EventsToolActionResponse, error) {
 	return callOp[EventsToolActionResponse](c, "events.tool_action", request)
 }
 
 // EventsToolActionAsync is the async form of EventsToolAction.
-func (c *Client) EventsToolActionAsync(request EventsToolActionRequest) *Future[EventsToolActionResponse] {
+func (c Client) EventsToolActionAsync(request EventsToolActionRequest) *Future[EventsToolActionResponse] {
 	return spawn(func() (EventsToolActionResponse, error) { return c.EventsToolAction(request) })
 }
 
 // EventsUnsubscribe runs `events.unsubscribe`.
-func (c *Client) EventsUnsubscribe(request EventsUnsubscribeRequest) (EventsUnsubscribeResponse, error) {
+func (c Client) EventsUnsubscribe(request EventsUnsubscribeRequest) (EventsUnsubscribeResponse, error) {
 	return callOp[EventsUnsubscribeResponse](c, "events.unsubscribe", request)
 }
 
 // EventsUnsubscribeAsync is the async form of EventsUnsubscribe.
-func (c *Client) EventsUnsubscribeAsync(request EventsUnsubscribeRequest) *Future[EventsUnsubscribeResponse] {
+func (c Client) EventsUnsubscribeAsync(request EventsUnsubscribeRequest) *Future[EventsUnsubscribeResponse] {
 	return spawn(func() (EventsUnsubscribeResponse, error) { return c.EventsUnsubscribe(request) })
 }
 
 // GuardrailCheck runs `guardrail.check`.
-func (c *Client) GuardrailCheck(request GuardrailCheckRequest) (GuardrailCheckResponse, error) {
+func (c Client) GuardrailCheck(request GuardrailCheckRequest) (GuardrailCheckResponse, error) {
 	return callOp[GuardrailCheckResponse](c, "guardrail.check", request)
 }
 
 // GuardrailCheckAsync is the async form of GuardrailCheck.
-func (c *Client) GuardrailCheckAsync(request GuardrailCheckRequest) *Future[GuardrailCheckResponse] {
+func (c Client) GuardrailCheckAsync(request GuardrailCheckRequest) *Future[GuardrailCheckResponse] {
 	return spawn(func() (GuardrailCheckResponse, error) { return c.GuardrailCheck(request) })
 }
 
 // GuardrailCheckAll runs `guardrail.check_all`.
-func (c *Client) GuardrailCheckAll(request GuardrailCheckAllRequest) (GuardrailCheckAllResponse, error) {
+func (c Client) GuardrailCheckAll(request GuardrailCheckAllRequest) (GuardrailCheckAllResponse, error) {
 	return callOp[GuardrailCheckAllResponse](c, "guardrail.check_all", request)
 }
 
 // GuardrailCheckAllAsync is the async form of GuardrailCheckAll.
-func (c *Client) GuardrailCheckAllAsync(request GuardrailCheckAllRequest) *Future[GuardrailCheckAllResponse] {
+func (c Client) GuardrailCheckAllAsync(request GuardrailCheckAllRequest) *Future[GuardrailCheckAllResponse] {
 	return spawn(func() (GuardrailCheckAllResponse, error) { return c.GuardrailCheckAll(request) })
 }
 
 // GuardrailCreate runs `guardrail.create`.
-func (c *Client) GuardrailCreate(request GuardrailCreateRequest) (GuardrailCreateResponse, error) {
+func (c Client) GuardrailCreate(request GuardrailCreateRequest) (GuardrailCreateResponse, error) {
 	return callOp[GuardrailCreateResponse](c, "guardrail.create", request)
 }
 
 // GuardrailCreateAsync is the async form of GuardrailCreate.
-func (c *Client) GuardrailCreateAsync(request GuardrailCreateRequest) *Future[GuardrailCreateResponse] {
+func (c Client) GuardrailCreateAsync(request GuardrailCreateRequest) *Future[GuardrailCreateResponse] {
 	return spawn(func() (GuardrailCreateResponse, error) { return c.GuardrailCreate(request) })
 }
 
 // Close any handle: Rust performs the teardown of its kind (an agent stream is stopped, an async fleet cancels its jobs and waits for its handlers, an MCP client closes its transport, a control plane server stops with its default timeout, an HTTP server stops, a persistence store flushes, an event bus drops its subscriptions, an OTel exporter cancels its exports, permissions, mailboxes and every other store are dropped) so no SDK chooses a close operation per kind. Idempotent: an unknown or already closed handle is closed false.
-func (c *Client) HandleClose(request HandleCloseRequest) (HandleCloseResponse, error) {
+func (c Client) HandleClose(request HandleCloseRequest) (HandleCloseResponse, error) {
 	return callOp[HandleCloseResponse](c, "handle.close", request)
 }
 
 // HandleCloseAsync is the async form of HandleClose.
-func (c *Client) HandleCloseAsync(request HandleCloseRequest) *Future[HandleCloseResponse] {
+func (c Client) HandleCloseAsync(request HandleCloseRequest) *Future[HandleCloseResponse] {
 	return spawn(func() (HandleCloseResponse, error) { return c.HandleClose(request) })
 }
 
 // Registers host handler names in a handler table (HostHandlers in every SDK): the ordered names a host-handler call registers (registered_handlers). The host keeps the handler behind each name.
-func (c *Client) HostHandlersAdd(request HostHandlersAddRequest) (HostHandlersAddResponse, error) {
+func (c Client) HostHandlersAdd(request HostHandlersAddRequest) (HostHandlersAddResponse, error) {
 	return callOp[HostHandlersAddResponse](c, "host.handlers.add", request)
 }
 
 // HostHandlersAddAsync is the async form of HostHandlersAdd.
-func (c *Client) HostHandlersAddAsync(request HostHandlersAddRequest) *Future[HostHandlersAddResponse] {
+func (c Client) HostHandlersAddAsync(request HostHandlersAddRequest) *Future[HostHandlersAddResponse] {
 	return spawn(func() (HostHandlersAddResponse, error) { return c.HostHandlersAdd(request) })
 }
 
 // The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message "unknown option '<name>'; options are [<sorted names>]", the same in every SDK.
-func (c *Client) HostOptionsValidate(request HostOptionsValidateRequest) (HostOptionsValidateResponse, error) {
+func (c Client) HostOptionsValidate(request HostOptionsValidateRequest) (HostOptionsValidateResponse, error) {
 	return callOp[HostOptionsValidateResponse](c, "host.options.validate", request)
 }
 
 // HostOptionsValidateAsync is the async form of HostOptionsValidate.
-func (c *Client) HostOptionsValidateAsync(request HostOptionsValidateRequest) *Future[HostOptionsValidateResponse] {
+func (c Client) HostOptionsValidateAsync(request HostOptionsValidateRequest) *Future[HostOptionsValidateResponse] {
 	return spawn(func() (HostOptionsValidateResponse, error) { return c.HostOptionsValidate(request) })
 }
 
 // The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: client (client_closed 'the ISH client is closed'), runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument.
-func (c *Client) HostStateRequire(request HostStateRequireRequest) (HostStateRequireResponse, error) {
+func (c Client) HostStateRequire(request HostStateRequireRequest) (HostStateRequireResponse, error) {
 	return callOp[HostStateRequireResponse](c, "host.state.require", request)
 }
 
 // HostStateRequireAsync is the async form of HostStateRequire.
-func (c *Client) HostStateRequireAsync(request HostStateRequireRequest) *Future[HostStateRequireResponse] {
+func (c Client) HostStateRequireAsync(request HostStateRequireRequest) *Future[HostStateRequireResponse] {
 	return spawn(func() (HostStateRequireResponse, error) { return c.HostStateRequire(request) })
 }
 
 // The host reports the neutral kind of a value it holds for a rule (and, for a value of its own classes, whether it is one the rule accepts); Rust decides: a value the rule refuses fails with code invalid_argument and the message '<subject> is required' for null, else '<subject> must be <expected>, not <kind>', the same in every SDK.
-func (c *Client) HostValueRequire(request HostValueRequireRequest) (HostValueRequireResponse, error) {
+func (c Client) HostValueRequire(request HostValueRequireRequest) (HostValueRequireResponse, error) {
 	return callOp[HostValueRequireResponse](c, "host.value.require", request)
 }
 
 // HostValueRequireAsync is the async form of HostValueRequire.
-func (c *Client) HostValueRequireAsync(request HostValueRequireRequest) *Future[HostValueRequireResponse] {
+func (c Client) HostValueRequireAsync(request HostValueRequireRequest) *Future[HostValueRequireResponse] {
 	return spawn(func() (HostValueRequireResponse, error) { return c.HostValueRequire(request) })
 }
 
 // The bound address of the agent HTTP server; listening is false before http_server.start.
-func (c *Client) HttpServerAddress(request HttpServerAddressRequest) (HttpServerAddressResponse, error) {
+func (c Client) HttpServerAddress(request HttpServerAddressRequest) (HttpServerAddressResponse, error) {
 	return callOp[HttpServerAddressResponse](c, "http_server.address", request)
 }
 
 // HttpServerAddressAsync is the async form of HttpServerAddress.
-func (c *Client) HttpServerAddressAsync(request HttpServerAddressRequest) *Future[HttpServerAddressResponse] {
+func (c Client) HttpServerAddressAsync(request HttpServerAddressRequest) *Future[HttpServerAddressResponse] {
 	return spawn(func() (HttpServerAddressResponse, error) { return c.HttpServerAddress(request) })
 }
 
 // Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped.
-func (c *Client) HttpServerStart(request HttpServerStartRequest) (HttpServerStartResponse, error) {
+func (c Client) HttpServerStart(request HttpServerStartRequest) (HttpServerStartResponse, error) {
 	return callOp[HttpServerStartResponse](c, "http_server.start", request)
 }
 
 // HttpServerStartAsync is the async form of HttpServerStart.
-func (c *Client) HttpServerStartAsync(request HttpServerStartRequest) *Future[HttpServerStartResponse] {
+func (c Client) HttpServerStartAsync(request HttpServerStartRequest) *Future[HttpServerStartResponse] {
 	return spawn(func() (HttpServerStartResponse, error) { return c.HttpServerStart(request) })
 }
 
 // Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer.
-func (c *Client) HttpServerStop(request HttpServerStopRequest) (HttpServerStopResponse, error) {
+func (c Client) HttpServerStop(request HttpServerStopRequest) (HttpServerStopResponse, error) {
 	return callOp[HttpServerStopResponse](c, "http_server.stop", request)
 }
 
 // HttpServerStopAsync is the async form of HttpServerStop.
-func (c *Client) HttpServerStopAsync(request HttpServerStopRequest) *Future[HttpServerStopResponse] {
+func (c Client) HttpServerStopAsync(request HttpServerStopRequest) *Future[HttpServerStopResponse] {
 	return spawn(func() (HttpServerStopResponse, error) { return c.HttpServerStop(request) })
 }
 
 // IdGenerate runs `id.generate`.
-func (c *Client) IdGenerate(request IdGenerateRequest) (IdGenerateResponse, error) {
+func (c Client) IdGenerate(request IdGenerateRequest) (IdGenerateResponse, error) {
 	return callOp[IdGenerateResponse](c, "id.generate", request)
 }
 
 // IdGenerateAsync is the async form of IdGenerate.
-func (c *Client) IdGenerateAsync(request IdGenerateRequest) *Future[IdGenerateResponse] {
+func (c Client) IdGenerateAsync(request IdGenerateRequest) *Future[IdGenerateResponse] {
 	return spawn(func() (IdGenerateResponse, error) { return c.IdGenerate(request) })
 }
 
 // McpClientCatalog runs `mcp.client.catalog`.
-func (c *Client) McpClientCatalog(request McpClientCatalogRequest) (McpClientCatalogResponse, error) {
+func (c Client) McpClientCatalog(request McpClientCatalogRequest) (McpClientCatalogResponse, error) {
 	return callOp[McpClientCatalogResponse](c, "mcp.client.catalog", request)
 }
 
 // McpClientCatalogAsync is the async form of McpClientCatalog.
-func (c *Client) McpClientCatalogAsync(request McpClientCatalogRequest) *Future[McpClientCatalogResponse] {
+func (c Client) McpClientCatalogAsync(request McpClientCatalogRequest) *Future[McpClientCatalogResponse] {
 	return spawn(func() (McpClientCatalogResponse, error) { return c.McpClientCatalog(request) })
 }
 
 // McpClientCatalogContinue runs `mcp.client.catalog_continue`.
-func (c *Client) McpClientCatalogContinue(request McpClientCatalogContinueRequest) (McpClientCatalogContinueResponse, error) {
+func (c Client) McpClientCatalogContinue(request McpClientCatalogContinueRequest) (McpClientCatalogContinueResponse, error) {
 	return callOp[McpClientCatalogContinueResponse](c, "mcp.client.catalog_continue", request)
 }
 
 // McpClientCatalogContinueAsync is the async form of McpClientCatalogContinue.
-func (c *Client) McpClientCatalogContinueAsync(request McpClientCatalogContinueRequest) *Future[McpClientCatalogContinueResponse] {
+func (c Client) McpClientCatalogContinueAsync(request McpClientCatalogContinueRequest) *Future[McpClientCatalogContinueResponse] {
 	return spawn(func() (McpClientCatalogContinueResponse, error) { return c.McpClientCatalogContinue(request) })
 }
 
 // McpClientCatalogPage runs `mcp.client.catalog_page`.
-func (c *Client) McpClientCatalogPage(request McpClientCatalogPageRequest) (McpClientCatalogPageResponse, error) {
+func (c Client) McpClientCatalogPage(request McpClientCatalogPageRequest) (McpClientCatalogPageResponse, error) {
 	return callOp[McpClientCatalogPageResponse](c, "mcp.client.catalog_page", request)
 }
 
 // McpClientCatalogPageAsync is the async form of McpClientCatalogPage.
-func (c *Client) McpClientCatalogPageAsync(request McpClientCatalogPageRequest) *Future[McpClientCatalogPageResponse] {
+func (c Client) McpClientCatalogPageAsync(request McpClientCatalogPageRequest) *Future[McpClientCatalogPageResponse] {
 	return spawn(func() (McpClientCatalogPageResponse, error) { return c.McpClientCatalogPage(request) })
 }
 
 // McpClientNotification runs `mcp.client.notification`.
-func (c *Client) McpClientNotification(request McpClientNotificationRequest) (McpClientNotificationResponse, error) {
+func (c Client) McpClientNotification(request McpClientNotificationRequest) (McpClientNotificationResponse, error) {
 	return callOp[McpClientNotificationResponse](c, "mcp.client.notification", request)
 }
 
 // McpClientNotificationAsync is the async form of McpClientNotification.
-func (c *Client) McpClientNotificationAsync(request McpClientNotificationRequest) *Future[McpClientNotificationResponse] {
+func (c Client) McpClientNotificationAsync(request McpClientNotificationRequest) *Future[McpClientNotificationResponse] {
 	return spawn(func() (McpClientNotificationResponse, error) { return c.McpClientNotification(request) })
 }
 
 // McpClientRequest runs `mcp.client.request`.
-func (c *Client) McpClientRequest(request McpClientRequestRequest) (McpClientRequestResponse, error) {
+func (c Client) McpClientRequest(request McpClientRequestRequest) (McpClientRequestResponse, error) {
 	return callOp[McpClientRequestResponse](c, "mcp.client.request", request)
 }
 
 // McpClientRequestAsync is the async form of McpClientRequest.
-func (c *Client) McpClientRequestAsync(request McpClientRequestRequest) *Future[McpClientRequestResponse] {
+func (c Client) McpClientRequestAsync(request McpClientRequestRequest) *Future[McpClientRequestResponse] {
 	return spawn(func() (McpClientRequestResponse, error) { return c.McpClientRequest(request) })
 }
 
 // McpClientResult runs `mcp.client.result`.
-func (c *Client) McpClientResult(request McpClientResultRequest) (any, error) {
+func (c Client) McpClientResult(request McpClientResultRequest) (any, error) {
 	return callOp[any](c, "mcp.client.result", request)
 }
 
 // McpClientResultAsync is the async form of McpClientResult.
-func (c *Client) McpClientResultAsync(request McpClientResultRequest) *Future[any] {
+func (c Client) McpClientResultAsync(request McpClientResultRequest) *Future[any] {
 	return spawn(func() (any, error) { return c.McpClientResult(request) })
 }
 
 // McpClientRouteResponse runs `mcp.client.route_response`.
-func (c *Client) McpClientRouteResponse(request McpClientRouteResponseRequest) (McpClientRouteResponseResponse, error) {
+func (c Client) McpClientRouteResponse(request McpClientRouteResponseRequest) (McpClientRouteResponseResponse, error) {
 	return callOp[McpClientRouteResponseResponse](c, "mcp.client.route_response", request)
 }
 
 // McpClientRouteResponseAsync is the async form of McpClientRouteResponse.
-func (c *Client) McpClientRouteResponseAsync(request McpClientRouteResponseRequest) *Future[McpClientRouteResponseResponse] {
+func (c Client) McpClientRouteResponseAsync(request McpClientRouteResponseRequest) *Future[McpClientRouteResponseResponse] {
 	return spawn(func() (McpClientRouteResponseResponse, error) { return c.McpClientRouteResponse(request) })
 }
 
 // McpClientToolText runs `mcp.client.tool_text`.
-func (c *Client) McpClientToolText(request McpClientToolTextRequest) (McpClientToolTextResponse, error) {
+func (c Client) McpClientToolText(request McpClientToolTextRequest) (McpClientToolTextResponse, error) {
 	return callOp[McpClientToolTextResponse](c, "mcp.client.tool_text", request)
 }
 
 // McpClientToolTextAsync is the async form of McpClientToolText.
-func (c *Client) McpClientToolTextAsync(request McpClientToolTextRequest) *Future[McpClientToolTextResponse] {
+func (c Client) McpClientToolTextAsync(request McpClientToolTextRequest) *Future[McpClientToolTextResponse] {
 	return spawn(func() (McpClientToolTextResponse, error) { return c.McpClientToolText(request) })
 }
 
 // McpClientTools runs `mcp.client.tools`.
-func (c *Client) McpClientTools(request McpClientToolsRequest) (McpClientToolsResponse, error) {
+func (c Client) McpClientTools(request McpClientToolsRequest) (McpClientToolsResponse, error) {
 	return callOp[McpClientToolsResponse](c, "mcp.client.tools", request)
 }
 
 // McpClientToolsAsync is the async form of McpClientTools.
-func (c *Client) McpClientToolsAsync(request McpClientToolsRequest) *Future[McpClientToolsResponse] {
+func (c Client) McpClientToolsAsync(request McpClientToolsRequest) *Future[McpClientToolsResponse] {
 	return spawn(func() (McpClientToolsResponse, error) { return c.McpClientTools(request) })
 }
 
 // McpServerCompleteResult runs `mcp.server.complete_result`.
-func (c *Client) McpServerCompleteResult(request McpServerCompleteResultRequest) (McpServerCompleteResultResponse, error) {
+func (c Client) McpServerCompleteResult(request McpServerCompleteResultRequest) (McpServerCompleteResultResponse, error) {
 	return callOp[McpServerCompleteResultResponse](c, "mcp.server.complete_result", request)
 }
 
 // McpServerCompleteResultAsync is the async form of McpServerCompleteResult.
-func (c *Client) McpServerCompleteResultAsync(request McpServerCompleteResultRequest) *Future[McpServerCompleteResultResponse] {
+func (c Client) McpServerCompleteResultAsync(request McpServerCompleteResultRequest) *Future[McpServerCompleteResultResponse] {
 	return spawn(func() (McpServerCompleteResultResponse, error) { return c.McpServerCompleteResult(request) })
 }
 
 // McpServerCompleteTool runs `mcp.server.complete_tool`.
-func (c *Client) McpServerCompleteTool(request McpServerCompleteToolRequest) (McpServerCompleteToolResponse, error) {
+func (c Client) McpServerCompleteTool(request McpServerCompleteToolRequest) (McpServerCompleteToolResponse, error) {
 	return callOp[McpServerCompleteToolResponse](c, "mcp.server.complete_tool", request)
 }
 
 // McpServerCompleteToolAsync is the async form of McpServerCompleteTool.
-func (c *Client) McpServerCompleteToolAsync(request McpServerCompleteToolRequest) *Future[McpServerCompleteToolResponse] {
+func (c Client) McpServerCompleteToolAsync(request McpServerCompleteToolRequest) *Future[McpServerCompleteToolResponse] {
 	return spawn(func() (McpServerCompleteToolResponse, error) { return c.McpServerCompleteTool(request) })
 }
 
 // McpServerConfigure runs `mcp.server.configure`.
-func (c *Client) McpServerConfigure(request McpServerConfigureRequest) (McpServerConfigureResponse, error) {
+func (c Client) McpServerConfigure(request McpServerConfigureRequest) (McpServerConfigureResponse, error) {
 	return callOp[McpServerConfigureResponse](c, "mcp.server.configure", request)
 }
 
 // McpServerConfigureAsync is the async form of McpServerConfigure.
-func (c *Client) McpServerConfigureAsync(request McpServerConfigureRequest) *Future[McpServerConfigureResponse] {
+func (c Client) McpServerConfigureAsync(request McpServerConfigureRequest) *Future[McpServerConfigureResponse] {
 	return spawn(func() (McpServerConfigureResponse, error) { return c.McpServerConfigure(request) })
 }
 
 // McpServerCreate runs `mcp.server.create`.
-func (c *Client) McpServerCreate(request McpServerCreateRequest) (McpServerCreateResponse, error) {
+func (c Client) McpServerCreate(request McpServerCreateRequest) (McpServerCreateResponse, error) {
 	return callOp[McpServerCreateResponse](c, "mcp.server.create", request)
 }
 
 // McpServerCreateAsync is the async form of McpServerCreate.
-func (c *Client) McpServerCreateAsync(request McpServerCreateRequest) *Future[McpServerCreateResponse] {
+func (c Client) McpServerCreateAsync(request McpServerCreateRequest) *Future[McpServerCreateResponse] {
 	return spawn(func() (McpServerCreateResponse, error) { return c.McpServerCreate(request) })
 }
 
 // McpServerDispatch runs `mcp.server.dispatch`.
-func (c *Client) McpServerDispatch(request McpServerDispatchRequest) (McpServerDispatchResponse, error) {
+func (c Client) McpServerDispatch(request McpServerDispatchRequest) (McpServerDispatchResponse, error) {
 	return callOp[McpServerDispatchResponse](c, "mcp.server.dispatch", request)
 }
 
 // McpServerDispatchAsync is the async form of McpServerDispatch.
-func (c *Client) McpServerDispatchAsync(request McpServerDispatchRequest) *Future[McpServerDispatchResponse] {
+func (c Client) McpServerDispatchAsync(request McpServerDispatchRequest) *Future[McpServerDispatchResponse] {
 	return spawn(func() (McpServerDispatchResponse, error) { return c.McpServerDispatch(request) })
 }
 
 // McpServerError runs `mcp.server.error`.
-func (c *Client) McpServerError(request McpServerErrorRequest) (McpServerErrorResponse, error) {
+func (c Client) McpServerError(request McpServerErrorRequest) (McpServerErrorResponse, error) {
 	return callOp[McpServerErrorResponse](c, "mcp.server.error", request)
 }
 
 // McpServerErrorAsync is the async form of McpServerError.
-func (c *Client) McpServerErrorAsync(request McpServerErrorRequest) *Future[McpServerErrorResponse] {
+func (c Client) McpServerErrorAsync(request McpServerErrorRequest) *Future[McpServerErrorResponse] {
 	return spawn(func() (McpServerErrorResponse, error) { return c.McpServerError(request) })
 }
 
 // McpServerRegister runs `mcp.server.register`.
-func (c *Client) McpServerRegister(request McpServerRegisterRequest) (McpServerRegisterResponse, error) {
+func (c Client) McpServerRegister(request McpServerRegisterRequest) (McpServerRegisterResponse, error) {
 	return callOp[McpServerRegisterResponse](c, "mcp.server.register", request)
 }
 
 // McpServerRegisterAsync is the async form of McpServerRegister.
-func (c *Client) McpServerRegisterAsync(request McpServerRegisterRequest) *Future[McpServerRegisterResponse] {
+func (c Client) McpServerRegisterAsync(request McpServerRegisterRequest) *Future[McpServerRegisterResponse] {
 	return spawn(func() (McpServerRegisterResponse, error) { return c.McpServerRegister(request) })
 }
 
 // List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.
-func (c *Client) McpTransportAgentTools(request McpTransportAgentToolsRequest) (McpTransportAgentToolsResponse, error) {
+func (c Client) McpTransportAgentTools(request McpTransportAgentToolsRequest) (McpTransportAgentToolsResponse, error) {
 	return callOp[McpTransportAgentToolsResponse](c, "mcp.transport.agent_tools", request)
 }
 
 // McpTransportAgentToolsAsync is the async form of McpTransportAgentTools.
-func (c *Client) McpTransportAgentToolsAsync(request McpTransportAgentToolsRequest) *Future[McpTransportAgentToolsResponse] {
+func (c Client) McpTransportAgentToolsAsync(request McpTransportAgentToolsRequest) *Future[McpTransportAgentToolsResponse] {
 	return spawn(func() (McpTransportAgentToolsResponse, error) { return c.McpTransportAgentTools(request) })
 }
 
 // McpTransportCall runs `mcp.transport.call`.
-func (c *Client) McpTransportCall(request McpTransportCallRequest) (McpTransportCallResponse, error) {
+func (c Client) McpTransportCall(request McpTransportCallRequest) (McpTransportCallResponse, error) {
 	return callOp[McpTransportCallResponse](c, "mcp.transport.call", request)
 }
 
 // McpTransportCallAsync is the async form of McpTransportCall.
-func (c *Client) McpTransportCallAsync(request McpTransportCallRequest) *Future[McpTransportCallResponse] {
+func (c Client) McpTransportCallAsync(request McpTransportCallRequest) *Future[McpTransportCallResponse] {
 	return spawn(func() (McpTransportCallResponse, error) { return c.McpTransportCall(request) })
 }
 
 // Call one tool (tools/call); returns its text result (an error result's text included).
-func (c *Client) McpTransportCallTool(request McpTransportCallToolRequest) (McpTransportCallToolResponse, error) {
+func (c Client) McpTransportCallTool(request McpTransportCallToolRequest) (McpTransportCallToolResponse, error) {
 	return callOp[McpTransportCallToolResponse](c, "mcp.transport.call_tool", request)
 }
 
 // McpTransportCallToolAsync is the async form of McpTransportCallTool.
-func (c *Client) McpTransportCallToolAsync(request McpTransportCallToolRequest) *Future[McpTransportCallToolResponse] {
+func (c Client) McpTransportCallToolAsync(request McpTransportCallToolRequest) *Future[McpTransportCallToolResponse] {
 	return spawn(func() (McpTransportCallToolResponse, error) { return c.McpTransportCallTool(request) })
 }
 
 // Get one prompt (prompts/get).
-func (c *Client) McpTransportGetPrompt(request McpTransportGetPromptRequest) (McpTransportGetPromptResponse, error) {
+func (c Client) McpTransportGetPrompt(request McpTransportGetPromptRequest) (McpTransportGetPromptResponse, error) {
 	return callOp[McpTransportGetPromptResponse](c, "mcp.transport.get_prompt", request)
 }
 
 // McpTransportGetPromptAsync is the async form of McpTransportGetPrompt.
-func (c *Client) McpTransportGetPromptAsync(request McpTransportGetPromptRequest) *Future[McpTransportGetPromptResponse] {
+func (c Client) McpTransportGetPromptAsync(request McpTransportGetPromptRequest) *Future[McpTransportGetPromptResponse] {
 	return spawn(func() (McpTransportGetPromptResponse, error) { return c.McpTransportGetPrompt(request) })
 }
 
 // The server's prompts (prompts/list, every page).
-func (c *Client) McpTransportListPrompts(request McpTransportListPromptsRequest) (McpTransportListPromptsResponse, error) {
+func (c Client) McpTransportListPrompts(request McpTransportListPromptsRequest) (McpTransportListPromptsResponse, error) {
 	return callOp[McpTransportListPromptsResponse](c, "mcp.transport.list_prompts", request)
 }
 
 // McpTransportListPromptsAsync is the async form of McpTransportListPrompts.
-func (c *Client) McpTransportListPromptsAsync(request McpTransportListPromptsRequest) *Future[McpTransportListPromptsResponse] {
+func (c Client) McpTransportListPromptsAsync(request McpTransportListPromptsRequest) *Future[McpTransportListPromptsResponse] {
 	return spawn(func() (McpTransportListPromptsResponse, error) { return c.McpTransportListPrompts(request) })
 }
 
 // The server's resources (resources/list, every page).
-func (c *Client) McpTransportListResources(request McpTransportListResourcesRequest) (McpTransportListResourcesResponse, error) {
+func (c Client) McpTransportListResources(request McpTransportListResourcesRequest) (McpTransportListResourcesResponse, error) {
 	return callOp[McpTransportListResourcesResponse](c, "mcp.transport.list_resources", request)
 }
 
 // McpTransportListResourcesAsync is the async form of McpTransportListResources.
-func (c *Client) McpTransportListResourcesAsync(request McpTransportListResourcesRequest) *Future[McpTransportListResourcesResponse] {
+func (c Client) McpTransportListResourcesAsync(request McpTransportListResourcesRequest) *Future[McpTransportListResourcesResponse] {
 	return spawn(func() (McpTransportListResourcesResponse, error) { return c.McpTransportListResources(request) })
 }
 
 // The server's tools (tools/list, every page).
-func (c *Client) McpTransportListTools(request McpTransportListToolsRequest) (McpTransportListToolsResponse, error) {
+func (c Client) McpTransportListTools(request McpTransportListToolsRequest) (McpTransportListToolsResponse, error) {
 	return callOp[McpTransportListToolsResponse](c, "mcp.transport.list_tools", request)
 }
 
 // McpTransportListToolsAsync is the async form of McpTransportListTools.
-func (c *Client) McpTransportListToolsAsync(request McpTransportListToolsRequest) *Future[McpTransportListToolsResponse] {
+func (c Client) McpTransportListToolsAsync(request McpTransportListToolsRequest) *Future[McpTransportListToolsResponse] {
 	return spawn(func() (McpTransportListToolsResponse, error) { return c.McpTransportListTools(request) })
 }
 
 // McpTransportNotify runs `mcp.transport.notify`.
-func (c *Client) McpTransportNotify(request McpTransportNotifyRequest) (McpTransportNotifyResponse, error) {
+func (c Client) McpTransportNotify(request McpTransportNotifyRequest) (McpTransportNotifyResponse, error) {
 	return callOp[McpTransportNotifyResponse](c, "mcp.transport.notify", request)
 }
 
 // McpTransportNotifyAsync is the async form of McpTransportNotify.
-func (c *Client) McpTransportNotifyAsync(request McpTransportNotifyRequest) *Future[McpTransportNotifyResponse] {
+func (c Client) McpTransportNotifyAsync(request McpTransportNotifyRequest) *Future[McpTransportNotifyResponse] {
 	return spawn(func() (McpTransportNotifyResponse, error) { return c.McpTransportNotify(request) })
 }
 
 // Read one resource (resources/read).
-func (c *Client) McpTransportReadResource(request McpTransportReadResourceRequest) (McpTransportReadResourceResponse, error) {
+func (c Client) McpTransportReadResource(request McpTransportReadResourceRequest) (McpTransportReadResourceResponse, error) {
 	return callOp[McpTransportReadResourceResponse](c, "mcp.transport.read_resource", request)
 }
 
 // McpTransportReadResourceAsync is the async form of McpTransportReadResource.
-func (c *Client) McpTransportReadResourceAsync(request McpTransportReadResourceRequest) *Future[McpTransportReadResourceResponse] {
+func (c Client) McpTransportReadResourceAsync(request McpTransportReadResourceRequest) *Future[McpTransportReadResourceResponse] {
 	return spawn(func() (McpTransportReadResourceResponse, error) { return c.McpTransportReadResource(request) })
 }
 
 // Send any MCP request method; returns its result.
-func (c *Client) McpTransportRequest(request McpTransportRequestRequest) (McpTransportRequestResponse, error) {
+func (c Client) McpTransportRequest(request McpTransportRequestRequest) (McpTransportRequestResponse, error) {
 	return callOp[McpTransportRequestResponse](c, "mcp.transport.request", request)
 }
 
 // McpTransportRequestAsync is the async form of McpTransportRequest.
-func (c *Client) McpTransportRequestAsync(request McpTransportRequestRequest) *Future[McpTransportRequestResponse] {
+func (c Client) McpTransportRequestAsync(request McpTransportRequestRequest) *Future[McpTransportRequestResponse] {
 	return spawn(func() (McpTransportRequestResponse, error) { return c.McpTransportRequest(request) })
 }
 
 // Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only).
-func (c *Client) McpTransportStart(request McpTransportStartRequest) (McpTransportStartResponse, error) {
+func (c Client) McpTransportStart(request McpTransportStartRequest) (McpTransportStartResponse, error) {
 	return callOp[McpTransportStartResponse](c, "mcp.transport.start", request)
 }
 
 // McpTransportStartAsync is the async form of McpTransportStart.
-func (c *Client) McpTransportStartAsync(request McpTransportStartRequest) *Future[McpTransportStartResponse] {
+func (c Client) McpTransportStartAsync(request McpTransportStartRequest) *Future[McpTransportStartResponse] {
 	return spawn(func() (McpTransportStartResponse, error) { return c.McpTransportStart(request) })
 }
 
 // McpTransportStartHttp runs `mcp.transport.start_http`.
-func (c *Client) McpTransportStartHttp(request McpTransportStartHttpRequest) (McpTransportStartHttpResponse, error) {
+func (c Client) McpTransportStartHttp(request McpTransportStartHttpRequest) (McpTransportStartHttpResponse, error) {
 	return callOp[McpTransportStartHttpResponse](c, "mcp.transport.start_http", request)
 }
 
 // McpTransportStartHttpAsync is the async form of McpTransportStartHttp.
-func (c *Client) McpTransportStartHttpAsync(request McpTransportStartHttpRequest) *Future[McpTransportStartHttpResponse] {
+func (c Client) McpTransportStartHttpAsync(request McpTransportStartHttpRequest) *Future[McpTransportStartHttpResponse] {
 	return spawn(func() (McpTransportStartHttpResponse, error) { return c.McpTransportStartHttp(request) })
 }
 
 // McpTransportStartStdio runs `mcp.transport.start_stdio`.
-func (c *Client) McpTransportStartStdio(request McpTransportStartStdioRequest) (McpTransportStartStdioResponse, error) {
+func (c Client) McpTransportStartStdio(request McpTransportStartStdioRequest) (McpTransportStartStdioResponse, error) {
 	return callOp[McpTransportStartStdioResponse](c, "mcp.transport.start_stdio", request)
 }
 
 // McpTransportStartStdioAsync is the async form of McpTransportStartStdio.
-func (c *Client) McpTransportStartStdioAsync(request McpTransportStartStdioRequest) *Future[McpTransportStartStdioResponse] {
+func (c Client) McpTransportStartStdioAsync(request McpTransportStartStdioRequest) *Future[McpTransportStartStdioResponse] {
 	return spawn(func() (McpTransportStartStdioResponse, error) { return c.McpTransportStartStdio(request) })
 }
 
 // MemoryAgentTools runs `memory.agent_tools`.
-func (c *Client) MemoryAgentTools(request MemoryAgentToolsRequest) (MemoryAgentToolsResponse, error) {
+func (c Client) MemoryAgentTools(request MemoryAgentToolsRequest) (MemoryAgentToolsResponse, error) {
 	return callOp[MemoryAgentToolsResponse](c, "memory.agent_tools", request)
 }
 
 // MemoryAgentToolsAsync is the async form of MemoryAgentTools.
-func (c *Client) MemoryAgentToolsAsync(request MemoryAgentToolsRequest) *Future[MemoryAgentToolsResponse] {
+func (c Client) MemoryAgentToolsAsync(request MemoryAgentToolsRequest) *Future[MemoryAgentToolsResponse] {
 	return spawn(func() (MemoryAgentToolsResponse, error) { return c.MemoryAgentTools(request) })
 }
 
 // MemoryClear runs `memory.clear`.
-func (c *Client) MemoryClear(request MemoryClearRequest) (MemoryClearResponse, error) {
+func (c Client) MemoryClear(request MemoryClearRequest) (MemoryClearResponse, error) {
 	return callOp[MemoryClearResponse](c, "memory.clear", request)
 }
 
 // MemoryClearAsync is the async form of MemoryClear.
-func (c *Client) MemoryClearAsync(request MemoryClearRequest) *Future[MemoryClearResponse] {
+func (c Client) MemoryClearAsync(request MemoryClearRequest) *Future[MemoryClearResponse] {
 	return spawn(func() (MemoryClearResponse, error) { return c.MemoryClear(request) })
 }
 
 // MemoryCreate runs `memory.create`.
-func (c *Client) MemoryCreate(request MemoryCreateRequest) (MemoryCreateResponse, error) {
+func (c Client) MemoryCreate(request MemoryCreateRequest) (MemoryCreateResponse, error) {
 	return callOp[MemoryCreateResponse](c, "memory.create", request)
 }
 
 // MemoryCreateAsync is the async form of MemoryCreate.
-func (c *Client) MemoryCreateAsync(request MemoryCreateRequest) *Future[MemoryCreateResponse] {
+func (c Client) MemoryCreateAsync(request MemoryCreateRequest) *Future[MemoryCreateResponse] {
 	return spawn(func() (MemoryCreateResponse, error) { return c.MemoryCreate(request) })
 }
 
 // MemoryGet runs `memory.get`.
-func (c *Client) MemoryGet(request MemoryGetRequest) (MemoryGetResponse, error) {
+func (c Client) MemoryGet(request MemoryGetRequest) (MemoryGetResponse, error) {
 	return callOp[MemoryGetResponse](c, "memory.get", request)
 }
 
 // MemoryGetAsync is the async form of MemoryGet.
-func (c *Client) MemoryGetAsync(request MemoryGetRequest) *Future[MemoryGetResponse] {
+func (c Client) MemoryGetAsync(request MemoryGetRequest) *Future[MemoryGetResponse] {
 	return spawn(func() (MemoryGetResponse, error) { return c.MemoryGet(request) })
 }
 
 // MemoryPrompt runs `memory.prompt`.
-func (c *Client) MemoryPrompt(request MemoryPromptRequest) (MemoryPromptResponse, error) {
+func (c Client) MemoryPrompt(request MemoryPromptRequest) (MemoryPromptResponse, error) {
 	return callOp[MemoryPromptResponse](c, "memory.prompt", request)
 }
 
 // MemoryPromptAsync is the async form of MemoryPrompt.
-func (c *Client) MemoryPromptAsync(request MemoryPromptRequest) *Future[MemoryPromptResponse] {
+func (c Client) MemoryPromptAsync(request MemoryPromptRequest) *Future[MemoryPromptResponse] {
 	return spawn(func() (MemoryPromptResponse, error) { return c.MemoryPrompt(request) })
 }
 
 // MemoryRecall runs `memory.recall`.
-func (c *Client) MemoryRecall(request MemoryRecallRequest) (MemoryRecallResponse, error) {
+func (c Client) MemoryRecall(request MemoryRecallRequest) (MemoryRecallResponse, error) {
 	return callOp[MemoryRecallResponse](c, "memory.recall", request)
 }
 
 // MemoryRecallAsync is the async form of MemoryRecall.
-func (c *Client) MemoryRecallAsync(request MemoryRecallRequest) *Future[MemoryRecallResponse] {
+func (c Client) MemoryRecallAsync(request MemoryRecallRequest) *Future[MemoryRecallResponse] {
 	return spawn(func() (MemoryRecallResponse, error) { return c.MemoryRecall(request) })
 }
 
 // MemorySearch runs `memory.search`.
-func (c *Client) MemorySearch(request MemorySearchRequest) (MemorySearchResponse, error) {
+func (c Client) MemorySearch(request MemorySearchRequest) (MemorySearchResponse, error) {
 	return callOp[MemorySearchResponse](c, "memory.search", request)
 }
 
 // MemorySearchAsync is the async form of MemorySearch.
-func (c *Client) MemorySearchAsync(request MemorySearchRequest) *Future[MemorySearchResponse] {
+func (c Client) MemorySearchAsync(request MemorySearchRequest) *Future[MemorySearchResponse] {
 	return spawn(func() (MemorySearchResponse, error) { return c.MemorySearch(request) })
 }
 
 // MemoryStore runs `memory.store`.
-func (c *Client) MemoryStore(request MemoryStoreRequest) (MemoryStoreResponse, error) {
+func (c Client) MemoryStore(request MemoryStoreRequest) (MemoryStoreResponse, error) {
 	return callOp[MemoryStoreResponse](c, "memory.store", request)
 }
 
 // MemoryStoreAsync is the async form of MemoryStore.
-func (c *Client) MemoryStoreAsync(request MemoryStoreRequest) *Future[MemoryStoreResponse] {
+func (c Client) MemoryStoreAsync(request MemoryStoreRequest) *Future[MemoryStoreResponse] {
 	return spawn(func() (MemoryStoreResponse, error) { return c.MemoryStore(request) })
 }
 
 // MetricsCreate runs `metrics.create`.
-func (c *Client) MetricsCreate(request MetricsCreateRequest) (MetricsCreateResponse, error) {
+func (c Client) MetricsCreate(request MetricsCreateRequest) (MetricsCreateResponse, error) {
 	return callOp[MetricsCreateResponse](c, "metrics.create", request)
 }
 
 // MetricsCreateAsync is the async form of MetricsCreate.
-func (c *Client) MetricsCreateAsync(request MetricsCreateRequest) *Future[MetricsCreateResponse] {
+func (c Client) MetricsCreateAsync(request MetricsCreateRequest) *Future[MetricsCreateResponse] {
 	return spawn(func() (MetricsCreateResponse, error) { return c.MetricsCreate(request) })
 }
 
 // The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).
-func (c *Client) MetricsObserver(request MetricsObserverRequest) (MetricsObserverResponse, error) {
+func (c Client) MetricsObserver(request MetricsObserverRequest) (MetricsObserverResponse, error) {
 	return callOp[MetricsObserverResponse](c, "metrics.observer", request)
 }
 
 // MetricsObserverAsync is the async form of MetricsObserver.
-func (c *Client) MetricsObserverAsync(request MetricsObserverRequest) *Future[MetricsObserverResponse] {
+func (c Client) MetricsObserverAsync(request MetricsObserverRequest) *Future[MetricsObserverResponse] {
 	return spawn(func() (MetricsObserverResponse, error) { return c.MetricsObserver(request) })
 }
 
 // MetricsOnLifecycle runs `metrics.on_lifecycle`.
-func (c *Client) MetricsOnLifecycle(request MetricsOnLifecycleRequest) (MetricsOnLifecycleResponse, error) {
+func (c Client) MetricsOnLifecycle(request MetricsOnLifecycleRequest) (MetricsOnLifecycleResponse, error) {
 	return callOp[MetricsOnLifecycleResponse](c, "metrics.on_lifecycle", request)
 }
 
 // MetricsOnLifecycleAsync is the async form of MetricsOnLifecycle.
-func (c *Client) MetricsOnLifecycleAsync(request MetricsOnLifecycleRequest) *Future[MetricsOnLifecycleResponse] {
+func (c Client) MetricsOnLifecycleAsync(request MetricsOnLifecycleRequest) *Future[MetricsOnLifecycleResponse] {
 	return spawn(func() (MetricsOnLifecycleResponse, error) { return c.MetricsOnLifecycle(request) })
 }
 
 // MetricsRecordCall runs `metrics.record_call`.
-func (c *Client) MetricsRecordCall(request MetricsRecordCallRequest) (MetricsRecordCallResponse, error) {
+func (c Client) MetricsRecordCall(request MetricsRecordCallRequest) (MetricsRecordCallResponse, error) {
 	return callOp[MetricsRecordCallResponse](c, "metrics.record_call", request)
 }
 
 // MetricsRecordCallAsync is the async form of MetricsRecordCall.
-func (c *Client) MetricsRecordCallAsync(request MetricsRecordCallRequest) *Future[MetricsRecordCallResponse] {
+func (c Client) MetricsRecordCallAsync(request MetricsRecordCallRequest) *Future[MetricsRecordCallResponse] {
 	return spawn(func() (MetricsRecordCallResponse, error) { return c.MetricsRecordCall(request) })
 }
 
 // MetricsRecordError runs `metrics.record_error`.
-func (c *Client) MetricsRecordError(request MetricsRecordErrorRequest) (MetricsRecordErrorResponse, error) {
+func (c Client) MetricsRecordError(request MetricsRecordErrorRequest) (MetricsRecordErrorResponse, error) {
 	return callOp[MetricsRecordErrorResponse](c, "metrics.record_error", request)
 }
 
 // MetricsRecordErrorAsync is the async form of MetricsRecordError.
-func (c *Client) MetricsRecordErrorAsync(request MetricsRecordErrorRequest) *Future[MetricsRecordErrorResponse] {
+func (c Client) MetricsRecordErrorAsync(request MetricsRecordErrorRequest) *Future[MetricsRecordErrorResponse] {
 	return spawn(func() (MetricsRecordErrorResponse, error) { return c.MetricsRecordError(request) })
 }
 
 // MetricsSnapshot runs `metrics.snapshot`.
-func (c *Client) MetricsSnapshot(request MetricsSnapshotRequest) (MetricsSnapshotResponse, error) {
+func (c Client) MetricsSnapshot(request MetricsSnapshotRequest) (MetricsSnapshotResponse, error) {
 	return callOp[MetricsSnapshotResponse](c, "metrics.snapshot", request)
 }
 
 // MetricsSnapshotAsync is the async form of MetricsSnapshot.
-func (c *Client) MetricsSnapshotAsync(request MetricsSnapshotRequest) *Future[MetricsSnapshotResponse] {
+func (c Client) MetricsSnapshotAsync(request MetricsSnapshotRequest) *Future[MetricsSnapshotResponse] {
 	return spawn(func() (MetricsSnapshotResponse, error) { return c.MetricsSnapshot(request) })
 }
 
 // The host reports what kind of value it was given for a model argument (a HostModelProvider, a model configuration or name); Rust decides: a wire field (model, speculative_draft_model) refuses a host provider or anything that is not a configuration or name, a host field (model_provider, draft_model_provider) refuses a value that is neither a host provider nor a configuration. Both fail with code invalid_argument and one message in every SDK.
-func (c *Client) ModelArgumentCheck(request ModelArgumentCheckRequest) (ModelArgumentCheckResponse, error) {
+func (c Client) ModelArgumentCheck(request ModelArgumentCheckRequest) (ModelArgumentCheckResponse, error) {
 	return callOp[ModelArgumentCheckResponse](c, "model.argument.check", request)
 }
 
 // ModelArgumentCheckAsync is the async form of ModelArgumentCheck.
-func (c *Client) ModelArgumentCheckAsync(request ModelArgumentCheckRequest) *Future[ModelArgumentCheckResponse] {
+func (c Client) ModelArgumentCheckAsync(request ModelArgumentCheckRequest) *Future[ModelArgumentCheckResponse] {
 	return spawn(func() (ModelArgumentCheckResponse, error) { return c.ModelArgumentCheck(request) })
 }
 
 // ModelCacheableText runs `model.cacheable_text`.
-func (c *Client) ModelCacheableText(request ModelCacheableTextRequest) (ModelCacheableTextResponse, error) {
+func (c Client) ModelCacheableText(request ModelCacheableTextRequest) (ModelCacheableTextResponse, error) {
 	return callOp[ModelCacheableTextResponse](c, "model.cacheable_text", request)
 }
 
 // ModelCacheableTextAsync is the async form of ModelCacheableText.
-func (c *Client) ModelCacheableTextAsync(request ModelCacheableTextRequest) *Future[ModelCacheableTextResponse] {
+func (c Client) ModelCacheableTextAsync(request ModelCacheableTextRequest) *Future[ModelCacheableTextResponse] {
 	return spawn(func() (ModelCacheableTextResponse, error) { return c.ModelCacheableText(request) })
 }
 
 // ModelCascadeNormalize runs `model.cascade.normalize`.
-func (c *Client) ModelCascadeNormalize(request ModelCascadeNormalizeRequest) (ModelCascadeNormalizeResponse, error) {
+func (c Client) ModelCascadeNormalize(request ModelCascadeNormalizeRequest) (ModelCascadeNormalizeResponse, error) {
 	return callOp[ModelCascadeNormalizeResponse](c, "model.cascade.normalize", request)
 }
 
 // ModelCascadeNormalizeAsync is the async form of ModelCascadeNormalize.
-func (c *Client) ModelCascadeNormalizeAsync(request ModelCascadeNormalizeRequest) *Future[ModelCascadeNormalizeResponse] {
+func (c Client) ModelCascadeNormalizeAsync(request ModelCascadeNormalizeRequest) *Future[ModelCascadeNormalizeResponse] {
 	return spawn(func() (ModelCascadeNormalizeResponse, error) { return c.ModelCascadeNormalize(request) })
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (c *Client) ModelConfig(request ModelConfigRequest) (ModelConfigResponse, error) {
+func (c Client) ModelConfig(request ModelConfigRequest) (ModelConfigResponse, error) {
 	return callOp[ModelConfigResponse](c, "model.config", request)
 }
 
 // ModelConfigAsync is the async form of ModelConfig.
-func (c *Client) ModelConfigAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
+func (c Client) ModelConfigAsync(request ModelConfigRequest) *Future[ModelConfigResponse] {
 	return spawn(func() (ModelConfigResponse, error) { return c.ModelConfig(request) })
 }
 
 // ModelDecide runs `model.decide`.
-func (c *Client) ModelDecide(request ModelDecideRequest) (ModelDecideResponse, error) {
+func (c Client) ModelDecide(request ModelDecideRequest) (ModelDecideResponse, error) {
 	return callOp[ModelDecideResponse](c, "model.decide", request)
 }
 
 // ModelDecideAsync is the async form of ModelDecide.
-func (c *Client) ModelDecideAsync(request ModelDecideRequest) *Future[ModelDecideResponse] {
+func (c Client) ModelDecideAsync(request ModelDecideRequest) *Future[ModelDecideResponse] {
 	return spawn(func() (ModelDecideResponse, error) { return c.ModelDecide(request) })
 }
 
 // ModelGenerate runs `model.generate`.
-func (c *Client) ModelGenerate(request ModelGenerateRequest) (ModelGenerateResponse, error) {
+func (c Client) ModelGenerate(request ModelGenerateRequest) (ModelGenerateResponse, error) {
 	return callOp[ModelGenerateResponse](c, "model.generate", request)
 }
 
 // ModelGenerateAsync is the async form of ModelGenerate.
-func (c *Client) ModelGenerateAsync(request ModelGenerateRequest) *Future[ModelGenerateResponse] {
+func (c Client) ModelGenerateAsync(request ModelGenerateRequest) *Future[ModelGenerateResponse] {
 	return spawn(func() (ModelGenerateResponse, error) { return c.ModelGenerate(request) })
 }
 
 // ModelProviderNormalize runs `model.provider.normalize`.
-func (c *Client) ModelProviderNormalize(request ModelProviderNormalizeRequest) (ModelProviderNormalizeResponse, error) {
+func (c Client) ModelProviderNormalize(request ModelProviderNormalizeRequest) (ModelProviderNormalizeResponse, error) {
 	return callOp[ModelProviderNormalizeResponse](c, "model.provider.normalize", request)
 }
 
 // ModelProviderNormalizeAsync is the async form of ModelProviderNormalize.
-func (c *Client) ModelProviderNormalizeAsync(request ModelProviderNormalizeRequest) *Future[ModelProviderNormalizeResponse] {
+func (c Client) ModelProviderNormalizeAsync(request ModelProviderNormalizeRequest) *Future[ModelProviderNormalizeResponse] {
 	return spawn(func() (ModelProviderNormalizeResponse, error) { return c.ModelProviderNormalize(request) })
 }
 
 // ModelProviderResolve runs `model.provider.resolve`.
-func (c *Client) ModelProviderResolve(request ModelProviderResolveRequest) (ModelProviderResolveResponse, error) {
+func (c Client) ModelProviderResolve(request ModelProviderResolveRequest) (ModelProviderResolveResponse, error) {
 	return callOp[ModelProviderResolveResponse](c, "model.provider.resolve", request)
 }
 
 // ModelProviderResolveAsync is the async form of ModelProviderResolve.
-func (c *Client) ModelProviderResolveAsync(request ModelProviderResolveRequest) *Future[ModelProviderResolveResponse] {
+func (c Client) ModelProviderResolveAsync(request ModelProviderResolveRequest) *Future[ModelProviderResolveResponse] {
 	return spawn(func() (ModelProviderResolveResponse, error) { return c.ModelProviderResolve(request) })
 }
 
 // ModelSupportsTemperature runs `model.supports_temperature`.
-func (c *Client) ModelSupportsTemperature(request ModelSupportsTemperatureRequest) (ModelSupportsTemperatureResponse, error) {
+func (c Client) ModelSupportsTemperature(request ModelSupportsTemperatureRequest) (ModelSupportsTemperatureResponse, error) {
 	return callOp[ModelSupportsTemperatureResponse](c, "model.supports_temperature", request)
 }
 
 // ModelSupportsTemperatureAsync is the async form of ModelSupportsTemperature.
-func (c *Client) ModelSupportsTemperatureAsync(request ModelSupportsTemperatureRequest) *Future[ModelSupportsTemperatureResponse] {
+func (c Client) ModelSupportsTemperatureAsync(request ModelSupportsTemperatureRequest) *Future[ModelSupportsTemperatureResponse] {
 	return spawn(func() (ModelSupportsTemperatureResponse, error) { return c.ModelSupportsTemperature(request) })
 }
 
 // OtelBuildSpan runs `otel.build_span`.
-func (c *Client) OtelBuildSpan(request OtelBuildSpanRequest) (OtelBuildSpanResponse, error) {
+func (c Client) OtelBuildSpan(request OtelBuildSpanRequest) (OtelBuildSpanResponse, error) {
 	return callOp[OtelBuildSpanResponse](c, "otel.build_span", request)
 }
 
 // OtelBuildSpanAsync is the async form of OtelBuildSpan.
-func (c *Client) OtelBuildSpanAsync(request OtelBuildSpanRequest) *Future[OtelBuildSpanResponse] {
+func (c Client) OtelBuildSpanAsync(request OtelBuildSpanRequest) *Future[OtelBuildSpanResponse] {
 	return spawn(func() (OtelBuildSpanResponse, error) { return c.OtelBuildSpan(request) })
 }
 
 // OtelExporterCreate runs `otel.exporter.create`.
-func (c *Client) OtelExporterCreate(request OtelExporterCreateRequest) (OtelExporterCreateResponse, error) {
+func (c Client) OtelExporterCreate(request OtelExporterCreateRequest) (OtelExporterCreateResponse, error) {
 	return callOp[OtelExporterCreateResponse](c, "otel.exporter.create", request)
 }
 
 // OtelExporterCreateAsync is the async form of OtelExporterCreate.
-func (c *Client) OtelExporterCreateAsync(request OtelExporterCreateRequest) *Future[OtelExporterCreateResponse] {
+func (c Client) OtelExporterCreateAsync(request OtelExporterCreateRequest) *Future[OtelExporterCreateResponse] {
 	return spawn(func() (OtelExporterCreateResponse, error) { return c.OtelExporterCreate(request) })
 }
 
 // The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).
-func (c *Client) OtelExporterDescribe(request OtelExporterDescribeRequest) (OtelExporterDescribeResponse, error) {
+func (c Client) OtelExporterDescribe(request OtelExporterDescribeRequest) (OtelExporterDescribeResponse, error) {
 	return callOp[OtelExporterDescribeResponse](c, "otel.exporter.describe", request)
 }
 
 // OtelExporterDescribeAsync is the async form of OtelExporterDescribe.
-func (c *Client) OtelExporterDescribeAsync(request OtelExporterDescribeRequest) *Future[OtelExporterDescribeResponse] {
+func (c Client) OtelExporterDescribeAsync(request OtelExporterDescribeRequest) *Future[OtelExporterDescribeResponse] {
 	return spawn(func() (OtelExporterDescribeResponse, error) { return c.OtelExporterDescribe(request) })
 }
 
 // The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).
-func (c *Client) OtelExporterObserver(request OtelExporterObserverRequest) (OtelExporterObserverResponse, error) {
+func (c Client) OtelExporterObserver(request OtelExporterObserverRequest) (OtelExporterObserverResponse, error) {
 	return callOp[OtelExporterObserverResponse](c, "otel.exporter.observer", request)
 }
 
 // OtelExporterObserverAsync is the async form of OtelExporterObserver.
-func (c *Client) OtelExporterObserverAsync(request OtelExporterObserverRequest) *Future[OtelExporterObserverResponse] {
+func (c Client) OtelExporterObserverAsync(request OtelExporterObserverRequest) *Future[OtelExporterObserverResponse] {
 	return spawn(func() (OtelExporterObserverResponse, error) { return c.OtelExporterObserver(request) })
 }
 
 // OtelExporterOnLifecycle runs `otel.exporter.on_lifecycle`.
-func (c *Client) OtelExporterOnLifecycle(request OtelExporterOnLifecycleRequest) (OtelExporterOnLifecycleResponse, error) {
+func (c Client) OtelExporterOnLifecycle(request OtelExporterOnLifecycleRequest) (OtelExporterOnLifecycleResponse, error) {
 	return callOp[OtelExporterOnLifecycleResponse](c, "otel.exporter.on_lifecycle", request)
 }
 
 // OtelExporterOnLifecycleAsync is the async form of OtelExporterOnLifecycle.
-func (c *Client) OtelExporterOnLifecycleAsync(request OtelExporterOnLifecycleRequest) *Future[OtelExporterOnLifecycleResponse] {
+func (c Client) OtelExporterOnLifecycleAsync(request OtelExporterOnLifecycleRequest) *Future[OtelExporterOnLifecycleResponse] {
 	return spawn(func() (OtelExporterOnLifecycleResponse, error) { return c.OtelExporterOnLifecycle(request) })
 }
 
 // OtelExporterSpans runs `otel.exporter.spans`.
-func (c *Client) OtelExporterSpans(request OtelExporterSpansRequest) (OtelExporterSpansResponse, error) {
+func (c Client) OtelExporterSpans(request OtelExporterSpansRequest) (OtelExporterSpansResponse, error) {
 	return callOp[OtelExporterSpansResponse](c, "otel.exporter.spans", request)
 }
 
 // OtelExporterSpansAsync is the async form of OtelExporterSpans.
-func (c *Client) OtelExporterSpansAsync(request OtelExporterSpansRequest) *Future[OtelExporterSpansResponse] {
+func (c Client) OtelExporterSpansAsync(request OtelExporterSpansRequest) *Future[OtelExporterSpansResponse] {
 	return spawn(func() (OtelExporterSpansResponse, error) { return c.OtelExporterSpans(request) })
 }
 
 // OtelHex runs `otel.hex`.
-func (c *Client) OtelHex(request OtelHexRequest) (OtelHexResponse, error) {
+func (c Client) OtelHex(request OtelHexRequest) (OtelHexResponse, error) {
 	return callOp[OtelHexResponse](c, "otel.hex", request)
 }
 
 // OtelHexAsync is the async form of OtelHex.
-func (c *Client) OtelHexAsync(request OtelHexRequest) *Future[OtelHexResponse] {
+func (c Client) OtelHexAsync(request OtelHexRequest) *Future[OtelHexResponse] {
 	return spawn(func() (OtelHexResponse, error) { return c.OtelHex(request) })
 }
 
 // OtelProject runs `otel.project`.
-func (c *Client) OtelProject(request OtelProjectRequest) (OtelProjectResponse, error) {
+func (c Client) OtelProject(request OtelProjectRequest) (OtelProjectResponse, error) {
 	return callOp[OtelProjectResponse](c, "otel.project", request)
 }
 
 // OtelProjectAsync is the async form of OtelProject.
-func (c *Client) OtelProjectAsync(request OtelProjectRequest) *Future[OtelProjectResponse] {
+func (c Client) OtelProjectAsync(request OtelProjectRequest) *Future[OtelProjectResponse] {
 	return spawn(func() (OtelProjectResponse, error) { return c.OtelProject(request) })
 }
 
 // OutputExtractStructuredJson runs `output.extract_structured_json`.
-func (c *Client) OutputExtractStructuredJson(request OutputExtractStructuredJsonRequest) (OutputExtractStructuredJsonResponse, error) {
+func (c Client) OutputExtractStructuredJson(request OutputExtractStructuredJsonRequest) (OutputExtractStructuredJsonResponse, error) {
 	return callOp[OutputExtractStructuredJsonResponse](c, "output.extract_structured_json", request)
 }
 
 // OutputExtractStructuredJsonAsync is the async form of OutputExtractStructuredJson.
-func (c *Client) OutputExtractStructuredJsonAsync(request OutputExtractStructuredJsonRequest) *Future[OutputExtractStructuredJsonResponse] {
+func (c Client) OutputExtractStructuredJsonAsync(request OutputExtractStructuredJsonRequest) *Future[OutputExtractStructuredJsonResponse] {
 	return spawn(func() (OutputExtractStructuredJsonResponse, error) { return c.OutputExtractStructuredJson(request) })
 }
 
 // PermissionsCheck runs `permissions.check`.
-func (c *Client) PermissionsCheck(request PermissionsCheckRequest) (PermissionsCheckResponse, error) {
+func (c Client) PermissionsCheck(request PermissionsCheckRequest) (PermissionsCheckResponse, error) {
 	return callOp[PermissionsCheckResponse](c, "permissions.check", request)
 }
 
 // PermissionsCheckAsync is the async form of PermissionsCheck.
-func (c *Client) PermissionsCheckAsync(request PermissionsCheckRequest) *Future[PermissionsCheckResponse] {
+func (c Client) PermissionsCheckAsync(request PermissionsCheckRequest) *Future[PermissionsCheckResponse] {
 	return spawn(func() (PermissionsCheckResponse, error) { return c.PermissionsCheck(request) })
 }
 
 // PermissionsCheckFileTool runs `permissions.check_file_tool`.
-func (c *Client) PermissionsCheckFileTool(request PermissionsCheckFileToolRequest) (PermissionsCheckFileToolResponse, error) {
+func (c Client) PermissionsCheckFileTool(request PermissionsCheckFileToolRequest) (PermissionsCheckFileToolResponse, error) {
 	return callOp[PermissionsCheckFileToolResponse](c, "permissions.check_file_tool", request)
 }
 
 // PermissionsCheckFileToolAsync is the async form of PermissionsCheckFileTool.
-func (c *Client) PermissionsCheckFileToolAsync(request PermissionsCheckFileToolRequest) *Future[PermissionsCheckFileToolResponse] {
+func (c Client) PermissionsCheckFileToolAsync(request PermissionsCheckFileToolRequest) *Future[PermissionsCheckFileToolResponse] {
 	return spawn(func() (PermissionsCheckFileToolResponse, error) { return c.PermissionsCheckFileTool(request) })
 }
 
 // PermissionsCheckToolCall runs `permissions.check_tool_call`.
-func (c *Client) PermissionsCheckToolCall(request PermissionsCheckToolCallRequest) (PermissionsCheckToolCallResponse, error) {
+func (c Client) PermissionsCheckToolCall(request PermissionsCheckToolCallRequest) (PermissionsCheckToolCallResponse, error) {
 	return callOp[PermissionsCheckToolCallResponse](c, "permissions.check_tool_call", request)
 }
 
 // PermissionsCheckToolCallAsync is the async form of PermissionsCheckToolCall.
-func (c *Client) PermissionsCheckToolCallAsync(request PermissionsCheckToolCallRequest) *Future[PermissionsCheckToolCallResponse] {
+func (c Client) PermissionsCheckToolCallAsync(request PermissionsCheckToolCallRequest) *Future[PermissionsCheckToolCallResponse] {
 	return spawn(func() (PermissionsCheckToolCallResponse, error) { return c.PermissionsCheckToolCall(request) })
 }
 
 // PermissionsCreate runs `permissions.create`.
-func (c *Client) PermissionsCreate(request PermissionsCreateRequest) (PermissionsCreateResponse, error) {
+func (c Client) PermissionsCreate(request PermissionsCreateRequest) (PermissionsCreateResponse, error) {
 	return callOp[PermissionsCreateResponse](c, "permissions.create", request)
 }
 
 // PermissionsCreateAsync is the async form of PermissionsCreate.
-func (c *Client) PermissionsCreateAsync(request PermissionsCreateRequest) *Future[PermissionsCreateResponse] {
+func (c Client) PermissionsCreateAsync(request PermissionsCreateRequest) *Future[PermissionsCreateResponse] {
 	return spawn(func() (PermissionsCreateResponse, error) { return c.PermissionsCreate(request) })
 }
 
 // PermissionsDescribe runs `permissions.describe`.
-func (c *Client) PermissionsDescribe(request PermissionsDescribeRequest) (PermissionsDescribeResponse, error) {
+func (c Client) PermissionsDescribe(request PermissionsDescribeRequest) (PermissionsDescribeResponse, error) {
 	return callOp[PermissionsDescribeResponse](c, "permissions.describe", request)
 }
 
 // PermissionsDescribeAsync is the async form of PermissionsDescribe.
-func (c *Client) PermissionsDescribeAsync(request PermissionsDescribeRequest) *Future[PermissionsDescribeResponse] {
+func (c Client) PermissionsDescribeAsync(request PermissionsDescribeRequest) *Future[PermissionsDescribeResponse] {
 	return spawn(func() (PermissionsDescribeResponse, error) { return c.PermissionsDescribe(request) })
 }
 
 // PermissionsExplainFileTool runs `permissions.explain_file_tool`.
-func (c *Client) PermissionsExplainFileTool(request PermissionsExplainFileToolRequest) (PermissionsExplainFileToolResponse, error) {
+func (c Client) PermissionsExplainFileTool(request PermissionsExplainFileToolRequest) (PermissionsExplainFileToolResponse, error) {
 	return callOp[PermissionsExplainFileToolResponse](c, "permissions.explain_file_tool", request)
 }
 
 // PermissionsExplainFileToolAsync is the async form of PermissionsExplainFileTool.
-func (c *Client) PermissionsExplainFileToolAsync(request PermissionsExplainFileToolRequest) *Future[PermissionsExplainFileToolResponse] {
+func (c Client) PermissionsExplainFileToolAsync(request PermissionsExplainFileToolRequest) *Future[PermissionsExplainFileToolResponse] {
 	return spawn(func() (PermissionsExplainFileToolResponse, error) { return c.PermissionsExplainFileTool(request) })
 }
 
 // The host reports the kind of a persistence argument it was given; Rust decides whether that argument accepts it and words the error (code invalid_argument), the same in every SDK. resolve: null, a path string or a Rust store; store: a Rust store is required; persistence_handle: null, a handle string or a Rust store; host_persistence: anything but a Rust store.
-func (c *Client) PersistenceArgumentCheck(request PersistenceArgumentCheckRequest) (PersistenceArgumentCheckResponse, error) {
+func (c Client) PersistenceArgumentCheck(request PersistenceArgumentCheckRequest) (PersistenceArgumentCheckResponse, error) {
 	return callOp[PersistenceArgumentCheckResponse](c, "persistence.argument.check", request)
 }
 
 // PersistenceArgumentCheckAsync is the async form of PersistenceArgumentCheck.
-func (c *Client) PersistenceArgumentCheckAsync(request PersistenceArgumentCheckRequest) *Future[PersistenceArgumentCheckResponse] {
+func (c Client) PersistenceArgumentCheckAsync(request PersistenceArgumentCheckRequest) *Future[PersistenceArgumentCheckResponse] {
 	return spawn(func() (PersistenceArgumentCheckResponse, error) { return c.PersistenceArgumentCheck(request) })
 }
 
 // PersistenceAwaitDurableAck runs `persistence.await_durable_ack`.
-func (c *Client) PersistenceAwaitDurableAck(request PersistenceAwaitDurableAckRequest) (PersistenceAwaitDurableAckResponse, error) {
+func (c Client) PersistenceAwaitDurableAck(request PersistenceAwaitDurableAckRequest) (PersistenceAwaitDurableAckResponse, error) {
 	return callOp[PersistenceAwaitDurableAckResponse](c, "persistence.await_durable_ack", request)
 }
 
 // PersistenceAwaitDurableAckAsync is the async form of PersistenceAwaitDurableAck.
-func (c *Client) PersistenceAwaitDurableAckAsync(request PersistenceAwaitDurableAckRequest) *Future[PersistenceAwaitDurableAckResponse] {
+func (c Client) PersistenceAwaitDurableAckAsync(request PersistenceAwaitDurableAckRequest) *Future[PersistenceAwaitDurableAckResponse] {
 	return spawn(func() (PersistenceAwaitDurableAckResponse, error) { return c.PersistenceAwaitDurableAck(request) })
 }
 
 // PersistenceCreate runs `persistence.create`.
-func (c *Client) PersistenceCreate(request PersistenceCreateRequest) (PersistenceCreateResponse, error) {
+func (c Client) PersistenceCreate(request PersistenceCreateRequest) (PersistenceCreateResponse, error) {
 	return callOp[PersistenceCreateResponse](c, "persistence.create", request)
 }
 
 // PersistenceCreateAsync is the async form of PersistenceCreate.
-func (c *Client) PersistenceCreateAsync(request PersistenceCreateRequest) *Future[PersistenceCreateResponse] {
+func (c Client) PersistenceCreateAsync(request PersistenceCreateRequest) *Future[PersistenceCreateResponse] {
 	return spawn(func() (PersistenceCreateResponse, error) { return c.PersistenceCreate(request) })
 }
 
 // PersistenceFlush runs `persistence.flush`.
-func (c *Client) PersistenceFlush(request PersistenceFlushRequest) (PersistenceFlushResponse, error) {
+func (c Client) PersistenceFlush(request PersistenceFlushRequest) (PersistenceFlushResponse, error) {
 	return callOp[PersistenceFlushResponse](c, "persistence.flush", request)
 }
 
 // PersistenceFlushAsync is the async form of PersistenceFlush.
-func (c *Client) PersistenceFlushAsync(request PersistenceFlushRequest) *Future[PersistenceFlushResponse] {
+func (c Client) PersistenceFlushAsync(request PersistenceFlushRequest) *Future[PersistenceFlushResponse] {
 	return spawn(func() (PersistenceFlushResponse, error) { return c.PersistenceFlush(request) })
 }
 
 // PersistenceInfo runs `persistence.info`.
-func (c *Client) PersistenceInfo(request PersistenceInfoRequest) (PersistenceInfoResponse, error) {
+func (c Client) PersistenceInfo(request PersistenceInfoRequest) (PersistenceInfoResponse, error) {
 	return callOp[PersistenceInfoResponse](c, "persistence.info", request)
 }
 
 // PersistenceInfoAsync is the async form of PersistenceInfo.
-func (c *Client) PersistenceInfoAsync(request PersistenceInfoRequest) *Future[PersistenceInfoResponse] {
+func (c Client) PersistenceInfoAsync(request PersistenceInfoRequest) *Future[PersistenceInfoResponse] {
 	return spawn(func() (PersistenceInfoResponse, error) { return c.PersistenceInfo(request) })
 }
 
 // PersistenceIntentClaimIrreversible runs `persistence.intent.claim_irreversible`.
-func (c *Client) PersistenceIntentClaimIrreversible(request PersistenceIntentClaimIrreversibleRequest) (PersistenceIntentClaimIrreversibleResponse, error) {
+func (c Client) PersistenceIntentClaimIrreversible(request PersistenceIntentClaimIrreversibleRequest) (PersistenceIntentClaimIrreversibleResponse, error) {
 	return callOp[PersistenceIntentClaimIrreversibleResponse](c, "persistence.intent.claim_irreversible", request)
 }
 
 // PersistenceIntentClaimIrreversibleAsync is the async form of PersistenceIntentClaimIrreversible.
-func (c *Client) PersistenceIntentClaimIrreversibleAsync(request PersistenceIntentClaimIrreversibleRequest) *Future[PersistenceIntentClaimIrreversibleResponse] {
+func (c Client) PersistenceIntentClaimIrreversibleAsync(request PersistenceIntentClaimIrreversibleRequest) *Future[PersistenceIntentClaimIrreversibleResponse] {
 	return spawn(func() (PersistenceIntentClaimIrreversibleResponse, error) {
 		return c.PersistenceIntentClaimIrreversible(request)
 	})
 }
 
 // PersistenceIntentGet runs `persistence.intent.get`.
-func (c *Client) PersistenceIntentGet(request PersistenceIntentGetRequest) (PersistenceIntentGetResponse, error) {
+func (c Client) PersistenceIntentGet(request PersistenceIntentGetRequest) (PersistenceIntentGetResponse, error) {
 	return callOp[PersistenceIntentGetResponse](c, "persistence.intent.get", request)
 }
 
 // PersistenceIntentGetAsync is the async form of PersistenceIntentGet.
-func (c *Client) PersistenceIntentGetAsync(request PersistenceIntentGetRequest) *Future[PersistenceIntentGetResponse] {
+func (c Client) PersistenceIntentGetAsync(request PersistenceIntentGetRequest) *Future[PersistenceIntentGetResponse] {
 	return spawn(func() (PersistenceIntentGetResponse, error) { return c.PersistenceIntentGet(request) })
 }
 
 // PersistenceIntentGetByKey runs `persistence.intent.get_by_key`.
-func (c *Client) PersistenceIntentGetByKey(request PersistenceIntentGetByKeyRequest) (PersistenceIntentGetByKeyResponse, error) {
+func (c Client) PersistenceIntentGetByKey(request PersistenceIntentGetByKeyRequest) (PersistenceIntentGetByKeyResponse, error) {
 	return callOp[PersistenceIntentGetByKeyResponse](c, "persistence.intent.get_by_key", request)
 }
 
 // PersistenceIntentGetByKeyAsync is the async form of PersistenceIntentGetByKey.
-func (c *Client) PersistenceIntentGetByKeyAsync(request PersistenceIntentGetByKeyRequest) *Future[PersistenceIntentGetByKeyResponse] {
+func (c Client) PersistenceIntentGetByKeyAsync(request PersistenceIntentGetByKeyRequest) *Future[PersistenceIntentGetByKeyResponse] {
 	return spawn(func() (PersistenceIntentGetByKeyResponse, error) { return c.PersistenceIntentGetByKey(request) })
 }
 
 // PersistenceIntentSave runs `persistence.intent.save`.
-func (c *Client) PersistenceIntentSave(request PersistenceIntentSaveRequest) (PersistenceIntentSaveResponse, error) {
+func (c Client) PersistenceIntentSave(request PersistenceIntentSaveRequest) (PersistenceIntentSaveResponse, error) {
 	return callOp[PersistenceIntentSaveResponse](c, "persistence.intent.save", request)
 }
 
 // PersistenceIntentSaveAsync is the async form of PersistenceIntentSave.
-func (c *Client) PersistenceIntentSaveAsync(request PersistenceIntentSaveRequest) *Future[PersistenceIntentSaveResponse] {
+func (c Client) PersistenceIntentSaveAsync(request PersistenceIntentSaveRequest) *Future[PersistenceIntentSaveResponse] {
 	return spawn(func() (PersistenceIntentSaveResponse, error) { return c.PersistenceIntentSave(request) })
 }
 
 // PersistenceIntentUpdate runs `persistence.intent.update`.
-func (c *Client) PersistenceIntentUpdate(request PersistenceIntentUpdateRequest) (PersistenceIntentUpdateResponse, error) {
+func (c Client) PersistenceIntentUpdate(request PersistenceIntentUpdateRequest) (PersistenceIntentUpdateResponse, error) {
 	return callOp[PersistenceIntentUpdateResponse](c, "persistence.intent.update", request)
 }
 
 // PersistenceIntentUpdateAsync is the async form of PersistenceIntentUpdate.
-func (c *Client) PersistenceIntentUpdateAsync(request PersistenceIntentUpdateRequest) *Future[PersistenceIntentUpdateResponse] {
+func (c Client) PersistenceIntentUpdateAsync(request PersistenceIntentUpdateRequest) *Future[PersistenceIntentUpdateResponse] {
 	return spawn(func() (PersistenceIntentUpdateResponse, error) { return c.PersistenceIntentUpdate(request) })
 }
 
 // PersistenceLatencySamples runs `persistence.latency_samples`.
-func (c *Client) PersistenceLatencySamples(request PersistenceLatencySamplesRequest) (PersistenceLatencySamplesResponse, error) {
+func (c Client) PersistenceLatencySamples(request PersistenceLatencySamplesRequest) (PersistenceLatencySamplesResponse, error) {
 	return callOp[PersistenceLatencySamplesResponse](c, "persistence.latency_samples", request)
 }
 
 // PersistenceLatencySamplesAsync is the async form of PersistenceLatencySamples.
-func (c *Client) PersistenceLatencySamplesAsync(request PersistenceLatencySamplesRequest) *Future[PersistenceLatencySamplesResponse] {
+func (c Client) PersistenceLatencySamplesAsync(request PersistenceLatencySamplesRequest) *Future[PersistenceLatencySamplesResponse] {
 	return spawn(func() (PersistenceLatencySamplesResponse, error) { return c.PersistenceLatencySamples(request) })
 }
 
 // PersistencePlanRunSpans runs `persistence.plan_run_spans`.
-func (c *Client) PersistencePlanRunSpans(request PersistencePlanRunSpansRequest) (PersistencePlanRunSpansResponse, error) {
+func (c Client) PersistencePlanRunSpans(request PersistencePlanRunSpansRequest) (PersistencePlanRunSpansResponse, error) {
 	return callOp[PersistencePlanRunSpansResponse](c, "persistence.plan_run_spans", request)
 }
 
 // PersistencePlanRunSpansAsync is the async form of PersistencePlanRunSpans.
-func (c *Client) PersistencePlanRunSpansAsync(request PersistencePlanRunSpansRequest) *Future[PersistencePlanRunSpansResponse] {
+func (c Client) PersistencePlanRunSpansAsync(request PersistencePlanRunSpansRequest) *Future[PersistencePlanRunSpansResponse] {
 	return spawn(func() (PersistencePlanRunSpansResponse, error) { return c.PersistencePlanRunSpans(request) })
 }
 
 // Resolve a persistence argument the way the 0.1.2 Python resolve_persistence did: nothing or a path opens a SQLite store (persistence.create), an existing store handle is used as it is.
-func (c *Client) PersistenceResolve(request PersistenceResolveRequest) (PersistenceResolveResponse, error) {
+func (c Client) PersistenceResolve(request PersistenceResolveRequest) (PersistenceResolveResponse, error) {
 	return callOp[PersistenceResolveResponse](c, "persistence.resolve", request)
 }
 
 // PersistenceResolveAsync is the async form of PersistenceResolve.
-func (c *Client) PersistenceResolveAsync(request PersistenceResolveRequest) *Future[PersistenceResolveResponse] {
+func (c Client) PersistenceResolveAsync(request PersistenceResolveRequest) *Future[PersistenceResolveResponse] {
 	return spawn(func() (PersistenceResolveResponse, error) { return c.PersistenceResolve(request) })
 }
 
 // PersistenceRingBufferStats runs `persistence.ring_buffer_stats`.
-func (c *Client) PersistenceRingBufferStats(request PersistenceRingBufferStatsRequest) (PersistenceRingBufferStatsResponse, error) {
+func (c Client) PersistenceRingBufferStats(request PersistenceRingBufferStatsRequest) (PersistenceRingBufferStatsResponse, error) {
 	return callOp[PersistenceRingBufferStatsResponse](c, "persistence.ring_buffer_stats", request)
 }
 
 // PersistenceRingBufferStatsAsync is the async form of PersistenceRingBufferStats.
-func (c *Client) PersistenceRingBufferStatsAsync(request PersistenceRingBufferStatsRequest) *Future[PersistenceRingBufferStatsResponse] {
+func (c Client) PersistenceRingBufferStatsAsync(request PersistenceRingBufferStatsRequest) *Future[PersistenceRingBufferStatsResponse] {
 	return spawn(func() (PersistenceRingBufferStatsResponse, error) { return c.PersistenceRingBufferStats(request) })
 }
 
 // PersistenceSessionGetMessages runs `persistence.session.get_messages`.
-func (c *Client) PersistenceSessionGetMessages(request PersistenceSessionGetMessagesRequest) (PersistenceSessionGetMessagesResponse, error) {
+func (c Client) PersistenceSessionGetMessages(request PersistenceSessionGetMessagesRequest) (PersistenceSessionGetMessagesResponse, error) {
 	return callOp[PersistenceSessionGetMessagesResponse](c, "persistence.session.get_messages", request)
 }
 
 // PersistenceSessionGetMessagesAsync is the async form of PersistenceSessionGetMessages.
-func (c *Client) PersistenceSessionGetMessagesAsync(request PersistenceSessionGetMessagesRequest) *Future[PersistenceSessionGetMessagesResponse] {
+func (c Client) PersistenceSessionGetMessagesAsync(request PersistenceSessionGetMessagesRequest) *Future[PersistenceSessionGetMessagesResponse] {
 	return spawn(func() (PersistenceSessionGetMessagesResponse, error) { return c.PersistenceSessionGetMessages(request) })
 }
 
 // PersistenceSessionSaveMessage runs `persistence.session.save_message`.
-func (c *Client) PersistenceSessionSaveMessage(request PersistenceSessionSaveMessageRequest) (PersistenceSessionSaveMessageResponse, error) {
+func (c Client) PersistenceSessionSaveMessage(request PersistenceSessionSaveMessageRequest) (PersistenceSessionSaveMessageResponse, error) {
 	return callOp[PersistenceSessionSaveMessageResponse](c, "persistence.session.save_message", request)
 }
 
 // PersistenceSessionSaveMessageAsync is the async form of PersistenceSessionSaveMessage.
-func (c *Client) PersistenceSessionSaveMessageAsync(request PersistenceSessionSaveMessageRequest) *Future[PersistenceSessionSaveMessageResponse] {
+func (c Client) PersistenceSessionSaveMessageAsync(request PersistenceSessionSaveMessageRequest) *Future[PersistenceSessionSaveMessageResponse] {
 	return spawn(func() (PersistenceSessionSaveMessageResponse, error) { return c.PersistenceSessionSaveMessage(request) })
 }
 
 // PersistenceSnapshotClaimResume runs `persistence.snapshot.claim_resume`.
-func (c *Client) PersistenceSnapshotClaimResume(request PersistenceSnapshotClaimResumeRequest) (PersistenceSnapshotClaimResumeResponse, error) {
+func (c Client) PersistenceSnapshotClaimResume(request PersistenceSnapshotClaimResumeRequest) (PersistenceSnapshotClaimResumeResponse, error) {
 	return callOp[PersistenceSnapshotClaimResumeResponse](c, "persistence.snapshot.claim_resume", request)
 }
 
 // PersistenceSnapshotClaimResumeAsync is the async form of PersistenceSnapshotClaimResume.
-func (c *Client) PersistenceSnapshotClaimResumeAsync(request PersistenceSnapshotClaimResumeRequest) *Future[PersistenceSnapshotClaimResumeResponse] {
+func (c Client) PersistenceSnapshotClaimResumeAsync(request PersistenceSnapshotClaimResumeRequest) *Future[PersistenceSnapshotClaimResumeResponse] {
 	return spawn(func() (PersistenceSnapshotClaimResumeResponse, error) {
 		return c.PersistenceSnapshotClaimResume(request)
 	})
 }
 
 // PersistenceSnapshotFinishResume runs `persistence.snapshot.finish_resume`.
-func (c *Client) PersistenceSnapshotFinishResume(request PersistenceSnapshotFinishResumeRequest) (PersistenceSnapshotFinishResumeResponse, error) {
+func (c Client) PersistenceSnapshotFinishResume(request PersistenceSnapshotFinishResumeRequest) (PersistenceSnapshotFinishResumeResponse, error) {
 	return callOp[PersistenceSnapshotFinishResumeResponse](c, "persistence.snapshot.finish_resume", request)
 }
 
 // PersistenceSnapshotFinishResumeAsync is the async form of PersistenceSnapshotFinishResume.
-func (c *Client) PersistenceSnapshotFinishResumeAsync(request PersistenceSnapshotFinishResumeRequest) *Future[PersistenceSnapshotFinishResumeResponse] {
+func (c Client) PersistenceSnapshotFinishResumeAsync(request PersistenceSnapshotFinishResumeRequest) *Future[PersistenceSnapshotFinishResumeResponse] {
 	return spawn(func() (PersistenceSnapshotFinishResumeResponse, error) {
 		return c.PersistenceSnapshotFinishResume(request)
 	})
 }
 
 // PersistenceSnapshotGet runs `persistence.snapshot.get`.
-func (c *Client) PersistenceSnapshotGet(request PersistenceSnapshotGetRequest) (PersistenceSnapshotGetResponse, error) {
+func (c Client) PersistenceSnapshotGet(request PersistenceSnapshotGetRequest) (PersistenceSnapshotGetResponse, error) {
 	return callOp[PersistenceSnapshotGetResponse](c, "persistence.snapshot.get", request)
 }
 
 // PersistenceSnapshotGetAsync is the async form of PersistenceSnapshotGet.
-func (c *Client) PersistenceSnapshotGetAsync(request PersistenceSnapshotGetRequest) *Future[PersistenceSnapshotGetResponse] {
+func (c Client) PersistenceSnapshotGetAsync(request PersistenceSnapshotGetRequest) *Future[PersistenceSnapshotGetResponse] {
 	return spawn(func() (PersistenceSnapshotGetResponse, error) { return c.PersistenceSnapshotGet(request) })
 }
 
 // PersistenceSnapshotGetResumeClaim runs `persistence.snapshot.get_resume_claim`.
-func (c *Client) PersistenceSnapshotGetResumeClaim(request PersistenceSnapshotGetResumeClaimRequest) (PersistenceSnapshotGetResumeClaimResponse, error) {
+func (c Client) PersistenceSnapshotGetResumeClaim(request PersistenceSnapshotGetResumeClaimRequest) (PersistenceSnapshotGetResumeClaimResponse, error) {
 	return callOp[PersistenceSnapshotGetResumeClaimResponse](c, "persistence.snapshot.get_resume_claim", request)
 }
 
 // PersistenceSnapshotGetResumeClaimAsync is the async form of PersistenceSnapshotGetResumeClaim.
-func (c *Client) PersistenceSnapshotGetResumeClaimAsync(request PersistenceSnapshotGetResumeClaimRequest) *Future[PersistenceSnapshotGetResumeClaimResponse] {
+func (c Client) PersistenceSnapshotGetResumeClaimAsync(request PersistenceSnapshotGetResumeClaimRequest) *Future[PersistenceSnapshotGetResumeClaimResponse] {
 	return spawn(func() (PersistenceSnapshotGetResumeClaimResponse, error) {
 		return c.PersistenceSnapshotGetResumeClaim(request)
 	})
 }
 
 // PersistenceSnapshotReconcileResume runs `persistence.snapshot.reconcile_resume`.
-func (c *Client) PersistenceSnapshotReconcileResume(request PersistenceSnapshotReconcileResumeRequest) (PersistenceSnapshotReconcileResumeResponse, error) {
+func (c Client) PersistenceSnapshotReconcileResume(request PersistenceSnapshotReconcileResumeRequest) (PersistenceSnapshotReconcileResumeResponse, error) {
 	return callOp[PersistenceSnapshotReconcileResumeResponse](c, "persistence.snapshot.reconcile_resume", request)
 }
 
 // PersistenceSnapshotReconcileResumeAsync is the async form of PersistenceSnapshotReconcileResume.
-func (c *Client) PersistenceSnapshotReconcileResumeAsync(request PersistenceSnapshotReconcileResumeRequest) *Future[PersistenceSnapshotReconcileResumeResponse] {
+func (c Client) PersistenceSnapshotReconcileResumeAsync(request PersistenceSnapshotReconcileResumeRequest) *Future[PersistenceSnapshotReconcileResumeResponse] {
 	return spawn(func() (PersistenceSnapshotReconcileResumeResponse, error) {
 		return c.PersistenceSnapshotReconcileResume(request)
 	})
 }
 
 // PersistenceSnapshotSave runs `persistence.snapshot.save`.
-func (c *Client) PersistenceSnapshotSave(request PersistenceSnapshotSaveRequest) (PersistenceSnapshotSaveResponse, error) {
+func (c Client) PersistenceSnapshotSave(request PersistenceSnapshotSaveRequest) (PersistenceSnapshotSaveResponse, error) {
 	return callOp[PersistenceSnapshotSaveResponse](c, "persistence.snapshot.save", request)
 }
 
 // PersistenceSnapshotSaveAsync is the async form of PersistenceSnapshotSave.
-func (c *Client) PersistenceSnapshotSaveAsync(request PersistenceSnapshotSaveRequest) *Future[PersistenceSnapshotSaveResponse] {
+func (c Client) PersistenceSnapshotSaveAsync(request PersistenceSnapshotSaveRequest) *Future[PersistenceSnapshotSaveResponse] {
 	return spawn(func() (PersistenceSnapshotSaveResponse, error) { return c.PersistenceSnapshotSave(request) })
 }
 
 // PersistenceSnapshotSaveClaimed runs `persistence.snapshot.save_claimed`.
-func (c *Client) PersistenceSnapshotSaveClaimed(request PersistenceSnapshotSaveClaimedRequest) (PersistenceSnapshotSaveClaimedResponse, error) {
+func (c Client) PersistenceSnapshotSaveClaimed(request PersistenceSnapshotSaveClaimedRequest) (PersistenceSnapshotSaveClaimedResponse, error) {
 	return callOp[PersistenceSnapshotSaveClaimedResponse](c, "persistence.snapshot.save_claimed", request)
 }
 
 // PersistenceSnapshotSaveClaimedAsync is the async form of PersistenceSnapshotSaveClaimed.
-func (c *Client) PersistenceSnapshotSaveClaimedAsync(request PersistenceSnapshotSaveClaimedRequest) *Future[PersistenceSnapshotSaveClaimedResponse] {
+func (c Client) PersistenceSnapshotSaveClaimedAsync(request PersistenceSnapshotSaveClaimedRequest) *Future[PersistenceSnapshotSaveClaimedResponse] {
 	return spawn(func() (PersistenceSnapshotSaveClaimedResponse, error) {
 		return c.PersistenceSnapshotSaveClaimed(request)
 	})
 }
 
 // PersistenceSpanList runs `persistence.span.list`.
-func (c *Client) PersistenceSpanList(request PersistenceSpanListRequest) (PersistenceSpanListResponse, error) {
+func (c Client) PersistenceSpanList(request PersistenceSpanListRequest) (PersistenceSpanListResponse, error) {
 	return callOp[PersistenceSpanListResponse](c, "persistence.span.list", request)
 }
 
 // PersistenceSpanListAsync is the async form of PersistenceSpanList.
-func (c *Client) PersistenceSpanListAsync(request PersistenceSpanListRequest) *Future[PersistenceSpanListResponse] {
+func (c Client) PersistenceSpanListAsync(request PersistenceSpanListRequest) *Future[PersistenceSpanListResponse] {
 	return spawn(func() (PersistenceSpanListResponse, error) { return c.PersistenceSpanList(request) })
 }
 
 // PersistenceSpanListAll runs `persistence.span.list_all`.
-func (c *Client) PersistenceSpanListAll(request PersistenceSpanListAllRequest) (PersistenceSpanListAllResponse, error) {
+func (c Client) PersistenceSpanListAll(request PersistenceSpanListAllRequest) (PersistenceSpanListAllResponse, error) {
 	return callOp[PersistenceSpanListAllResponse](c, "persistence.span.list_all", request)
 }
 
 // PersistenceSpanListAllAsync is the async form of PersistenceSpanListAll.
-func (c *Client) PersistenceSpanListAllAsync(request PersistenceSpanListAllRequest) *Future[PersistenceSpanListAllResponse] {
+func (c Client) PersistenceSpanListAllAsync(request PersistenceSpanListAllRequest) *Future[PersistenceSpanListAllResponse] {
 	return spawn(func() (PersistenceSpanListAllResponse, error) { return c.PersistenceSpanListAll(request) })
 }
 
 // PersistenceSpanLog runs `persistence.span.log`.
-func (c *Client) PersistenceSpanLog(request PersistenceSpanLogRequest) (PersistenceSpanLogResponse, error) {
+func (c Client) PersistenceSpanLog(request PersistenceSpanLogRequest) (PersistenceSpanLogResponse, error) {
 	return callOp[PersistenceSpanLogResponse](c, "persistence.span.log", request)
 }
 
 // PersistenceSpanLogAsync is the async form of PersistenceSpanLog.
-func (c *Client) PersistenceSpanLogAsync(request PersistenceSpanLogRequest) *Future[PersistenceSpanLogResponse] {
+func (c Client) PersistenceSpanLogAsync(request PersistenceSpanLogRequest) *Future[PersistenceSpanLogResponse] {
 	return spawn(func() (PersistenceSpanLogResponse, error) { return c.PersistenceSpanLog(request) })
 }
 
 // PersistenceStepGet runs `persistence.step.get`.
-func (c *Client) PersistenceStepGet(request PersistenceStepGetRequest) (PersistenceStepGetResponse, error) {
+func (c Client) PersistenceStepGet(request PersistenceStepGetRequest) (PersistenceStepGetResponse, error) {
 	return callOp[PersistenceStepGetResponse](c, "persistence.step.get", request)
 }
 
 // PersistenceStepGetAsync is the async form of PersistenceStepGet.
-func (c *Client) PersistenceStepGetAsync(request PersistenceStepGetRequest) *Future[PersistenceStepGetResponse] {
+func (c Client) PersistenceStepGetAsync(request PersistenceStepGetRequest) *Future[PersistenceStepGetResponse] {
 	return spawn(func() (PersistenceStepGetResponse, error) { return c.PersistenceStepGet(request) })
 }
 
 // PersistenceStepResult runs `persistence.step.result`.
-func (c *Client) PersistenceStepResult(request PersistenceStepResultRequest) (PersistenceStepResultResponse, error) {
+func (c Client) PersistenceStepResult(request PersistenceStepResultRequest) (PersistenceStepResultResponse, error) {
 	return callOp[PersistenceStepResultResponse](c, "persistence.step.result", request)
 }
 
 // PersistenceStepResultAsync is the async form of PersistenceStepResult.
-func (c *Client) PersistenceStepResultAsync(request PersistenceStepResultRequest) *Future[PersistenceStepResultResponse] {
+func (c Client) PersistenceStepResultAsync(request PersistenceStepResultRequest) *Future[PersistenceStepResultResponse] {
 	return spawn(func() (PersistenceStepResultResponse, error) { return c.PersistenceStepResult(request) })
 }
 
 // PersistenceStepSave runs `persistence.step.save`.
-func (c *Client) PersistenceStepSave(request PersistenceStepSaveRequest) (PersistenceStepSaveResponse, error) {
+func (c Client) PersistenceStepSave(request PersistenceStepSaveRequest) (PersistenceStepSaveResponse, error) {
 	return callOp[PersistenceStepSaveResponse](c, "persistence.step.save", request)
 }
 
 // PersistenceStepSaveAsync is the async form of PersistenceStepSave.
-func (c *Client) PersistenceStepSaveAsync(request PersistenceStepSaveRequest) *Future[PersistenceStepSaveResponse] {
+func (c Client) PersistenceStepSaveAsync(request PersistenceStepSaveRequest) *Future[PersistenceStepSaveResponse] {
 	return spawn(func() (PersistenceStepSaveResponse, error) { return c.PersistenceStepSave(request) })
 }
 
 // PersistenceTelemetry runs `persistence.telemetry`.
-func (c *Client) PersistenceTelemetry(request PersistenceTelemetryRequest) (PersistenceTelemetryResponse, error) {
+func (c Client) PersistenceTelemetry(request PersistenceTelemetryRequest) (PersistenceTelemetryResponse, error) {
 	return callOp[PersistenceTelemetryResponse](c, "persistence.telemetry", request)
 }
 
 // PersistenceTelemetryAsync is the async form of PersistenceTelemetry.
-func (c *Client) PersistenceTelemetryAsync(request PersistenceTelemetryRequest) *Future[PersistenceTelemetryResponse] {
+func (c Client) PersistenceTelemetryAsync(request PersistenceTelemetryRequest) *Future[PersistenceTelemetryResponse] {
 	return spawn(func() (PersistenceTelemetryResponse, error) { return c.PersistenceTelemetry(request) })
 }
 
 // PersistenceTraceFinish runs `persistence.trace.finish`.
-func (c *Client) PersistenceTraceFinish(request PersistenceTraceFinishRequest) (PersistenceTraceFinishResponse, error) {
+func (c Client) PersistenceTraceFinish(request PersistenceTraceFinishRequest) (PersistenceTraceFinishResponse, error) {
 	return callOp[PersistenceTraceFinishResponse](c, "persistence.trace.finish", request)
 }
 
 // PersistenceTraceFinishAsync is the async form of PersistenceTraceFinish.
-func (c *Client) PersistenceTraceFinishAsync(request PersistenceTraceFinishRequest) *Future[PersistenceTraceFinishResponse] {
+func (c Client) PersistenceTraceFinishAsync(request PersistenceTraceFinishRequest) *Future[PersistenceTraceFinishResponse] {
 	return spawn(func() (PersistenceTraceFinishResponse, error) { return c.PersistenceTraceFinish(request) })
 }
 
 // PersistenceTraceList runs `persistence.trace.list`.
-func (c *Client) PersistenceTraceList(request PersistenceTraceListRequest) (PersistenceTraceListResponse, error) {
+func (c Client) PersistenceTraceList(request PersistenceTraceListRequest) (PersistenceTraceListResponse, error) {
 	return callOp[PersistenceTraceListResponse](c, "persistence.trace.list", request)
 }
 
 // PersistenceTraceListAsync is the async form of PersistenceTraceList.
-func (c *Client) PersistenceTraceListAsync(request PersistenceTraceListRequest) *Future[PersistenceTraceListResponse] {
+func (c Client) PersistenceTraceListAsync(request PersistenceTraceListRequest) *Future[PersistenceTraceListResponse] {
 	return spawn(func() (PersistenceTraceListResponse, error) { return c.PersistenceTraceList(request) })
 }
 
 // PersistenceTraceStart runs `persistence.trace.start`.
-func (c *Client) PersistenceTraceStart(request PersistenceTraceStartRequest) (PersistenceTraceStartResponse, error) {
+func (c Client) PersistenceTraceStart(request PersistenceTraceStartRequest) (PersistenceTraceStartResponse, error) {
 	return callOp[PersistenceTraceStartResponse](c, "persistence.trace.start", request)
 }
 
 // PersistenceTraceStartAsync is the async form of PersistenceTraceStart.
-func (c *Client) PersistenceTraceStartAsync(request PersistenceTraceStartRequest) *Future[PersistenceTraceStartResponse] {
+func (c Client) PersistenceTraceStartAsync(request PersistenceTraceStartRequest) *Future[PersistenceTraceStartResponse] {
 	return spawn(func() (PersistenceTraceStartResponse, error) { return c.PersistenceTraceStart(request) })
 }
 
 // PersistenceWorkflowList runs `persistence.workflow.list`.
-func (c *Client) PersistenceWorkflowList(request PersistenceWorkflowListRequest) (PersistenceWorkflowListResponse, error) {
+func (c Client) PersistenceWorkflowList(request PersistenceWorkflowListRequest) (PersistenceWorkflowListResponse, error) {
 	return callOp[PersistenceWorkflowListResponse](c, "persistence.workflow.list", request)
 }
 
 // PersistenceWorkflowListAsync is the async form of PersistenceWorkflowList.
-func (c *Client) PersistenceWorkflowListAsync(request PersistenceWorkflowListRequest) *Future[PersistenceWorkflowListResponse] {
+func (c Client) PersistenceWorkflowListAsync(request PersistenceWorkflowListRequest) *Future[PersistenceWorkflowListResponse] {
 	return spawn(func() (PersistenceWorkflowListResponse, error) { return c.PersistenceWorkflowList(request) })
 }
 
 // PersistenceWorkflowSteps runs `persistence.workflow.steps`.
-func (c *Client) PersistenceWorkflowSteps(request PersistenceWorkflowStepsRequest) (PersistenceWorkflowStepsResponse, error) {
+func (c Client) PersistenceWorkflowSteps(request PersistenceWorkflowStepsRequest) (PersistenceWorkflowStepsResponse, error) {
 	return callOp[PersistenceWorkflowStepsResponse](c, "persistence.workflow.steps", request)
 }
 
 // PersistenceWorkflowStepsAsync is the async form of PersistenceWorkflowSteps.
-func (c *Client) PersistenceWorkflowStepsAsync(request PersistenceWorkflowStepsRequest) *Future[PersistenceWorkflowStepsResponse] {
+func (c Client) PersistenceWorkflowStepsAsync(request PersistenceWorkflowStepsRequest) *Future[PersistenceWorkflowStepsResponse] {
 	return spawn(func() (PersistenceWorkflowStepsResponse, error) { return c.PersistenceWorkflowSteps(request) })
 }
 
 // PlanAgentTools runs `plan.agent_tools`.
-func (c *Client) PlanAgentTools(request PlanAgentToolsRequest) (PlanAgentToolsResponse, error) {
+func (c Client) PlanAgentTools(request PlanAgentToolsRequest) (PlanAgentToolsResponse, error) {
 	return callOp[PlanAgentToolsResponse](c, "plan.agent_tools", request)
 }
 
 // PlanAgentToolsAsync is the async form of PlanAgentTools.
-func (c *Client) PlanAgentToolsAsync(request PlanAgentToolsRequest) *Future[PlanAgentToolsResponse] {
+func (c Client) PlanAgentToolsAsync(request PlanAgentToolsRequest) *Future[PlanAgentToolsResponse] {
 	return spawn(func() (PlanAgentToolsResponse, error) { return c.PlanAgentTools(request) })
 }
 
 // PlanCreate runs `plan.create`.
-func (c *Client) PlanCreate(request PlanCreateRequest) (PlanCreateResponse, error) {
+func (c Client) PlanCreate(request PlanCreateRequest) (PlanCreateResponse, error) {
 	return callOp[PlanCreateResponse](c, "plan.create", request)
 }
 
 // PlanCreateAsync is the async form of PlanCreate.
-func (c *Client) PlanCreateAsync(request PlanCreateRequest) *Future[PlanCreateResponse] {
+func (c Client) PlanCreateAsync(request PlanCreateRequest) *Future[PlanCreateResponse] {
 	return spawn(func() (PlanCreateResponse, error) { return c.PlanCreate(request) })
 }
 
 // PlanMarkdown runs `plan.markdown`.
-func (c *Client) PlanMarkdown(request PlanMarkdownRequest) (PlanMarkdownResponse, error) {
+func (c Client) PlanMarkdown(request PlanMarkdownRequest) (PlanMarkdownResponse, error) {
 	return callOp[PlanMarkdownResponse](c, "plan.markdown", request)
 }
 
 // PlanMarkdownAsync is the async form of PlanMarkdown.
-func (c *Client) PlanMarkdownAsync(request PlanMarkdownRequest) *Future[PlanMarkdownResponse] {
+func (c Client) PlanMarkdownAsync(request PlanMarkdownRequest) *Future[PlanMarkdownResponse] {
 	return spawn(func() (PlanMarkdownResponse, error) { return c.PlanMarkdown(request) })
 }
 
 // PlanSteps runs `plan.steps`.
-func (c *Client) PlanSteps(request PlanStepsRequest) (PlanStepsResponse, error) {
+func (c Client) PlanSteps(request PlanStepsRequest) (PlanStepsResponse, error) {
 	return callOp[PlanStepsResponse](c, "plan.steps", request)
 }
 
 // PlanStepsAsync is the async form of PlanSteps.
-func (c *Client) PlanStepsAsync(request PlanStepsRequest) *Future[PlanStepsResponse] {
+func (c Client) PlanStepsAsync(request PlanStepsRequest) *Future[PlanStepsResponse] {
 	return spawn(func() (PlanStepsResponse, error) { return c.PlanSteps(request) })
 }
 
 // PlanUpdate runs `plan.update`.
-func (c *Client) PlanUpdate(request PlanUpdateRequest) (PlanUpdateResponse, error) {
+func (c Client) PlanUpdate(request PlanUpdateRequest) (PlanUpdateResponse, error) {
 	return callOp[PlanUpdateResponse](c, "plan.update", request)
 }
 
 // PlanUpdateAsync is the async form of PlanUpdate.
-func (c *Client) PlanUpdateAsync(request PlanUpdateRequest) *Future[PlanUpdateResponse] {
+func (c Client) PlanUpdateAsync(request PlanUpdateRequest) *Future[PlanUpdateResponse] {
 	return spawn(func() (PlanUpdateResponse, error) { return c.PlanUpdate(request) })
 }
 
 // PromptAssemble runs `prompt.assemble`.
-func (c *Client) PromptAssemble(request PromptAssembleRequest) (PromptAssembleResponse, error) {
+func (c Client) PromptAssemble(request PromptAssembleRequest) (PromptAssembleResponse, error) {
 	return callOp[PromptAssembleResponse](c, "prompt.assemble", request)
 }
 
 // PromptAssembleAsync is the async form of PromptAssemble.
-func (c *Client) PromptAssembleAsync(request PromptAssembleRequest) *Future[PromptAssembleResponse] {
+func (c Client) PromptAssembleAsync(request PromptAssembleRequest) *Future[PromptAssembleResponse] {
 	return spawn(func() (PromptAssembleResponse, error) { return c.PromptAssemble(request) })
 }
 
 // RemoteAgentRun runs `remote_agent.run`.
-func (c *Client) RemoteAgentRun(request RemoteAgentRunRequest) (RemoteAgentRunResponse, error) {
+func (c Client) RemoteAgentRun(request RemoteAgentRunRequest) (RemoteAgentRunResponse, error) {
 	return callOp[RemoteAgentRunResponse](c, "remote_agent.run", request)
 }
 
 // RemoteAgentRunAsync is the async form of RemoteAgentRun.
-func (c *Client) RemoteAgentRunAsync(request RemoteAgentRunRequest) *Future[RemoteAgentRunResponse] {
+func (c Client) RemoteAgentRunAsync(request RemoteAgentRunRequest) *Future[RemoteAgentRunResponse] {
 	return spawn(func() (RemoteAgentRunResponse, error) { return c.RemoteAgentRun(request) })
 }
 
 // RunnerCheckpointFingerprint runs `runner.checkpoint.fingerprint`.
-func (c *Client) RunnerCheckpointFingerprint(request RunnerCheckpointFingerprintRequest) (RunnerCheckpointFingerprintResponse, error) {
+func (c Client) RunnerCheckpointFingerprint(request RunnerCheckpointFingerprintRequest) (RunnerCheckpointFingerprintResponse, error) {
 	return callOp[RunnerCheckpointFingerprintResponse](c, "runner.checkpoint.fingerprint", request)
 }
 
 // RunnerCheckpointFingerprintAsync is the async form of RunnerCheckpointFingerprint.
-func (c *Client) RunnerCheckpointFingerprintAsync(request RunnerCheckpointFingerprintRequest) *Future[RunnerCheckpointFingerprintResponse] {
+func (c Client) RunnerCheckpointFingerprintAsync(request RunnerCheckpointFingerprintRequest) *Future[RunnerCheckpointFingerprintResponse] {
 	return spawn(func() (RunnerCheckpointFingerprintResponse, error) { return c.RunnerCheckpointFingerprint(request) })
 }
 
 // RunnerCheckpointGet runs `runner.checkpoint.get`.
-func (c *Client) RunnerCheckpointGet(request RunnerCheckpointGetRequest) (RunnerCheckpointGetResponse, error) {
+func (c Client) RunnerCheckpointGet(request RunnerCheckpointGetRequest) (RunnerCheckpointGetResponse, error) {
 	return callOp[RunnerCheckpointGetResponse](c, "runner.checkpoint.get", request)
 }
 
 // RunnerCheckpointGetAsync is the async form of RunnerCheckpointGet.
-func (c *Client) RunnerCheckpointGetAsync(request RunnerCheckpointGetRequest) *Future[RunnerCheckpointGetResponse] {
+func (c Client) RunnerCheckpointGetAsync(request RunnerCheckpointGetRequest) *Future[RunnerCheckpointGetResponse] {
 	return spawn(func() (RunnerCheckpointGetResponse, error) { return c.RunnerCheckpointGet(request) })
 }
 
 // RunnerCheckpointReconcile runs `runner.checkpoint.reconcile`.
-func (c *Client) RunnerCheckpointReconcile(request RunnerCheckpointReconcileRequest) (RunnerCheckpointReconcileResponse, error) {
+func (c Client) RunnerCheckpointReconcile(request RunnerCheckpointReconcileRequest) (RunnerCheckpointReconcileResponse, error) {
 	return callOp[RunnerCheckpointReconcileResponse](c, "runner.checkpoint.reconcile", request)
 }
 
 // RunnerCheckpointReconcileAsync is the async form of RunnerCheckpointReconcile.
-func (c *Client) RunnerCheckpointReconcileAsync(request RunnerCheckpointReconcileRequest) *Future[RunnerCheckpointReconcileResponse] {
+func (c Client) RunnerCheckpointReconcileAsync(request RunnerCheckpointReconcileRequest) *Future[RunnerCheckpointReconcileResponse] {
 	return spawn(func() (RunnerCheckpointReconcileResponse, error) { return c.RunnerCheckpointReconcile(request) })
 }
 
 // RunnerCheckpointValidateControls runs `runner.checkpoint.validate_controls`.
-func (c *Client) RunnerCheckpointValidateControls(request RunnerCheckpointValidateControlsRequest) (RunnerCheckpointValidateControlsResponse, error) {
+func (c Client) RunnerCheckpointValidateControls(request RunnerCheckpointValidateControlsRequest) (RunnerCheckpointValidateControlsResponse, error) {
 	return callOp[RunnerCheckpointValidateControlsResponse](c, "runner.checkpoint.validate_controls", request)
 }
 
 // RunnerCheckpointValidateControlsAsync is the async form of RunnerCheckpointValidateControls.
-func (c *Client) RunnerCheckpointValidateControlsAsync(request RunnerCheckpointValidateControlsRequest) *Future[RunnerCheckpointValidateControlsResponse] {
+func (c Client) RunnerCheckpointValidateControlsAsync(request RunnerCheckpointValidateControlsRequest) *Future[RunnerCheckpointValidateControlsResponse] {
 	return spawn(func() (RunnerCheckpointValidateControlsResponse, error) {
 		return c.RunnerCheckpointValidateControls(request)
 	})
 }
 
 // RunnerOptionsValidate runs `runner.options.validate`.
-func (c *Client) RunnerOptionsValidate(request RunnerOptionsValidateRequest) (RunnerOptionsValidateResponse, error) {
+func (c Client) RunnerOptionsValidate(request RunnerOptionsValidateRequest) (RunnerOptionsValidateResponse, error) {
 	return callOp[RunnerOptionsValidateResponse](c, "runner.options.validate", request)
 }
 
 // RunnerOptionsValidateAsync is the async form of RunnerOptionsValidate.
-func (c *Client) RunnerOptionsValidateAsync(request RunnerOptionsValidateRequest) *Future[RunnerOptionsValidateResponse] {
+func (c Client) RunnerOptionsValidateAsync(request RunnerOptionsValidateRequest) *Future[RunnerOptionsValidateResponse] {
 	return spawn(func() (RunnerOptionsValidateResponse, error) { return c.RunnerOptionsValidate(request) })
 }
 
 // RunnerRegistersClone runs `runner.registers.clone`.
-func (c *Client) RunnerRegistersClone(request RunnerRegistersCloneRequest) (RunnerRegistersCloneResponse, error) {
+func (c Client) RunnerRegistersClone(request RunnerRegistersCloneRequest) (RunnerRegistersCloneResponse, error) {
 	return callOp[RunnerRegistersCloneResponse](c, "runner.registers.clone", request)
 }
 
 // RunnerRegistersCloneAsync is the async form of RunnerRegistersClone.
-func (c *Client) RunnerRegistersCloneAsync(request RunnerRegistersCloneRequest) *Future[RunnerRegistersCloneResponse] {
+func (c Client) RunnerRegistersCloneAsync(request RunnerRegistersCloneRequest) *Future[RunnerRegistersCloneResponse] {
 	return spawn(func() (RunnerRegistersCloneResponse, error) { return c.RunnerRegistersClone(request) })
 }
 
 // RunnerRegistersCreate runs `runner.registers.create`.
-func (c *Client) RunnerRegistersCreate(request RunnerRegistersCreateRequest) (RunnerRegistersCreateResponse, error) {
+func (c Client) RunnerRegistersCreate(request RunnerRegistersCreateRequest) (RunnerRegistersCreateResponse, error) {
 	return callOp[RunnerRegistersCreateResponse](c, "runner.registers.create", request)
 }
 
 // RunnerRegistersCreateAsync is the async form of RunnerRegistersCreate.
-func (c *Client) RunnerRegistersCreateAsync(request RunnerRegistersCreateRequest) *Future[RunnerRegistersCreateResponse] {
+func (c Client) RunnerRegistersCreateAsync(request RunnerRegistersCreateRequest) *Future[RunnerRegistersCreateResponse] {
 	return spawn(func() (RunnerRegistersCreateResponse, error) { return c.RunnerRegistersCreate(request) })
 }
 
 // RunnerRegistersDefer runs `runner.registers.defer`.
-func (c *Client) RunnerRegistersDefer(request RunnerRegistersDeferRequest) (RunnerRegistersDeferResponse, error) {
+func (c Client) RunnerRegistersDefer(request RunnerRegistersDeferRequest) (RunnerRegistersDeferResponse, error) {
 	return callOp[RunnerRegistersDeferResponse](c, "runner.registers.defer", request)
 }
 
 // RunnerRegistersDeferAsync is the async form of RunnerRegistersDefer.
-func (c *Client) RunnerRegistersDeferAsync(request RunnerRegistersDeferRequest) *Future[RunnerRegistersDeferResponse] {
+func (c Client) RunnerRegistersDeferAsync(request RunnerRegistersDeferRequest) *Future[RunnerRegistersDeferResponse] {
 	return spawn(func() (RunnerRegistersDeferResponse, error) { return c.RunnerRegistersDefer(request) })
 }
 
 // RunnerRegistersFinish runs `runner.registers.finish`.
-func (c *Client) RunnerRegistersFinish(request RunnerRegistersFinishRequest) (RunnerRegistersFinishResponse, error) {
+func (c Client) RunnerRegistersFinish(request RunnerRegistersFinishRequest) (RunnerRegistersFinishResponse, error) {
 	return callOp[RunnerRegistersFinishResponse](c, "runner.registers.finish", request)
 }
 
 // RunnerRegistersFinishAsync is the async form of RunnerRegistersFinish.
-func (c *Client) RunnerRegistersFinishAsync(request RunnerRegistersFinishRequest) *Future[RunnerRegistersFinishResponse] {
+func (c Client) RunnerRegistersFinishAsync(request RunnerRegistersFinishRequest) *Future[RunnerRegistersFinishResponse] {
 	return spawn(func() (RunnerRegistersFinishResponse, error) { return c.RunnerRegistersFinish(request) })
 }
 
 // RunnerRegistersGet runs `runner.registers.get`.
-func (c *Client) RunnerRegistersGet(request RunnerRegistersGetRequest) (RunnerRegistersGetResponse, error) {
+func (c Client) RunnerRegistersGet(request RunnerRegistersGetRequest) (RunnerRegistersGetResponse, error) {
 	return callOp[RunnerRegistersGetResponse](c, "runner.registers.get", request)
 }
 
 // RunnerRegistersGetAsync is the async form of RunnerRegistersGet.
-func (c *Client) RunnerRegistersGetAsync(request RunnerRegistersGetRequest) *Future[RunnerRegistersGetResponse] {
+func (c Client) RunnerRegistersGetAsync(request RunnerRegistersGetRequest) *Future[RunnerRegistersGetResponse] {
 	return spawn(func() (RunnerRegistersGetResponse, error) { return c.RunnerRegistersGet(request) })
 }
 
 // RunnerRegistersPublish runs `runner.registers.publish`.
-func (c *Client) RunnerRegistersPublish(request RunnerRegistersPublishRequest) (RunnerRegistersPublishResponse, error) {
+func (c Client) RunnerRegistersPublish(request RunnerRegistersPublishRequest) (RunnerRegistersPublishResponse, error) {
 	return callOp[RunnerRegistersPublishResponse](c, "runner.registers.publish", request)
 }
 
 // RunnerRegistersPublishAsync is the async form of RunnerRegistersPublish.
-func (c *Client) RunnerRegistersPublishAsync(request RunnerRegistersPublishRequest) *Future[RunnerRegistersPublishResponse] {
+func (c Client) RunnerRegistersPublishAsync(request RunnerRegistersPublishRequest) *Future[RunnerRegistersPublishResponse] {
 	return spawn(func() (RunnerRegistersPublishResponse, error) { return c.RunnerRegistersPublish(request) })
 }
 
 // RunnerRegistersSet runs `runner.registers.set`.
-func (c *Client) RunnerRegistersSet(request RunnerRegistersSetRequest) (RunnerRegistersSetResponse, error) {
+func (c Client) RunnerRegistersSet(request RunnerRegistersSetRequest) (RunnerRegistersSetResponse, error) {
 	return callOp[RunnerRegistersSetResponse](c, "runner.registers.set", request)
 }
 
 // RunnerRegistersSetAsync is the async form of RunnerRegistersSet.
-func (c *Client) RunnerRegistersSetAsync(request RunnerRegistersSetRequest) *Future[RunnerRegistersSetResponse] {
+func (c Client) RunnerRegistersSetAsync(request RunnerRegistersSetRequest) *Future[RunnerRegistersSetResponse] {
 	return spawn(func() (RunnerRegistersSetResponse, error) { return c.RunnerRegistersSet(request) })
 }
 
 // RunnerTranscriptAfterPersistedPrefix runs `runner.transcript.after_persisted_prefix`.
-func (c *Client) RunnerTranscriptAfterPersistedPrefix(request RunnerTranscriptAfterPersistedPrefixRequest) (RunnerTranscriptAfterPersistedPrefixResponse, error) {
+func (c Client) RunnerTranscriptAfterPersistedPrefix(request RunnerTranscriptAfterPersistedPrefixRequest) (RunnerTranscriptAfterPersistedPrefixResponse, error) {
 	return callOp[RunnerTranscriptAfterPersistedPrefixResponse](c, "runner.transcript.after_persisted_prefix", request)
 }
 
 // RunnerTranscriptAfterPersistedPrefixAsync is the async form of RunnerTranscriptAfterPersistedPrefix.
-func (c *Client) RunnerTranscriptAfterPersistedPrefixAsync(request RunnerTranscriptAfterPersistedPrefixRequest) *Future[RunnerTranscriptAfterPersistedPrefixResponse] {
+func (c Client) RunnerTranscriptAfterPersistedPrefixAsync(request RunnerTranscriptAfterPersistedPrefixRequest) *Future[RunnerTranscriptAfterPersistedPrefixResponse] {
 	return spawn(func() (RunnerTranscriptAfterPersistedPrefixResponse, error) {
 		return c.RunnerTranscriptAfterPersistedPrefix(request)
 	})
 }
 
 // RunnerTranscriptNewRunMessages runs `runner.transcript.new_run_messages`.
-func (c *Client) RunnerTranscriptNewRunMessages(request RunnerTranscriptNewRunMessagesRequest) (RunnerTranscriptNewRunMessagesResponse, error) {
+func (c Client) RunnerTranscriptNewRunMessages(request RunnerTranscriptNewRunMessagesRequest) (RunnerTranscriptNewRunMessagesResponse, error) {
 	return callOp[RunnerTranscriptNewRunMessagesResponse](c, "runner.transcript.new_run_messages", request)
 }
 
 // RunnerTranscriptNewRunMessagesAsync is the async form of RunnerTranscriptNewRunMessages.
-func (c *Client) RunnerTranscriptNewRunMessagesAsync(request RunnerTranscriptNewRunMessagesRequest) *Future[RunnerTranscriptNewRunMessagesResponse] {
+func (c Client) RunnerTranscriptNewRunMessagesAsync(request RunnerTranscriptNewRunMessagesRequest) *Future[RunnerTranscriptNewRunMessagesResponse] {
 	return spawn(func() (RunnerTranscriptNewRunMessagesResponse, error) {
 		return c.RunnerTranscriptNewRunMessages(request)
 	})
 }
 
 // SandboxAssess runs `sandbox.assess`.
-func (c *Client) SandboxAssess(request SandboxAssessRequest) (SandboxAssessResponse, error) {
+func (c Client) SandboxAssess(request SandboxAssessRequest) (SandboxAssessResponse, error) {
 	return callOp[SandboxAssessResponse](c, "sandbox.assess", request)
 }
 
 // SandboxAssessAsync is the async form of SandboxAssess.
-func (c *Client) SandboxAssessAsync(request SandboxAssessRequest) *Future[SandboxAssessResponse] {
+func (c Client) SandboxAssessAsync(request SandboxAssessRequest) *Future[SandboxAssessResponse] {
 	return spawn(func() (SandboxAssessResponse, error) { return c.SandboxAssess(request) })
 }
 
 // SandboxCreate runs `sandbox.create`.
-func (c *Client) SandboxCreate(request SandboxCreateRequest) (SandboxCreateResponse, error) {
+func (c Client) SandboxCreate(request SandboxCreateRequest) (SandboxCreateResponse, error) {
 	return callOp[SandboxCreateResponse](c, "sandbox.create", request)
 }
 
 // SandboxCreateAsync is the async form of SandboxCreate.
-func (c *Client) SandboxCreateAsync(request SandboxCreateRequest) *Future[SandboxCreateResponse] {
+func (c Client) SandboxCreateAsync(request SandboxCreateRequest) *Future[SandboxCreateResponse] {
 	return spawn(func() (SandboxCreateResponse, error) { return c.SandboxCreate(request) })
 }
 
 // SandboxDelete runs `sandbox.delete`.
-func (c *Client) SandboxDelete(request SandboxDeleteRequest) (SandboxDeleteResponse, error) {
+func (c Client) SandboxDelete(request SandboxDeleteRequest) (SandboxDeleteResponse, error) {
 	return callOp[SandboxDeleteResponse](c, "sandbox.delete", request)
 }
 
 // SandboxDeleteAsync is the async form of SandboxDelete.
-func (c *Client) SandboxDeleteAsync(request SandboxDeleteRequest) *Future[SandboxDeleteResponse] {
+func (c Client) SandboxDeleteAsync(request SandboxDeleteRequest) *Future[SandboxDeleteResponse] {
 	return spawn(func() (SandboxDeleteResponse, error) { return c.SandboxDelete(request) })
 }
 
 // SandboxEditFile runs `sandbox.edit_file`.
-func (c *Client) SandboxEditFile(request SandboxEditFileRequest) (SandboxEditFileResponse, error) {
+func (c Client) SandboxEditFile(request SandboxEditFileRequest) (SandboxEditFileResponse, error) {
 	return callOp[SandboxEditFileResponse](c, "sandbox.edit_file", request)
 }
 
 // SandboxEditFileAsync is the async form of SandboxEditFile.
-func (c *Client) SandboxEditFileAsync(request SandboxEditFileRequest) *Future[SandboxEditFileResponse] {
+func (c Client) SandboxEditFileAsync(request SandboxEditFileRequest) *Future[SandboxEditFileResponse] {
 	return spawn(func() (SandboxEditFileResponse, error) { return c.SandboxEditFile(request) })
 }
 
 // SandboxEvalExpression runs `sandbox.eval_expression`.
-func (c *Client) SandboxEvalExpression(request SandboxEvalExpressionRequest) (SandboxEvalExpressionResponse, error) {
+func (c Client) SandboxEvalExpression(request SandboxEvalExpressionRequest) (SandboxEvalExpressionResponse, error) {
 	return callOp[SandboxEvalExpressionResponse](c, "sandbox.eval_expression", request)
 }
 
 // SandboxEvalExpressionAsync is the async form of SandboxEvalExpression.
-func (c *Client) SandboxEvalExpressionAsync(request SandboxEvalExpressionRequest) *Future[SandboxEvalExpressionResponse] {
+func (c Client) SandboxEvalExpressionAsync(request SandboxEvalExpressionRequest) *Future[SandboxEvalExpressionResponse] {
 	return spawn(func() (SandboxEvalExpressionResponse, error) { return c.SandboxEvalExpression(request) })
 }
 
 // Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message.
-func (c *Client) SandboxExecute(request SandboxExecuteRequest) (SandboxExecuteResponse, error) {
+func (c Client) SandboxExecute(request SandboxExecuteRequest) (SandboxExecuteResponse, error) {
 	return callOp[SandboxExecuteResponse](c, "sandbox.execute", request)
 }
 
 // SandboxExecuteAsync is the async form of SandboxExecute.
-func (c *Client) SandboxExecuteAsync(request SandboxExecuteRequest) *Future[SandboxExecuteResponse] {
+func (c Client) SandboxExecuteAsync(request SandboxExecuteRequest) *Future[SandboxExecuteResponse] {
 	return spawn(func() (SandboxExecuteResponse, error) { return c.SandboxExecute(request) })
 }
 
 // SandboxGlob runs `sandbox.glob`.
-func (c *Client) SandboxGlob(request SandboxGlobRequest) (SandboxGlobResponse, error) {
+func (c Client) SandboxGlob(request SandboxGlobRequest) (SandboxGlobResponse, error) {
 	return callOp[SandboxGlobResponse](c, "sandbox.glob", request)
 }
 
 // SandboxGlobAsync is the async form of SandboxGlob.
-func (c *Client) SandboxGlobAsync(request SandboxGlobRequest) *Future[SandboxGlobResponse] {
+func (c Client) SandboxGlobAsync(request SandboxGlobRequest) *Future[SandboxGlobResponse] {
 	return spawn(func() (SandboxGlobResponse, error) { return c.SandboxGlob(request) })
 }
 
 // SandboxGrep runs `sandbox.grep`.
-func (c *Client) SandboxGrep(request SandboxGrepRequest) (SandboxGrepResponse, error) {
+func (c Client) SandboxGrep(request SandboxGrepRequest) (SandboxGrepResponse, error) {
 	return callOp[SandboxGrepResponse](c, "sandbox.grep", request)
 }
 
 // SandboxGrepAsync is the async form of SandboxGrep.
-func (c *Client) SandboxGrepAsync(request SandboxGrepRequest) *Future[SandboxGrepResponse] {
+func (c Client) SandboxGrepAsync(request SandboxGrepRequest) *Future[SandboxGrepResponse] {
 	return spawn(func() (SandboxGrepResponse, error) { return c.SandboxGrep(request) })
 }
 
 // SandboxLs runs `sandbox.ls`.
-func (c *Client) SandboxLs(request SandboxLsRequest) (SandboxLsResponse, error) {
+func (c Client) SandboxLs(request SandboxLsRequest) (SandboxLsResponse, error) {
 	return callOp[SandboxLsResponse](c, "sandbox.ls", request)
 }
 
 // SandboxLsAsync is the async form of SandboxLs.
-func (c *Client) SandboxLsAsync(request SandboxLsRequest) *Future[SandboxLsResponse] {
+func (c Client) SandboxLsAsync(request SandboxLsRequest) *Future[SandboxLsResponse] {
 	return spawn(func() (SandboxLsResponse, error) { return c.SandboxLs(request) })
 }
 
 // SandboxProcessExecute runs `sandbox.process.execute`.
-func (c *Client) SandboxProcessExecute(request SandboxProcessExecuteRequest) (ProcessExecution, error) {
+func (c Client) SandboxProcessExecute(request SandboxProcessExecuteRequest) (ProcessExecution, error) {
 	return callOp[ProcessExecution](c, "sandbox.process.execute", request)
 }
 
 // SandboxProcessExecuteAsync is the async form of SandboxProcessExecute.
-func (c *Client) SandboxProcessExecuteAsync(request SandboxProcessExecuteRequest) *Future[ProcessExecution] {
+func (c Client) SandboxProcessExecuteAsync(request SandboxProcessExecuteRequest) *Future[ProcessExecution] {
 	return spawn(func() (ProcessExecution, error) { return c.SandboxProcessExecute(request) })
 }
 
 // SandboxProcessFormat runs `sandbox.process.format`.
-func (c *Client) SandboxProcessFormat(request SandboxProcessFormatRequest) (SandboxProcessFormatResponse, error) {
+func (c Client) SandboxProcessFormat(request SandboxProcessFormatRequest) (SandboxProcessFormatResponse, error) {
 	return callOp[SandboxProcessFormatResponse](c, "sandbox.process.format", request)
 }
 
 // SandboxProcessFormatAsync is the async form of SandboxProcessFormat.
-func (c *Client) SandboxProcessFormatAsync(request SandboxProcessFormatRequest) *Future[SandboxProcessFormatResponse] {
+func (c Client) SandboxProcessFormatAsync(request SandboxProcessFormatRequest) *Future[SandboxProcessFormatResponse] {
 	return spawn(func() (SandboxProcessFormatResponse, error) { return c.SandboxProcessFormat(request) })
 }
 
 // SandboxProcessOptions runs `sandbox.process.options`.
-func (c *Client) SandboxProcessOptions(request SandboxProcessOptionsRequest) (SandboxProcessOptionsResponse, error) {
+func (c Client) SandboxProcessOptions(request SandboxProcessOptionsRequest) (SandboxProcessOptionsResponse, error) {
 	return callOp[SandboxProcessOptionsResponse](c, "sandbox.process.options", request)
 }
 
 // SandboxProcessOptionsAsync is the async form of SandboxProcessOptions.
-func (c *Client) SandboxProcessOptionsAsync(request SandboxProcessOptionsRequest) *Future[SandboxProcessOptionsResponse] {
+func (c Client) SandboxProcessOptionsAsync(request SandboxProcessOptionsRequest) *Future[SandboxProcessOptionsResponse] {
 	return spawn(func() (SandboxProcessOptionsResponse, error) { return c.SandboxProcessOptions(request) })
 }
 
 // SandboxReadFile runs `sandbox.read_file`.
-func (c *Client) SandboxReadFile(request SandboxReadFileRequest) (SandboxReadFileResponse, error) {
+func (c Client) SandboxReadFile(request SandboxReadFileRequest) (SandboxReadFileResponse, error) {
 	return callOp[SandboxReadFileResponse](c, "sandbox.read_file", request)
 }
 
 // SandboxReadFileAsync is the async form of SandboxReadFile.
-func (c *Client) SandboxReadFileAsync(request SandboxReadFileRequest) *Future[SandboxReadFileResponse] {
+func (c Client) SandboxReadFileAsync(request SandboxReadFileRequest) *Future[SandboxReadFileResponse] {
 	return spawn(func() (SandboxReadFileResponse, error) { return c.SandboxReadFile(request) })
 }
 
 // SandboxResolve runs `sandbox.resolve`.
-func (c *Client) SandboxResolve(request SandboxResolveRequest) (SandboxResolveResponse, error) {
+func (c Client) SandboxResolve(request SandboxResolveRequest) (SandboxResolveResponse, error) {
 	return callOp[SandboxResolveResponse](c, "sandbox.resolve", request)
 }
 
 // SandboxResolveAsync is the async form of SandboxResolve.
-func (c *Client) SandboxResolveAsync(request SandboxResolveRequest) *Future[SandboxResolveResponse] {
+func (c Client) SandboxResolveAsync(request SandboxResolveRequest) *Future[SandboxResolveResponse] {
 	return spawn(func() (SandboxResolveResponse, error) { return c.SandboxResolve(request) })
 }
 
 // SandboxTools runs `sandbox.tools`.
-func (c *Client) SandboxTools(request SandboxToolsRequest) (SandboxToolsResponse, error) {
+func (c Client) SandboxTools(request SandboxToolsRequest) (SandboxToolsResponse, error) {
 	return callOp[SandboxToolsResponse](c, "sandbox.tools", request)
 }
 
 // SandboxToolsAsync is the async form of SandboxTools.
-func (c *Client) SandboxToolsAsync(request SandboxToolsRequest) *Future[SandboxToolsResponse] {
+func (c Client) SandboxToolsAsync(request SandboxToolsRequest) *Future[SandboxToolsResponse] {
 	return spawn(func() (SandboxToolsResponse, error) { return c.SandboxTools(request) })
 }
 
 // SandboxWasmExecute runs `sandbox.wasm.execute`.
-func (c *Client) SandboxWasmExecute(request SandboxWasmExecuteRequest) (SandboxWasmExecuteResponse, error) {
+func (c Client) SandboxWasmExecute(request SandboxWasmExecuteRequest) (SandboxWasmExecuteResponse, error) {
 	return callOp[SandboxWasmExecuteResponse](c, "sandbox.wasm.execute", request)
 }
 
 // SandboxWasmExecuteAsync is the async form of SandboxWasmExecute.
-func (c *Client) SandboxWasmExecuteAsync(request SandboxWasmExecuteRequest) *Future[SandboxWasmExecuteResponse] {
+func (c Client) SandboxWasmExecuteAsync(request SandboxWasmExecuteRequest) *Future[SandboxWasmExecuteResponse] {
 	return spawn(func() (SandboxWasmExecuteResponse, error) { return c.SandboxWasmExecute(request) })
 }
 
 // SandboxWriteFile runs `sandbox.write_file`.
-func (c *Client) SandboxWriteFile(request SandboxWriteFileRequest) (SandboxWriteFileResponse, error) {
+func (c Client) SandboxWriteFile(request SandboxWriteFileRequest) (SandboxWriteFileResponse, error) {
 	return callOp[SandboxWriteFileResponse](c, "sandbox.write_file", request)
 }
 
 // SandboxWriteFileAsync is the async form of SandboxWriteFile.
-func (c *Client) SandboxWriteFileAsync(request SandboxWriteFileRequest) *Future[SandboxWriteFileResponse] {
+func (c Client) SandboxWriteFileAsync(request SandboxWriteFileRequest) *Future[SandboxWriteFileResponse] {
 	return spawn(func() (SandboxWriteFileResponse, error) { return c.SandboxWriteFile(request) })
 }
 
 // SchemaMinify runs `schema.minify`.
-func (c *Client) SchemaMinify(request SchemaMinifyRequest) (SchemaMinifyResponse, error) {
+func (c Client) SchemaMinify(request SchemaMinifyRequest) (SchemaMinifyResponse, error) {
 	return callOp[SchemaMinifyResponse](c, "schema.minify", request)
 }
 
 // SchemaMinifyAsync is the async form of SchemaMinify.
-func (c *Client) SchemaMinifyAsync(request SchemaMinifyRequest) *Future[SchemaMinifyResponse] {
+func (c Client) SchemaMinifyAsync(request SchemaMinifyRequest) *Future[SchemaMinifyResponse] {
 	return spawn(func() (SchemaMinifyResponse, error) { return c.SchemaMinify(request) })
 }
 
 // SchemaProviderNormalize runs `schema.provider.normalize`.
-func (c *Client) SchemaProviderNormalize(request SchemaProviderNormalizeRequest) (SchemaProviderNormalizeResponse, error) {
+func (c Client) SchemaProviderNormalize(request SchemaProviderNormalizeRequest) (SchemaProviderNormalizeResponse, error) {
 	return callOp[SchemaProviderNormalizeResponse](c, "schema.provider.normalize", request)
 }
 
 // SchemaProviderNormalizeAsync is the async form of SchemaProviderNormalize.
-func (c *Client) SchemaProviderNormalizeAsync(request SchemaProviderNormalizeRequest) *Future[SchemaProviderNormalizeResponse] {
+func (c Client) SchemaProviderNormalizeAsync(request SchemaProviderNormalizeRequest) *Future[SchemaProviderNormalizeResponse] {
 	return spawn(func() (SchemaProviderNormalizeResponse, error) { return c.SchemaProviderNormalize(request) })
 }
 
 // ScratchpadCreate runs `scratchpad.create`.
-func (c *Client) ScratchpadCreate(request ScratchpadCreateRequest) (ScratchpadCreateResponse, error) {
+func (c Client) ScratchpadCreate(request ScratchpadCreateRequest) (ScratchpadCreateResponse, error) {
 	return callOp[ScratchpadCreateResponse](c, "scratchpad.create", request)
 }
 
 // ScratchpadCreateAsync is the async form of ScratchpadCreate.
-func (c *Client) ScratchpadCreateAsync(request ScratchpadCreateRequest) *Future[ScratchpadCreateResponse] {
+func (c Client) ScratchpadCreateAsync(request ScratchpadCreateRequest) *Future[ScratchpadCreateResponse] {
 	return spawn(func() (ScratchpadCreateResponse, error) { return c.ScratchpadCreate(request) })
 }
 
 // ScratchpadExport runs `scratchpad.export`.
-func (c *Client) ScratchpadExport(request ScratchpadExportRequest) (ScratchpadExportResponse, error) {
+func (c Client) ScratchpadExport(request ScratchpadExportRequest) (ScratchpadExportResponse, error) {
 	return callOp[ScratchpadExportResponse](c, "scratchpad.export", request)
 }
 
 // ScratchpadExportAsync is the async form of ScratchpadExport.
-func (c *Client) ScratchpadExportAsync(request ScratchpadExportRequest) *Future[ScratchpadExportResponse] {
+func (c Client) ScratchpadExportAsync(request ScratchpadExportRequest) *Future[ScratchpadExportResponse] {
 	return spawn(func() (ScratchpadExportResponse, error) { return c.ScratchpadExport(request) })
 }
 
 // ScratchpadGet runs `scratchpad.get`.
-func (c *Client) ScratchpadGet(request ScratchpadGetRequest) (ScratchpadGetResponse, error) {
+func (c Client) ScratchpadGet(request ScratchpadGetRequest) (ScratchpadGetResponse, error) {
 	return callOp[ScratchpadGetResponse](c, "scratchpad.get", request)
 }
 
 // ScratchpadGetAsync is the async form of ScratchpadGet.
-func (c *Client) ScratchpadGetAsync(request ScratchpadGetRequest) *Future[ScratchpadGetResponse] {
+func (c Client) ScratchpadGetAsync(request ScratchpadGetRequest) *Future[ScratchpadGetResponse] {
 	return spawn(func() (ScratchpadGetResponse, error) { return c.ScratchpadGet(request) })
 }
 
 // ScratchpadMerge runs `scratchpad.merge`.
-func (c *Client) ScratchpadMerge(request ScratchpadMergeRequest) (ScratchpadMergeResponse, error) {
+func (c Client) ScratchpadMerge(request ScratchpadMergeRequest) (ScratchpadMergeResponse, error) {
 	return callOp[ScratchpadMergeResponse](c, "scratchpad.merge", request)
 }
 
 // ScratchpadMergeAsync is the async form of ScratchpadMerge.
-func (c *Client) ScratchpadMergeAsync(request ScratchpadMergeRequest) *Future[ScratchpadMergeResponse] {
+func (c Client) ScratchpadMergeAsync(request ScratchpadMergeRequest) *Future[ScratchpadMergeResponse] {
 	return spawn(func() (ScratchpadMergeResponse, error) { return c.ScratchpadMerge(request) })
 }
 
 // ScratchpadSet runs `scratchpad.set`.
-func (c *Client) ScratchpadSet(request ScratchpadSetRequest) (ScratchpadSetResponse, error) {
+func (c Client) ScratchpadSet(request ScratchpadSetRequest) (ScratchpadSetResponse, error) {
 	return callOp[ScratchpadSetResponse](c, "scratchpad.set", request)
 }
 
 // ScratchpadSetAsync is the async form of ScratchpadSet.
-func (c *Client) ScratchpadSetAsync(request ScratchpadSetRequest) *Future[ScratchpadSetResponse] {
+func (c Client) ScratchpadSetAsync(request ScratchpadSetRequest) *Future[ScratchpadSetResponse] {
 	return spawn(func() (ScratchpadSetResponse, error) { return c.ScratchpadSet(request) })
 }
 
 // SecurityCheckDomain runs `security.check_domain`.
-func (c *Client) SecurityCheckDomain(request SecurityCheckDomainRequest) (SecurityCheckDomainResponse, error) {
+func (c Client) SecurityCheckDomain(request SecurityCheckDomainRequest) (SecurityCheckDomainResponse, error) {
 	return callOp[SecurityCheckDomainResponse](c, "security.check_domain", request)
 }
 
 // SecurityCheckDomainAsync is the async form of SecurityCheckDomain.
-func (c *Client) SecurityCheckDomainAsync(request SecurityCheckDomainRequest) *Future[SecurityCheckDomainResponse] {
+func (c Client) SecurityCheckDomainAsync(request SecurityCheckDomainRequest) *Future[SecurityCheckDomainResponse] {
 	return spawn(func() (SecurityCheckDomainResponse, error) { return c.SecurityCheckDomain(request) })
 }
 
 // SecurityFindForgedSecret runs `security.find_forged_secret`.
-func (c *Client) SecurityFindForgedSecret(request SecurityFindForgedSecretRequest) (SecurityFindForgedSecretResponse, error) {
+func (c Client) SecurityFindForgedSecret(request SecurityFindForgedSecretRequest) (SecurityFindForgedSecretResponse, error) {
 	return callOp[SecurityFindForgedSecretResponse](c, "security.find_forged_secret", request)
 }
 
 // SecurityFindForgedSecretAsync is the async form of SecurityFindForgedSecret.
-func (c *Client) SecurityFindForgedSecretAsync(request SecurityFindForgedSecretRequest) *Future[SecurityFindForgedSecretResponse] {
+func (c Client) SecurityFindForgedSecretAsync(request SecurityFindForgedSecretRequest) *Future[SecurityFindForgedSecretResponse] {
 	return spawn(func() (SecurityFindForgedSecretResponse, error) { return c.SecurityFindForgedSecret(request) })
 }
 
 // SecurityMaskerCreate runs `security.masker.create`.
-func (c *Client) SecurityMaskerCreate(request SecurityMaskerCreateRequest) (SecurityMaskerCreateResponse, error) {
+func (c Client) SecurityMaskerCreate(request SecurityMaskerCreateRequest) (SecurityMaskerCreateResponse, error) {
 	return callOp[SecurityMaskerCreateResponse](c, "security.masker.create", request)
 }
 
 // SecurityMaskerCreateAsync is the async form of SecurityMaskerCreate.
-func (c *Client) SecurityMaskerCreateAsync(request SecurityMaskerCreateRequest) *Future[SecurityMaskerCreateResponse] {
+func (c Client) SecurityMaskerCreateAsync(request SecurityMaskerCreateRequest) *Future[SecurityMaskerCreateResponse] {
 	return spawn(func() (SecurityMaskerCreateResponse, error) { return c.SecurityMaskerCreate(request) })
 }
 
 // SecurityMaskerHas runs `security.masker.has`.
-func (c *Client) SecurityMaskerHas(request SecurityMaskerHasRequest) (SecurityMaskerHasResponse, error) {
+func (c Client) SecurityMaskerHas(request SecurityMaskerHasRequest) (SecurityMaskerHasResponse, error) {
 	return callOp[SecurityMaskerHasResponse](c, "security.masker.has", request)
 }
 
 // SecurityMaskerHasAsync is the async form of SecurityMaskerHas.
-func (c *Client) SecurityMaskerHasAsync(request SecurityMaskerHasRequest) *Future[SecurityMaskerHasResponse] {
+func (c Client) SecurityMaskerHasAsync(request SecurityMaskerHasRequest) *Future[SecurityMaskerHasResponse] {
 	return spawn(func() (SecurityMaskerHasResponse, error) { return c.SecurityMaskerHas(request) })
 }
 
 // SecurityMaskerInfo runs `security.masker.info`.
-func (c *Client) SecurityMaskerInfo(request SecurityMaskerInfoRequest) (SecurityMaskerInfoResponse, error) {
+func (c Client) SecurityMaskerInfo(request SecurityMaskerInfoRequest) (SecurityMaskerInfoResponse, error) {
 	return callOp[SecurityMaskerInfoResponse](c, "security.masker.info", request)
 }
 
 // SecurityMaskerInfoAsync is the async form of SecurityMaskerInfo.
-func (c *Client) SecurityMaskerInfoAsync(request SecurityMaskerInfoRequest) *Future[SecurityMaskerInfoResponse] {
+func (c Client) SecurityMaskerInfoAsync(request SecurityMaskerInfoRequest) *Future[SecurityMaskerInfoResponse] {
 	return spawn(func() (SecurityMaskerInfoResponse, error) { return c.SecurityMaskerInfo(request) })
 }
 
 // SecurityMaskerMask runs `security.masker.mask`.
-func (c *Client) SecurityMaskerMask(request SecurityMaskerMaskRequest) (SecurityMaskerMaskResponse, error) {
+func (c Client) SecurityMaskerMask(request SecurityMaskerMaskRequest) (SecurityMaskerMaskResponse, error) {
 	return callOp[SecurityMaskerMaskResponse](c, "security.masker.mask", request)
 }
 
 // SecurityMaskerMaskAsync is the async form of SecurityMaskerMask.
-func (c *Client) SecurityMaskerMaskAsync(request SecurityMaskerMaskRequest) *Future[SecurityMaskerMaskResponse] {
+func (c Client) SecurityMaskerMaskAsync(request SecurityMaskerMaskRequest) *Future[SecurityMaskerMaskResponse] {
 	return spawn(func() (SecurityMaskerMaskResponse, error) { return c.SecurityMaskerMask(request) })
 }
 
 // SecurityMaskerRegister runs `security.masker.register`.
-func (c *Client) SecurityMaskerRegister(request SecurityMaskerRegisterRequest) (SecurityMaskerRegisterResponse, error) {
+func (c Client) SecurityMaskerRegister(request SecurityMaskerRegisterRequest) (SecurityMaskerRegisterResponse, error) {
 	return callOp[SecurityMaskerRegisterResponse](c, "security.masker.register", request)
 }
 
 // SecurityMaskerRegisterAsync is the async form of SecurityMaskerRegister.
-func (c *Client) SecurityMaskerRegisterAsync(request SecurityMaskerRegisterRequest) *Future[SecurityMaskerRegisterResponse] {
+func (c Client) SecurityMaskerRegisterAsync(request SecurityMaskerRegisterRequest) *Future[SecurityMaskerRegisterResponse] {
 	return spawn(func() (SecurityMaskerRegisterResponse, error) { return c.SecurityMaskerRegister(request) })
 }
 
 // SecurityMaskerRegisterCapability runs `security.masker.register_capability`.
-func (c *Client) SecurityMaskerRegisterCapability(request SecurityMaskerRegisterCapabilityRequest) (SecurityMaskerRegisterCapabilityResponse, error) {
+func (c Client) SecurityMaskerRegisterCapability(request SecurityMaskerRegisterCapabilityRequest) (SecurityMaskerRegisterCapabilityResponse, error) {
 	return callOp[SecurityMaskerRegisterCapabilityResponse](c, "security.masker.register_capability", request)
 }
 
 // SecurityMaskerRegisterCapabilityAsync is the async form of SecurityMaskerRegisterCapability.
-func (c *Client) SecurityMaskerRegisterCapabilityAsync(request SecurityMaskerRegisterCapabilityRequest) *Future[SecurityMaskerRegisterCapabilityResponse] {
+func (c Client) SecurityMaskerRegisterCapabilityAsync(request SecurityMaskerRegisterCapabilityRequest) *Future[SecurityMaskerRegisterCapabilityResponse] {
 	return spawn(func() (SecurityMaskerRegisterCapabilityResponse, error) {
 		return c.SecurityMaskerRegisterCapability(request)
 	})
 }
 
 // SecurityMaskerResolve runs `security.masker.resolve`.
-func (c *Client) SecurityMaskerResolve(request SecurityMaskerResolveRequest) (SecurityMaskerResolveResponse, error) {
+func (c Client) SecurityMaskerResolve(request SecurityMaskerResolveRequest) (SecurityMaskerResolveResponse, error) {
 	return callOp[SecurityMaskerResolveResponse](c, "security.masker.resolve", request)
 }
 
 // SecurityMaskerResolveAsync is the async form of SecurityMaskerResolve.
-func (c *Client) SecurityMaskerResolveAsync(request SecurityMaskerResolveRequest) *Future[SecurityMaskerResolveResponse] {
+func (c Client) SecurityMaskerResolveAsync(request SecurityMaskerResolveRequest) *Future[SecurityMaskerResolveResponse] {
 	return spawn(func() (SecurityMaskerResolveResponse, error) { return c.SecurityMaskerResolve(request) })
 }
 
 // SecurityMaskerRevoke runs `security.masker.revoke`.
-func (c *Client) SecurityMaskerRevoke(request SecurityMaskerRevokeRequest) (SecurityMaskerRevokeResponse, error) {
+func (c Client) SecurityMaskerRevoke(request SecurityMaskerRevokeRequest) (SecurityMaskerRevokeResponse, error) {
 	return callOp[SecurityMaskerRevokeResponse](c, "security.masker.revoke", request)
 }
 
 // SecurityMaskerRevokeAsync is the async form of SecurityMaskerRevoke.
-func (c *Client) SecurityMaskerRevokeAsync(request SecurityMaskerRevokeRequest) *Future[SecurityMaskerRevokeResponse] {
+func (c Client) SecurityMaskerRevokeAsync(request SecurityMaskerRevokeRequest) *Future[SecurityMaskerRevokeResponse] {
 	return spawn(func() (SecurityMaskerRevokeResponse, error) { return c.SecurityMaskerRevoke(request) })
 }
 
 // SecurityMaskerUnmask runs `security.masker.unmask`.
-func (c *Client) SecurityMaskerUnmask(request SecurityMaskerUnmaskRequest) (SecurityMaskerUnmaskResponse, error) {
+func (c Client) SecurityMaskerUnmask(request SecurityMaskerUnmaskRequest) (SecurityMaskerUnmaskResponse, error) {
 	return callOp[SecurityMaskerUnmaskResponse](c, "security.masker.unmask", request)
 }
 
 // SecurityMaskerUnmaskAsync is the async form of SecurityMaskerUnmask.
-func (c *Client) SecurityMaskerUnmaskAsync(request SecurityMaskerUnmaskRequest) *Future[SecurityMaskerUnmaskResponse] {
+func (c Client) SecurityMaskerUnmaskAsync(request SecurityMaskerUnmaskRequest) *Future[SecurityMaskerUnmaskResponse] {
 	return spawn(func() (SecurityMaskerUnmaskResponse, error) { return c.SecurityMaskerUnmask(request) })
 }
 
 // SecurityMaskerUnmaskNested runs `security.masker.unmask_nested`.
-func (c *Client) SecurityMaskerUnmaskNested(request SecurityMaskerUnmaskNestedRequest) (any, error) {
+func (c Client) SecurityMaskerUnmaskNested(request SecurityMaskerUnmaskNestedRequest) (any, error) {
 	return callOp[any](c, "security.masker.unmask_nested", request)
 }
 
 // SecurityMaskerUnmaskNestedAsync is the async form of SecurityMaskerUnmaskNested.
-func (c *Client) SecurityMaskerUnmaskNestedAsync(request SecurityMaskerUnmaskNestedRequest) *Future[any] {
+func (c Client) SecurityMaskerUnmaskNestedAsync(request SecurityMaskerUnmaskNestedRequest) *Future[any] {
 	return spawn(func() (any, error) { return c.SecurityMaskerUnmaskNested(request) })
 }
 
 // security.masker.unmask_nested for a host whose policy has its own sanitizer
-func (c *Client) SecurityMaskerUnmaskNestedHost(request SecurityMaskerUnmaskNestedHostRequest) (SecurityMaskerUnmaskNestedHostResponse, error) {
+func (c Client) SecurityMaskerUnmaskNestedHost(request SecurityMaskerUnmaskNestedHostRequest) (SecurityMaskerUnmaskNestedHostResponse, error) {
 	return callOp[SecurityMaskerUnmaskNestedHostResponse](c, "security.masker.unmask_nested_host", request)
 }
 
 // SecurityMaskerUnmaskNestedHostAsync is the async form of SecurityMaskerUnmaskNestedHost.
-func (c *Client) SecurityMaskerUnmaskNestedHostAsync(request SecurityMaskerUnmaskNestedHostRequest) *Future[SecurityMaskerUnmaskNestedHostResponse] {
+func (c Client) SecurityMaskerUnmaskNestedHostAsync(request SecurityMaskerUnmaskNestedHostRequest) *Future[SecurityMaskerUnmaskNestedHostResponse] {
 	return spawn(func() (SecurityMaskerUnmaskNestedHostResponse, error) {
 		return c.SecurityMaskerUnmaskNestedHost(request)
 	})
 }
 
 // SecurityMaskerValid runs `security.masker.valid`.
-func (c *Client) SecurityMaskerValid(request SecurityMaskerValidRequest) (SecurityMaskerValidResponse, error) {
+func (c Client) SecurityMaskerValid(request SecurityMaskerValidRequest) (SecurityMaskerValidResponse, error) {
 	return callOp[SecurityMaskerValidResponse](c, "security.masker.valid", request)
 }
 
 // SecurityMaskerValidAsync is the async form of SecurityMaskerValid.
-func (c *Client) SecurityMaskerValidAsync(request SecurityMaskerValidRequest) *Future[SecurityMaskerValidResponse] {
+func (c Client) SecurityMaskerValidAsync(request SecurityMaskerValidRequest) *Future[SecurityMaskerValidResponse] {
 	return spawn(func() (SecurityMaskerValidResponse, error) { return c.SecurityMaskerValid(request) })
 }
 
 // SecuritySanitize runs `security.sanitize`.
-func (c *Client) SecuritySanitize(request SecuritySanitizeRequest) (SecuritySanitizeResponse, error) {
+func (c Client) SecuritySanitize(request SecuritySanitizeRequest) (SecuritySanitizeResponse, error) {
 	return callOp[SecuritySanitizeResponse](c, "security.sanitize", request)
 }
 
 // SecuritySanitizeAsync is the async form of SecuritySanitize.
-func (c *Client) SecuritySanitizeAsync(request SecuritySanitizeRequest) *Future[SecuritySanitizeResponse] {
+func (c Client) SecuritySanitizeAsync(request SecuritySanitizeRequest) *Future[SecuritySanitizeResponse] {
 	return spawn(func() (SecuritySanitizeResponse, error) { return c.SecuritySanitize(request) })
 }
 
 // ServerConfigureWebhooks runs `server.configure_webhooks`.
-func (c *Client) ServerConfigureWebhooks(request ServerConfigureWebhooksRequest) (ServerConfigureWebhooksResponse, error) {
+func (c Client) ServerConfigureWebhooks(request ServerConfigureWebhooksRequest) (ServerConfigureWebhooksResponse, error) {
 	return callOp[ServerConfigureWebhooksResponse](c, "server.configure_webhooks", request)
 }
 
 // ServerConfigureWebhooksAsync is the async form of ServerConfigureWebhooks.
-func (c *Client) ServerConfigureWebhooksAsync(request ServerConfigureWebhooksRequest) *Future[ServerConfigureWebhooksResponse] {
+func (c Client) ServerConfigureWebhooksAsync(request ServerConfigureWebhooksRequest) *Future[ServerConfigureWebhooksResponse] {
 	return spawn(func() (ServerConfigureWebhooksResponse, error) { return c.ServerConfigureWebhooks(request) })
 }
 
 // ServerJsonBody runs `server.json_body`.
-func (c *Client) ServerJsonBody(request ServerJsonBodyRequest) (ServerJsonBodyResponse, error) {
+func (c Client) ServerJsonBody(request ServerJsonBodyRequest) (ServerJsonBodyResponse, error) {
 	return callOp[ServerJsonBodyResponse](c, "server.json_body", request)
 }
 
 // ServerJsonBodyAsync is the async form of ServerJsonBody.
-func (c *Client) ServerJsonBodyAsync(request ServerJsonBodyRequest) *Future[ServerJsonBodyResponse] {
+func (c Client) ServerJsonBodyAsync(request ServerJsonBodyRequest) *Future[ServerJsonBodyResponse] {
 	return spawn(func() (ServerJsonBodyResponse, error) { return c.ServerJsonBody(request) })
 }
 
 // ServerNotifyWebhook runs `server.notify_webhook`.
-func (c *Client) ServerNotifyWebhook(request ServerNotifyWebhookRequest) (ServerNotifyWebhookResponse, error) {
+func (c Client) ServerNotifyWebhook(request ServerNotifyWebhookRequest) (ServerNotifyWebhookResponse, error) {
 	return callOp[ServerNotifyWebhookResponse](c, "server.notify_webhook", request)
 }
 
 // ServerNotifyWebhookAsync is the async form of ServerNotifyWebhook.
-func (c *Client) ServerNotifyWebhookAsync(request ServerNotifyWebhookRequest) *Future[ServerNotifyWebhookResponse] {
+func (c Client) ServerNotifyWebhookAsync(request ServerNotifyWebhookRequest) *Future[ServerNotifyWebhookResponse] {
 	return spawn(func() (ServerNotifyWebhookResponse, error) { return c.ServerNotifyWebhook(request) })
 }
 
 // ServerResponsePlan runs `server.response_plan`.
-func (c *Client) ServerResponsePlan(request ServerResponsePlanRequest) (ServerResponsePlanResponse, error) {
+func (c Client) ServerResponsePlan(request ServerResponsePlanRequest) (ServerResponsePlanResponse, error) {
 	return callOp[ServerResponsePlanResponse](c, "server.response_plan", request)
 }
 
 // ServerResponsePlanAsync is the async form of ServerResponsePlan.
-func (c *Client) ServerResponsePlanAsync(request ServerResponsePlanRequest) *Future[ServerResponsePlanResponse] {
+func (c Client) ServerResponsePlanAsync(request ServerResponsePlanRequest) *Future[ServerResponsePlanResponse] {
 	return spawn(func() (ServerResponsePlanResponse, error) { return c.ServerResponsePlan(request) })
 }
 
 // ServerRoute runs `server.route`.
-func (c *Client) ServerRoute(request ServerRouteRequest) (HttpRoutePlan, error) {
+func (c Client) ServerRoute(request ServerRouteRequest) (HttpRoutePlan, error) {
 	return callOp[HttpRoutePlan](c, "server.route", request)
 }
 
 // ServerRouteAsync is the async form of ServerRoute.
-func (c *Client) ServerRouteAsync(request ServerRouteRequest) *Future[HttpRoutePlan] {
+func (c Client) ServerRouteAsync(request ServerRouteRequest) *Future[HttpRoutePlan] {
 	return spawn(func() (HttpRoutePlan, error) { return c.ServerRoute(request) })
 }
 
 // Use either comment alone or event_type with data. Rust rejects mixed payloads.
-func (c *Client) ServerSseFrame(request ServerSseFrameRequest) (ServerSseFrameResponse, error) {
+func (c Client) ServerSseFrame(request ServerSseFrameRequest) (ServerSseFrameResponse, error) {
 	return callOp[ServerSseFrameResponse](c, "server.sse_frame", request)
 }
 
 // ServerSseFrameAsync is the async form of ServerSseFrame.
-func (c *Client) ServerSseFrameAsync(request ServerSseFrameRequest) *Future[ServerSseFrameResponse] {
+func (c Client) ServerSseFrameAsync(request ServerSseFrameRequest) *Future[ServerSseFrameResponse] {
 	return spawn(func() (ServerSseFrameResponse, error) { return c.ServerSseFrame(request) })
 }
 
 // ServerStreamPlan runs `server.stream_plan`.
-func (c *Client) ServerStreamPlan(request ServerStreamPlanRequest) (ServerStreamPlanResponse, error) {
+func (c Client) ServerStreamPlan(request ServerStreamPlanRequest) (ServerStreamPlanResponse, error) {
 	return callOp[ServerStreamPlanResponse](c, "server.stream_plan", request)
 }
 
 // ServerStreamPlanAsync is the async form of ServerStreamPlan.
-func (c *Client) ServerStreamPlanAsync(request ServerStreamPlanRequest) *Future[ServerStreamPlanResponse] {
+func (c Client) ServerStreamPlanAsync(request ServerStreamPlanRequest) *Future[ServerStreamPlanResponse] {
 	return spawn(func() (ServerStreamPlanResponse, error) { return c.ServerStreamPlan(request) })
 }
 
 // ServerStreamRecord runs `server.stream_record`.
-func (c *Client) ServerStreamRecord(request ServerStreamRecordRequest) (ServerStreamRecordResponse, error) {
+func (c Client) ServerStreamRecord(request ServerStreamRecordRequest) (ServerStreamRecordResponse, error) {
 	return callOp[ServerStreamRecordResponse](c, "server.stream_record", request)
 }
 
 // ServerStreamRecordAsync is the async form of ServerStreamRecord.
-func (c *Client) ServerStreamRecordAsync(request ServerStreamRecordRequest) *Future[ServerStreamRecordResponse] {
+func (c Client) ServerStreamRecordAsync(request ServerStreamRecordRequest) *Future[ServerStreamRecordResponse] {
 	return spawn(func() (ServerStreamRecordResponse, error) { return c.ServerStreamRecord(request) })
 }
 
 // ServerValidateBind runs `server.validate_bind`.
-func (c *Client) ServerValidateBind(request ServerValidateBindRequest) (ServerValidateBindResponse, error) {
+func (c Client) ServerValidateBind(request ServerValidateBindRequest) (ServerValidateBindResponse, error) {
 	return callOp[ServerValidateBindResponse](c, "server.validate_bind", request)
 }
 
 // ServerValidateBindAsync is the async form of ServerValidateBind.
-func (c *Client) ServerValidateBindAsync(request ServerValidateBindRequest) *Future[ServerValidateBindResponse] {
+func (c Client) ServerValidateBindAsync(request ServerValidateBindRequest) *Future[ServerValidateBindResponse] {
 	return spawn(func() (ServerValidateBindResponse, error) { return c.ServerValidateBind(request) })
 }
 
 // ServerValidateRequest runs `server.validate_request`.
-func (c *Client) ServerValidateRequest(request ServerValidateRequestRequest) (ServerValidateRequestResponse, error) {
+func (c Client) ServerValidateRequest(request ServerValidateRequestRequest) (ServerValidateRequestResponse, error) {
 	return callOp[ServerValidateRequestResponse](c, "server.validate_request", request)
 }
 
 // ServerValidateRequestAsync is the async form of ServerValidateRequest.
-func (c *Client) ServerValidateRequestAsync(request ServerValidateRequestRequest) *Future[ServerValidateRequestResponse] {
+func (c Client) ServerValidateRequestAsync(request ServerValidateRequestRequest) *Future[ServerValidateRequestResponse] {
 	return spawn(func() (ServerValidateRequestResponse, error) { return c.ServerValidateRequest(request) })
 }
 
 // SkillsActivate runs `skills.activate`.
-func (c *Client) SkillsActivate(request SkillsActivateRequest) (SkillActivation, error) {
+func (c Client) SkillsActivate(request SkillsActivateRequest) (SkillActivation, error) {
 	return callOp[SkillActivation](c, "skills.activate", request)
 }
 
 // SkillsActivateAsync is the async form of SkillsActivate.
-func (c *Client) SkillsActivateAsync(request SkillsActivateRequest) *Future[SkillActivation] {
+func (c Client) SkillsActivateAsync(request SkillsActivateRequest) *Future[SkillActivation] {
 	return spawn(func() (SkillActivation, error) { return c.SkillsActivate(request) })
 }
 
 // SkillsActivateStateless runs `skills.activate_stateless`.
-func (c *Client) SkillsActivateStateless(request SkillsActivateStatelessRequest) (SkillsActivateStatelessResponse, error) {
+func (c Client) SkillsActivateStateless(request SkillsActivateStatelessRequest) (SkillsActivateStatelessResponse, error) {
 	return callOp[SkillsActivateStatelessResponse](c, "skills.activate_stateless", request)
 }
 
 // SkillsActivateStatelessAsync is the async form of SkillsActivateStateless.
-func (c *Client) SkillsActivateStatelessAsync(request SkillsActivateStatelessRequest) *Future[SkillsActivateStatelessResponse] {
+func (c Client) SkillsActivateStatelessAsync(request SkillsActivateStatelessRequest) *Future[SkillsActivateStatelessResponse] {
 	return spawn(func() (SkillsActivateStatelessResponse, error) { return c.SkillsActivateStateless(request) })
 }
 
 // SkillsActivationFormat runs `skills.activation.format`.
-func (c *Client) SkillsActivationFormat(request SkillsActivationFormatRequest) (SkillsActivationFormatResponse, error) {
+func (c Client) SkillsActivationFormat(request SkillsActivationFormatRequest) (SkillsActivationFormatResponse, error) {
 	return callOp[SkillsActivationFormatResponse](c, "skills.activation.format", request)
 }
 
 // SkillsActivationFormatAsync is the async form of SkillsActivationFormat.
-func (c *Client) SkillsActivationFormatAsync(request SkillsActivationFormatRequest) *Future[SkillsActivationFormatResponse] {
+func (c Client) SkillsActivationFormatAsync(request SkillsActivationFormatRequest) *Future[SkillsActivationFormatResponse] {
 	return spawn(func() (SkillsActivationFormatResponse, error) { return c.SkillsActivationFormat(request) })
 }
 
 // SkillsActivationTransition runs `skills.activation.transition`.
-func (c *Client) SkillsActivationTransition(request SkillsActivationTransitionRequest) (SkillsActivationTransitionResponse, error) {
+func (c Client) SkillsActivationTransition(request SkillsActivationTransitionRequest) (SkillsActivationTransitionResponse, error) {
 	return callOp[SkillsActivationTransitionResponse](c, "skills.activation.transition", request)
 }
 
 // SkillsActivationTransitionAsync is the async form of SkillsActivationTransition.
-func (c *Client) SkillsActivationTransitionAsync(request SkillsActivationTransitionRequest) *Future[SkillsActivationTransitionResponse] {
+func (c Client) SkillsActivationTransitionAsync(request SkillsActivationTransitionRequest) *Future[SkillsActivationTransitionResponse] {
 	return spawn(func() (SkillsActivationTransitionResponse, error) { return c.SkillsActivationTransition(request) })
 }
 
 // SkillsActive runs `skills.active`.
-func (c *Client) SkillsActive(request SkillsActiveRequest) (SkillsActiveResponse, error) {
+func (c Client) SkillsActive(request SkillsActiveRequest) (SkillsActiveResponse, error) {
 	return callOp[SkillsActiveResponse](c, "skills.active", request)
 }
 
 // SkillsActiveAsync is the async form of SkillsActive.
-func (c *Client) SkillsActiveAsync(request SkillsActiveRequest) *Future[SkillsActiveResponse] {
+func (c Client) SkillsActiveAsync(request SkillsActiveRequest) *Future[SkillsActiveResponse] {
 	return spawn(func() (SkillsActiveResponse, error) { return c.SkillsActive(request) })
 }
 
 // SkillsAddSearchPath runs `skills.add_search_path`.
-func (c *Client) SkillsAddSearchPath(request SkillsAddSearchPathRequest) (SkillLoadResult, error) {
+func (c Client) SkillsAddSearchPath(request SkillsAddSearchPathRequest) (SkillLoadResult, error) {
 	return callOp[SkillLoadResult](c, "skills.add_search_path", request)
 }
 
 // SkillsAddSearchPathAsync is the async form of SkillsAddSearchPath.
-func (c *Client) SkillsAddSearchPathAsync(request SkillsAddSearchPathRequest) *Future[SkillLoadResult] {
+func (c Client) SkillsAddSearchPathAsync(request SkillsAddSearchPathRequest) *Future[SkillLoadResult] {
 	return spawn(func() (SkillLoadResult, error) { return c.SkillsAddSearchPath(request) })
 }
 
 // SkillsAgentTools runs `skills.agent_tools`.
-func (c *Client) SkillsAgentTools(request SkillsAgentToolsRequest) (SkillsAgentToolsResponse, error) {
+func (c Client) SkillsAgentTools(request SkillsAgentToolsRequest) (SkillsAgentToolsResponse, error) {
 	return callOp[SkillsAgentToolsResponse](c, "skills.agent_tools", request)
 }
 
 // SkillsAgentToolsAsync is the async form of SkillsAgentTools.
-func (c *Client) SkillsAgentToolsAsync(request SkillsAgentToolsRequest) *Future[SkillsAgentToolsResponse] {
+func (c Client) SkillsAgentToolsAsync(request SkillsAgentToolsRequest) *Future[SkillsAgentToolsResponse] {
 	return spawn(func() (SkillsAgentToolsResponse, error) { return c.SkillsAgentTools(request) })
 }
 
 // SkillsAttachPrompt runs `skills.attach_prompt`.
-func (c *Client) SkillsAttachPrompt(request SkillsAttachPromptRequest) (SkillsAttachPromptResponse, error) {
+func (c Client) SkillsAttachPrompt(request SkillsAttachPromptRequest) (SkillsAttachPromptResponse, error) {
 	return callOp[SkillsAttachPromptResponse](c, "skills.attach_prompt", request)
 }
 
 // SkillsAttachPromptAsync is the async form of SkillsAttachPrompt.
-func (c *Client) SkillsAttachPromptAsync(request SkillsAttachPromptRequest) *Future[SkillsAttachPromptResponse] {
+func (c Client) SkillsAttachPromptAsync(request SkillsAttachPromptRequest) *Future[SkillsAttachPromptResponse] {
 	return spawn(func() (SkillsAttachPromptResponse, error) { return c.SkillsAttachPrompt(request) })
 }
 
 // Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active.
-func (c *Client) SkillsBindTool(request SkillsBindToolRequest) (SkillsBindToolResponse, error) {
+func (c Client) SkillsBindTool(request SkillsBindToolRequest) (SkillsBindToolResponse, error) {
 	return callOp[SkillsBindToolResponse](c, "skills.bind_tool", request)
 }
 
 // SkillsBindToolAsync is the async form of SkillsBindTool.
-func (c *Client) SkillsBindToolAsync(request SkillsBindToolRequest) *Future[SkillsBindToolResponse] {
+func (c Client) SkillsBindToolAsync(request SkillsBindToolRequest) *Future[SkillsBindToolResponse] {
 	return spawn(func() (SkillsBindToolResponse, error) { return c.SkillsBindTool(request) })
 }
 
 // SkillsCreate runs `skills.create`.
-func (c *Client) SkillsCreate(request SkillsCreateRequest) (SkillsCreateResponse, error) {
+func (c Client) SkillsCreate(request SkillsCreateRequest) (SkillsCreateResponse, error) {
 	return callOp[SkillsCreateResponse](c, "skills.create", request)
 }
 
 // SkillsCreateAsync is the async form of SkillsCreate.
-func (c *Client) SkillsCreateAsync(request SkillsCreateRequest) *Future[SkillsCreateResponse] {
+func (c Client) SkillsCreateAsync(request SkillsCreateRequest) *Future[SkillsCreateResponse] {
 	return spawn(func() (SkillsCreateResponse, error) { return c.SkillsCreate(request) })
 }
 
 // SkillsDeactivate runs `skills.deactivate`.
-func (c *Client) SkillsDeactivate(request SkillsDeactivateRequest) (SkillsDeactivateResponse, error) {
+func (c Client) SkillsDeactivate(request SkillsDeactivateRequest) (SkillsDeactivateResponse, error) {
 	return callOp[SkillsDeactivateResponse](c, "skills.deactivate", request)
 }
 
 // SkillsDeactivateAsync is the async form of SkillsDeactivate.
-func (c *Client) SkillsDeactivateAsync(request SkillsDeactivateRequest) *Future[SkillsDeactivateResponse] {
+func (c Client) SkillsDeactivateAsync(request SkillsDeactivateRequest) *Future[SkillsDeactivateResponse] {
 	return spawn(func() (SkillsDeactivateResponse, error) { return c.SkillsDeactivate(request) })
 }
 
 // SkillsGet runs `skills.get`.
-func (c *Client) SkillsGet(request SkillsGetRequest) (SkillsGetResponse, error) {
+func (c Client) SkillsGet(request SkillsGetRequest) (SkillsGetResponse, error) {
 	return callOp[SkillsGetResponse](c, "skills.get", request)
 }
 
 // SkillsGetAsync is the async form of SkillsGet.
-func (c *Client) SkillsGetAsync(request SkillsGetRequest) *Future[SkillsGetResponse] {
+func (c Client) SkillsGetAsync(request SkillsGetRequest) *Future[SkillsGetResponse] {
 	return spawn(func() (SkillsGetResponse, error) { return c.SkillsGet(request) })
 }
 
 // SkillsList runs `skills.list`.
-func (c *Client) SkillsList(request SkillsListRequest) (SkillsListResponse, error) {
+func (c Client) SkillsList(request SkillsListRequest) (SkillsListResponse, error) {
 	return callOp[SkillsListResponse](c, "skills.list", request)
 }
 
 // SkillsListAsync is the async form of SkillsList.
-func (c *Client) SkillsListAsync(request SkillsListRequest) *Future[SkillsListResponse] {
+func (c Client) SkillsListAsync(request SkillsListRequest) *Future[SkillsListResponse] {
 	return spawn(func() (SkillsListResponse, error) { return c.SkillsList(request) })
 }
 
 // SkillsListFiles runs `skills.list_files`.
-func (c *Client) SkillsListFiles(request SkillsListFilesRequest) (SkillsListFilesResponse, error) {
+func (c Client) SkillsListFiles(request SkillsListFilesRequest) (SkillsListFilesResponse, error) {
 	return callOp[SkillsListFilesResponse](c, "skills.list_files", request)
 }
 
 // SkillsListFilesAsync is the async form of SkillsListFiles.
-func (c *Client) SkillsListFilesAsync(request SkillsListFilesRequest) *Future[SkillsListFilesResponse] {
+func (c Client) SkillsListFilesAsync(request SkillsListFilesRequest) *Future[SkillsListFilesResponse] {
 	return spawn(func() (SkillsListFilesResponse, error) { return c.SkillsListFiles(request) })
 }
 
 // SkillsParseMarkdown runs `skills.parse_markdown`.
-func (c *Client) SkillsParseMarkdown(request SkillsParseMarkdownRequest) (SkillsParseMarkdownResponse, error) {
+func (c Client) SkillsParseMarkdown(request SkillsParseMarkdownRequest) (SkillsParseMarkdownResponse, error) {
 	return callOp[SkillsParseMarkdownResponse](c, "skills.parse_markdown", request)
 }
 
 // SkillsParseMarkdownAsync is the async form of SkillsParseMarkdown.
-func (c *Client) SkillsParseMarkdownAsync(request SkillsParseMarkdownRequest) *Future[SkillsParseMarkdownResponse] {
+func (c Client) SkillsParseMarkdownAsync(request SkillsParseMarkdownRequest) *Future[SkillsParseMarkdownResponse] {
 	return spawn(func() (SkillsParseMarkdownResponse, error) { return c.SkillsParseMarkdown(request) })
 }
 
 // SkillsPrompt runs `skills.prompt`.
-func (c *Client) SkillsPrompt(request SkillsPromptRequest) (SkillsPromptResponse, error) {
+func (c Client) SkillsPrompt(request SkillsPromptRequest) (SkillsPromptResponse, error) {
 	return callOp[SkillsPromptResponse](c, "skills.prompt", request)
 }
 
 // SkillsPromptAsync is the async form of SkillsPrompt.
-func (c *Client) SkillsPromptAsync(request SkillsPromptRequest) *Future[SkillsPromptResponse] {
+func (c Client) SkillsPromptAsync(request SkillsPromptRequest) *Future[SkillsPromptResponse] {
 	return spawn(func() (SkillsPromptResponse, error) { return c.SkillsPrompt(request) })
 }
 
 // SkillsReadReference runs `skills.read_reference`.
-func (c *Client) SkillsReadReference(request SkillsReadReferenceRequest) (SkillsReadReferenceResponse, error) {
+func (c Client) SkillsReadReference(request SkillsReadReferenceRequest) (SkillsReadReferenceResponse, error) {
 	return callOp[SkillsReadReferenceResponse](c, "skills.read_reference", request)
 }
 
 // SkillsReadReferenceAsync is the async form of SkillsReadReference.
-func (c *Client) SkillsReadReferenceAsync(request SkillsReadReferenceRequest) *Future[SkillsReadReferenceResponse] {
+func (c Client) SkillsReadReferenceAsync(request SkillsReadReferenceRequest) *Future[SkillsReadReferenceResponse] {
 	return spawn(func() (SkillsReadReferenceResponse, error) { return c.SkillsReadReference(request) })
 }
 
 // SkillsRegister runs `skills.register`.
-func (c *Client) SkillsRegister(request SkillsRegisterRequest) (SkillsRegisterResponse, error) {
+func (c Client) SkillsRegister(request SkillsRegisterRequest) (SkillsRegisterResponse, error) {
 	return callOp[SkillsRegisterResponse](c, "skills.register", request)
 }
 
 // SkillsRegisterAsync is the async form of SkillsRegister.
-func (c *Client) SkillsRegisterAsync(request SkillsRegisterRequest) *Future[SkillsRegisterResponse] {
+func (c Client) SkillsRegisterAsync(request SkillsRegisterRequest) *Future[SkillsRegisterResponse] {
 	return spawn(func() (SkillsRegisterResponse, error) { return c.SkillsRegister(request) })
 }
 
 // SkillsRemove runs `skills.remove`.
-func (c *Client) SkillsRemove(request SkillsRemoveRequest) (SkillsRemoveResponse, error) {
+func (c Client) SkillsRemove(request SkillsRemoveRequest) (SkillsRemoveResponse, error) {
 	return callOp[SkillsRemoveResponse](c, "skills.remove", request)
 }
 
 // SkillsRemoveAsync is the async form of SkillsRemove.
-func (c *Client) SkillsRemoveAsync(request SkillsRemoveRequest) *Future[SkillsRemoveResponse] {
+func (c Client) SkillsRemoveAsync(request SkillsRemoveRequest) *Future[SkillsRemoveResponse] {
 	return spawn(func() (SkillsRemoveResponse, error) { return c.SkillsRemove(request) })
 }
 
 // SkillsSearch runs `skills.search`.
-func (c *Client) SkillsSearch(request SkillsSearchRequest) (SkillsSearchResponse, error) {
+func (c Client) SkillsSearch(request SkillsSearchRequest) (SkillsSearchResponse, error) {
 	return callOp[SkillsSearchResponse](c, "skills.search", request)
 }
 
 // SkillsSearchAsync is the async form of SkillsSearch.
-func (c *Client) SkillsSearchAsync(request SkillsSearchRequest) *Future[SkillsSearchResponse] {
+func (c Client) SkillsSearchAsync(request SkillsSearchRequest) *Future[SkillsSearchResponse] {
 	return spawn(func() (SkillsSearchResponse, error) { return c.SkillsSearch(request) })
 }
 
 // SqliteDsnParse runs `sqlite.dsn.parse`.
-func (c *Client) SqliteDsnParse(request SqliteDsnParseRequest) (SqliteDsnParseResponse, error) {
+func (c Client) SqliteDsnParse(request SqliteDsnParseRequest) (SqliteDsnParseResponse, error) {
 	return callOp[SqliteDsnParseResponse](c, "sqlite.dsn.parse", request)
 }
 
 // SqliteDsnParseAsync is the async form of SqliteDsnParse.
-func (c *Client) SqliteDsnParseAsync(request SqliteDsnParseRequest) *Future[SqliteDsnParseResponse] {
+func (c Client) SqliteDsnParseAsync(request SqliteDsnParseRequest) *Future[SqliteDsnParseResponse] {
 	return spawn(func() (SqliteDsnParseResponse, error) { return c.SqliteDsnParse(request) })
 }
 
 // SqlitePathIsMemory runs `sqlite.path_is_memory`.
-func (c *Client) SqlitePathIsMemory(request SqlitePathIsMemoryRequest) (SqlitePathIsMemoryResponse, error) {
+func (c Client) SqlitePathIsMemory(request SqlitePathIsMemoryRequest) (SqlitePathIsMemoryResponse, error) {
 	return callOp[SqlitePathIsMemoryResponse](c, "sqlite.path_is_memory", request)
 }
 
 // SqlitePathIsMemoryAsync is the async form of SqlitePathIsMemory.
-func (c *Client) SqlitePathIsMemoryAsync(request SqlitePathIsMemoryRequest) *Future[SqlitePathIsMemoryResponse] {
+func (c Client) SqlitePathIsMemoryAsync(request SqlitePathIsMemoryRequest) *Future[SqlitePathIsMemoryResponse] {
 	return spawn(func() (SqlitePathIsMemoryResponse, error) { return c.SqlitePathIsMemory(request) })
 }
 
 // StorageCallbackPlan runs `storage.callback.plan`.
-func (c *Client) StorageCallbackPlan(request StorageCallbackPlanRequest) (StorageCallbackPlanResponse, error) {
+func (c Client) StorageCallbackPlan(request StorageCallbackPlanRequest) (StorageCallbackPlanResponse, error) {
 	return callOp[StorageCallbackPlanResponse](c, "storage.callback.plan", request)
 }
 
 // StorageCallbackPlanAsync is the async form of StorageCallbackPlan.
-func (c *Client) StorageCallbackPlanAsync(request StorageCallbackPlanRequest) *Future[StorageCallbackPlanResponse] {
+func (c Client) StorageCallbackPlanAsync(request StorageCallbackPlanRequest) *Future[StorageCallbackPlanResponse] {
 	return spawn(func() (StorageCallbackPlanResponse, error) { return c.StorageCallbackPlan(request) })
 }
 
 // Rust decides whether a host stream consumer's demand is valid: a demand that is not positive fails with code invalid_argument and the message 'request must be positive', which every SDK reports as its stream's error.
-func (c *Client) StreamDemandValidate(request StreamDemandValidateRequest) (StreamDemandValidateResponse, error) {
+func (c Client) StreamDemandValidate(request StreamDemandValidateRequest) (StreamDemandValidateResponse, error) {
 	return callOp[StreamDemandValidateResponse](c, "stream.demand.validate", request)
 }
 
 // StreamDemandValidateAsync is the async form of StreamDemandValidate.
-func (c *Client) StreamDemandValidateAsync(request StreamDemandValidateRequest) *Future[StreamDemandValidateResponse] {
+func (c Client) StreamDemandValidateAsync(request StreamDemandValidateRequest) *Future[StreamDemandValidateResponse] {
 	return spawn(func() (StreamDemandValidateResponse, error) { return c.StreamDemandValidate(request) })
 }
 
 // A portable subagent definition as an agent.run `subagents` item: unset (null) members, return_direct false and an empty subagents are left out; children are normalized the same way.
-func (c *Client) SubagentDefinitionNormalize(request SubagentDefinitionNormalizeRequest) (SubagentDefinitionNormalizeResponse, error) {
+func (c Client) SubagentDefinitionNormalize(request SubagentDefinitionNormalizeRequest) (SubagentDefinitionNormalizeResponse, error) {
 	return callOp[SubagentDefinitionNormalizeResponse](c, "subagent.definition.normalize", request)
 }
 
 // SubagentDefinitionNormalizeAsync is the async form of SubagentDefinitionNormalize.
-func (c *Client) SubagentDefinitionNormalizeAsync(request SubagentDefinitionNormalizeRequest) *Future[SubagentDefinitionNormalizeResponse] {
+func (c Client) SubagentDefinitionNormalizeAsync(request SubagentDefinitionNormalizeRequest) *Future[SubagentDefinitionNormalizeResponse] {
 	return spawn(func() (SubagentDefinitionNormalizeResponse, error) { return c.SubagentDefinitionNormalize(request) })
 }
 
 // SubagentGuardCheck runs `subagent.guard.check`.
-func (c *Client) SubagentGuardCheck(request SubagentGuardCheckRequest) (SubagentGuardCheckResponse, error) {
+func (c Client) SubagentGuardCheck(request SubagentGuardCheckRequest) (SubagentGuardCheckResponse, error) {
 	return callOp[SubagentGuardCheckResponse](c, "subagent.guard.check", request)
 }
 
 // SubagentGuardCheckAsync is the async form of SubagentGuardCheck.
-func (c *Client) SubagentGuardCheckAsync(request SubagentGuardCheckRequest) *Future[SubagentGuardCheckResponse] {
+func (c Client) SubagentGuardCheckAsync(request SubagentGuardCheckRequest) *Future[SubagentGuardCheckResponse] {
 	return spawn(func() (SubagentGuardCheckResponse, error) { return c.SubagentGuardCheck(request) })
 }
 
 // SubagentTaskNormalize runs `subagent.task.normalize`.
-func (c *Client) SubagentTaskNormalize(request SubagentTaskNormalizeRequest) (SubagentTaskNormalizeResponse, error) {
+func (c Client) SubagentTaskNormalize(request SubagentTaskNormalizeRequest) (SubagentTaskNormalizeResponse, error) {
 	return callOp[SubagentTaskNormalizeResponse](c, "subagent.task.normalize", request)
 }
 
 // SubagentTaskNormalizeAsync is the async form of SubagentTaskNormalize.
-func (c *Client) SubagentTaskNormalizeAsync(request SubagentTaskNormalizeRequest) *Future[SubagentTaskNormalizeResponse] {
+func (c Client) SubagentTaskNormalizeAsync(request SubagentTaskNormalizeRequest) *Future[SubagentTaskNormalizeResponse] {
 	return spawn(func() (SubagentTaskNormalizeResponse, error) { return c.SubagentTaskNormalize(request) })
 }
 
 // SubagentTaskPrepare runs `subagent.task.prepare`.
-func (c *Client) SubagentTaskPrepare(request SubagentTaskPrepareRequest) (SubagentTaskPrepareResponse, error) {
+func (c Client) SubagentTaskPrepare(request SubagentTaskPrepareRequest) (SubagentTaskPrepareResponse, error) {
 	return callOp[SubagentTaskPrepareResponse](c, "subagent.task.prepare", request)
 }
 
 // SubagentTaskPrepareAsync is the async form of SubagentTaskPrepare.
-func (c *Client) SubagentTaskPrepareAsync(request SubagentTaskPrepareRequest) *Future[SubagentTaskPrepareResponse] {
+func (c Client) SubagentTaskPrepareAsync(request SubagentTaskPrepareRequest) *Future[SubagentTaskPrepareResponse] {
 	return spawn(func() (SubagentTaskPrepareResponse, error) { return c.SubagentTaskPrepare(request) })
 }
 
 // SubagentTaskSchema runs `subagent.task.schema`.
-func (c *Client) SubagentTaskSchema(request SubagentTaskSchemaRequest) (SubagentTaskSchemaResponse, error) {
+func (c Client) SubagentTaskSchema(request SubagentTaskSchemaRequest) (SubagentTaskSchemaResponse, error) {
 	return callOp[SubagentTaskSchemaResponse](c, "subagent.task.schema", request)
 }
 
 // SubagentTaskSchemaAsync is the async form of SubagentTaskSchema.
-func (c *Client) SubagentTaskSchemaAsync(request SubagentTaskSchemaRequest) *Future[SubagentTaskSchemaResponse] {
+func (c Client) SubagentTaskSchemaAsync(request SubagentTaskSchemaRequest) *Future[SubagentTaskSchemaResponse] {
 	return spawn(func() (SubagentTaskSchemaResponse, error) { return c.SubagentTaskSchema(request) })
 }
 
 // ToolAcceptsSecretPath runs `tool.accepts_secret_path`.
-func (c *Client) ToolAcceptsSecretPath(request ToolAcceptsSecretPathRequest) (ToolAcceptsSecretPathResponse, error) {
+func (c Client) ToolAcceptsSecretPath(request ToolAcceptsSecretPathRequest) (ToolAcceptsSecretPathResponse, error) {
 	return callOp[ToolAcceptsSecretPathResponse](c, "tool.accepts_secret_path", request)
 }
 
 // ToolAcceptsSecretPathAsync is the async form of ToolAcceptsSecretPath.
-func (c *Client) ToolAcceptsSecretPathAsync(request ToolAcceptsSecretPathRequest) *Future[ToolAcceptsSecretPathResponse] {
+func (c Client) ToolAcceptsSecretPathAsync(request ToolAcceptsSecretPathRequest) *Future[ToolAcceptsSecretPathResponse] {
 	return spawn(func() (ToolAcceptsSecretPathResponse, error) { return c.ToolAcceptsSecretPath(request) })
 }
 
 // ToolExecutionMetadataNormalize runs `tool.execution_metadata.normalize`.
-func (c *Client) ToolExecutionMetadataNormalize(request ToolExecutionMetadataNormalizeRequest) (ToolExecutionMetadataNormalizeResponse, error) {
+func (c Client) ToolExecutionMetadataNormalize(request ToolExecutionMetadataNormalizeRequest) (ToolExecutionMetadataNormalizeResponse, error) {
 	return callOp[ToolExecutionMetadataNormalizeResponse](c, "tool.execution_metadata.normalize", request)
 }
 
 // ToolExecutionMetadataNormalizeAsync is the async form of ToolExecutionMetadataNormalize.
-func (c *Client) ToolExecutionMetadataNormalizeAsync(request ToolExecutionMetadataNormalizeRequest) *Future[ToolExecutionMetadataNormalizeResponse] {
+func (c Client) ToolExecutionMetadataNormalizeAsync(request ToolExecutionMetadataNormalizeRequest) *Future[ToolExecutionMetadataNormalizeResponse] {
 	return spawn(func() (ToolExecutionMetadataNormalizeResponse, error) {
 		return c.ToolExecutionMetadataNormalize(request)
 	})
 }
 
 // Reads tool descriptors as the tools a host builds.
-func (c *Client) ToolFromDescriptors(request ToolFromDescriptorsRequest) (ToolFromDescriptorsResponse, error) {
+func (c Client) ToolFromDescriptors(request ToolFromDescriptorsRequest) (ToolFromDescriptorsResponse, error) {
 	return callOp[ToolFromDescriptorsResponse](c, "tool.from_descriptors", request)
 }
 
 // ToolFromDescriptorsAsync is the async form of ToolFromDescriptors.
-func (c *Client) ToolFromDescriptorsAsync(request ToolFromDescriptorsRequest) *Future[ToolFromDescriptorsResponse] {
+func (c Client) ToolFromDescriptorsAsync(request ToolFromDescriptorsRequest) *Future[ToolFromDescriptorsResponse] {
 	return spawn(func() (ToolFromDescriptorsResponse, error) { return c.ToolFromDescriptors(request) })
 }
 
 // ToolNamesValidate runs `tool.names.validate`.
-func (c *Client) ToolNamesValidate(request ToolNamesValidateRequest) (ToolNamesValidateResponse, error) {
+func (c Client) ToolNamesValidate(request ToolNamesValidateRequest) (ToolNamesValidateResponse, error) {
 	return callOp[ToolNamesValidateResponse](c, "tool.names.validate", request)
 }
 
 // ToolNamesValidateAsync is the async form of ToolNamesValidate.
-func (c *Client) ToolNamesValidateAsync(request ToolNamesValidateRequest) *Future[ToolNamesValidateResponse] {
+func (c Client) ToolNamesValidateAsync(request ToolNamesValidateRequest) *Future[ToolNamesValidateResponse] {
 	return spawn(func() (ToolNamesValidateResponse, error) { return c.ToolNamesValidate(request) })
 }
 
 // A tool definition as an OpenAI function tool.
-func (c *Client) ToolOpenaiTool(request ToolOpenaiToolRequest) (ToolOpenaiToolResponse, error) {
+func (c Client) ToolOpenaiTool(request ToolOpenaiToolRequest) (ToolOpenaiToolResponse, error) {
 	return callOp[ToolOpenaiToolResponse](c, "tool.openai_tool", request)
 }
 
 // ToolOpenaiToolAsync is the async form of ToolOpenaiTool.
-func (c *Client) ToolOpenaiToolAsync(request ToolOpenaiToolRequest) *Future[ToolOpenaiToolResponse] {
+func (c Client) ToolOpenaiToolAsync(request ToolOpenaiToolRequest) *Future[ToolOpenaiToolResponse] {
 	return spawn(func() (ToolOpenaiToolResponse, error) { return c.ToolOpenaiTool(request) })
 }
 
 // Plan one call of an operation-backed tool exactly as the shared Rust runner executes it: the operation (agent.run and workflow.run_step are rejected) and its payload, the object arguments with base_payload merged over them (or, with arguments_field, placed at that dotted path inside base_payload).
-func (c *Client) ToolOperationRequest(request ToolOperationRequestRequest) (ToolOperationRequestResponse, error) {
+func (c Client) ToolOperationRequest(request ToolOperationRequestRequest) (ToolOperationRequestResponse, error) {
 	return callOp[ToolOperationRequestResponse](c, "tool.operation.request", request)
 }
 
 // ToolOperationRequestAsync is the async form of ToolOperationRequest.
-func (c *Client) ToolOperationRequestAsync(request ToolOperationRequestRequest) *Future[ToolOperationRequestResponse] {
+func (c Client) ToolOperationRequestAsync(request ToolOperationRequestRequest) *Future[ToolOperationRequestResponse] {
 	return spawn(func() (ToolOperationRequestResponse, error) { return c.ToolOperationRequest(request) })
 }
 
 // The tool result text of an operation-backed tool call: the result_text_field string of data (an error when data lacks it), or null when the descriptor names no result_text_field (the host encodes data as JSON text).
-func (c *Client) ToolOperationResult(request ToolOperationResultRequest) (ToolOperationResultResponse, error) {
+func (c Client) ToolOperationResult(request ToolOperationResultRequest) (ToolOperationResultResponse, error) {
 	return callOp[ToolOperationResultResponse](c, "tool.operation.result", request)
 }
 
 // ToolOperationResultAsync is the async form of ToolOperationResult.
-func (c *Client) ToolOperationResultAsync(request ToolOperationResultRequest) *Future[ToolOperationResultResponse] {
+func (c Client) ToolOperationResultAsync(request ToolOperationResultRequest) *Future[ToolOperationResultResponse] {
 	return spawn(func() (ToolOperationResultResponse, error) { return c.ToolOperationResult(request) })
 }
 
 // Name, description and parameters JSON Schema of a host function tool from the facts a host reads off its function; explicit values always win. Defaults: the function name (else 'primitive'), the docstring (else '<entity_type>: <name>'). self/cls and variadic parameters are skipped; a parameter whose name contains token, secret, key, password, auth or credential is marked x-ish-secret-input; one without a default is required; a non-null default becomes the property default.
-func (c *Client) ToolSchemaFromSignature(request ToolSchemaFromSignatureRequest) (ToolSchemaFromSignatureResponse, error) {
+func (c Client) ToolSchemaFromSignature(request ToolSchemaFromSignatureRequest) (ToolSchemaFromSignatureResponse, error) {
 	return callOp[ToolSchemaFromSignatureResponse](c, "tool.schema_from_signature", request)
 }
 
 // ToolSchemaFromSignatureAsync is the async form of ToolSchemaFromSignature.
-func (c *Client) ToolSchemaFromSignatureAsync(request ToolSchemaFromSignatureRequest) *Future[ToolSchemaFromSignatureResponse] {
+func (c Client) ToolSchemaFromSignatureAsync(request ToolSchemaFromSignatureRequest) *Future[ToolSchemaFromSignatureResponse] {
 	return spawn(func() (ToolSchemaFromSignatureResponse, error) { return c.ToolSchemaFromSignature(request) })
 }
 
 // TraceContextChild runs `trace.context.child`.
-func (c *Client) TraceContextChild(request TraceContextChildRequest) (TraceContextChildResponse, error) {
+func (c Client) TraceContextChild(request TraceContextChildRequest) (TraceContextChildResponse, error) {
 	return callOp[TraceContextChildResponse](c, "trace.context.child", request)
 }
 
 // TraceContextChildAsync is the async form of TraceContextChild.
-func (c *Client) TraceContextChildAsync(request TraceContextChildRequest) *Future[TraceContextChildResponse] {
+func (c Client) TraceContextChildAsync(request TraceContextChildRequest) *Future[TraceContextChildResponse] {
 	return spawn(func() (TraceContextChildResponse, error) { return c.TraceContextChild(request) })
 }
 
 // TraceContextFormat runs `trace.context.format`.
-func (c *Client) TraceContextFormat(request TraceContextFormatRequest) (TraceContextFormatResponse, error) {
+func (c Client) TraceContextFormat(request TraceContextFormatRequest) (TraceContextFormatResponse, error) {
 	return callOp[TraceContextFormatResponse](c, "trace.context.format", request)
 }
 
 // TraceContextFormatAsync is the async form of TraceContextFormat.
-func (c *Client) TraceContextFormatAsync(request TraceContextFormatRequest) *Future[TraceContextFormatResponse] {
+func (c Client) TraceContextFormatAsync(request TraceContextFormatRequest) *Future[TraceContextFormatResponse] {
 	return spawn(func() (TraceContextFormatResponse, error) { return c.TraceContextFormat(request) })
 }
 
 // TraceContextParse runs `trace.context.parse`.
-func (c *Client) TraceContextParse(request TraceContextParseRequest) (TraceContextParseResponse, error) {
+func (c Client) TraceContextParse(request TraceContextParseRequest) (TraceContextParseResponse, error) {
 	return callOp[TraceContextParseResponse](c, "trace.context.parse", request)
 }
 
 // TraceContextParseAsync is the async form of TraceContextParse.
-func (c *Client) TraceContextParseAsync(request TraceContextParseRequest) *Future[TraceContextParseResponse] {
+func (c Client) TraceContextParseAsync(request TraceContextParseRequest) *Future[TraceContextParseResponse] {
 	return spawn(func() (TraceContextParseResponse, error) { return c.TraceContextParse(request) })
 }
 
 // TraceContextParseHeaders runs `trace.context.parse_headers`.
-func (c *Client) TraceContextParseHeaders(request TraceContextParseHeadersRequest) (TraceContextParseHeadersResponse, error) {
+func (c Client) TraceContextParseHeaders(request TraceContextParseHeadersRequest) (TraceContextParseHeadersResponse, error) {
 	return callOp[TraceContextParseHeadersResponse](c, "trace.context.parse_headers", request)
 }
 
 // TraceContextParseHeadersAsync is the async form of TraceContextParseHeaders.
-func (c *Client) TraceContextParseHeadersAsync(request TraceContextParseHeadersRequest) *Future[TraceContextParseHeadersResponse] {
+func (c Client) TraceContextParseHeadersAsync(request TraceContextParseHeadersRequest) *Future[TraceContextParseHeadersResponse] {
 	return spawn(func() (TraceContextParseHeadersResponse, error) { return c.TraceContextParseHeaders(request) })
 }
 
 // WebFetchPage runs `web.fetch_page`.
-func (c *Client) WebFetchPage(request WebFetchPageRequest) (WebFetchPageResponse, error) {
+func (c Client) WebFetchPage(request WebFetchPageRequest) (WebFetchPageResponse, error) {
 	return callOp[WebFetchPageResponse](c, "web.fetch_page", request)
 }
 
 // WebFetchPageAsync is the async form of WebFetchPage.
-func (c *Client) WebFetchPageAsync(request WebFetchPageRequest) *Future[WebFetchPageResponse] {
+func (c Client) WebFetchPageAsync(request WebFetchPageRequest) *Future[WebFetchPageResponse] {
 	return spawn(func() (WebFetchPageResponse, error) { return c.WebFetchPage(request) })
 }
 
 // WebTools runs `web.tools`.
-func (c *Client) WebTools(request WebToolsRequest) (WebToolsResponse, error) {
+func (c Client) WebTools(request WebToolsRequest) (WebToolsResponse, error) {
 	return callOp[WebToolsResponse](c, "web.tools", request)
 }
 
 // WebToolsAsync is the async form of WebTools.
-func (c *Client) WebToolsAsync(request WebToolsRequest) *Future[WebToolsResponse] {
+func (c Client) WebToolsAsync(request WebToolsRequest) *Future[WebToolsResponse] {
 	return spawn(func() (WebToolsResponse, error) { return c.WebTools(request) })
 }
 
 // WorkflowApprove runs `workflow.approve`.
-func (c *Client) WorkflowApprove(request WorkflowApproveRequest) (WorkflowApproveResponse, error) {
+func (c Client) WorkflowApprove(request WorkflowApproveRequest) (WorkflowApproveResponse, error) {
 	return callOp[WorkflowApproveResponse](c, "workflow.approve", request)
 }
 
 // WorkflowApproveAsync is the async form of WorkflowApprove.
-func (c *Client) WorkflowApproveAsync(request WorkflowApproveRequest) *Future[WorkflowApproveResponse] {
+func (c Client) WorkflowApproveAsync(request WorkflowApproveRequest) *Future[WorkflowApproveResponse] {
 	return spawn(func() (WorkflowApproveResponse, error) { return c.WorkflowApprove(request) })
 }
 
 // WorkflowCallbackStepFinish runs `workflow.callback_step.finish`.
-func (c *Client) WorkflowCallbackStepFinish(request WorkflowCallbackStepFinishRequest) (WorkflowCallbackStepFinishResponse, error) {
+func (c Client) WorkflowCallbackStepFinish(request WorkflowCallbackStepFinishRequest) (WorkflowCallbackStepFinishResponse, error) {
 	return callOp[WorkflowCallbackStepFinishResponse](c, "workflow.callback_step.finish", request)
 }
 
 // WorkflowCallbackStepFinishAsync is the async form of WorkflowCallbackStepFinish.
-func (c *Client) WorkflowCallbackStepFinishAsync(request WorkflowCallbackStepFinishRequest) *Future[WorkflowCallbackStepFinishResponse] {
+func (c Client) WorkflowCallbackStepFinishAsync(request WorkflowCallbackStepFinishRequest) *Future[WorkflowCallbackStepFinishResponse] {
 	return spawn(func() (WorkflowCallbackStepFinishResponse, error) { return c.WorkflowCallbackStepFinish(request) })
 }
 
 // WorkflowCallbackStepPrepare runs `workflow.callback_step.prepare`.
-func (c *Client) WorkflowCallbackStepPrepare(request WorkflowCallbackStepPrepareRequest) (WorkflowCallbackStepPrepareResponse, error) {
+func (c Client) WorkflowCallbackStepPrepare(request WorkflowCallbackStepPrepareRequest) (WorkflowCallbackStepPrepareResponse, error) {
 	return callOp[WorkflowCallbackStepPrepareResponse](c, "workflow.callback_step.prepare", request)
 }
 
 // WorkflowCallbackStepPrepareAsync is the async form of WorkflowCallbackStepPrepare.
-func (c *Client) WorkflowCallbackStepPrepareAsync(request WorkflowCallbackStepPrepareRequest) *Future[WorkflowCallbackStepPrepareResponse] {
+func (c Client) WorkflowCallbackStepPrepareAsync(request WorkflowCallbackStepPrepareRequest) *Future[WorkflowCallbackStepPrepareResponse] {
 	return spawn(func() (WorkflowCallbackStepPrepareResponse, error) { return c.WorkflowCallbackStepPrepare(request) })
 }
 
 // WorkflowConditionBuild runs `workflow.condition.build`.
-func (c *Client) WorkflowConditionBuild(request WorkflowConditionBuildRequest) (WorkflowConditionBuildResponse, error) {
+func (c Client) WorkflowConditionBuild(request WorkflowConditionBuildRequest) (WorkflowConditionBuildResponse, error) {
 	return callOp[WorkflowConditionBuildResponse](c, "workflow.condition.build", request)
 }
 
 // WorkflowConditionBuildAsync is the async form of WorkflowConditionBuild.
-func (c *Client) WorkflowConditionBuildAsync(request WorkflowConditionBuildRequest) *Future[WorkflowConditionBuildResponse] {
+func (c Client) WorkflowConditionBuildAsync(request WorkflowConditionBuildRequest) *Future[WorkflowConditionBuildResponse] {
 	return spawn(func() (WorkflowConditionBuildResponse, error) { return c.WorkflowConditionBuild(request) })
 }
 
 // WorkflowGraphAddConditional runs `workflow.graph.add_conditional`.
-func (c *Client) WorkflowGraphAddConditional(request WorkflowGraphAddConditionalRequest) (WorkflowGraphAddConditionalResponse, error) {
+func (c Client) WorkflowGraphAddConditional(request WorkflowGraphAddConditionalRequest) (WorkflowGraphAddConditionalResponse, error) {
 	return callOp[WorkflowGraphAddConditionalResponse](c, "workflow.graph.add_conditional", request)
 }
 
 // WorkflowGraphAddConditionalAsync is the async form of WorkflowGraphAddConditional.
-func (c *Client) WorkflowGraphAddConditionalAsync(request WorkflowGraphAddConditionalRequest) *Future[WorkflowGraphAddConditionalResponse] {
+func (c Client) WorkflowGraphAddConditionalAsync(request WorkflowGraphAddConditionalRequest) *Future[WorkflowGraphAddConditionalResponse] {
 	return spawn(func() (WorkflowGraphAddConditionalResponse, error) { return c.WorkflowGraphAddConditional(request) })
 }
 
 // WorkflowGraphAddEdge runs `workflow.graph.add_edge`.
-func (c *Client) WorkflowGraphAddEdge(request WorkflowGraphAddEdgeRequest) (WorkflowGraphAddEdgeResponse, error) {
+func (c Client) WorkflowGraphAddEdge(request WorkflowGraphAddEdgeRequest) (WorkflowGraphAddEdgeResponse, error) {
 	return callOp[WorkflowGraphAddEdgeResponse](c, "workflow.graph.add_edge", request)
 }
 
 // WorkflowGraphAddEdgeAsync is the async form of WorkflowGraphAddEdge.
-func (c *Client) WorkflowGraphAddEdgeAsync(request WorkflowGraphAddEdgeRequest) *Future[WorkflowGraphAddEdgeResponse] {
+func (c Client) WorkflowGraphAddEdgeAsync(request WorkflowGraphAddEdgeRequest) *Future[WorkflowGraphAddEdgeResponse] {
 	return spawn(func() (WorkflowGraphAddEdgeResponse, error) { return c.WorkflowGraphAddEdge(request) })
 }
 
 // WorkflowGraphAddNode runs `workflow.graph.add_node`.
-func (c *Client) WorkflowGraphAddNode(request WorkflowGraphAddNodeRequest) (WorkflowGraphAddNodeResponse, error) {
+func (c Client) WorkflowGraphAddNode(request WorkflowGraphAddNodeRequest) (WorkflowGraphAddNodeResponse, error) {
 	return callOp[WorkflowGraphAddNodeResponse](c, "workflow.graph.add_node", request)
 }
 
 // WorkflowGraphAddNodeAsync is the async form of WorkflowGraphAddNode.
-func (c *Client) WorkflowGraphAddNodeAsync(request WorkflowGraphAddNodeRequest) *Future[WorkflowGraphAddNodeResponse] {
+func (c Client) WorkflowGraphAddNodeAsync(request WorkflowGraphAddNodeRequest) *Future[WorkflowGraphAddNodeResponse] {
 	return spawn(func() (WorkflowGraphAddNodeResponse, error) { return c.WorkflowGraphAddNode(request) })
 }
 
 // WorkflowGraphAddParallel runs `workflow.graph.add_parallel`.
-func (c *Client) WorkflowGraphAddParallel(request WorkflowGraphAddParallelRequest) (WorkflowGraphAddParallelResponse, error) {
+func (c Client) WorkflowGraphAddParallel(request WorkflowGraphAddParallelRequest) (WorkflowGraphAddParallelResponse, error) {
 	return callOp[WorkflowGraphAddParallelResponse](c, "workflow.graph.add_parallel", request)
 }
 
 // WorkflowGraphAddParallelAsync is the async form of WorkflowGraphAddParallel.
-func (c *Client) WorkflowGraphAddParallelAsync(request WorkflowGraphAddParallelRequest) *Future[WorkflowGraphAddParallelResponse] {
+func (c Client) WorkflowGraphAddParallelAsync(request WorkflowGraphAddParallelRequest) *Future[WorkflowGraphAddParallelResponse] {
 	return spawn(func() (WorkflowGraphAddParallelResponse, error) { return c.WorkflowGraphAddParallel(request) })
 }
 
 // WorkflowGraphBuild runs `workflow.graph.build`.
-func (c *Client) WorkflowGraphBuild(request WorkflowGraphBuildRequest) (WorkflowGraphBuildResponse, error) {
+func (c Client) WorkflowGraphBuild(request WorkflowGraphBuildRequest) (WorkflowGraphBuildResponse, error) {
 	return callOp[WorkflowGraphBuildResponse](c, "workflow.graph.build", request)
 }
 
 // WorkflowGraphBuildAsync is the async form of WorkflowGraphBuild.
-func (c *Client) WorkflowGraphBuildAsync(request WorkflowGraphBuildRequest) *Future[WorkflowGraphBuildResponse] {
+func (c Client) WorkflowGraphBuildAsync(request WorkflowGraphBuildRequest) *Future[WorkflowGraphBuildResponse] {
 	return spawn(func() (WorkflowGraphBuildResponse, error) { return c.WorkflowGraphBuild(request) })
 }
 
 // WorkflowGraphConfigure runs `workflow.graph.configure`.
-func (c *Client) WorkflowGraphConfigure(request WorkflowGraphConfigureRequest) (WorkflowGraphConfigureResponse, error) {
+func (c Client) WorkflowGraphConfigure(request WorkflowGraphConfigureRequest) (WorkflowGraphConfigureResponse, error) {
 	return callOp[WorkflowGraphConfigureResponse](c, "workflow.graph.configure", request)
 }
 
 // WorkflowGraphConfigureAsync is the async form of WorkflowGraphConfigure.
-func (c *Client) WorkflowGraphConfigureAsync(request WorkflowGraphConfigureRequest) *Future[WorkflowGraphConfigureResponse] {
+func (c Client) WorkflowGraphConfigureAsync(request WorkflowGraphConfigureRequest) *Future[WorkflowGraphConfigureResponse] {
 	return spawn(func() (WorkflowGraphConfigureResponse, error) { return c.WorkflowGraphConfigure(request) })
 }
 
 // WorkflowGraphCreate runs `workflow.graph.create`.
-func (c *Client) WorkflowGraphCreate(request WorkflowGraphCreateRequest) (WorkflowGraphCreateResponse, error) {
+func (c Client) WorkflowGraphCreate(request WorkflowGraphCreateRequest) (WorkflowGraphCreateResponse, error) {
 	return callOp[WorkflowGraphCreateResponse](c, "workflow.graph.create", request)
 }
 
 // WorkflowGraphCreateAsync is the async form of WorkflowGraphCreate.
-func (c *Client) WorkflowGraphCreateAsync(request WorkflowGraphCreateRequest) *Future[WorkflowGraphCreateResponse] {
+func (c Client) WorkflowGraphCreateAsync(request WorkflowGraphCreateRequest) *Future[WorkflowGraphCreateResponse] {
 	return spawn(func() (WorkflowGraphCreateResponse, error) { return c.WorkflowGraphCreate(request) })
 }
 
 // WorkflowGraphSetReducer runs `workflow.graph.set_reducer`.
-func (c *Client) WorkflowGraphSetReducer(request WorkflowGraphSetReducerRequest) (WorkflowGraphSetReducerResponse, error) {
+func (c Client) WorkflowGraphSetReducer(request WorkflowGraphSetReducerRequest) (WorkflowGraphSetReducerResponse, error) {
 	return callOp[WorkflowGraphSetReducerResponse](c, "workflow.graph.set_reducer", request)
 }
 
 // WorkflowGraphSetReducerAsync is the async form of WorkflowGraphSetReducer.
-func (c *Client) WorkflowGraphSetReducerAsync(request WorkflowGraphSetReducerRequest) *Future[WorkflowGraphSetReducerResponse] {
+func (c Client) WorkflowGraphSetReducerAsync(request WorkflowGraphSetReducerRequest) *Future[WorkflowGraphSetReducerResponse] {
 	return spawn(func() (WorkflowGraphSetReducerResponse, error) { return c.WorkflowGraphSetReducer(request) })
 }
 
 // Give exactly one of graph and handle.
-func (c *Client) WorkflowGraphValidate(request WorkflowGraphValidateRequest) (WorkflowGraphValidateResponse, error) {
+func (c Client) WorkflowGraphValidate(request WorkflowGraphValidateRequest) (WorkflowGraphValidateResponse, error) {
 	return callOp[WorkflowGraphValidateResponse](c, "workflow.graph.validate", request)
 }
 
 // WorkflowGraphValidateAsync is the async form of WorkflowGraphValidate.
-func (c *Client) WorkflowGraphValidateAsync(request WorkflowGraphValidateRequest) *Future[WorkflowGraphValidateResponse] {
+func (c Client) WorkflowGraphValidateAsync(request WorkflowGraphValidateRequest) *Future[WorkflowGraphValidateResponse] {
 	return spawn(func() (WorkflowGraphValidateResponse, error) { return c.WorkflowGraphValidate(request) })
 }
 
 // WorkflowPositionsCreate runs `workflow.positions.create`.
-func (c *Client) WorkflowPositionsCreate(request WorkflowPositionsCreateRequest) (WorkflowPositionsCreateResponse, error) {
+func (c Client) WorkflowPositionsCreate(request WorkflowPositionsCreateRequest) (WorkflowPositionsCreateResponse, error) {
 	return callOp[WorkflowPositionsCreateResponse](c, "workflow.positions.create", request)
 }
 
 // WorkflowPositionsCreateAsync is the async form of WorkflowPositionsCreate.
-func (c *Client) WorkflowPositionsCreateAsync(request WorkflowPositionsCreateRequest) *Future[WorkflowPositionsCreateResponse] {
+func (c Client) WorkflowPositionsCreateAsync(request WorkflowPositionsCreateRequest) *Future[WorkflowPositionsCreateResponse] {
 	return spawn(func() (WorkflowPositionsCreateResponse, error) { return c.WorkflowPositionsCreate(request) })
 }
 
 // WorkflowPositionsNext runs `workflow.positions.next`.
-func (c *Client) WorkflowPositionsNext(request WorkflowPositionsNextRequest) (WorkflowPositionsNextResponse, error) {
+func (c Client) WorkflowPositionsNext(request WorkflowPositionsNextRequest) (WorkflowPositionsNextResponse, error) {
 	return callOp[WorkflowPositionsNextResponse](c, "workflow.positions.next", request)
 }
 
 // WorkflowPositionsNextAsync is the async form of WorkflowPositionsNext.
-func (c *Client) WorkflowPositionsNextAsync(request WorkflowPositionsNextRequest) *Future[WorkflowPositionsNextResponse] {
+func (c Client) WorkflowPositionsNextAsync(request WorkflowPositionsNextRequest) *Future[WorkflowPositionsNextResponse] {
 	return spawn(func() (WorkflowPositionsNextResponse, error) { return c.WorkflowPositionsNext(request) })
 }
 
 // WorkflowReconcileClaim runs `workflow.reconcile_claim`.
-func (c *Client) WorkflowReconcileClaim(request WorkflowReconcileClaimRequest) (WorkflowReconcileClaimResponse, error) {
+func (c Client) WorkflowReconcileClaim(request WorkflowReconcileClaimRequest) (WorkflowReconcileClaimResponse, error) {
 	return callOp[WorkflowReconcileClaimResponse](c, "workflow.reconcile_claim", request)
 }
 
 // WorkflowReconcileClaimAsync is the async form of WorkflowReconcileClaim.
-func (c *Client) WorkflowReconcileClaimAsync(request WorkflowReconcileClaimRequest) *Future[WorkflowReconcileClaimResponse] {
+func (c Client) WorkflowReconcileClaimAsync(request WorkflowReconcileClaimRequest) *Future[WorkflowReconcileClaimResponse] {
 	return spawn(func() (WorkflowReconcileClaimResponse, error) { return c.WorkflowReconcileClaim(request) })
 }
 
 // WorkflowReject runs `workflow.reject`.
-func (c *Client) WorkflowReject(request WorkflowRejectRequest) (WorkflowRejectResponse, error) {
+func (c Client) WorkflowReject(request WorkflowRejectRequest) (WorkflowRejectResponse, error) {
 	return callOp[WorkflowRejectResponse](c, "workflow.reject", request)
 }
 
 // WorkflowRejectAsync is the async form of WorkflowReject.
-func (c *Client) WorkflowRejectAsync(request WorkflowRejectRequest) *Future[WorkflowRejectResponse] {
+func (c Client) WorkflowRejectAsync(request WorkflowRejectRequest) *Future[WorkflowRejectResponse] {
 	return spawn(func() (WorkflowRejectResponse, error) { return c.WorkflowReject(request) })
 }
 
 // WorkflowRetryPolicy runs `workflow.retry_policy`.
-func (c *Client) WorkflowRetryPolicy(request WorkflowRetryPolicyRequest) (WorkflowRetryPolicyResponse, error) {
+func (c Client) WorkflowRetryPolicy(request WorkflowRetryPolicyRequest) (WorkflowRetryPolicyResponse, error) {
 	return callOp[WorkflowRetryPolicyResponse](c, "workflow.retry_policy", request)
 }
 
 // WorkflowRetryPolicyAsync is the async form of WorkflowRetryPolicy.
-func (c *Client) WorkflowRetryPolicyAsync(request WorkflowRetryPolicyRequest) *Future[WorkflowRetryPolicyResponse] {
+func (c Client) WorkflowRetryPolicyAsync(request WorkflowRetryPolicyRequest) *Future[WorkflowRetryPolicyResponse] {
 	return spawn(func() (WorkflowRetryPolicyResponse, error) { return c.WorkflowRetryPolicy(request) })
 }
 
 // WorkflowRunStep runs `workflow.run_step`.
-func (c *Client) WorkflowRunStep(request WorkflowRunStepRequest) (WorkflowRunStepResponse, error) {
+func (c Client) WorkflowRunStep(request WorkflowRunStepRequest) (WorkflowRunStepResponse, error) {
 	return callOp[WorkflowRunStepResponse](c, "workflow.run_step", request)
 }
 
 // WorkflowRunStepAsync is the async form of WorkflowRunStep.
-func (c *Client) WorkflowRunStepAsync(request WorkflowRunStepRequest) *Future[WorkflowRunStepResponse] {
+func (c Client) WorkflowRunStepAsync(request WorkflowRunStepRequest) *Future[WorkflowRunStepResponse] {
 	return spawn(func() (WorkflowRunStepResponse, error) { return c.WorkflowRunStep(request) })
 }
 
 // WorkflowStepCacheKey runs `workflow.step_cache_key`.
-func (c *Client) WorkflowStepCacheKey(request WorkflowStepCacheKeyRequest) (WorkflowStepCacheKeyResponse, error) {
+func (c Client) WorkflowStepCacheKey(request WorkflowStepCacheKeyRequest) (WorkflowStepCacheKeyResponse, error) {
 	return callOp[WorkflowStepCacheKeyResponse](c, "workflow.step_cache_key", request)
 }
 
 // WorkflowStepCacheKeyAsync is the async form of WorkflowStepCacheKey.
-func (c *Client) WorkflowStepCacheKeyAsync(request WorkflowStepCacheKeyRequest) *Future[WorkflowStepCacheKeyResponse] {
+func (c Client) WorkflowStepCacheKeyAsync(request WorkflowStepCacheKeyRequest) *Future[WorkflowStepCacheKeyResponse] {
 	return spawn(func() (WorkflowStepCacheKeyResponse, error) { return c.WorkflowStepCacheKey(request) })
 }
 
 // WorkflowStepDecision runs `workflow.step_decision`.
-func (c *Client) WorkflowStepDecision(request WorkflowStepDecisionRequest) (WorkflowStepDecisionResponse, error) {
+func (c Client) WorkflowStepDecision(request WorkflowStepDecisionRequest) (WorkflowStepDecisionResponse, error) {
 	return callOp[WorkflowStepDecisionResponse](c, "workflow.step_decision", request)
 }
 
 // WorkflowStepDecisionAsync is the async form of WorkflowStepDecision.
-func (c *Client) WorkflowStepDecisionAsync(request WorkflowStepDecisionRequest) *Future[WorkflowStepDecisionResponse] {
+func (c Client) WorkflowStepDecisionAsync(request WorkflowStepDecisionRequest) *Future[WorkflowStepDecisionResponse] {
 	return spawn(func() (WorkflowStepDecisionResponse, error) { return c.WorkflowStepDecision(request) })
 }
 
 // WorkflowStepInputMatches runs `workflow.step_input_matches`.
-func (c *Client) WorkflowStepInputMatches(request WorkflowStepInputMatchesRequest) (WorkflowStepInputMatchesResponse, error) {
+func (c Client) WorkflowStepInputMatches(request WorkflowStepInputMatchesRequest) (WorkflowStepInputMatchesResponse, error) {
 	return callOp[WorkflowStepInputMatchesResponse](c, "workflow.step_input_matches", request)
 }
 
 // WorkflowStepInputMatchesAsync is the async form of WorkflowStepInputMatches.
-func (c *Client) WorkflowStepInputMatchesAsync(request WorkflowStepInputMatchesRequest) *Future[WorkflowStepInputMatchesResponse] {
+func (c Client) WorkflowStepInputMatchesAsync(request WorkflowStepInputMatchesRequest) *Future[WorkflowStepInputMatchesResponse] {
 	return spawn(func() (WorkflowStepInputMatchesResponse, error) { return c.WorkflowStepInputMatches(request) })
 }
 
 // WorkflowStepKey runs `workflow.step_key`.
-func (c *Client) WorkflowStepKey(request WorkflowStepKeyRequest) (WorkflowStepKeyResponse, error) {
+func (c Client) WorkflowStepKey(request WorkflowStepKeyRequest) (WorkflowStepKeyResponse, error) {
 	return callOp[WorkflowStepKeyResponse](c, "workflow.step_key", request)
 }
 
 // WorkflowStepKeyAsync is the async form of WorkflowStepKey.
-func (c *Client) WorkflowStepKeyAsync(request WorkflowStepKeyRequest) *Future[WorkflowStepKeyResponse] {
+func (c Client) WorkflowStepKeyAsync(request WorkflowStepKeyRequest) *Future[WorkflowStepKeyResponse] {
 	return spawn(func() (WorkflowStepKeyResponse, error) { return c.WorkflowStepKey(request) })
 }

@@ -484,8 +484,8 @@ func addRoute[H routable](routes map[string]route, name string, bit uint32, hand
         go = pascal_words(name)
         rq, rs = req or "any", resp or "any"
         return (doc(docs or f"{go} runs `{op}`.") +
-                f"func (c *Client) {go}(request {rq}) ({rs}, error) {{\n\treturn callOp[{rs}](c, {json.dumps(op)}, request)\n}}\n\n"
-                f"// {go}Async is the async form of {go}.\nfunc (c *Client) {go}Async(request {rq}) *Future[{rs}] {{\n\treturn spawn(func() ({rs}, error) {{ return c.{go}(request) }})\n}}\n\n")
+                f"func (c Client) {go}(request {rq}) ({rs}, error) {{\n\treturn callOp[{rs}](c, {json.dumps(op)}, request)\n}}\n\n"
+                f"// {go}Async is the async form of {go}.\nfunc (c Client) {go}Async(request {rq}) *Future[{rs}] {{\n\treturn spawn(func() ({rs}, error) {{ return c.{go}(request) }})\n}}\n\n")
 
     def client_go(self) -> str:
         methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])
@@ -523,16 +523,16 @@ type Client struct {{
 }}
 
 // OpenClient opens a client: it loads (once per process) and checks the native library.
-func OpenClient(options ClientOptions) (*Client, error) {{
+func OpenClient(options ClientOptions) (Client, error) {{
 	if message := native.Load(deref(options.NativeLibrary)); message != "" {{
-		return nil, fromEnvelope("", message, nil)
+		return Client{{}}, fromEnvelope("", message, nil)
 	}}
-	return &Client{{core: &clientCore{{}}}}, nil
+	return Client{{core: &clientCore{{}}}}, nil
 }}
 
 // OpenClientAsync is the async form of OpenClient.
-func OpenClientAsync(options ClientOptions) *Future[*Client] {{
-	return spawn(func() (*Client, error) {{ return OpenClient(options) }})
+func OpenClientAsync(options ClientOptions) *Future[Client] {{
+	return spawn(func() (Client, error) {{ return OpenClient(options) }})
 }}
 
 func deref[T any](value *T) T {{
@@ -544,23 +544,23 @@ func deref[T any](value *T) T {{
 }}
 
 // Close closes the client; every later call fails with Rust's client_closed error. Idempotent.
-func (c *Client) Close() error {{
+func (c Client) Close() error {{
 	c.core.closed.Store(true)
 	return nil
 }}
 
 // CloseAsync is the async form of Close.
-func (c *Client) CloseAsync() *Future[struct{{}}] {{
+func (c Client) CloseAsync() *Future[struct{{}}] {{
 	return spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, c.Close() }})
 }}
 
 // IsClosed reports whether Close was called.
-func (c *Client) IsClosed() bool {{
+func (c Client) IsClosed() bool {{
 	return c.core.closed.Load()
 }}
 
 // AbiVersion is the ABI version of the native core.
-func (c *Client) AbiVersion() (AbiVersion, error) {{
+func (c Client) AbiVersion() (AbiVersion, error) {{
 	if err := c.requireOpen(); err != nil {{
 		return AbiVersion{{}}, err
 	}}
@@ -569,18 +569,18 @@ func (c *Client) AbiVersion() (AbiVersion, error) {{
 }}
 
 // AbiVersionAsync is the async form of AbiVersion.
-func (c *Client) AbiVersionAsync() *Future[AbiVersion] {{
+func (c Client) AbiVersionAsync() *Future[AbiVersion] {{
 	return spawn(c.AbiVersion)
 }}
 
-func (c *Client) requireOpen() error {{
+func (c Client) requireOpen() error {{
 	if c.IsClosed() {{
 		return require("client", "closed", "")
 	}}
 	return nil
 }}
 
-func (c *Client) callRaw(operation string, request any) ([]byte, error) {{
+func (c Client) callRaw(operation string, request any) ([]byte, error) {{
 	if err := c.requireOpen(); err != nil {{
 		return nil, err
 	}}
@@ -591,7 +591,7 @@ func (c *Client) callRaw(operation string, request any) ([]byte, error) {{
 	return nativeCall(operation, payload)
 }}
 
-func callOp[R any](c *Client, operation string, request any) (R, error) {{
+func callOp[R any](c Client, operation string, request any) (R, error) {{
 	data, err := c.callRaw(operation, request)
 	if err != nil {{
 		var zero R

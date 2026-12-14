@@ -10,13 +10,13 @@ var _ context.Context
 
 // PersistenceStore is the PersistenceStore class: persistence.
 type PersistenceStore struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *PersistenceCreateResponse
 }
 
 // CreatePersistenceStore creates the handle (`persistence.create`) and owns it.
-func CreatePersistenceStore(client *Client, request PersistenceCreateRequest) (*PersistenceStore, error) {
+func CreatePersistenceStore(client Client, request PersistenceCreateRequest) (*PersistenceStore, error) {
 	response, err := callOp[PersistenceCreateResponse](client, "persistence.create", request)
 	if err != nil {
 		return nil, err
@@ -26,12 +26,12 @@ func CreatePersistenceStore(client *Client, request PersistenceCreateRequest) (*
 }
 
 // CreatePersistenceStoreAsync is the async form of CreatePersistenceStore.
-func CreatePersistenceStoreAsync(client *Client, request PersistenceCreateRequest) *Future[*PersistenceStore] {
+func CreatePersistenceStoreAsync(client Client, request PersistenceCreateRequest) *Future[*PersistenceStore] {
 	return spawn(func() (*PersistenceStore, error) { return CreatePersistenceStore(client, request) })
 }
 
 // AttachPersistenceStore wraps a handle the host already holds; Close releases it.
-func AttachPersistenceStore(client *Client, handle string) *PersistenceStore {
+func AttachPersistenceStore(client Client, handle string) *PersistenceStore {
 	return &PersistenceStore{client: client, handle: newHandleCell(handle, true, "PersistenceStore")}
 }
 
@@ -800,13 +800,13 @@ func (f *PersistenceStore) CommitLatencySamplesAsync(request PersistenceLatencyS
 
 // ContextStore is the ContextStore class: context.
 type ContextStore struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *ContextCreateResponse
 }
 
 // CreateContextStore creates the handle (`context.create`) and owns it.
-func CreateContextStore(client *Client, request ContextCreateRequest) (*ContextStore, error) {
+func CreateContextStore(client Client, request ContextCreateRequest) (*ContextStore, error) {
 	response, err := callOp[ContextCreateResponse](client, "context.create", request)
 	if err != nil {
 		return nil, err
@@ -816,12 +816,12 @@ func CreateContextStore(client *Client, request ContextCreateRequest) (*ContextS
 }
 
 // CreateContextStoreAsync is the async form of CreateContextStore.
-func CreateContextStoreAsync(client *Client, request ContextCreateRequest) *Future[*ContextStore] {
+func CreateContextStoreAsync(client Client, request ContextCreateRequest) *Future[*ContextStore] {
 	return spawn(func() (*ContextStore, error) { return CreateContextStore(client, request) })
 }
 
 // AttachContextStore wraps a handle the host already holds; Close releases it.
-func AttachContextStore(client *Client, handle string) *ContextStore {
+func AttachContextStore(client Client, handle string) *ContextStore {
 	return &ContextStore{client: client, handle: newHandleCell(handle, true, "ContextStore")}
 }
 
@@ -1417,12 +1417,12 @@ func (f *ContextStore) WriteFileAsync(request ContextFileWriteRequest) *Future[C
 
 // MemoryStore is the MemoryStore class: memory.
 type MemoryStore struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateMemoryStore creates the handle (`memory.create`) and owns it.
-func CreateMemoryStore(client *Client, request MemoryCreateRequest) (*MemoryStore, error) {
+func CreateMemoryStore(client Client, request MemoryCreateRequest) (*MemoryStore, error) {
 	response, err := callOp[MemoryCreateResponse](client, "memory.create", request)
 	if err != nil {
 		return nil, err
@@ -1432,12 +1432,12 @@ func CreateMemoryStore(client *Client, request MemoryCreateRequest) (*MemoryStor
 }
 
 // CreateMemoryStoreAsync is the async form of CreateMemoryStore.
-func CreateMemoryStoreAsync(client *Client, request MemoryCreateRequest) *Future[*MemoryStore] {
+func CreateMemoryStoreAsync(client Client, request MemoryCreateRequest) *Future[*MemoryStore] {
 	return spawn(func() (*MemoryStore, error) { return CreateMemoryStore(client, request) })
 }
 
 // AttachMemoryStore wraps a handle the host already holds; Close releases it.
-func AttachMemoryStore(client *Client, handle string) *MemoryStore {
+func AttachMemoryStore(client Client, handle string) *MemoryStore {
 	return &MemoryStore{client: client, handle: newHandleCell(handle, true, "MemoryStore")}
 }
 
@@ -1585,12 +1585,12 @@ func (f *MemoryStore) AgentToolsAsync(request MemoryAgentToolsRequest) *Future[[
 
 // EvaluationClient is the EvaluationClient class: uses the handle of None.
 type EvaluationClient struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewEvaluationClient makes the class over a client (it holds no handle).
-func NewEvaluationClient(client *Client) *EvaluationClient {
+func NewEvaluationClient(client Client) *EvaluationClient {
 	handle := ""
 	return &EvaluationClient{client: client, handle: newHandleCell(handle, false, "EvaluationClient")}
 }
@@ -1920,13 +1920,13 @@ func (f *EvaluationClient) ListRunsAsync(request EvalRunListRequest) *Future[[]E
 
 // Sandbox is the Sandbox class: sandbox.
 type Sandbox struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *SandboxCreateResponse
 }
 
 // CreateSandbox creates the handle (`sandbox.create`) and owns it.
-func CreateSandbox(client *Client, request SandboxCreateRequest) (*Sandbox, error) {
+func CreateSandbox(client Client, request SandboxCreateRequest) (*Sandbox, error) {
 	response, err := callOp[SandboxCreateResponse](client, "sandbox.create", request)
 	if err != nil {
 		return nil, err
@@ -1936,12 +1936,12 @@ func CreateSandbox(client *Client, request SandboxCreateRequest) (*Sandbox, erro
 }
 
 // CreateSandboxAsync is the async form of CreateSandbox.
-func CreateSandboxAsync(client *Client, request SandboxCreateRequest) *Future[*Sandbox] {
+func CreateSandboxAsync(client Client, request SandboxCreateRequest) *Future[*Sandbox] {
 	return spawn(func() (*Sandbox, error) { return CreateSandbox(client, request) })
 }
 
 // AttachSandbox wraps a handle the host already holds; Close releases it.
-func AttachSandbox(client *Client, handle string) *Sandbox {
+func AttachSandbox(client Client, handle string) *Sandbox {
 	return &Sandbox{client: client, handle: newHandleCell(handle, true, "Sandbox")}
 }
 
@@ -2257,12 +2257,12 @@ func (f *Sandbox) ResolveAsync(request SandboxResolveRequest) *Future[string] {
 
 // HttpServerPolicy is the HttpServerPolicy class: uses the handle of None.
 type HttpServerPolicy struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewHttpServerPolicy makes the class over a client (it holds no handle).
-func NewHttpServerPolicy(client *Client) *HttpServerPolicy {
+func NewHttpServerPolicy(client Client) *HttpServerPolicy {
 	handle := ""
 	return &HttpServerPolicy{client: client, handle: newHandleCell(handle, false, "HttpServerPolicy")}
 }
@@ -2424,13 +2424,13 @@ func (f *HttpServerPolicy) ConfigureWebhooksAsync(request ServerConfigureWebhook
 
 // DataPlanePolicy is the DataPlanePolicy class: data_policy.
 type DataPlanePolicy struct {
-	client *Client
+	client Client
 	handle *handleCell
 	engine *ToolHandler
 }
 
 // CreateDataPlanePolicy creates the handle (`data_policy.create`) and owns it.
-func CreateDataPlanePolicy(client *Client, request DataPolicyCreateRequest) (*DataPlanePolicy, error) {
+func CreateDataPlanePolicy(client Client, request DataPolicyCreateRequest) (*DataPlanePolicy, error) {
 	response, err := callOp[DataPolicyCreateResponse](client, "data_policy.create", request)
 	if err != nil {
 		return nil, err
@@ -2440,12 +2440,12 @@ func CreateDataPlanePolicy(client *Client, request DataPolicyCreateRequest) (*Da
 }
 
 // CreateDataPlanePolicyAsync is the async form of CreateDataPlanePolicy.
-func CreateDataPlanePolicyAsync(client *Client, request DataPolicyCreateRequest) *Future[*DataPlanePolicy] {
+func CreateDataPlanePolicyAsync(client Client, request DataPolicyCreateRequest) *Future[*DataPlanePolicy] {
 	return spawn(func() (*DataPlanePolicy, error) { return CreateDataPlanePolicy(client, request) })
 }
 
 // AttachDataPlanePolicy wraps a handle the host already holds; Close releases it.
-func AttachDataPlanePolicy(client *Client, handle string) *DataPlanePolicy {
+func AttachDataPlanePolicy(client Client, handle string) *DataPlanePolicy {
 	return &DataPlanePolicy{client: client, handle: newHandleCell(handle, true, "DataPlanePolicy")}
 }
 
@@ -2647,12 +2647,12 @@ func (f *DataPlanePolicy) UnmaskWithEngineAsync(ctx context.Context, request Dat
 
 // PermissionsManager is the PermissionsManager class: permissions.
 type PermissionsManager struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreatePermissionsManager creates the handle (`permissions.create`) and owns it.
-func CreatePermissionsManager(client *Client, request PermissionsCreateRequest) (*PermissionsManager, error) {
+func CreatePermissionsManager(client Client, request PermissionsCreateRequest) (*PermissionsManager, error) {
 	response, err := callOp[PermissionsCreateResponse](client, "permissions.create", request)
 	if err != nil {
 		return nil, err
@@ -2662,12 +2662,12 @@ func CreatePermissionsManager(client *Client, request PermissionsCreateRequest) 
 }
 
 // CreatePermissionsManagerAsync is the async form of CreatePermissionsManager.
-func CreatePermissionsManagerAsync(client *Client, request PermissionsCreateRequest) *Future[*PermissionsManager] {
+func CreatePermissionsManagerAsync(client Client, request PermissionsCreateRequest) *Future[*PermissionsManager] {
 	return spawn(func() (*PermissionsManager, error) { return CreatePermissionsManager(client, request) })
 }
 
 // AttachPermissionsManager wraps a handle the host already holds; Close releases it.
-func AttachPermissionsManager(client *Client, handle string) *PermissionsManager {
+func AttachPermissionsManager(client Client, handle string) *PermissionsManager {
 	return &PermissionsManager{client: client, handle: newHandleCell(handle, true, "PermissionsManager")}
 }
 
@@ -2802,12 +2802,12 @@ func (f *PermissionsManager) DescribeAsync(request PermissionsDescribeRequest) *
 
 // DocumentIndex is the DocumentIndex class: document_index.
 type DocumentIndex struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateDocumentIndex creates the handle (`document_index.create`) and owns it.
-func CreateDocumentIndex(client *Client, request DocumentIndexCreateRequest) (*DocumentIndex, error) {
+func CreateDocumentIndex(client Client, request DocumentIndexCreateRequest) (*DocumentIndex, error) {
 	response, err := callOp[DocumentIndexCreateResponse](client, "document_index.create", request)
 	if err != nil {
 		return nil, err
@@ -2817,12 +2817,12 @@ func CreateDocumentIndex(client *Client, request DocumentIndexCreateRequest) (*D
 }
 
 // CreateDocumentIndexAsync is the async form of CreateDocumentIndex.
-func CreateDocumentIndexAsync(client *Client, request DocumentIndexCreateRequest) *Future[*DocumentIndex] {
+func CreateDocumentIndexAsync(client Client, request DocumentIndexCreateRequest) *Future[*DocumentIndex] {
 	return spawn(func() (*DocumentIndex, error) { return CreateDocumentIndex(client, request) })
 }
 
 // AttachDocumentIndex wraps a handle the host already holds; Close releases it.
-func AttachDocumentIndex(client *Client, handle string) *DocumentIndex {
+func AttachDocumentIndex(client Client, handle string) *DocumentIndex {
 	return &DocumentIndex{client: client, handle: newHandleCell(handle, true, "DocumentIndex")}
 }
 
@@ -2938,12 +2938,12 @@ func (f *DocumentIndex) StatsAsync(request DocumentIndexStatsRequest) *Future[Do
 
 // SkillCatalog is the SkillCatalog class: skills.
 type SkillCatalog struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateSkillCatalog creates the handle (`skills.create`) and owns it.
-func CreateSkillCatalog(client *Client, request SkillsCreateRequest) (*SkillCatalog, error) {
+func CreateSkillCatalog(client Client, request SkillsCreateRequest) (*SkillCatalog, error) {
 	response, err := callOp[SkillsCreateResponse](client, "skills.create", request)
 	if err != nil {
 		return nil, err
@@ -2953,12 +2953,12 @@ func CreateSkillCatalog(client *Client, request SkillsCreateRequest) (*SkillCata
 }
 
 // CreateSkillCatalogAsync is the async form of CreateSkillCatalog.
-func CreateSkillCatalogAsync(client *Client, request SkillsCreateRequest) *Future[*SkillCatalog] {
+func CreateSkillCatalogAsync(client Client, request SkillsCreateRequest) *Future[*SkillCatalog] {
 	return spawn(func() (*SkillCatalog, error) { return CreateSkillCatalog(client, request) })
 }
 
 // AttachSkillCatalog wraps a handle the host already holds; Close releases it.
-func AttachSkillCatalog(client *Client, handle string) *SkillCatalog {
+func AttachSkillCatalog(client Client, handle string) *SkillCatalog {
 	return &SkillCatalog{client: client, handle: newHandleCell(handle, true, "SkillCatalog")}
 }
 
@@ -3316,13 +3316,13 @@ type DecisionsClientOptions struct {
 
 // DecisionsClient is the DecisionsClient class: uses the handle of None.
 type DecisionsClient struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	options DecisionsClientOptions
 }
 
 // NewDecisionsClient makes the class over a client (it holds no handle).
-func NewDecisionsClient(client *Client, options DecisionsClientOptions) *DecisionsClient {
+func NewDecisionsClient(client Client, options DecisionsClientOptions) *DecisionsClient {
 	handle := ""
 	return &DecisionsClient{client: client, handle: newHandleCell(handle, false, "DecisionsClient"), options: options}
 }
@@ -3362,12 +3362,12 @@ func (f *DecisionsClient) DecideAsync(request ModelDecideRequest) *Future[ModelD
 
 // ApprovalResumeSession is the ApprovalResumeSession class: approval_session.
 type ApprovalResumeSession struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateApprovalResumeSession creates the handle (`approval.resume.session.begin`) and owns it.
-func CreateApprovalResumeSession(client *Client, request ApprovalResumeSessionBeginRequest) (*ApprovalResumeSession, error) {
+func CreateApprovalResumeSession(client Client, request ApprovalResumeSessionBeginRequest) (*ApprovalResumeSession, error) {
 	response, err := callOp[ApprovalResumeSessionBeginResponse](client, "approval.resume.session.begin", request)
 	if err != nil {
 		return nil, err
@@ -3377,12 +3377,12 @@ func CreateApprovalResumeSession(client *Client, request ApprovalResumeSessionBe
 }
 
 // CreateApprovalResumeSessionAsync is the async form of CreateApprovalResumeSession.
-func CreateApprovalResumeSessionAsync(client *Client, request ApprovalResumeSessionBeginRequest) *Future[*ApprovalResumeSession] {
+func CreateApprovalResumeSessionAsync(client Client, request ApprovalResumeSessionBeginRequest) *Future[*ApprovalResumeSession] {
 	return spawn(func() (*ApprovalResumeSession, error) { return CreateApprovalResumeSession(client, request) })
 }
 
 // AttachApprovalResumeSession wraps a handle the host already holds; Close releases it.
-func AttachApprovalResumeSession(client *Client, handle string) *ApprovalResumeSession {
+func AttachApprovalResumeSession(client Client, handle string) *ApprovalResumeSession {
 	return &ApprovalResumeSession{client: client, handle: newHandleCell(handle, true, "ApprovalResumeSession")}
 }
 
@@ -3512,13 +3512,13 @@ func (f *ApprovalResumeSession) HistoryAsync(request ApprovalResumeHistoryReques
 
 // ControlPlaneServer is the ControlPlaneServer class: control_plane.
 type ControlPlaneServer struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *ControlPlaneStartResult
 }
 
 // CreateControlPlaneServer creates the handle (`control_plane.start`) and owns it.
-func CreateControlPlaneServer(client *Client, request ControlPlaneStartRequest) (*ControlPlaneServer, error) {
+func CreateControlPlaneServer(client Client, request ControlPlaneStartRequest) (*ControlPlaneServer, error) {
 	response, err := callOp[ControlPlaneStartResult](client, "control_plane.start", request)
 	if err != nil {
 		return nil, err
@@ -3528,12 +3528,12 @@ func CreateControlPlaneServer(client *Client, request ControlPlaneStartRequest) 
 }
 
 // CreateControlPlaneServerAsync is the async form of CreateControlPlaneServer.
-func CreateControlPlaneServerAsync(client *Client, request ControlPlaneStartRequest) *Future[*ControlPlaneServer] {
+func CreateControlPlaneServerAsync(client Client, request ControlPlaneStartRequest) *Future[*ControlPlaneServer] {
 	return spawn(func() (*ControlPlaneServer, error) { return CreateControlPlaneServer(client, request) })
 }
 
 // AttachControlPlaneServer wraps a handle the host already holds; Close releases it.
-func AttachControlPlaneServer(client *Client, handle string) *ControlPlaneServer {
+func AttachControlPlaneServer(client Client, handle string) *ControlPlaneServer {
 	return &ControlPlaneServer{client: client, handle: newHandleCell(handle, true, "ControlPlaneServer")}
 }
 
@@ -3653,13 +3653,13 @@ type DurableWorkflowOptions struct {
 
 // DurableWorkflow is the DurableWorkflow class: uses the handle of persistence.
 type DurableWorkflow struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	options DurableWorkflowOptions
 }
 
 // CreateDurableWorkflow creates the handle (`persistence.create`) and owns it.
-func CreateDurableWorkflow(client *Client, request PersistenceCreateRequest, options DurableWorkflowOptions) (*DurableWorkflow, error) {
+func CreateDurableWorkflow(client Client, request PersistenceCreateRequest, options DurableWorkflowOptions) (*DurableWorkflow, error) {
 	response, err := callOp[PersistenceCreateResponse](client, "persistence.create", request)
 	if err != nil {
 		return nil, err
@@ -3669,12 +3669,12 @@ func CreateDurableWorkflow(client *Client, request PersistenceCreateRequest, opt
 }
 
 // CreateDurableWorkflowAsync is the async form of CreateDurableWorkflow.
-func CreateDurableWorkflowAsync(client *Client, request PersistenceCreateRequest, options DurableWorkflowOptions) *Future[*DurableWorkflow] {
+func CreateDurableWorkflowAsync(client Client, request PersistenceCreateRequest, options DurableWorkflowOptions) *Future[*DurableWorkflow] {
 	return spawn(func() (*DurableWorkflow, error) { return CreateDurableWorkflow(client, request, options) })
 }
 
 // BorrowDurableWorkflow borrows a handle another class owns; Close never releases it.
-func BorrowDurableWorkflow(client *Client, handle string, options DurableWorkflowOptions) *DurableWorkflow {
+func BorrowDurableWorkflow(client Client, handle string, options DurableWorkflowOptions) *DurableWorkflow {
 	return &DurableWorkflow{client: client, handle: newHandleCell(handle, false, "DurableWorkflow"), options: options}
 }
 
@@ -3913,12 +3913,12 @@ func (f *DurableWorkflow) RunGraphAsync(ctx context.Context, request WorkflowGra
 
 // RunnerCheckpointStore is the RunnerCheckpointStore class: uses the handle of persistence.
 type RunnerCheckpointStore struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateRunnerCheckpointStore creates the handle (`persistence.create`) and owns it.
-func CreateRunnerCheckpointStore(client *Client, request PersistenceCreateRequest) (*RunnerCheckpointStore, error) {
+func CreateRunnerCheckpointStore(client Client, request PersistenceCreateRequest) (*RunnerCheckpointStore, error) {
 	response, err := callOp[PersistenceCreateResponse](client, "persistence.create", request)
 	if err != nil {
 		return nil, err
@@ -3928,12 +3928,12 @@ func CreateRunnerCheckpointStore(client *Client, request PersistenceCreateReques
 }
 
 // CreateRunnerCheckpointStoreAsync is the async form of CreateRunnerCheckpointStore.
-func CreateRunnerCheckpointStoreAsync(client *Client, request PersistenceCreateRequest) *Future[*RunnerCheckpointStore] {
+func CreateRunnerCheckpointStoreAsync(client Client, request PersistenceCreateRequest) *Future[*RunnerCheckpointStore] {
 	return spawn(func() (*RunnerCheckpointStore, error) { return CreateRunnerCheckpointStore(client, request) })
 }
 
 // BorrowRunnerCheckpointStore borrows a handle another class owns; Close never releases it.
-func BorrowRunnerCheckpointStore(client *Client, handle string) *RunnerCheckpointStore {
+func BorrowRunnerCheckpointStore(client Client, handle string) *RunnerCheckpointStore {
 	return &RunnerCheckpointStore{client: client, handle: newHandleCell(handle, false, "RunnerCheckpointStore")}
 }
 
@@ -4013,13 +4013,13 @@ type ProgressiveContextOptions struct {
 
 // ProgressiveContext is the ProgressiveContext class: uses the handle of context.
 type ProgressiveContext struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	options ProgressiveContextOptions
 }
 
 // BorrowProgressiveContext borrows a handle another class owns; Close never releases it.
-func BorrowProgressiveContext(client *Client, handle string, options ProgressiveContextOptions) *ProgressiveContext {
+func BorrowProgressiveContext(client Client, handle string, options ProgressiveContextOptions) *ProgressiveContext {
 	return &ProgressiveContext{client: client, handle: newHandleCell(handle, false, "ProgressiveContext"), options: options}
 }
 
@@ -4061,12 +4061,12 @@ func (f *ProgressiveContext) AgentToolsAsync(request ContextAgentToolsRequest) *
 
 // BoundedMailbox is the BoundedMailbox class: mailbox.
 type BoundedMailbox struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateBoundedMailbox creates the handle (`events.mailbox.create`) and owns it.
-func CreateBoundedMailbox(client *Client, request EventsMailboxCreateRequest) (*BoundedMailbox, error) {
+func CreateBoundedMailbox(client Client, request EventsMailboxCreateRequest) (*BoundedMailbox, error) {
 	response, err := callOp[EventsMailboxCreateResponse](client, "events.mailbox.create", request)
 	if err != nil {
 		return nil, err
@@ -4076,12 +4076,12 @@ func CreateBoundedMailbox(client *Client, request EventsMailboxCreateRequest) (*
 }
 
 // CreateBoundedMailboxAsync is the async form of CreateBoundedMailbox.
-func CreateBoundedMailboxAsync(client *Client, request EventsMailboxCreateRequest) *Future[*BoundedMailbox] {
+func CreateBoundedMailboxAsync(client Client, request EventsMailboxCreateRequest) *Future[*BoundedMailbox] {
 	return spawn(func() (*BoundedMailbox, error) { return CreateBoundedMailbox(client, request) })
 }
 
 // AttachBoundedMailbox wraps a handle the host already holds; Close releases it.
-func AttachBoundedMailbox(client *Client, handle string) *BoundedMailbox {
+func AttachBoundedMailbox(client Client, handle string) *BoundedMailbox {
 	return &BoundedMailbox{client: client, handle: newHandleCell(handle, true, "BoundedMailbox")}
 }
 
@@ -4289,12 +4289,12 @@ func (f *BoundedMailbox) OverflowPolicyAsync(request EventsMailboxStatsRequest) 
 
 // ContextOffloader is the ContextOffloader class: uses the handle of None.
 type ContextOffloader struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewContextOffloader makes the class over a client (it holds no handle).
-func NewContextOffloader(client *Client) *ContextOffloader {
+func NewContextOffloader(client Client) *ContextOffloader {
 	handle := ""
 	return &ContextOffloader{client: client, handle: newHandleCell(handle, false, "ContextOffloader")}
 }
@@ -4330,12 +4330,12 @@ func (f *ContextOffloader) OffloadAsync(request ContextOffloadOutputRequest) *Fu
 
 // PromptCache is the PromptCache class: uses the handle of None.
 type PromptCache struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewPromptCache makes the class over a client (it holds no handle).
-func NewPromptCache(client *Client) *PromptCache {
+func NewPromptCache(client Client) *PromptCache {
 	handle := ""
 	return &PromptCache{client: client, handle: newHandleCell(handle, false, "PromptCache")}
 }
@@ -4378,13 +4378,13 @@ type RemoteAgentOptions struct {
 
 // RemoteAgent is the RemoteAgent class: uses the handle of None.
 type RemoteAgent struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	options RemoteAgentOptions
 }
 
 // NewRemoteAgent makes the class over a client (it holds no handle).
-func NewRemoteAgent(client *Client, options RemoteAgentOptions) *RemoteAgent {
+func NewRemoteAgent(client Client, options RemoteAgentOptions) *RemoteAgent {
 	handle := ""
 	return &RemoteAgent{client: client, handle: newHandleCell(handle, false, "RemoteAgent"), options: options}
 }
@@ -4423,12 +4423,12 @@ func (f *RemoteAgent) RunAsync(request RemoteAgentRunRequest) *Future[map[string
 
 // ToolDefinitions is the ToolDefinitions class: uses the handle of None.
 type ToolDefinitions struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewToolDefinitions makes the class over a client (it holds no handle).
-func NewToolDefinitions(client *Client) *ToolDefinitions {
+func NewToolDefinitions(client Client) *ToolDefinitions {
 	handle := ""
 	return &ToolDefinitions{client: client, handle: newHandleCell(handle, false, "ToolDefinitions")}
 }
@@ -4464,12 +4464,12 @@ func (f *ToolDefinitions) ToOpenaiToolAsync(request ToolOpenaiToolRequest) *Futu
 
 // GuardrailChecker is the GuardrailChecker class: guardrail.
 type GuardrailChecker struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateGuardrailChecker creates the handle (`guardrail.create`) and owns it.
-func CreateGuardrailChecker(client *Client, request GuardrailCreateRequest) (*GuardrailChecker, error) {
+func CreateGuardrailChecker(client Client, request GuardrailCreateRequest) (*GuardrailChecker, error) {
 	response, err := callOp[GuardrailCreateResponse](client, "guardrail.create", request)
 	if err != nil {
 		return nil, err
@@ -4479,12 +4479,12 @@ func CreateGuardrailChecker(client *Client, request GuardrailCreateRequest) (*Gu
 }
 
 // CreateGuardrailCheckerAsync is the async form of CreateGuardrailChecker.
-func CreateGuardrailCheckerAsync(client *Client, request GuardrailCreateRequest) *Future[*GuardrailChecker] {
+func CreateGuardrailCheckerAsync(client Client, request GuardrailCreateRequest) *Future[*GuardrailChecker] {
 	return spawn(func() (*GuardrailChecker, error) { return CreateGuardrailChecker(client, request) })
 }
 
 // AttachGuardrailChecker wraps a handle the host already holds; Close releases it.
-func AttachGuardrailChecker(client *Client, handle string) *GuardrailChecker {
+func AttachGuardrailChecker(client Client, handle string) *GuardrailChecker {
 	return &GuardrailChecker{client: client, handle: newHandleCell(handle, true, "GuardrailChecker")}
 }
 
@@ -4538,12 +4538,12 @@ func (f *GuardrailChecker) CheckAllAsync(request GuardrailCheckAllRequest) *Futu
 
 // CycleDetector is the CycleDetector class: cycle_detector.
 type CycleDetector struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateCycleDetector creates the handle (`cycle_detector.create`) and owns it.
-func CreateCycleDetector(client *Client, request CycleDetectorCreateRequest) (*CycleDetector, error) {
+func CreateCycleDetector(client Client, request CycleDetectorCreateRequest) (*CycleDetector, error) {
 	response, err := callOp[CycleDetectorCreateResponse](client, "cycle_detector.create", request)
 	if err != nil {
 		return nil, err
@@ -4553,12 +4553,12 @@ func CreateCycleDetector(client *Client, request CycleDetectorCreateRequest) (*C
 }
 
 // CreateCycleDetectorAsync is the async form of CreateCycleDetector.
-func CreateCycleDetectorAsync(client *Client, request CycleDetectorCreateRequest) *Future[*CycleDetector] {
+func CreateCycleDetectorAsync(client Client, request CycleDetectorCreateRequest) *Future[*CycleDetector] {
 	return spawn(func() (*CycleDetector, error) { return CreateCycleDetector(client, request) })
 }
 
 // AttachCycleDetector wraps a handle the host already holds; Close releases it.
-func AttachCycleDetector(client *Client, handle string) *CycleDetector {
+func AttachCycleDetector(client Client, handle string) *CycleDetector {
 	return &CycleDetector{client: client, handle: newHandleCell(handle, true, "CycleDetector")}
 }
 
@@ -4655,12 +4655,12 @@ func (f *CycleDetector) HistoryAsync(request CycleDetectorHistoryRequest) *Futur
 
 // ObjectTable is the ObjectTable class: object_table.
 type ObjectTable struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateObjectTable creates the handle (`data.object.create`) and owns it.
-func CreateObjectTable(client *Client, request DataObjectCreateRequest) (*ObjectTable, error) {
+func CreateObjectTable(client Client, request DataObjectCreateRequest) (*ObjectTable, error) {
 	response, err := callOp[DataObjectCreateResponse](client, "data.object.create", request)
 	if err != nil {
 		return nil, err
@@ -4670,12 +4670,12 @@ func CreateObjectTable(client *Client, request DataObjectCreateRequest) (*Object
 }
 
 // CreateObjectTableAsync is the async form of CreateObjectTable.
-func CreateObjectTableAsync(client *Client, request DataObjectCreateRequest) *Future[*ObjectTable] {
+func CreateObjectTableAsync(client Client, request DataObjectCreateRequest) *Future[*ObjectTable] {
 	return spawn(func() (*ObjectTable, error) { return CreateObjectTable(client, request) })
 }
 
 // AttachObjectTable wraps a handle the host already holds; Close releases it.
-func AttachObjectTable(client *Client, handle string) *ObjectTable {
+func AttachObjectTable(client Client, handle string) *ObjectTable {
 	return &ObjectTable{client: client, handle: newHandleCell(handle, true, "ObjectTable")}
 }
 
@@ -4826,12 +4826,12 @@ func (f *ObjectTable) LenAsync(request DataObjectLenRequest) *Future[int64] {
 
 // BlobTable is the BlobTable class: blob_table.
 type BlobTable struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateBlobTable creates the handle (`data.blob.create`) and owns it.
-func CreateBlobTable(client *Client, request DataBlobCreateRequest) (*BlobTable, error) {
+func CreateBlobTable(client Client, request DataBlobCreateRequest) (*BlobTable, error) {
 	response, err := callOp[DataBlobCreateResponse](client, "data.blob.create", request)
 	if err != nil {
 		return nil, err
@@ -4844,12 +4844,12 @@ func CreateBlobTable(client *Client, request DataBlobCreateRequest) (*BlobTable,
 }
 
 // CreateBlobTableAsync is the async form of CreateBlobTable.
-func CreateBlobTableAsync(client *Client, request DataBlobCreateRequest) *Future[*BlobTable] {
+func CreateBlobTableAsync(client Client, request DataBlobCreateRequest) *Future[*BlobTable] {
 	return spawn(func() (*BlobTable, error) { return CreateBlobTable(client, request) })
 }
 
 // AttachBlobTable wraps a handle the host already holds; Close releases it.
-func AttachBlobTable(client *Client, handle string) *BlobTable {
+func AttachBlobTable(client Client, handle string) *BlobTable {
 	return &BlobTable{client: client, handle: newHandleCell(handle, true, "BlobTable")}
 }
 
@@ -5127,13 +5127,13 @@ func (f *BlobTable) IsEmptyAsync(request DataBlobLenRequest) *Future[bool] {
 
 // Scratchpad is the Scratchpad class: scratchpad.
 type Scratchpad struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *ScratchpadCreateResponse
 }
 
 // CreateScratchpad creates the handle (`scratchpad.create`) and owns it.
-func CreateScratchpad(client *Client, request ScratchpadCreateRequest) (*Scratchpad, error) {
+func CreateScratchpad(client Client, request ScratchpadCreateRequest) (*Scratchpad, error) {
 	response, err := callOp[ScratchpadCreateResponse](client, "scratchpad.create", request)
 	if err != nil {
 		return nil, err
@@ -5143,12 +5143,12 @@ func CreateScratchpad(client *Client, request ScratchpadCreateRequest) (*Scratch
 }
 
 // CreateScratchpadAsync is the async form of CreateScratchpad.
-func CreateScratchpadAsync(client *Client, request ScratchpadCreateRequest) *Future[*Scratchpad] {
+func CreateScratchpadAsync(client Client, request ScratchpadCreateRequest) *Future[*Scratchpad] {
 	return spawn(func() (*Scratchpad, error) { return CreateScratchpad(client, request) })
 }
 
 // AttachScratchpad wraps a handle the host already holds; Close releases it.
-func AttachScratchpad(client *Client, handle string) *Scratchpad {
+func AttachScratchpad(client Client, handle string) *Scratchpad {
 	return &Scratchpad{client: client, handle: newHandleCell(handle, true, "Scratchpad")}
 }
 
@@ -5264,12 +5264,12 @@ func (f *Scratchpad) NormalizeEntriesAsync(request ScratchpadNormalizeEntriesReq
 
 // SecretMasker is the SecretMasker class: secret_masker.
 type SecretMasker struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateSecretMasker creates the handle (`security.masker.create`) and owns it.
-func CreateSecretMasker(client *Client, request SecurityMaskerCreateRequest) (*SecretMasker, error) {
+func CreateSecretMasker(client Client, request SecurityMaskerCreateRequest) (*SecretMasker, error) {
 	response, err := callOp[SecurityMaskerCreateResponse](client, "security.masker.create", request)
 	if err != nil {
 		return nil, err
@@ -5279,12 +5279,12 @@ func CreateSecretMasker(client *Client, request SecurityMaskerCreateRequest) (*S
 }
 
 // CreateSecretMaskerAsync is the async form of CreateSecretMasker.
-func CreateSecretMaskerAsync(client *Client, request SecurityMaskerCreateRequest) *Future[*SecretMasker] {
+func CreateSecretMaskerAsync(client Client, request SecurityMaskerCreateRequest) *Future[*SecretMasker] {
 	return spawn(func() (*SecretMasker, error) { return CreateSecretMasker(client, request) })
 }
 
 // AttachSecretMasker wraps a handle the host already holds; Close releases it.
-func AttachSecretMasker(client *Client, handle string) *SecretMasker {
+func AttachSecretMasker(client Client, handle string) *SecretMasker {
 	return &SecretMasker{client: client, handle: newHandleCell(handle, true, "SecretMasker")}
 }
 
@@ -5571,12 +5571,12 @@ func (f *SecretMasker) ResolveSecretReferenceAsync(request SecurityMaskerResolve
 
 // SecurityClient is the SecurityClient class: uses the handle of None.
 type SecurityClient struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewSecurityClient makes the class over a client (it holds no handle).
-func NewSecurityClient(client *Client) *SecurityClient {
+func NewSecurityClient(client Client) *SecurityClient {
 	handle := ""
 	return &SecurityClient{client: client, handle: newHandleCell(handle, false, "SecurityClient")}
 }
@@ -5640,13 +5640,13 @@ func (f *SecurityClient) FindForgedSecretAsync(request SecurityFindForgedSecretR
 
 // EventBus is the EventBus class: events.
 type EventBus struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *EventsCreateResponse
 }
 
 // CreateEventBus creates the handle (`events.create`) and owns it.
-func CreateEventBus(client *Client, request EventsCreateRequest) (*EventBus, error) {
+func CreateEventBus(client Client, request EventsCreateRequest) (*EventBus, error) {
 	response, err := callOp[EventsCreateResponse](client, "events.create", request)
 	if err != nil {
 		return nil, err
@@ -5656,12 +5656,12 @@ func CreateEventBus(client *Client, request EventsCreateRequest) (*EventBus, err
 }
 
 // CreateEventBusAsync is the async form of CreateEventBus.
-func CreateEventBusAsync(client *Client, request EventsCreateRequest) *Future[*EventBus] {
+func CreateEventBusAsync(client Client, request EventsCreateRequest) *Future[*EventBus] {
 	return spawn(func() (*EventBus, error) { return CreateEventBus(client, request) })
 }
 
 // AttachEventBus wraps a handle the host already holds; Close releases it.
-func AttachEventBus(client *Client, handle string) *EventBus {
+func AttachEventBus(client Client, handle string) *EventBus {
 	return &EventBus{client: client, handle: newHandleCell(handle, true, "EventBus")}
 }
 
@@ -6020,12 +6020,12 @@ func (f *EventBus) RunToolAsync(request EventsToolActionRequest) *Future[EventsT
 
 // DurableMailbox is the DurableMailbox class: durable_mailbox.
 type DurableMailbox struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateDurableMailbox creates the handle (`events.durable_mailbox.open`) and owns it.
-func CreateDurableMailbox(client *Client, request EventsDurableMailboxOpenRequest) (*DurableMailbox, error) {
+func CreateDurableMailbox(client Client, request EventsDurableMailboxOpenRequest) (*DurableMailbox, error) {
 	response, err := callOp[EventsDurableMailboxOpenResponse](client, "events.durable_mailbox.open", request)
 	if err != nil {
 		return nil, err
@@ -6035,12 +6035,12 @@ func CreateDurableMailbox(client *Client, request EventsDurableMailboxOpenReques
 }
 
 // CreateDurableMailboxAsync is the async form of CreateDurableMailbox.
-func CreateDurableMailboxAsync(client *Client, request EventsDurableMailboxOpenRequest) *Future[*DurableMailbox] {
+func CreateDurableMailboxAsync(client Client, request EventsDurableMailboxOpenRequest) *Future[*DurableMailbox] {
 	return spawn(func() (*DurableMailbox, error) { return CreateDurableMailbox(client, request) })
 }
 
 // AttachDurableMailbox wraps a handle the host already holds; Close releases it.
-func AttachDurableMailbox(client *Client, handle string) *DurableMailbox {
+func AttachDurableMailbox(client Client, handle string) *DurableMailbox {
 	return &DurableMailbox{client: client, handle: newHandleCell(handle, true, "DurableMailbox")}
 }
 
@@ -6232,12 +6232,12 @@ func (f *DurableMailbox) QuotaAsync(request EventsDurableMailboxStatsRequest) *F
 
 // AGUIStream is the AGUIStream class: agui_stream.
 type AGUIStream struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateAGUIStream creates the handle (`agui.stream.create`) and owns it.
-func CreateAGUIStream(client *Client, request AguiStreamCreateRequest) (*AGUIStream, error) {
+func CreateAGUIStream(client Client, request AguiStreamCreateRequest) (*AGUIStream, error) {
 	response, err := callOp[AguiStreamCreateResponse](client, "agui.stream.create", request)
 	if err != nil {
 		return nil, err
@@ -6247,12 +6247,12 @@ func CreateAGUIStream(client *Client, request AguiStreamCreateRequest) (*AGUIStr
 }
 
 // CreateAGUIStreamAsync is the async form of CreateAGUIStream.
-func CreateAGUIStreamAsync(client *Client, request AguiStreamCreateRequest) *Future[*AGUIStream] {
+func CreateAGUIStreamAsync(client Client, request AguiStreamCreateRequest) *Future[*AGUIStream] {
 	return spawn(func() (*AGUIStream, error) { return CreateAGUIStream(client, request) })
 }
 
 // AttachAGUIStream wraps a handle the host already holds; Close releases it.
-func AttachAGUIStream(client *Client, handle string) *AGUIStream {
+func AttachAGUIStream(client Client, handle string) *AGUIStream {
 	return &AGUIStream{client: client, handle: newHandleCell(handle, true, "AGUIStream")}
 }
 
@@ -6337,13 +6337,13 @@ type AGUIEventOptions struct {
 
 // AGUIEvent is the AGUIEvent class: uses the handle of None.
 type AGUIEvent struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	options AGUIEventOptions
 }
 
 // NewAGUIEvent makes the class over a client (it holds no handle).
-func NewAGUIEvent(client *Client, options AGUIEventOptions) *AGUIEvent {
+func NewAGUIEvent(client Client, options AGUIEventOptions) *AGUIEvent {
 	handle := ""
 	return &AGUIEvent{client: client, handle: newHandleCell(handle, false, "AGUIEvent"), options: options}
 }
@@ -6399,13 +6399,13 @@ func (f *AGUIEvent) ToSseAsync(request AguiEventSseRequest) *Future[*string] {
 
 // AgentsMdMemory is the AgentsMdMemory class: agents_md.
 type AgentsMdMemory struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *AgentsMdCreateResponse
 }
 
 // CreateAgentsMdMemory creates the handle (`agents_md.create`) and owns it.
-func CreateAgentsMdMemory(client *Client, request AgentsMdCreateRequest) (*AgentsMdMemory, error) {
+func CreateAgentsMdMemory(client Client, request AgentsMdCreateRequest) (*AgentsMdMemory, error) {
 	response, err := callOp[AgentsMdCreateResponse](client, "agents_md.create", request)
 	if err != nil {
 		return nil, err
@@ -6415,12 +6415,12 @@ func CreateAgentsMdMemory(client *Client, request AgentsMdCreateRequest) (*Agent
 }
 
 // CreateAgentsMdMemoryAsync is the async form of CreateAgentsMdMemory.
-func CreateAgentsMdMemoryAsync(client *Client, request AgentsMdCreateRequest) *Future[*AgentsMdMemory] {
+func CreateAgentsMdMemoryAsync(client Client, request AgentsMdCreateRequest) *Future[*AgentsMdMemory] {
 	return spawn(func() (*AgentsMdMemory, error) { return CreateAgentsMdMemory(client, request) })
 }
 
 // AttachAgentsMdMemory wraps a handle the host already holds; Close releases it.
-func AttachAgentsMdMemory(client *Client, handle string) *AgentsMdMemory {
+func AttachAgentsMdMemory(client Client, handle string) *AgentsMdMemory {
 	return &AgentsMdMemory{client: client, handle: newHandleCell(handle, true, "AgentsMdMemory")}
 }
 
@@ -6500,12 +6500,12 @@ func (f *AgentsMdMemory) AppendPitfallAsync(request AgentsMdAppendPitfallRequest
 
 // BM25Index is the BM25Index class: bm25.
 type BM25Index struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateBM25Index creates the handle (`bm25.create`) and owns it.
-func CreateBM25Index(client *Client, request Bm25CreateRequest) (*BM25Index, error) {
+func CreateBM25Index(client Client, request Bm25CreateRequest) (*BM25Index, error) {
 	response, err := callOp[Bm25CreateResponse](client, "bm25.create", request)
 	if err != nil {
 		return nil, err
@@ -6515,12 +6515,12 @@ func CreateBM25Index(client *Client, request Bm25CreateRequest) (*BM25Index, err
 }
 
 // CreateBM25IndexAsync is the async form of CreateBM25Index.
-func CreateBM25IndexAsync(client *Client, request Bm25CreateRequest) *Future[*BM25Index] {
+func CreateBM25IndexAsync(client Client, request Bm25CreateRequest) *Future[*BM25Index] {
 	return spawn(func() (*BM25Index, error) { return CreateBM25Index(client, request) })
 }
 
 // AttachBM25Index wraps a handle the host already holds; Close releases it.
-func AttachBM25Index(client *Client, handle string) *BM25Index {
+func AttachBM25Index(client Client, handle string) *BM25Index {
 	return &BM25Index{client: client, handle: newHandleCell(handle, true, "BM25Index")}
 }
 
@@ -6617,12 +6617,12 @@ func (f *BM25Index) TokenizeAsync(request Bm25TokenizeRequest) *Future[[]string]
 
 // Plan is the Plan class: plan.
 type Plan struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreatePlan creates the handle (`plan.create`) and owns it.
-func CreatePlan(client *Client, request PlanCreateRequest) (*Plan, error) {
+func CreatePlan(client Client, request PlanCreateRequest) (*Plan, error) {
 	response, err := callOp[PlanCreateResponse](client, "plan.create", request)
 	if err != nil {
 		return nil, err
@@ -6632,12 +6632,12 @@ func CreatePlan(client *Client, request PlanCreateRequest) (*Plan, error) {
 }
 
 // CreatePlanAsync is the async form of CreatePlan.
-func CreatePlanAsync(client *Client, request PlanCreateRequest) *Future[*Plan] {
+func CreatePlanAsync(client Client, request PlanCreateRequest) *Future[*Plan] {
 	return spawn(func() (*Plan, error) { return CreatePlan(client, request) })
 }
 
 // AttachPlan wraps a handle the host already holds; Close releases it.
-func AttachPlan(client *Client, handle string) *Plan {
+func AttachPlan(client Client, handle string) *Plan {
 	return &Plan{client: client, handle: newHandleCell(handle, true, "Plan")}
 }
 
@@ -6734,12 +6734,12 @@ func (f *Plan) AgentToolsAsync(request PlanAgentToolsRequest) *Future[[]PlanAgen
 
 // ContextCompactor is the ContextCompactor class: uses the handle of None.
 type ContextCompactor struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewContextCompactor makes the class over a client (it holds no handle).
-func NewContextCompactor(client *Client) *ContextCompactor {
+func NewContextCompactor(client Client) *ContextCompactor {
 	handle := ""
 	return &ContextCompactor{client: client, handle: newHandleCell(handle, false, "ContextCompactor")}
 }
@@ -6775,12 +6775,12 @@ func (f *ContextCompactor) CompactAsync(request ContextCompactMessagesRequest) *
 
 // AsyncJobStore is the AsyncJobStore class: async_jobs.
 type AsyncJobStore struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateAsyncJobStore creates the handle (`async_jobs.create`) and owns it.
-func CreateAsyncJobStore(client *Client, request AsyncJobsCreateRequest) (*AsyncJobStore, error) {
+func CreateAsyncJobStore(client Client, request AsyncJobsCreateRequest) (*AsyncJobStore, error) {
 	response, err := callOp[AsyncJobsCreateResponse](client, "async_jobs.create", request)
 	if err != nil {
 		return nil, err
@@ -6790,12 +6790,12 @@ func CreateAsyncJobStore(client *Client, request AsyncJobsCreateRequest) (*Async
 }
 
 // CreateAsyncJobStoreAsync is the async form of CreateAsyncJobStore.
-func CreateAsyncJobStoreAsync(client *Client, request AsyncJobsCreateRequest) *Future[*AsyncJobStore] {
+func CreateAsyncJobStoreAsync(client Client, request AsyncJobsCreateRequest) *Future[*AsyncJobStore] {
 	return spawn(func() (*AsyncJobStore, error) { return CreateAsyncJobStore(client, request) })
 }
 
 // AttachAsyncJobStore wraps a handle the host already holds; Close releases it.
-func AttachAsyncJobStore(client *Client, handle string) *AsyncJobStore {
+func AttachAsyncJobStore(client Client, handle string) *AsyncJobStore {
 	return &AsyncJobStore{client: client, handle: newHandleCell(handle, true, "AsyncJobStore")}
 }
 
@@ -7139,12 +7139,12 @@ func (f *AsyncJobStore) ToolActionAsync(request AsyncJobsToolActionRequest) *Fut
 
 // PromptAssembler is the PromptAssembler class: uses the handle of None.
 type PromptAssembler struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewPromptAssembler makes the class over a client (it holds no handle).
-func NewPromptAssembler(client *Client) *PromptAssembler {
+func NewPromptAssembler(client Client) *PromptAssembler {
 	handle := ""
 	return &PromptAssembler{client: client, handle: newHandleCell(handle, false, "PromptAssembler")}
 }
@@ -7180,12 +7180,12 @@ func (f *PromptAssembler) AssembleAsync(request PromptAssembleRequest) *Future[s
 
 // SubagentSupport is the SubagentSupport class: uses the handle of None.
 type SubagentSupport struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewSubagentSupport makes the class over a client (it holds no handle).
-func NewSubagentSupport(client *Client) *SubagentSupport {
+func NewSubagentSupport(client Client) *SubagentSupport {
 	handle := ""
 	return &SubagentSupport{client: client, handle: newHandleCell(handle, false, "SubagentSupport")}
 }
@@ -7305,12 +7305,12 @@ func (f *SubagentSupport) VirtualizedReferenceAsync(request SubagentTaskVirtuali
 
 // WebTools is the WebTools class: uses the handle of None.
 type WebTools struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewWebTools makes the class over a client (it holds no handle).
-func NewWebTools(client *Client) *WebTools {
+func NewWebTools(client Client) *WebTools {
 	handle := ""
 	return &WebTools{client: client, handle: newHandleCell(handle, false, "WebTools")}
 }
@@ -7360,12 +7360,12 @@ func (f *WebTools) AgentToolsAsync(request WebToolsRequest) *Future[[]map[string
 
 // CodeEvaluator is the CodeEvaluator class: uses the handle of None.
 type CodeEvaluator struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewCodeEvaluator makes the class over a client (it holds no handle).
-func NewCodeEvaluator(client *Client) *CodeEvaluator {
+func NewCodeEvaluator(client Client) *CodeEvaluator {
 	handle := ""
 	return &CodeEvaluator{client: client, handle: newHandleCell(handle, false, "CodeEvaluator")}
 }
@@ -7416,12 +7416,12 @@ func (f *CodeEvaluator) AgentToolsAsync(request SandboxToolsRequest) *Future[[]m
 
 // TransactionalSideEffect is the TransactionalSideEffect class: uses the handle of persistence.
 type TransactionalSideEffect struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // BorrowTransactionalSideEffect borrows a handle another class owns; Close never releases it.
-func BorrowTransactionalSideEffect(client *Client, handle string) *TransactionalSideEffect {
+func BorrowTransactionalSideEffect(client Client, handle string) *TransactionalSideEffect {
 	return &TransactionalSideEffect{client: client, handle: newHandleCell(handle, false, "TransactionalSideEffect")}
 }
 
@@ -7466,12 +7466,12 @@ func (f *TransactionalSideEffect) ExecuteAsync(ctx context.Context, request Tran
 
 // MetricsInterceptor is the MetricsInterceptor class: metrics.
 type MetricsInterceptor struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateMetricsInterceptor creates the handle (`metrics.create`) and owns it.
-func CreateMetricsInterceptor(client *Client, request MetricsCreateRequest) (*MetricsInterceptor, error) {
+func CreateMetricsInterceptor(client Client, request MetricsCreateRequest) (*MetricsInterceptor, error) {
 	response, err := callOp[MetricsCreateResponse](client, "metrics.create", request)
 	if err != nil {
 		return nil, err
@@ -7481,12 +7481,12 @@ func CreateMetricsInterceptor(client *Client, request MetricsCreateRequest) (*Me
 }
 
 // CreateMetricsInterceptorAsync is the async form of CreateMetricsInterceptor.
-func CreateMetricsInterceptorAsync(client *Client, request MetricsCreateRequest) *Future[*MetricsInterceptor] {
+func CreateMetricsInterceptorAsync(client Client, request MetricsCreateRequest) *Future[*MetricsInterceptor] {
 	return spawn(func() (*MetricsInterceptor, error) { return CreateMetricsInterceptor(client, request) })
 }
 
 // AttachMetricsInterceptor wraps a handle the host already holds; Close releases it.
-func AttachMetricsInterceptor(client *Client, handle string) *MetricsInterceptor {
+func AttachMetricsInterceptor(client Client, handle string) *MetricsInterceptor {
 	return &MetricsInterceptor{client: client, handle: newHandleCell(handle, true, "MetricsInterceptor")}
 }
 
@@ -7650,13 +7650,13 @@ func (f *MetricsInterceptor) ObserverAsync(request MetricsObserverRequest) *Futu
 
 // OTelInterceptor is the OTelInterceptor class: otel_exporter.
 type OTelInterceptor struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *OtelExporterCreateResponse
 }
 
 // CreateOTelInterceptor creates the handle (`otel.exporter.create`) and owns it.
-func CreateOTelInterceptor(client *Client, request OtelExporterCreateRequest) (*OTelInterceptor, error) {
+func CreateOTelInterceptor(client Client, request OtelExporterCreateRequest) (*OTelInterceptor, error) {
 	response, err := callOp[OtelExporterCreateResponse](client, "otel.exporter.create", request)
 	if err != nil {
 		return nil, err
@@ -7666,12 +7666,12 @@ func CreateOTelInterceptor(client *Client, request OtelExporterCreateRequest) (*
 }
 
 // CreateOTelInterceptorAsync is the async form of CreateOTelInterceptor.
-func CreateOTelInterceptorAsync(client *Client, request OtelExporterCreateRequest) *Future[*OTelInterceptor] {
+func CreateOTelInterceptorAsync(client Client, request OtelExporterCreateRequest) *Future[*OTelInterceptor] {
 	return spawn(func() (*OTelInterceptor, error) { return CreateOTelInterceptor(client, request) })
 }
 
 // AttachOTelInterceptor wraps a handle the host already holds; Close releases it.
-func AttachOTelInterceptor(client *Client, handle string) *OTelInterceptor {
+func AttachOTelInterceptor(client Client, handle string) *OTelInterceptor {
 	return &OTelInterceptor{client: client, handle: newHandleCell(handle, true, "OTelInterceptor")}
 }
 
@@ -7840,13 +7840,13 @@ func (f *OTelInterceptor) HeadersAsync(request OtelExporterDescribeRequest) *Fut
 
 // McpClient is the McpClient class: mcp_transport.
 type McpClient struct {
-	client  *Client
+	client  Client
 	handle  *handleCell
 	created *McpTransportStartResponse
 }
 
 // CreateMcpClient creates the handle (`mcp.transport.start`) and owns it.
-func CreateMcpClient(client *Client, request McpTransportStartRequest) (*McpClient, error) {
+func CreateMcpClient(client Client, request McpTransportStartRequest) (*McpClient, error) {
 	response, err := callOp[McpTransportStartResponse](client, "mcp.transport.start", request)
 	if err != nil {
 		return nil, err
@@ -7856,12 +7856,12 @@ func CreateMcpClient(client *Client, request McpTransportStartRequest) (*McpClie
 }
 
 // CreateMcpClientAsync is the async form of CreateMcpClient.
-func CreateMcpClientAsync(client *Client, request McpTransportStartRequest) *Future[*McpClient] {
+func CreateMcpClientAsync(client Client, request McpTransportStartRequest) *Future[*McpClient] {
 	return spawn(func() (*McpClient, error) { return CreateMcpClient(client, request) })
 }
 
 // AttachMcpClient wraps a handle the host already holds; Close releases it.
-func AttachMcpClient(client *Client, handle string) *McpClient {
+func AttachMcpClient(client Client, handle string) *McpClient {
 	return &McpClient{client: client, handle: newHandleCell(handle, true, "McpClient")}
 }
 
@@ -8058,12 +8058,12 @@ func (f *McpClient) AgentToolsAsync(request McpTransportAgentToolsRequest) *Futu
 
 // McpToolSet is the McpToolSet class: uses the handle of mcp_transport.
 type McpToolSet struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateMcpToolSet creates the handle (`mcp.transport.start`) and owns it.
-func CreateMcpToolSet(client *Client, request McpTransportStartRequest) (*McpToolSet, error) {
+func CreateMcpToolSet(client Client, request McpTransportStartRequest) (*McpToolSet, error) {
 	response, err := callOp[McpTransportStartResponse](client, "mcp.transport.start", request)
 	if err != nil {
 		return nil, err
@@ -8073,12 +8073,12 @@ func CreateMcpToolSet(client *Client, request McpTransportStartRequest) (*McpToo
 }
 
 // CreateMcpToolSetAsync is the async form of CreateMcpToolSet.
-func CreateMcpToolSetAsync(client *Client, request McpTransportStartRequest) *Future[*McpToolSet] {
+func CreateMcpToolSetAsync(client Client, request McpTransportStartRequest) *Future[*McpToolSet] {
 	return spawn(func() (*McpToolSet, error) { return CreateMcpToolSet(client, request) })
 }
 
 // BorrowMcpToolSet borrows a handle another class owns; Close never releases it.
-func BorrowMcpToolSet(client *Client, handle string) *McpToolSet {
+func BorrowMcpToolSet(client Client, handle string) *McpToolSet {
 	return &McpToolSet{client: client, handle: newHandleCell(handle, false, "McpToolSet")}
 }
 
@@ -8118,12 +8118,12 @@ func (f *McpToolSet) ToolsAsync(request McpTransportAgentToolsRequest) *Future[[
 
 // ModelProviders is the ModelProviders class: uses the handle of None.
 type ModelProviders struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // NewModelProviders makes the class over a client (it holds no handle).
-func NewModelProviders(client *Client) *ModelProviders {
+func NewModelProviders(client Client) *ModelProviders {
 	handle := ""
 	return &ModelProviders{client: client, handle: newHandleCell(handle, false, "ModelProviders")}
 }
@@ -8234,12 +8234,12 @@ func (f *ModelProviders) ResolveAsync(request ModelConfigRequest) *Future[ModelC
 
 // RunnerRegisters is the RunnerRegisters class: runner_registers.
 type RunnerRegisters struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateRunnerRegisters creates the handle (`runner.registers.create`) and owns it.
-func CreateRunnerRegisters(client *Client, request RunnerRegistersCreateRequest) (*RunnerRegisters, error) {
+func CreateRunnerRegisters(client Client, request RunnerRegistersCreateRequest) (*RunnerRegisters, error) {
 	response, err := callOp[RunnerRegistersCreateResponse](client, "runner.registers.create", request)
 	if err != nil {
 		return nil, err
@@ -8249,12 +8249,12 @@ func CreateRunnerRegisters(client *Client, request RunnerRegistersCreateRequest)
 }
 
 // CreateRunnerRegistersAsync is the async form of CreateRunnerRegisters.
-func CreateRunnerRegistersAsync(client *Client, request RunnerRegistersCreateRequest) *Future[*RunnerRegisters] {
+func CreateRunnerRegistersAsync(client Client, request RunnerRegistersCreateRequest) *Future[*RunnerRegisters] {
 	return spawn(func() (*RunnerRegisters, error) { return CreateRunnerRegisters(client, request) })
 }
 
 // AttachRunnerRegisters wraps a handle the host already holds; Close releases it.
-func AttachRunnerRegisters(client *Client, handle string) *RunnerRegisters {
+func AttachRunnerRegisters(client Client, handle string) *RunnerRegisters {
 	return &RunnerRegisters{client: client, handle: newHandleCell(handle, true, "RunnerRegisters")}
 }
 
@@ -8386,12 +8386,12 @@ func (f *RunnerRegisters) CopyAsync(request RunnerRegistersCloneRequest) *Future
 
 // McpServer is the McpServer class: mcp_server.
 type McpServer struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateMcpServer creates the handle (`mcp.server.create`) and owns it.
-func CreateMcpServer(client *Client, request McpServerCreateRequest) (*McpServer, error) {
+func CreateMcpServer(client Client, request McpServerCreateRequest) (*McpServer, error) {
 	response, err := callOp[McpServerCreateResponse](client, "mcp.server.create", request)
 	if err != nil {
 		return nil, err
@@ -8401,12 +8401,12 @@ func CreateMcpServer(client *Client, request McpServerCreateRequest) (*McpServer
 }
 
 // CreateMcpServerAsync is the async form of CreateMcpServer.
-func CreateMcpServerAsync(client *Client, request McpServerCreateRequest) *Future[*McpServer] {
+func CreateMcpServerAsync(client Client, request McpServerCreateRequest) *Future[*McpServer] {
 	return spawn(func() (*McpServer, error) { return CreateMcpServer(client, request) })
 }
 
 // AttachMcpServer wraps a handle the host already holds; Close releases it.
-func AttachMcpServer(client *Client, handle string) *McpServer {
+func AttachMcpServer(client Client, handle string) *McpServer {
 	return &McpServer{client: client, handle: newHandleCell(handle, true, "McpServer")}
 }
 
@@ -8508,12 +8508,12 @@ func (f *McpServer) ServeStdioAsync(ctx context.Context, request McpServerServeS
 
 // WorkflowGraphBuilder is the WorkflowGraphBuilder class: workflow_graph.
 type WorkflowGraphBuilder struct {
-	client *Client
+	client Client
 	handle *handleCell
 }
 
 // CreateWorkflowGraphBuilder creates the handle (`workflow.graph.create`) and owns it.
-func CreateWorkflowGraphBuilder(client *Client, request WorkflowGraphCreateRequest) (*WorkflowGraphBuilder, error) {
+func CreateWorkflowGraphBuilder(client Client, request WorkflowGraphCreateRequest) (*WorkflowGraphBuilder, error) {
 	response, err := callOp[WorkflowGraphCreateResponse](client, "workflow.graph.create", request)
 	if err != nil {
 		return nil, err
@@ -8523,12 +8523,12 @@ func CreateWorkflowGraphBuilder(client *Client, request WorkflowGraphCreateReque
 }
 
 // CreateWorkflowGraphBuilderAsync is the async form of CreateWorkflowGraphBuilder.
-func CreateWorkflowGraphBuilderAsync(client *Client, request WorkflowGraphCreateRequest) *Future[*WorkflowGraphBuilder] {
+func CreateWorkflowGraphBuilderAsync(client Client, request WorkflowGraphCreateRequest) *Future[*WorkflowGraphBuilder] {
 	return spawn(func() (*WorkflowGraphBuilder, error) { return CreateWorkflowGraphBuilder(client, request) })
 }
 
 // AttachWorkflowGraphBuilder wraps a handle the host already holds; Close releases it.
-func AttachWorkflowGraphBuilder(client *Client, handle string) *WorkflowGraphBuilder {
+func AttachWorkflowGraphBuilder(client Client, handle string) *WorkflowGraphBuilder {
 	return &WorkflowGraphBuilder{client: client, handle: newHandleCell(handle, true, "WorkflowGraphBuilder")}
 }
 

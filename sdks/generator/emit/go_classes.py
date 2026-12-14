@@ -79,7 +79,7 @@ class ClassesMixin:
             fields = "".join(f"\t{self.go_field(i['name'])} {self.opt_ty(i['type'])}\n" for i in opt_items)
             out.append(f"// {n}Options are the values the constructor of {n} carries and a request that leaves them unset gets.\ntype {n}Options struct {{\n{fields}}}\n\n")
         creator = f["creator"]
-        fields = ["\tclient *Client\n", "\thandle *handleCell\n"]
+        fields = ["\tclient Client\n", "\thandle *handleCell\n"]
         if has_opts:
             fields.append(f"\toptions {n}Options\n")
         if f["properties"]:
@@ -104,14 +104,14 @@ class ClassesMixin:
             body = (f"\tresponse, err := callOp[{rs}](client, {json.dumps(creator['op'])}, request)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n"
                     + (f"\thandle, err := {hexpr}\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n" if optional else f"\thandle := response.{self.go_field(handle_field['name'])}\n")
                     + f"\treturn {make('true', created)}, nil\n")
-            out.append(f"// Create{n} creates the handle (`{creator['op']}`) and owns it.\nfunc Create{n}(client *Client, request {rq}{opts_param}) (*{n}, error) {{\n{body}}}\n\n"
-                       f"// Create{n}Async is the async form of Create{n}.\nfunc Create{n}Async(client *Client, request {rq}{opts_param}) *Future[*{n}] {{\n\treturn spawn(func() (*{n}, error) {{ return Create{n}(client, request{', options' if has_opts else ''}) }})\n}}\n\n")
+            out.append(f"// Create{n} creates the handle (`{creator['op']}`) and owns it.\nfunc Create{n}(client Client, request {rq}{opts_param}) (*{n}, error) {{\n{body}}}\n\n"
+                       f"// Create{n}Async is the async form of Create{n}.\nfunc Create{n}Async(client Client, request {rq}{opts_param}) *Future[*{n}] {{\n\treturn spawn(func() (*{n}, error) {{ return Create{n}(client, request{', options' if has_opts else ''}) }})\n}}\n\n")
         if f["handle_kind"]:
-            out.append(f"// Attach{n} wraps a handle the host already holds; Close releases it.\nfunc Attach{n}(client *Client, handle string{opts_param}) *{n} {{\n\treturn {make('true')}\n}}\n\n")
+            out.append(f"// Attach{n} wraps a handle the host already holds; Close releases it.\nfunc Attach{n}(client Client, handle string{opts_param}) *{n} {{\n\treturn {make('true')}\n}}\n\n")
         if f["uses_handle"]:
-            out.append(f"// Borrow{n} borrows a handle another class owns; Close never releases it.\nfunc Borrow{n}(client *Client, handle string{opts_param}) *{n} {{\n\treturn {make('false')}\n}}\n\n")
+            out.append(f"// Borrow{n} borrows a handle another class owns; Close never releases it.\nfunc Borrow{n}(client Client, handle string{opts_param}) *{n} {{\n\treturn {make('false')}\n}}\n\n")
         if not (creator or f["handle_kind"] or f["uses_handle"]):
-            out.append(f"// New{n} makes the class over a client (it holds no handle).\nfunc New{n}(client *Client{opts_param}) *{n} {{\n\thandle := \"\"\n\treturn {make('false')}\n}}\n\n")
+            out.append(f"// New{n} makes the class over a client (it holds no handle).\nfunc New{n}(client Client{opts_param}) *{n} {{\n\thandle := \"\"\n\treturn {make('false')}\n}}\n\n")
         out.append(f"// HandleID is the handle this class is bound to.\nfunc (f *{n}) HandleID() (string, error) {{\n\treturn f.handle.id()\n}}\n\n"
                    f"// Close releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's handle_closed error.\nfunc (f *{n}) Close() error {{\n\treturn f.handle.close()\n}}\n\n"
                    f"// CloseAsync is the async form of Close.\nfunc (f *{n}) CloseAsync() *Future[struct{{}}] {{\n\treturn spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, f.Close() }})\n}}\n\n")
@@ -314,17 +314,17 @@ class ClassesMixin:
         native_name = pascal_words(c["entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         handle_get = (f"\thandle, err := required(response.{hname}, \"the open call answered no handle\")\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n" if optional
                       else f"\thandle := response.{hname}\n")
-        return (doc(c["doc"]) + f"type {n} struct {{\n\tclient *Client\n\thandle *handleCell\n}}\n\n"
+        return (doc(c["doc"]) + f"type {n} struct {{\n\tclient Client\n\thandle *handleCell\n}}\n\n"
                 f"// HandleID is the handle of the opened object.\nfunc (e *{n}) HandleID() (string, error) {{\n\treturn e.handle.id()\n}}\n\n"
                 f"// Close releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\nfunc (e *{n}) Close() error {{\n\treturn e.handle.close()\n}}\n\n"
                 f"// CloseAsync is the async form of Close.\nfunc (e *{n}) CloseAsync() *Future[struct{{}}] {{\n\treturn spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, e.Close() }})\n}}\n\n"
                 + "".join(methods) +
                 f"// {c['open'] and pascal_words(c['open'])} opens the object. {c['doc']} The handlers' names are the request's `{h['names_field']}`.\n"
-                f"func (c *Client) {pascal_words(c['open'])}(request {c['request']}, handlers map[string]ToolHandler) (*{n}, error) {{\n{fixed}{names_assign}"
+                f"func (c Client) {pascal_words(c['open'])}(request {c['request']}, handlers map[string]ToolHandler) (*{n}, error) {{\n{fixed}{names_assign}"
                 f"\tsession := newSession(context.Background(), nil, toolTable(handlers), true, []string{{{json.dumps(c['close_notice'])}}})\n"
                 f"\tresponse, err := openOn[{creator_resp}](c, native.Loaded().{native_name}, request, session)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{handle_get}"
                 f"\treturn &{n}{{client: c, handle: newHandleCell(handle, true, {json.dumps(n)})}}, nil\n}}\n\n"
-                f"// {pascal_words(c['open'])}Async is the async form of {pascal_words(c['open'])}.\nfunc (c *Client) {pascal_words(c['open'])}Async(request {c['request']}, handlers map[string]ToolHandler) *Future[*{n}] {{\n\treturn spawn(func() (*{n}, error) {{ return c.{pascal_words(c['open'])}(request, handlers) }})\n}}\n\n")
+                f"// {pascal_words(c['open'])}Async is the async form of {pascal_words(c['open'])}.\nfunc (c Client) {pascal_words(c['open'])}Async(request {c['request']}, handlers map[string]ToolHandler) *Future[*{n}] {{\n\treturn spawn(func() (*{n}, error) {{ return c.{pascal_words(c['open'])}(request, handlers) }})\n}}\n\n")
 
     def connector_go(self) -> str:
         c = self.d["connector"]
@@ -341,12 +341,12 @@ class ClassesMixin:
                       else f"\thandle := response.{hname}\n")
         go = pascal_words(c["open"])
         return (f"// {go} opens a persistence store whose records the host stores. {c['doc']}\n"
-                f"func (c *Client) {go}(request {rq}, storage StorageHandler, storageClose *StorageCloseHandler) (*{c['returns_facade']}, error) {{\n"
+                f"func (c Client) {go}(request {rq}, storage StorageHandler, storageClose *StorageCloseHandler) (*{c['returns_facade']}, error) {{\n"
                 f"\tsession := newSession(context.Background(), map[string]route{{\"__ish_storage\": storage.route()}}, nil, true, []string{{{json.dumps(c['close_notice'])}}})\n"
                 f"\tsession.setOnClosed(closeAction(storageClose))\n"
                 f"\tresponse, err := openOn[{resp}](c, native.Loaded().{native_name}, request, session)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{handle_get}"
                 f"\treturn Attach{c['returns_facade']}(c, handle), nil\n}}\n\n"
-                f"// {go}Async is the async form of {go}.\nfunc (c *Client) {go}Async(request {rq}, storage StorageHandler, storageClose *StorageCloseHandler) *Future[*{c['returns_facade']}] {{\n"
+                f"// {go}Async is the async form of {go}.\nfunc (c Client) {go}Async(request {rq}, storage StorageHandler, storageClose *StorageCloseHandler) *Future[*{c['returns_facade']}] {{\n"
                 f"\treturn spawn(func() (*{c['returns_facade']}, error) {{ return c.{go}(request, storage, storageClose) }})\n}}\n\n")
 
     def agent_go(self) -> str:
@@ -387,7 +387,7 @@ type composeReply struct {
 }
 
 // composeAgent reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.
-func (c *Client) composeAgent(request AgentRunRequest, handlers AgentHandlers) (map[string]any, map[string]route, uint32, error) {
+func (c Client) composeAgent(request AgentRunRequest, handlers AgentHandlers) (map[string]any, map[string]route, uint32, error) {
 	primitives, table := hostPrimitives(handlers)
 	host, err := hostFacts(request, handlers, primitives)
 	if err != nil {
@@ -449,7 +449,7 @@ func agentMask(routes map[string]route, handlers AgentHandlers) uint32 {
 ''' + mask_rows + '''		0)
 }
 
-func (c *Client) runAgent(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (AgentRunResponse, error) {
+func (c Client) runAgent(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (AgentRunResponse, error) {
 	if err := c.requireOpen(); err != nil {
 		return AgentRunResponse{}, err
 	}
@@ -461,16 +461,16 @@ func (c *Client) runAgent(ctx context.Context, request AgentRunRequest, handlers
 }
 
 // AgentRun runs the agent (`agent.run`): the request, the handlers and the cancellation primitive.
-func (c *Client) AgentRun(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (AgentRunResponse, error) {
+func (c Client) AgentRun(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (AgentRunResponse, error) {
 	return c.runAgent(ctx, request, handlers, false)
 }
 
 // AgentRunAsync is the async form of AgentRun.
-func (c *Client) AgentRunAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[AgentRunResponse] {
+func (c Client) AgentRunAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[AgentRunResponse] {
 	return spawn(func() (AgentRunResponse, error) { return c.runAgent(ctx, request, handlers, true) })
 }
 
-func (c *Client) openStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
+func (c Client) openStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
 	if err := c.requireOpen(); err != nil {
 		return nil, err
 	}
@@ -481,7 +481,7 @@ func (c *Client) openStream(ctx context.Context, request AgentRunRequest, handle
 	return c.startStream(ctx, ''' + opened_stream + ''', request, handlers, allowAsync)
 }
 
-func (c *Client) startStream(ctx context.Context, id string, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
+func (c Client) startStream(ctx context.Context, id string, request AgentRunRequest, handlers AgentHandlers, allowAsync bool) (*AgentStream, error) {
 	composed, routes, mask, err := c.composeAgent(request, handlers)
 	if err != nil {
 		return nil, err
@@ -494,7 +494,7 @@ func (c *Client) startStream(ctx context.Context, id string, request AgentRunReq
 	return c.launchStream(ctx, id, payload, newSession(ctx, routes, nil, allowAsync, nil), mask)
 }
 
-func (c *Client) launchStream(ctx context.Context, id, payload string, session *session, mask uint32) (*AgentStream, error) {
+func (c Client) launchStream(ctx context.Context, id, payload string, session *session, mask uint32) (*AgentStream, error) {
 	token := newToken(ctx)
 	if err := spawnEntry("ish_ffi_agent_run_completion_v2", payload, session, token, mask); err != nil {
 		token.release()
@@ -508,19 +508,19 @@ func (c *Client) launchStream(ctx context.Context, id, payload string, session *
 func releaseToken(token *nativeToken) { token.release() }
 
 // AgentStream starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull.
-func (c *Client) AgentStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (*AgentStream, error) {
+func (c Client) AgentStream(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) (*AgentStream, error) {
 	return c.openStream(ctx, request, handlers, false)
 }
 
 // AgentStreamAsync is the async form of AgentStream.
-func (c *Client) AgentStreamAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[*AgentStream] {
+func (c Client) AgentStreamAsync(ctx context.Context, request AgentRunRequest, handlers AgentHandlers) *Future[*AgentStream] {
 	return spawn(func() (*AgentStream, error) { return c.openStream(ctx, request, handlers, true) })
 }
 
 // AgentStream is one Rust pull stream of an agent run: synchronous iteration (All), asynchronous iteration (NextAsync),
 // Result and Close.
 type AgentStream struct {
-	client  *Client
+	client  Client
 	stream  *handleCell
 	session *session
 	token   *nativeToken
@@ -550,11 +550,23 @@ func (s *AgentStream) NextAsync() *Future[map[string]any] {
 	return spawn(s.Next)
 }
 
-// All iterates the events of the stream until its end or its first error.
-func (s *AgentStream) All() iter.Seq2[map[string]any, error] {
+// Iter iterates the events of the stream until its end or its first error (pulling each with Next).
+func (s *AgentStream) Iter() iter.Seq2[map[string]any, error] {
 	return func(yield func(map[string]any, error) bool) {
 		for !s.ended.Load() {
 			event, err := s.Next()
+			if !deliver(yield, event, err) {
+				return
+			}
+		}
+	}
+}
+
+// AIter is Iter over the async form: each event is pulled with NextAsync.
+func (s *AgentStream) AIter() iter.Seq2[map[string]any, error] {
+	return func(yield func(map[string]any, error) bool) {
+		for !s.ended.Load() {
+			event, err := s.NextAsync().Wait()
 			if !deliver(yield, event, err) {
 				return
 			}
