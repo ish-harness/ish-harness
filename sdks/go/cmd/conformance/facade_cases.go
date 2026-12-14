@@ -14,7 +14,7 @@ import (
 )
 
 func runFacadeMethodSection(client *IshClient, kind string) (_ map[string]any, closeErr error) {
-	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
+	store, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -59,11 +59,11 @@ func runPersistenceDiagnosticsCase(store *gen.PersistenceStore) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	samples, err := store.CommitLatencySamples()
+	samples, err := store.CommitLatencySamples(gen.PersistenceLatencySamplesRequest{})
 	if err != nil {
 		return nil, err
 	}
-	wal, err := store.WalMode()
+	wal, err := store.WalMode(gen.PersistenceInfoRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -86,15 +86,15 @@ func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore
 		return nil, err
 	}
 	begin := gen.ApprovalResumeSessionBeginRequest{SnapshotId: ref("snap_session")}
-	session, err := gen.NewApprovalResumeSession(client.c, begin, store)
+	session, err := gen.CreateApprovalResumeSession(client.c, begin, store)
 	if err != nil {
 		return nil, err
 	}
-	first, err := session.State()
+	first, err := session.State(gen.ApprovalResumeSessionStateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	_, secondErr := gen.NewApprovalResumeSession(client.c, begin, store)
+	_, secondErr := gen.CreateApprovalResumeSession(client.c, begin, store)
 	history := []map[string]any{}
 	for _, item := range asSlice(first.Plan["history"]) {
 		history = append(history, asMap(item))
@@ -107,7 +107,7 @@ func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore
 		}
 		saved = append(saved, res.Revision)
 	}
-	now, err := session.State()
+	now, err := session.State(gen.ApprovalResumeSessionStateRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore
 	if err := session.Close(); err != nil {
 		return nil, err
 	}
-	_, closedErr := session.State()
+	_, closedErr := session.State(gen.ApprovalResumeSessionStateRequest{})
 	actionIDs := []any{}
 	for _, action := range asSlice(first.Plan["actions"]) {
 		actionIDs = append(actionIDs, asMap(action)["id"])
@@ -144,7 +144,7 @@ func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore
 }
 
 func approvalGraph(store *gen.PersistenceStore, workflowID, node string, output map[string]any, calls *int) (*gen.DurableWorkflow, error) {
-	wf, err := gen.NewDurableWorkflow(nil, workflowID, gen.PersistenceCreateRequest{}, store)
+	wf, err := gen.CreateDurableWorkflow(nil, workflowID, gen.PersistenceCreateRequest{}, store)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func approvalGraph(store *gen.PersistenceStore, workflowID, node string, output 
 
 func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any, error) {
 	ctx := context.Background()
-	wf, err := gen.NewDurableWorkflow(nil, "wf-methods", gen.PersistenceCreateRequest{}, store)
+	wf, err := gen.CreateDurableWorkflow(nil, "wf-methods", gen.PersistenceCreateRequest{}, store)
 	if err != nil {
 		return nil, err
 	}

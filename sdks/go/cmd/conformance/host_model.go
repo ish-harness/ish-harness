@@ -9,34 +9,39 @@ import (
 
 // mapModel is a host model whose handler takes Rust's model request and answers with its response as JSON maps; no
 // handler is no host model (the run uses its Rust-side model).
-func mapModel(fn func(context.Context, map[string]any) (map[string]any, error)) *ish.HostModelProvider {
+func mapModel(fn func(context.Context, map[string]any) (map[string]any, error)) *ish.ModelHandler {
 	if fn == nil {
 		return nil
 	}
-	return ish.NewHostModelProvider(ish.HostModelFunc(func(ctx context.Context, request ish.HostModelRequest) (ish.ModelResponse, error) {
+	handler := ish.BlockingModelHandler(func(ctx context.Context, request ish.HostModelRequest, _ *ish.ModelChunks) (ish.ModelResponse, error) {
 		out, err := fn(ctx, modelMap(request))
 		if err != nil {
 			return ish.ModelResponse{}, err
 		}
 		return asResponse(out)
-	}), nil)
+	})
+	return &handler
 }
 
 // mapModelAsync is mapModel with an asynchronous handler.
-func mapModelAsync(fn func(context.Context, map[string]any) *ish.Future[map[string]any]) *ish.HostModelProvider {
+func mapModelAsync(fn func(context.Context, map[string]any) *ish.Future[map[string]any]) *ish.ModelHandler {
 	if fn == nil {
 		return nil
 	}
-	return ish.NewHostModelProvider(ish.AsyncHostModelFunc(func(ctx context.Context, request ish.HostModelRequest) *ish.Future[any] {
+	handler := ish.AsynchronousModelHandler(func(ctx context.Context, request ish.HostModelRequest, _ *ish.ModelChunks) *ish.Future[ish.ModelResponse] {
 		pending := fn(ctx, modelMap(request))
-		return ish.Go(func() (any, error) {
+		done := ish.NewFuture[ish.ModelResponse]()
+		go func() {
 			out, err := pending.Wait()
 			if err != nil {
-				return nil, err
+				done.Complete(ish.ModelResponse{}, err)
+				return
 			}
-			return asResponse(out)
-		})
-	}), nil)
+			done.Complete(asResponse(out))
+		}()
+		return done
+	})
+	return &handler
 }
 
 func modelMap(v any) map[string]any {

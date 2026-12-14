@@ -97,13 +97,13 @@ func runFacadeSurfaceSection(client *IshClient, kind string) (map[string]any, er
 	return nil, fmt.Errorf("not a facade surface case kind: %s", kind)
 }
 
-func fsGuardrailCycle(c *gen.Client) (_ map[string]any, closeErr error) {
-	guard, err := gen.NewGuardrailChecker(c, fsReq[gen.GuardrailCreateRequest](`{"denied_commands":["rm -rf"],"blocked_keywords":["forbidden"]}`))
+func fsGuardrailCycle(c gen.Client) (_ map[string]any, closeErr error) {
+	guard, err := gen.CreateGuardrailChecker(c, fsReq[gen.GuardrailCreateRequest](`{"denied_commands":["rm -rf"],"blocked_keywords":["forbidden"]}`))
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, guard)
-	detector, err := gen.NewCycleDetector(c, fsReq[gen.CycleDetectorCreateRequest](`{"max_repeated_calls":2,"window_size":4}`))
+	detector, err := gen.CreateCycleDetector(c, fsReq[gen.CycleDetectorCreateRequest](`{"max_repeated_calls":2,"window_size":4}`))
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func fsGuardrailCycle(c *gen.Client) (_ map[string]any, closeErr error) {
 			return nil, err
 		}
 	}
-	history, err := detector.History()
+	history, err := detector.History(gen.CycleDetectorHistoryRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func fsGuardrailCycle(c *gen.Client) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	both, err := guard.CheckAll(gen.GuardrailCheckAllRequest{Handles: []string{guard.Handle}, Stage: ref(fsReq[gen.GuardrailCheckAllRequestStage](`"tool_input"`)), Payload: ref("a forbidden word")})
+	both, err := guard.CheckAll(gen.GuardrailCheckAllRequest{Handles: []string{hid(guard)}, Stage: ref(fsReq[gen.GuardrailCheckAllRequestStage](`"tool_input"`)), Payload: ref("a forbidden word")})
 	if err != nil {
 		return nil, err
 	}
@@ -153,13 +153,13 @@ func fsGuardrailCycle(c *gen.Client) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
-	objects, err := gen.NewObjectTable(c, gen.DataObjectCreateRequest{})
+func fsTables(c gen.Client, tmp string) (_ map[string]any, closeErr error) {
+	objects, err := gen.CreateObjectTable(c, gen.DataObjectCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, objects)
-	blobs, err := gen.NewBlobTable(c, gen.DataBlobCreateRequest{Directory: ref(filepath.Join(tmp, "blobs"))})
+	blobs, err := gen.CreateBlobTable(c, gen.DataBlobCreateRequest{Directory: ref(filepath.Join(tmp, "blobs"))})
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	objectLen, err := objects.Len()
+	objectLen, err := objects.Len(gen.DataObjectLenRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	lenAfter, err := objects.Len()
+	lenAfter, err := objects.Len(gen.DataObjectLenRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -198,11 +198,11 @@ func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	blobLen, err := blobs.Len()
+	blobLen, err := blobs.Len(gen.DataBlobLenRequest{})
 	if err != nil {
 		return nil, err
 	}
-	blobEmpty, err := blobs.IsEmpty()
+	blobEmpty, err := blobs.IsEmpty(gen.DataBlobLenRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -219,10 +219,10 @@ func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 		_, statErr := os.Stat(*path)
 		pathExists = statErr == nil
 	}
-	if err := blobs.Clear(); err != nil {
+	if err := blobs.Clear(gen.DataBlobClearRequest{}); err != nil {
 		return nil, err
 	}
-	emptyAfter, err := blobs.IsEmpty()
+	emptyAfter, err := blobs.IsEmpty(gen.DataBlobLenRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -241,8 +241,8 @@ func fsTables(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsScratchpad(c *gen.Client) (_ map[string]any, closeErr error) {
-	pad, err := gen.NewScratchpad(c, fsReq[gen.ScratchpadCreateRequest](`{"node_id":"node-a"}`))
+func fsScratchpad(c gen.Client) (_ map[string]any, closeErr error) {
+	pad, err := gen.CreateScratchpad(c, fsReq[gen.ScratchpadCreateRequest](`{"node_id":"node-a"}`))
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,7 @@ func fsScratchpad(c *gen.Client) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	exported, err := pad.Export()
+	exported, err := pad.Export(gen.ScratchpadExportRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -274,8 +274,8 @@ func fsScratchpad(c *gen.Client) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsSecurity(c *gen.Client) (_ map[string]any, closeErr error) {
-	masker, err := gen.NewSecretMasker(c, fsReq[gen.SecurityMaskerCreateRequest](`{"known_secrets":["sk-live-12345"],"session_id":"s1","tenant_id":"t1","default_ttl_secs":60.0}`))
+func fsSecurity(c gen.Client) (_ map[string]any, closeErr error) {
+	masker, err := gen.CreateSecretMasker(c, fsReq[gen.SecurityMaskerCreateRequest](`{"known_secrets":["sk-live-12345"],"session_id":"s1","tenant_id":"t1","default_ttl_secs":60.0}`))
 	if err != nil {
 		return nil, err
 	}
@@ -289,11 +289,11 @@ func fsSecurity(c *gen.Client) (_ map[string]any, closeErr error) {
 	if _, err := masker.ResolveSecretReference(fsReq[gen.SecurityMaskerResolveRequest](`{"token":"[SECRET:forged]","principal":"p","target_tool":"t","argument_path":"$.k"}`)); err != nil {
 		resolveCode = fsCode(err)
 	}
-	session, err := masker.SessionId()
+	session, err := masker.SessionId(gen.SecurityMaskerInfoRequest{})
 	if err != nil {
 		return nil, err
 	}
-	tenant, err := masker.TenantId()
+	tenant, err := masker.TenantId(gen.SecurityMaskerInfoRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -329,8 +329,8 @@ func containsText(s, sub string) bool {
 	return false
 }
 
-func fsEventBus(c *gen.Client) (_ map[string]any, closeErr error) {
-	bus, err := gen.NewEventBus(c, fsReq[gen.EventsCreateRequest](`{"grammar":"mqtt","diagnostic_capacity":2}`))
+func fsEventBus(c gen.Client) (_ map[string]any, closeErr error) {
+	bus, err := gen.CreateEventBus(c, fsReq[gen.EventsCreateRequest](`{"grammar":"mqtt","diagnostic_capacity":2}`))
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +357,7 @@ func fsEventBus(c *gen.Client) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	history, err := bus.History()
+	history, err := bus.History(gen.EventsHistoryRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -380,29 +380,29 @@ func fsEventBus(c *gen.Client) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsDurableMailbox(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
+func fsDurableMailbox(c gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	path, _ := json.Marshal(filepath.Join(tmp, "mailbox.sqlite"))
-	mailbox, err := gen.NewDurableMailbox(c, fsReq[gen.EventsDurableMailboxOpenRequest](`{"path":`+string(path)+`,"max_queue_messages":5}`))
+	mailbox, err := gen.CreateDurableMailbox(c, fsReq[gen.EventsDurableMailboxOpenRequest](`{"path":`+string(path)+`,"max_queue_messages":5}`))
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, mailbox)
-	empty, err := mailbox.IsEmpty()
+	empty, err := mailbox.IsEmpty(gen.EventsDurableMailboxStatsRequest{})
 	if err != nil {
 		return nil, err
 	}
 	if _, err := mailbox.Send(fsReq[gen.EventsDurableMailboxSendRequest](`{"topic":"jobs","payload":{"n":1}}`)); err != nil {
 		return nil, err
 	}
-	stats, err := mailbox.Stats()
+	stats, err := mailbox.Stats(gen.EventsDurableMailboxStatsRequest{})
 	if err != nil {
 		return nil, err
 	}
-	length, err := mailbox.Len()
+	length, err := mailbox.Len(gen.EventsDurableMailboxStatsRequest{})
 	if err != nil {
 		return nil, err
 	}
-	quota, err := mailbox.Quota()
+	quota, err := mailbox.Quota(gen.EventsDurableMailboxStatsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -415,9 +415,9 @@ func fsDurableMailbox(c *gen.Client, tmp string) (_ map[string]any, closeErr err
 	}, nil
 }
 
-func fsAGUI(c *gen.Client) (_ map[string]any, closeErr error) {
+func fsAGUI(c gen.Client) (_ map[string]any, closeErr error) {
 	event := gen.NewAGUIEvent(c, fsReq[gen.AguiEventValidateRequestEventType](`"token"`), map[string]any{"delta": "hi"}, ref(1.5))
-	stream, err := gen.NewAGUIStream(c)
+	stream, err := gen.CreateAGUIStream(c)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +429,7 @@ func fsAGUI(c *gen.Client) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := stream.CloseStream(); err != nil {
+	if _, err := stream.CloseStream(gen.AguiStreamCloseRequest{}); err != nil {
 		return nil, err
 	}
 	after, err := stream.Receive(fsReq[gen.AguiStreamReceiveRequest](`{"timeout_ms":50}`))
@@ -453,13 +453,13 @@ func fsAGUI(c *gen.Client) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsSearchPlan(c *gen.Client) (_ map[string]any, closeErr error) {
-	index, err := gen.NewBM25Index(c, fsReq[gen.Bm25CreateRequest](`{"k1":1.2,"b":0.75}`))
+func fsSearchPlan(c gen.Client) (_ map[string]any, closeErr error) {
+	index, err := gen.CreateBM25Index(c, fsReq[gen.Bm25CreateRequest](`{"k1":1.2,"b":0.75}`))
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, index)
-	plan, err := gen.NewPlan(c)
+	plan, err := gen.CreatePlan(c)
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +477,7 @@ func fsSearchPlan(c *gen.Client) (_ map[string]any, closeErr error) {
 	if _, err := plan.UpdateSteps(fsReq[gen.PlanUpdateRequest](`{"steps":[{"id":"1","title":"Inspect","status":"completed"}]}`)); err != nil {
 		return nil, err
 	}
-	numDocs, err := index.NumDocs()
+	numDocs, err := index.NumDocs(gen.Bm25NumDocsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -485,11 +485,11 @@ func fsSearchPlan(c *gen.Client) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	markdown, err := plan.ToMarkdown()
+	markdown, err := plan.ToMarkdown(gen.PlanMarkdownRequest{})
 	if err != nil {
 		return nil, err
 	}
-	tools, err := plan.AgentTools()
+	tools, err := plan.AgentTools(gen.PlanAgentToolsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +507,7 @@ func fsSearchPlan(c *gen.Client) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsPromptContextSubagent(c *gen.Client) (map[string]any, error) {
+func fsPromptContextSubagent(c gen.Client) (map[string]any, error) {
 	messages := []map[string]any{}
 	for i := 0; i < 6; i++ {
 		messages = append(messages, map[string]any{"role": "user", "content": fmt.Sprintf("m%d", i)})
@@ -551,9 +551,9 @@ func fsPromptContextSubagent(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsAsyncJobs(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
+func fsAsyncJobs(c gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	path := filepath.Join(tmp, "jobs.sqlite")
-	store, err := gen.NewAsyncJobStore(c, gen.AsyncJobsCreateRequest{DbPath: ref(path)})
+	store, err := gen.CreateAsyncJobStore(c, gen.AsyncJobsCreateRequest{DbPath: ref(path)})
 	if err != nil {
 		return nil, err
 	}
@@ -576,7 +576,7 @@ func fsAsyncJobs(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	store, err = gen.NewAsyncJobStore(c, gen.AsyncJobsCreateRequest{DbPath: ref(path)}) // reopening interrupts the running job
+	store, err = gen.CreateAsyncJobStore(c, gen.AsyncJobsCreateRequest{DbPath: ref(path)}) // reopening interrupts the running job
 	if err != nil {
 		return nil, err
 	}
@@ -602,8 +602,8 @@ func fsAsyncJobs(c *gen.Client, tmp string) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsWebCodeTools(c *gen.Client) (map[string]any, error) {
-	webTools, err := gen.NewWebTools(c).AgentTools()
+func fsWebCodeTools(c gen.Client) (map[string]any, error) {
+	webTools, err := gen.NewWebTools(c).AgentTools(gen.WebToolsRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -623,8 +623,8 @@ func fsWebCodeTools(c *gen.Client) (map[string]any, error) {
 	}, nil
 }
 
-func fsSideEffect(c *gen.Client) (_ map[string]any, closeErr error) {
-	store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+func fsSideEffect(c gen.Client) (_ map[string]any, closeErr error) {
+	store, err := gen.CreatePersistenceStore(c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -685,9 +685,9 @@ func fsSideEffect(c *gen.Client) (_ map[string]any, closeErr error) {
 	}, nil
 }
 
-func fsGraphBuilder(c *gen.Client) (map[string]any, error) {
+func fsGraphBuilder(c gen.Client) (map[string]any, error) {
 	step, page, approval := gen.GraphNodeKindStep, "page", true
-	graph := gen.NewWorkflowGraphBuilder().Entry("fetch").MaxSteps(5).
+	graph := gen.CreateWorkflowGraphBuilder().Entry("fetch").MaxSteps(5).
 		AddNode(gen.GraphNode{Id: ref("fetch"), Kind: &step, Handler: ref("fetch"), OutputKey: &page}).
 		AddNode(gen.GraphNode{Id: ref("summarize"), Kind: &step, Handler: ref("summarize"), RequiresApproval: &approval}).
 		AddEdge("fetch", "summarize").AddEdge("summarize", "END").Build()

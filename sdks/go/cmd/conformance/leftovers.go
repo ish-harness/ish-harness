@@ -86,7 +86,7 @@ func rustMessage(err error) any {
 
 // agentWorkflows: an agent with tool lookup and workflow publish; the model calls the workflow, and a metrics observer
 // of after_tool events counts the call by entity type.
-func agentWorkflows(c *ish.Client) any {
+func agentWorkflows(c ish.Client) any {
 	metrics, err := ish.NewMetricsInterceptor(c)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
@@ -133,7 +133,7 @@ func agentWorkflows(c *ish.Client) any {
 }
 
 // agentResumeClaim: the agent's resume claim and reconciliation on its persistence store.
-func agentResumeClaim(c *ish.Client) any {
+func agentResumeClaim(c ish.Client) any {
 	mode := ish.PersistenceCreateRequestModeMemory
 	store, err := ish.NewPersistenceStore(c, ish.PersistenceCreateRequest{Mode: &mode})
 	if err != nil {
@@ -177,7 +177,7 @@ func agentResumeClaim(c *ish.Client) any {
 }
 
 // agentStreamPolicy: a streamed run (Client.StreamWithPolicy) whose host policy sanitizes a literal tool argument.
-func agentStreamPolicy(c *ish.Client) any {
+func agentStreamPolicy(c ish.Client) any {
 	s := newScript(toolCall("echo", map[string]any{"value": "password=hunter2"}), map[string]any{"content": "done"})
 	var mu sync.Mutex
 	actions := map[string]bool{}
@@ -243,7 +243,7 @@ func frameEvent(frame string) any {
 }
 
 // agentSSE: the SSE frames of an agent stream; Go has one form (Agent.StreamSSE), used twice.
-func agentSSE(c *ish.Client) any {
+func agentSSE(c ish.Client) any {
 	var failed error
 	frames := func() []any {
 		s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
@@ -280,7 +280,7 @@ func agentSSE(c *ish.Client) any {
 
 // agentSSEForms: every stream form of the Go agent and its SSE form (Stream/StreamSSE push, StreamEvents/StreamSSEEvents
 // pull); the frames' events against the stream's.
-func agentSSEForms(c *ish.Client) any {
+func agentSSEForms(c ish.Client) any {
 	request := func() (ish.AgentRequest, *script) {
 		s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 		prompt := "go"
@@ -325,7 +325,7 @@ func agentSSEForms(c *ish.Client) any {
 
 // agentHistory: a run given an earlier exchange as its per-run History; what the model first sees, without the system
 // prompt.
-func agentHistory(c *ish.Client) any {
+func agentHistory(c ish.Client) any {
 	s := newScript(map[string]any{"content": "continued"})
 	prompt, question, answer := "and now?", "earlier question", "earlier answer"
 	ag3 := ish.NewAgent(c, ish.AgentRequest{})
@@ -354,7 +354,7 @@ var callForms = []string{"run", "run_async", "stream", "stream_async", "stream_s
 
 // callForm is the outcome of one form of an agent call: a run's content, a stream's event types, an SSE stream's frame
 // events.
-func callForm(c *ish.Client, form string) (any, error) {
+func callForm(c ish.Client, form string) (any, error) {
 	s := newScript(toolCall("echo", map[string]any{"value": "x"}), map[string]any{"content": "done"})
 	prompt := "go"
 	r := ish.AgentRequest{UserPrompt: &prompt,
@@ -410,7 +410,7 @@ func callForm(c *ish.Client, form string) (any, error) {
 
 // agentCallForms: every agent call in its blocking and its asynchronous form, and an asynchronous host tool, which a
 // blocking run rejects with Rust's code and an asynchronous run awaits.
-func agentCallForms(c *ish.Client) any {
+func agentCallForms(c ish.Client) any {
 	outcomes := []any{}
 	for _, form := range callForms {
 		outcome, err := callForm(c, form)
@@ -462,7 +462,7 @@ func agentCallForms(c *ish.Client) any {
 
 // agentRegistrationForms: tools echo and lookup, workflow publish and portable subagent helper registered four ways
 // (on the Agent and on the AgentRequest, one at a time and as lists); the sorted tool names the model first sees.
-func agentRegistrationForms(c *ish.Client) any {
+func agentRegistrationForms(c ish.Client) any {
 	names := func(object, form string) []any {
 		s := newScript(map[string]any{"content": "done"})
 		prompt, instructions := "go", "Help."
@@ -528,7 +528,7 @@ func jsonEqual(a, b any) bool {
 
 // leftoverResults runs the probe of a leftover-surface case kind (nil for every other kind).
 func leftoverResults(client *IshClient, kind string) map[string]any {
-	probes := map[string]func(*ish.Client) any{
+	probes := map[string]func(ish.Client) any{
 		"agent_workflows": agentWorkflows, "agent_resume_claim": agentResumeClaim,
 		"agent_stream_policy": agentStreamPolicy, "agent_sse": agentSSE, "agent_sse_forms": agentSSEForms,
 		"agent_history": agentHistory, "agent_call_forms": agentCallForms, "agent_registration_forms": agentRegistrationForms,

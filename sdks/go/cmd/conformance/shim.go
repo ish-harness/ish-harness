@@ -19,7 +19,7 @@ func errUnsupported(what string) error {
 }
 
 // IshClient adapts the generated client to the map-based calls the runner makes.
-type IshClient struct{ c *ish.Client }
+type IshClient struct{ c ish.Client }
 
 func newClient() (*IshClient, error) {
 	c, err := ish.OpenClient(ish.ClientOptions{})
@@ -89,7 +89,7 @@ func (d *decisionsClient) Decide(req map[string]any) (map[string]any, error) {
 }
 
 // AgentTool, AgentSubagent and AgentRunRequest keep the shape the upstream runner was written against;
-// toSDK maps them onto the SDK's ish.AgentRequest. All agent-run behaviour lives in the SDK (ish/agent_gen.go).
+// toSDK maps them onto the SDK's typed request and handlers. All agent-run behaviour lives in the SDK.
 type AgentTool struct {
 	Name                 string
 	Execute              func(ctx context.Context, args map[string]any) (any, error)
@@ -109,68 +109,131 @@ type AgentRunRequest struct {
 	Tools                []AgentTool
 	Subagents            []AgentSubagent
 	PolicyDecision       func(map[string]any) (any, error)
-	Lifecycle            ish.LifecycleFunc
+	Lifecycle            func(context.Context, map[string]any) (any, bool, error)
 	ModelCallback        func(context.Context, map[string]any) (map[string]any, error)
 	Model                *ish.ModelConfig
 	ReasoningEffort      *string
 	AdditionalProperties map[string]any
 }
 
-func (r AgentRunRequest) toSDK() ish.AgentRequest {
-	out := ish.AgentRequest{Lifecycle: r.Lifecycle, ModelProvider: mapModel(r.ModelCallback),
-		Model: r.Model, ReasoningEffort: r.ReasoningEffort, Extra: r.AdditionalProperties}
-	if r.PolicyDecision != nil { // a nil func in the handler interface would be a policy engine that cannot answer
-		out.PolicyEngine = ish.PolicyDecisionFunc(r.PolicyDecision)
+// viaJSON converts a value into another typed value through its JSON form.
+func viaJSON[T any](value any) (T, error) {
+	var out T
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return out, err
 	}
-	if r.AgentName != "" {
-		out.AgentName = &r.AgentName
-	}
+	return out, json.Unmarshal(raw, &out)
+}
+
+func hostToolHandler(execute func(ctx context.Context, args map[string]any) (any, error)) ish.ToolHandler {
+	return ish.BlockingToolHandler(func(ctx context.Context, _ string, arguments any) (any, error) {
+		return execute(ctx, asMap(arguments))
+	})
+}
+
+func (r AgentRunRequest) toSDK() (ish.AgentRunRequest, ish.AgentHandlers, error) {
+	var handlers ish.AgentHandlers
+	members := cloneMap(r.AdditionalProperties)
+	var operationTools []any
 	for _, t := range r.Tools {
-		tool := ish.Tool{Name: t.Name, Extra: t.AdditionalProperties}
-		if t.Execute != nil { // a Rust operation tool has no host executor
-			tool.Execute = ish.ToolFunc(t.Execute)
+		descriptor := map[string]any{"name": t.Name}
+		for k, v := range t.AdditionalProperties {
+			descriptor[k] = v
 		}
-		out.Tools = append(out.Tools, tool)
+		if t.Execute == nil { // a Rust operation tool has no host executor
+			operationTools = append(operationTools, descriptor)
+			continue
+		}
+		typed, err := viaJSON[ish.ToolDescriptor](descriptor)
+		if err != nil {
+			return ish.AgentRunRequest{}, handlers, err
+		}
+		handlers.Tools = append(handlers.Tools, ish.HostTool{Descriptor: typed, Handler: hostToolHandler(t.Execute)})
+	}
+	if len(operationTools) > 0 {
+		members["tools"] = append(asSlice(members["tools"]), operationTools...)
 	}
 	for _, s := range r.Subagents {
-		// the upstream executor sees the invocation Rust passed: the subagent, its prompt and context, the delegation
-		name, execute := s.Name, s.HostExecute
-		host, err := ish.NewHostSubagent(name, s.Description, ish.HostSubagentFunc(func(ctx context.Context, task string, taskContext *string) (any, error) {
-			args := map[string]any{"subagent_name": name, "prompt": task, "context": nil}
-			if taskContext != nil {
-				args["context"] = *taskContext
-			}
-			if d := ish.DelegationFromContext(ctx); d != nil {
-				args["delegation"] = d
-			}
-			return execute(ctx, args)
-		}), map[string]any{})
-		if err != nil {
-			panic(err)
-		}
-		host.ReturnDirect, host.RequiresApproval = s.ReturnDirect, s.RequiresApproval
-		out.AddSubagent(host)
+		descriptor := ish.HostSubagentDescriptor{Name: ref(s.Name), Description: ref(s.Description), ReturnDirect: s.ReturnDirect, RequiresApproval: s.RequiresApproval}
+		handlers.HostSubagents = append(handlers.HostSubagents, ish.HostSubagent{Descriptor: descriptor, Handler: hostToolHandler(s.HostExecute)})
 	}
-	return out
+	request, err := viaJSON[ish.AgentRunRequest](members)
+	if err != nil {
+		return request, handlers, err
+	}
+	if r.AgentName != "" {
+		request.AgentName = &r.AgentName
+	}
+	if r.Model != nil {
+		request.Model = r.Model
+	}
+	if r.ReasoningEffort != nil {
+		request.ReasoningEffort = r.ReasoningEffort
+	}
+	if r.PolicyDecision != nil {
+		policy := ish.BlockingPolicyDecisionHandler(func(_ context.Context, request any) (any, error) { return r.PolicyDecision(asMap(request)) })
+		handlers.PolicyDecision = &policy
+	}
+	if r.Lifecycle != nil {
+		lifecycle := lifecycleHandler(r.Lifecycle)
+		handlers.Lifecycle = &lifecycle
+	}
+	handlers.Model = mapModel(r.ModelCallback)
+	return request, handlers, nil
+}
+
+// lifecycleHandler is a host lifecycle hook given Rust's request as a JSON map; the context it answers with replaces the run's (none: nil).
+func lifecycleHandler(f func(context.Context, map[string]any) (any, bool, error)) ish.LifecycleHandler {
+	return ish.BlockingLifecycleHandler(func(ctx context.Context, request ish.LifecycleRequest) (any, error) {
+		answer, replace, err := f(ctx, modelMap(request))
+		if !replace {
+			return nil, err
+		}
+		return answer, err
+	})
 }
 
 func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]any, error) {
-	return decodeRunResponse(c.c.Run(ctx, req.toSDK()))
+	request, handlers, err := req.toSDK()
+	if err != nil {
+		return nil, err
+	}
+	response, err := c.c.AgentRun(ctx, request, handlers)
+	return decodeRunResponse(&response, err)
 }
 
 func (c *IshClient) Stream(ctx context.Context, req AgentRunRequest, onEvent func(map[string]any)) (map[string]any, error) {
-	return decodeRunResponse(c.c.StreamTo(ctx, req.toSDK(), ish.EventFunc(func(event ish.StreamEvent) error {
-		raw, err := json.Marshal(event)
+	request, handlers, err := req.toSDK()
+	if err != nil {
+		return nil, err
+	}
+	return streamAgent(ctx, c.c, request, handlers, onEvent)
+}
+
+// streamAgent pulls every event of a streamed run (onEvent sees each as it arrives) and returns the run's response.
+func streamAgent(ctx context.Context, c ish.Client, request ish.AgentRunRequest, handlers ish.AgentHandlers, onEvent func(map[string]any)) (map[string]any, error) {
+	stream, err := c.AgentStream(ctx, request, handlers)
+	if err != nil {
+		return nil, err
+	}
+	var failure error
+	for event, err := range stream.Iter() {
 		if err != nil {
-			return err
+			failure = err
+			break
 		}
-		var asMap map[string]any
-		if err := json.Unmarshal(raw, &asMap); err != nil {
-			return err
-		}
-		onEvent(asMap)
-		return nil
-	})))
+		onEvent(event)
+	}
+	result, resultErr := stream.Result()
+	_ = stream.Close()
+	if failure != nil {
+		return nil, failure
+	}
+	if resultErr != nil || result == nil {
+		return nil, resultErr
+	}
+	return decodeRunResponse(result, nil)
 }
 
 func decodeRunResponse(resp *ish.AgentRunResponse, err error) (map[string]any, error) {
@@ -247,4 +310,10 @@ func telemetryLatency(s *ish.PersistenceStore) (map[string]any, error) {
 		return nil, err
 	}
 	return res.Extra, nil
+}
+
+// hid is the handle a facade is bound to (the probes only read a handle of an open class).
+func hid(facade interface{ HandleID() (string, error) }) string {
+	id, _ := facade.HandleID()
+	return id
 }

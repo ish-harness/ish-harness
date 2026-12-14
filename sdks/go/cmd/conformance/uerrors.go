@@ -69,7 +69,7 @@ func probeRequest(tool string, execute ish.ToolFunc, calls *atomic.Int64) ish.Ag
 }
 
 // hostToolApproval: a host tool returns the SDK's ApprovalRequired error with details {reason: "needs sign-off"}.
-func hostToolApproval(c *ish.Client) any {
+func hostToolApproval(c ish.Client) any {
 	var thrown error
 	var calls atomic.Int64
 	_, err := c.Run(context.Background(), probeRequest("ship", func(context.Context, map[string]any) (any, error) {
@@ -87,7 +87,7 @@ func hostToolApproval(c *ish.Client) any {
 
 // streamPull: a streamed run with one tool call starts at the first pull; an early stop closes the stream and the run
 // ends without an error.
-func streamPull(c *ish.Client) any {
+func streamPull(c ish.Client) any {
 	var calls atomic.Int64
 	stream := c.Stream(context.Background(), probeRequest("lookup", func(context.Context, map[string]any) (any, error) {
 		return "found", nil
@@ -120,7 +120,7 @@ func streamPull(c *ish.Client) any {
 }
 
 // cancelCode: a host tool blocks until its own cancellation fires; the caller cancels mid-run.
-func cancelCode(c *ish.Client) any {
+func cancelCode(c ish.Client) any {
 	var calls atomic.Int64
 	var sawCancel atomic.Bool
 	started := make(chan struct{})
@@ -162,7 +162,7 @@ func cancelCode(c *ish.Client) any {
 }
 
 // workflowPendingRaise: a sequence step needing approval, by default and with raise_on_pending_approval.
-func workflowPendingRaise(c *ish.Client) any {
+func workflowPendingRaise(c ish.Client) any {
 	mode := ish.PersistenceCreateRequestModeMemory
 	created, err := c.PersistenceCreate(ish.PersistenceCreateRequest{Mode: &mode})
 	if err != nil {
@@ -197,7 +197,7 @@ func workflowPendingRaise(c *ish.Client) any {
 	}
 }
 
-func eventBus(c *ish.Client) (string, string, error) {
+func eventBus(c ish.Client) (string, string, error) {
 	bus, err := c.EventsCreate(ish.EventsCreateRequest{})
 	if err != nil {
 		return "", "", err
@@ -211,7 +211,7 @@ func eventBus(c *ish.Client) (string, string, error) {
 }
 
 // eventBusWait: a poll waiting on an empty subscription, cancelled mid-wait through its context.
-func eventBusWait(c *ish.Client) any {
+func eventBusWait(c ish.Client) any {
 	bus, subscription, err := eventBus(c)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
@@ -225,7 +225,7 @@ func eventBusWait(c *ish.Client) any {
 }
 
 // jsonNumbers: an integer beyond 2^53 through an untyped field (an event payload), and a payload with a NaN.
-func jsonNumbers(c *ish.Client) any {
+func jsonNumbers(c ish.Client) any {
 	bus, subscription, err := eventBus(c)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
@@ -249,7 +249,7 @@ func jsonNumbers(c *ish.Client) any {
 
 // uErrorResults runs the probe of a u-errors case kind (nil for every other kind).
 func uErrorResults(client *IshClient, kind string) map[string]any {
-	probes := map[string]func(*ish.Client) any{
+	probes := map[string]func(ish.Client) any{
 		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode,
 		"workflow_pending_raise": workflowPendingRaise, "event_bus_wait": eventBusWait, "json_numbers": jsonNumbers,
 	}

@@ -46,7 +46,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 	c := client.c
 	switch kind {
 	case "persistence_write_diagnostics":
-		store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		store, err := gen.CreatePersistenceStore(c, gen.PersistenceCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -71,7 +71,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		return map[string]any{"failed_write_code": failed, "diagnostic_operations": ops, "diagnostic_error_types": types,
 			"diagnostic_messages": msgs, "diagnostics_after_successful_write": len(after)}, nil
 	case "snapshot_payload_validation":
-		store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		store, err := gen.CreatePersistenceStore(c, gen.PersistenceCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -95,12 +95,12 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		}
 		defer os.RemoveAll(directory)
 		path := filepath.Join(directory, "store.db")
-		onDisk, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{Path: &path})
+		onDisk, err := gen.CreatePersistenceStore(c, gen.PersistenceCreateRequest{Path: &path})
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, onDisk)
-		inMemory, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		inMemory, err := gen.CreatePersistenceStore(c, gen.PersistenceCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -123,21 +123,21 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		_, emptyErr := definitions.ToOpenaiTool(gen.ToolOpenaiToolRequest{Name: ref("")})
 		return map[string]any{"tool": plain(tool), "name_only_tool": plain(nameOnly), "empty_name_code": errorCode(emptyErr)}, nil
 	case "mailbox_stats_fields":
-		mailbox, err := gen.NewBoundedMailbox(c, typed[gen.EventsMailboxCreateRequest](`{"max_queue_messages":2,"overflow_policy":"DropOldest"}`))
+		mailbox, err := gen.CreateBoundedMailbox(c, typed[gen.EventsMailboxCreateRequest](`{"max_queue_messages":2,"overflow_policy":"DropOldest"}`))
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, mailbox)
 		read := func() (map[string]any, error) {
-			n, err := mailbox.Len()
+			n, err := mailbox.Len(gen.EventsMailboxStatsRequest{})
 			if err != nil {
 				return nil, err
 			}
-			empty, err := mailbox.IsEmpty()
+			empty, err := mailbox.IsEmpty(gen.EventsMailboxStatsRequest{})
 			if err != nil {
 				return nil, err
 			}
-			bytes, err := mailbox.CurrentBytes()
+			bytes, err := mailbox.CurrentBytes(gen.EventsMailboxStatsRequest{})
 			if err != nil {
 				return nil, err
 			}
@@ -156,11 +156,11 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		if err != nil {
 			return nil, err
 		}
-		quota, err := mailbox.Quota()
+		quota, err := mailbox.Quota(gen.EventsMailboxStatsRequest{})
 		if err != nil {
 			return nil, err
 		}
-		policy, err := mailbox.OverflowPolicy()
+		policy, err := mailbox.OverflowPolicy(gen.EventsMailboxStatsRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +168,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 			"len": after["len"], "is_empty": after["is_empty"], "current_bytes": after["current_bytes"],
 			"quota": plain(quota), "overflow_policy": plain(policy)}, nil
 	case "approval_resume_session_settle":
-		store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		store, err := gen.CreatePersistenceStore(c, gen.PersistenceCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +178,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 			"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 			return nil, err
 		}
-		session, err := gen.NewApprovalResumeSession(c, gen.ApprovalResumeSessionBeginRequest{SnapshotId: ref("snap_settle")}, store)
+		session, err := gen.CreateApprovalResumeSession(c, gen.ApprovalResumeSessionBeginRequest{SnapshotId: ref("snap_settle")}, store)
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +195,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 			return nil, err
 		}
 		_, secondErr := session.Settle(gen.ApprovalResumeSessionSettleRequest{Outcome: ref("completed")})
-		state, err := session.State()
+		state, err := session.State(gen.ApprovalResumeSessionStateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -212,7 +212,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 			"second_settle_refused": secondErr != nil && strings.Contains(secondErr.Error(), "already finished"),
 			"claim_status":          asMap(plain(claim))["status"], "finished": state.Finished}, nil
 	case "skills_bind_tool":
-		catalog, err := gen.NewSkillCatalog(c)
+		catalog, err := gen.CreateSkillCatalog(c)
 		if err != nil {
 			return nil, err
 		}
@@ -227,15 +227,15 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		_, emptyErr := catalog.BindTool(gen.SkillsBindToolRequest{Tool: map[string]any{"name": "lookup"}, SkillName: ref("")})
 		tool := asMap(plain(bound))
 		return map[string]any{"tool_name": tool["name"], "tool_description": tool["description"], "requires_skill": tool["requires_skill"],
-			"catalog_handle_matches": tool["skill_catalog_handle"] == catalog.Handle, "empty_skill_name_code": errorCode(emptyErr)}, nil
+			"catalog_handle_matches": tool["skill_catalog_handle"] == hid(catalog), "empty_skill_name_code": errorCode(emptyErr)}, nil
 	case "data_policy_engine":
 		ctx := context.Background()
-		policy, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](`{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"}],"default_mode":"allow","mask_secrets":true}`))
+		policy, err := gen.CreateDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](`{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"}],"default_mode":"allow","mask_secrets":true}`))
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, policy)
-		masker, err := gen.NewSecretMasker(c, gen.SecurityMaskerCreateRequest{})
+		masker, err := gen.CreateSecretMasker(c, gen.SecurityMaskerCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -274,11 +274,11 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 			return nil, err
 		}
 		reference := registered
-		unmasked, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.Handle, Value: map[string]any{"a": reference, "b": []any{reference}}}, nil)
+		unmasked, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: ref(hid(masker)), Value: map[string]any{"a": reference, "b": []any{reference}}}, nil)
 		if err != nil {
 			return nil, err
 		}
-		unmaskedEngine, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.Handle, Value: map[string]any{"a": reference}},
+		unmaskedEngine, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: ref(hid(masker)), Value: map[string]any{"a": reference}},
 			enginePolicy(&seenUnmask, func(map[string]any) any { return map[string]any{"allowed": true, "sanitized_payload": "[engine]"} }))
 		if err != nil {
 			return nil, err
@@ -298,40 +298,40 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 			"engine_denial_code": errorCode(denial), "engine_denial_message": denialMessage,
 			"unmasked_without_engine": plain(unmasked), "unmasked_with_engine": plain(unmaskedEngine), "unmask_engine_payloads": payloads}, nil
 	case "policy_rule_json":
-		permissions, err := gen.NewPermissionsManager(c, typed[gen.PermissionsCreateRequest](`{"default_mode":"deny","rules":[{"paths":["/vault/**"],"operations":["read"],"mode":"allow"}]}`))
+		permissions, err := gen.CreatePermissionsManager(c, typed[gen.PermissionsCreateRequest](`{"default_mode":"deny","rules":[{"paths":["/vault/**"],"operations":["read"],"mode":"allow"}]}`))
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, permissions)
-		policy, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](`{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"},{"agent_pattern":"*","source_tool_pattern":"db","mode":"allow"}],"default_mode":"allow","mask_secrets":true,"custom_patterns":[["SECRET-[0-9]+","[secret]"]]}`))
+		policy, err := gen.CreateDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](`{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"},{"agent_pattern":"*","source_tool_pattern":"db","mode":"allow"}],"default_mode":"allow","mask_secrets":true,"custom_patterns":[["SECRET-[0-9]+","[secret]"]]}`))
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, policy)
-		described, err := permissions.Describe()
+		described, err := permissions.Describe(gen.PermissionsDescribeRequest{})
 		if err != nil {
 			return nil, err
 		}
-		policyDescribed, err := policy.Describe()
+		policyDescribed, err := policy.Describe(gen.DataPolicyDescribeRequest{})
 		if err != nil {
 			return nil, err
 		}
 		text := func(v any) string { raw, _ := json.Marshal(plain(v)); return string(raw) }
-		again, err := gen.NewPermissionsManager(c, typed[gen.PermissionsCreateRequest](text(described)))
+		again, err := gen.CreatePermissionsManager(c, typed[gen.PermissionsCreateRequest](text(described)))
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, again)
-		policyAgain, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](text(policyDescribed)))
+		policyAgain, err := gen.CreateDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](text(policyDescribed)))
 		if err != nil {
 			return nil, err
 		}
 		defer closeInto(&closeErr, policyAgain)
-		againDescribed, err := again.Describe()
+		againDescribed, err := again.Describe(gen.PermissionsDescribeRequest{})
 		if err != nil {
 			return nil, err
 		}
-		policyAgainDescribed, err := policyAgain.Describe()
+		policyAgainDescribed, err := policyAgain.Describe(gen.DataPolicyDescribeRequest{})
 		if err != nil {
 			return nil, err
 		}

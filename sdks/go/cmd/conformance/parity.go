@@ -35,11 +35,11 @@ func echoSetup() (ish.AgentRequest, *script) {
 // the client (the whole setup in the request).
 type caller struct {
 	agent  *ish.Agent
-	client *ish.Client
+	client ish.Client
 	r      ish.AgentRequest
 }
 
-func newCaller(c *ish.Client, object string, r ish.AgentRequest) caller {
+func newCaller(c ish.Client, object string, r ish.AgentRequest) caller {
 	if object == "client" {
 		return caller{client: c, r: r}
 	}
@@ -52,7 +52,7 @@ func newCaller(c *ish.Client, object string, r ish.AgentRequest) caller {
 
 // agentStreamForms: the eight stream forms on the Agent and on the client; event types of the event forms and the
 // `event:` names of the SSE frames.
-func agentStreamForms(c *ish.Client) any {
+func agentStreamForms(c ish.Client) any {
 	forms := []string{"stream", "stream_async", "stream_to", "stream_to_async", "stream_sse", "stream_sse_async",
 		"stream_sse_to", "stream_sse_to_async"}
 	ctx := context.Background()
@@ -182,7 +182,7 @@ func anys(xs []string) []any {
 
 // agentPolicyForms: the four policy forms on the Agent and the client; blocking forms with a synchronous policy,
 // asynchronous forms with a synchronous and an asynchronous one. The policy allows everything and counts its calls.
-func agentPolicyForms(c *ish.Client) any {
+func agentPolicyForms(c ish.Client) any {
 	forms := []string{"run_with_policy", "run_with_policy_async", "stream_with_policy", "stream_with_policy_async"}
 	ctx := context.Background()
 	type outcome struct {
@@ -327,7 +327,7 @@ func handlerSetup(kind string, async bool) ish.AgentRequest {
 
 // hostHandlerForms: a synchronous and an asynchronous handler of every kind in a blocking run (Agent.Run) and an
 // asynchronous one (Agent.RunAsync): the run's content, or the code of its error.
-func hostHandlerForms(c *ish.Client) any {
+func hostHandlerForms(c ish.Client) any {
 	kinds := []string{"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"}
 	outcome := func(out *ish.AgentRunResponse, err error) any {
 		if code := errorCode(err); code != nil {
@@ -353,7 +353,7 @@ func hostHandlerForms(c *ish.Client) any {
 }
 
 // defaults makes a an agent of c over r and returns r's user prompt, the prompt of the agent call.
-func defaults(c *ish.Client, a *ish.Agent, r ish.AgentRequest) string {
+func defaults(c ish.Client, a *ish.Agent, r ish.AgentRequest) string {
 	*a = *ish.NewAgent(c, r)
 	if r.UserPrompt == nil {
 		return ""
@@ -362,7 +362,7 @@ func defaults(c *ish.Client, a *ish.Agent, r ish.AgentRequest) string {
 }
 
 // callableRequirements: a nil handler or generate function is reported to Rust, whose error is returned.
-func callableRequirements(c *ish.Client) any {
+func callableRequirements(c ish.Client) any {
 	refused := func(err error) any {
 		var ishErr *ish.Error
 		if !errors.As(err, &ishErr) {
@@ -385,7 +385,7 @@ func callableRequirements(c *ish.Client) any {
 
 // hostArgumentChecks: a value the host cannot hand Rust (a wrong sandbox, a host provider given as a model, an option no
 // primitive takes) is reported to Rust, whose error is returned.
-func hostArgumentChecks(c *ish.Client) any {
+func hostArgumentChecks(c ish.Client) any {
 	refused := func(err error) any {
 		var ishErr *ish.Error
 		if !errors.As(err, &ishErr) {

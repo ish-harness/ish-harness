@@ -629,7 +629,7 @@ def dispatch_go(description: dict) -> str:
     arms = []
     for m in description["client_methods"]:
         request = "ish." + m["request"] if m["request"] else "any"
-        arms.append(f"\t\t{json.dumps(m['op'])}: func(c *ish.Client, payload []byte) (any, error) {{\n"
+        arms.append(f"\t\t{json.dumps(m['op'])}: func(c ish.Client, payload []byte) (any, error) {{\n"
                     f"\t\t\tvar request {request}\n\t\t\tif err := decodeRequest(payload, &request); err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n"
                     f"\t\t\treturn c.{pascal_words(m['name'])}(request)\n\t\t}},\n")
     return (BANNER + """
@@ -639,5 +639,5 @@ import "github.com/ish-harness/ish-harness/sdks/go/ish"
 
 // typedCalls maps an operation to the typed client method that serves it: the payload becomes the SDK's request type and
 // the typed response comes back. Every request and response passes through the SDK's types.
-var typedCalls = map[string]func(*ish.Client, []byte) (any, error){
+var typedCalls = map[string]func(ish.Client, []byte) (any, error){
 """ + "".join(arms) + "}\n")

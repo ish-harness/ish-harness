@@ -120,7 +120,7 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 }
 
 func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
+	store, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]an
 		return map[string]any{"answer": 42}, nil
 	}
 	request := gen.WorkflowCallbackStepRunRequest{
-		Handle: store.Handle, WorkflowId: ref("conformance-callback-lifecycle"), StepName: ref("callback_lifecycle"),
+		Handle: ref(hid(store)), WorkflowId: ref("conformance-callback-lifecycle"), StepName: ref("callback_lifecycle"),
 		StepKey: ref("callback-lifecycle-key"), Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
 		BackoffSeconds: ref(0.0), BackoffFactor: ref(2.0),
 	}
@@ -146,7 +146,7 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]an
 		return nil, fmt.Errorf("callback step did not pause for approval")
 	}
 	pausedCount := calls
-	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: *paused.SnapshotId}); err != nil {
+	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: ref(hid(store)), SnapshotId: *paused.SnapshotId}); err != nil {
 		return nil, err
 	}
 	resumed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
@@ -322,16 +322,16 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
+			persistence, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
 			if err != nil {
 				return out, err
 			}
-			first, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
+			first, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
 			if err != nil {
 				persistence.Close()
 				return out, err
 			}
-			second, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
+			second, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
 			if err != nil {
 				first.Close()
 				persistence.Close()
@@ -343,11 +343,11 @@ func runConformanceSections(
 			if _, err = second.Set(gen.ContextSetRequest{Key: ref("locale"), Value: "en-US"}); err != nil {
 				return out, err
 			}
-			reopened, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
+			reopened, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
 			if err != nil {
 				return out, err
 			}
-			isolated, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b")}, persistence)
+			isolated, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b")}, persistence)
 			if err != nil {
 				return out, err
 			}
@@ -665,7 +665,7 @@ func runConformanceSections(
 					return out, err
 				}
 				defer closeInto(&closeErr, connectorStore)
-				sqliteStore, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
+				sqliteStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
 				if err != nil {
 					return out, err
 				}
@@ -786,22 +786,22 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "memory.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
+			persistence, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "memory.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
 			if err != nil {
 				return out, err
 			}
-			first, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
+			first, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
 			if err != nil {
 				return out, err
 			}
 			if err = first.Store(gen.MemoryStoreRequest{Key: ref("durable-pref"), Content: ref("reusable preference"), Scope: ptr("user")}); err != nil {
 				return out, err
 			}
-			reopened, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
+			reopened, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
 			if err != nil {
 				return out, err
 			}
-			isolated, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-b")}, persistence)
+			isolated, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-b")}, persistence)
 			if err != nil {
 				return out, err
 			}
@@ -1015,13 +1015,13 @@ func runConformanceSections(
 }
 
 func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
+	store, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, store)
 	step, mapKind, items, mapped, concurrency, join, visits := gen.GraphNodeKindStep, gen.GraphNodeKindMapFanOut, "items", "mapped", int64(2), true, int64(2)
-	graph := gen.NewWorkflowGraphBuilder().Entry("start").
+	graph := gen.CreateWorkflowGraphBuilder().Entry("start").
 		AddStep("start", "noop").
 		AddNode(gen.GraphNode{Id: ref("map"), Kind: &mapKind, Handler: ref("map_item"), ItemsPath: &items, OutputKey: &mapped, MaxConcurrency: &concurrency}).
 		AddStep("fork", "noop").
@@ -1062,7 +1062,7 @@ func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr 
 		}
 	}
 	initial := map[string]any{"items": []any{"first", "second", "third"}, "score": 0.0}
-	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: ref("conformance-graph-run"), Graph: graph, InitialState: initial}
+	request := gen.WorkflowGraphRunRequest{Handle: ref(hid(store)), WorkflowId: ref("conformance-graph-run"), Graph: graph, InitialState: initial}
 	first, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(stepHandler))
 	if err != nil {
 		return nil, err
@@ -1090,7 +1090,7 @@ func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr 
 }
 
 func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStore, workflowID string) (map[string]any, error) {
-	graph := gen.NewWorkflowGraphBuilder().Entry("prepare").
+	graph := gen.CreateWorkflowGraphBuilder().Entry("prepare").
 		AddStep("prepare", "prepare").
 		AddNode(gen.GraphNode{Id: ref("deploy"), Kind: ref(gen.GraphNodeKindStep), Handler: ref("deploy"), RequiresApproval: ref(true)}).
 		AddEdge("prepare", "deploy").AddEdge("deploy", "END").Build()
@@ -1102,7 +1102,7 @@ func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStor
 		}
 		return map[string]any{"deployed": true}, nil
 	}
-	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: ref(workflowID), Graph: graph, InitialState: map[string]any{}}
+	request := gen.WorkflowGraphRunRequest{Handle: ref(hid(store)), WorkflowId: ref(workflowID), Graph: graph, InitialState: map[string]any{}}
 	run := func() (*gen.WorkflowGraphRunResponse, error) {
 		return client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(handler))
 	}
@@ -1113,7 +1113,7 @@ func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStor
 	if string(pending.Status) != "pending_approval" || pending.SnapshotId == nil {
 		return nil, fmt.Errorf("workflow graph did not pause for approval: %v", pending)
 	}
-	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: ref(*pending.SnapshotId)}); err != nil {
+	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: ref(hid(store)), SnapshotId: ref(*pending.SnapshotId)}); err != nil {
 		return nil, err
 	}
 	resumed, err := run()
@@ -1515,14 +1515,14 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	if err != nil {
 		return nil, err
 	}
-	wasiSandbox, err := gen.NewSandbox(client.c, gen.SandboxCreateRequest{RootDir: ptr(".")})
+	wasiSandbox, err := gen.CreateSandbox(client.c, gen.SandboxCreateRequest{RootDir: ptr(".")})
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, wasiSandbox)
 	wasiModule, _ := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
 	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: ref(base64.StdEncoding.EncodeToString(wasiModule))})
-	wasi := decodeWasi(wasiRes)
+	wasi := decodeWasi(ref(wasiRes))
 	if err != nil {
 		return nil, err
 	}
@@ -1697,7 +1697,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		"description": "Increment a value",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "integer"}}, "required": []string{"value"}},
 	}
-	mcpServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
+	mcpServer := gen.CreateMcpServer(client.c, "conformance", "1.0.0")
 	if err := mcpServer.AddTool(incrementTool, gen.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
 		val, _ := asInt64(args["value"])
 		return fmt.Sprintf("incremented:%d", val+1), nil
@@ -1713,7 +1713,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	failingServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
+	failingServer := gen.CreateMcpServer(client.c, "conformance", "1.0.0")
 	if err := failingServer.AddTool(incrementTool, gen.HostFunc(func(context.Context, map[string]any) (any, error) {
 		return nil, errors.New("fixture failed")
 	})); err != nil {
@@ -1986,7 +1986,7 @@ const protocolStdioInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r
 // protocolHostProbes: duplicate MCP tool names (first registration wins) and the MCP stdio loop, through McpServer.
 func protocolHostProbes(client *IshClient) (map[string]any, error) {
 	ctx := context.Background()
-	server := gen.NewMcpServer(client.c, "", "")
+	server := gen.CreateMcpServer(client.c, "", "")
 	for _, description := range []string{"first", "second"} {
 		answer := description
 		if err := server.AddTool(map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
@@ -4175,7 +4175,7 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": zH}); err != nil {
 		return nil, err
 	}
-	telemetryStore, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory), OverflowPolicy: ref(gen.PersistenceCreateRequestOverflowPolicyReject)})
+	telemetryStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory), OverflowPolicy: ref(gen.PersistenceCreateRequestOverflowPolicyReject)})
 	if err != nil {
 		return nil, err
 	}
@@ -4608,7 +4608,7 @@ func protocolRegistrationErrors(client *IshClient) map[string]any {
 		return err.Error()
 	}
 	handler := gen.HostFunc(func(context.Context, map[string]any) (any, error) { return "x", nil })
-	server := func() *gen.McpServer { return gen.NewMcpServer(client.c, "", "") }
+	server := func() *gen.McpServer { return gen.CreateMcpServer(client.c, "", "") }
 	out := map[string]any{
 		"mcp_tool_without_name":         text(server().AddTool(map[string]any{"description": "no name"}, handler)),
 		"mcp_resource_with_numeric_uri": text(server().AddResource(map[string]any{"uri": 1}, handler)),

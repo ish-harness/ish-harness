@@ -532,7 +532,7 @@ func callAgentSDK(
 	}
 	if hasPolicy {
 		// The run names a data policy that keeps the sanitizer as its engine (WithEngine); Rust asks it.
-		policy, err := gen.NewDataPlanePolicy(client.c, gen.DataPolicyCreateRequest{})
+		policy, err := gen.CreateDataPlanePolicy(client.c, gen.DataPolicyCreateRequest{})
 		if err != nil {
 			return nil, err
 		}
@@ -540,7 +540,7 @@ func callAgentSDK(
 		if _, err := policy.WithEngine(gen.PolicyDecisionFunc(state.onPolicyDecision)); err != nil {
 			return nil, err
 		}
-		req.AdditionalProperties["data_policy_handle"] = policy.Handle
+		req.AdditionalProperties["data_policy_handle"] = hid(policy)
 	}
 	if hasLifecycle {
 		req.Lifecycle = state.onLifecycle
